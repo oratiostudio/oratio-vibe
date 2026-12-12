@@ -1,0 +1,19 @@
+[package]
+name = "project-explorer"
+version = "0.1.0"
+description = "Read-only visual snapshot of the roadmap, in-flight work, backlog and branches across your projects."
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "project_explorer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+project-core = { path = "../crates/project-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }

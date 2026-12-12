@@ -1,0 +1,117 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    Done,
+    Partial,
+    Todo,
+    Blocked,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Checkbox,
+    Table,
+    Bullet,
+    CodeTodo,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub text: String,
+    pub state: State,
+    pub kind: Kind,
+    /// Path relative to the project root.
+    pub file: String,
+    pub line: u32,
+    /// Heading path, e.g. "Phase 2 › Sync".
+    pub section: String,
+    /// Pull request numbers mentioned in the text ("PR 265", "#12").
+    pub refs: Vec<u32>,
+    /// TODO / FIXME / HACK for code items.
+    pub tag: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Branch {
+    pub name: String,
+    pub is_default: bool,
+    pub current: bool,
+    pub ahead: u32,
+    pub behind: u32,
+    pub last_commit_ts: i64,
+    pub last_subject: String,
+    /// default | merged | active | idle | stale
+    pub status: String,
+    pub pr: Option<u32>,
+    pub worktree: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Pr {
+    pub number: u32,
+    pub title: String,
+    pub branch: String,
+    pub is_draft: bool,
+    pub url: String,
+    pub updated_at: String,
+    pub author: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    pub done: u32,
+    pub partial: u32,
+    pub todo: u32,
+    pub blocked: u32,
+}
+
+impl Counts {
+    pub fn total(&self) -> u32 {
+        self.done + self.partial + self.todo + self.blocked
+    }
+    /// Percent complete, counting partly done items as half.
+    pub fn percent(&self) -> u32 {
+        let t = self.total();
+        if t == 0 {
+            return 0;
+        }
+        (((self.done as f64) + (self.partial as f64) * 0.5) / t as f64 * 100.0).round() as u32
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub path: String,
+    pub name: String,
+    pub git: bool,
+    pub github_dir: bool,
+    pub agentic: bool,
+    /// Why the project looks agentic ("CLAUDE.md", "3 agent co-authored commits"...).
+    pub signals: Vec<String>,
+    pub branch: Option<String>,
+    pub default_branch: Option<String>,
+    pub dirty: u32,
+    pub remote: Option<String>,
+    pub last_commit_ts: i64,
+    pub worktrees: u32,
+    pub items: Vec<Item>,
+    pub counts: Counts,
+    pub percent: u32,
+    pub code_todos: Vec<Item>,
+    pub code_todo_total: u32,
+    /// Tracker files that were read, relative paths.
+    pub sources: Vec<String>,
+    pub branches: Vec<Branch>,
+    pub prs: Vec<Pr>,
+    /// ok | off | no-remote | no-gh | error: ...
+    pub gh: String,
+}

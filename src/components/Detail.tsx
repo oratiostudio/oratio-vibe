@@ -1,0 +1,139 @@
+import { useState } from "react";
+import { Button, Flash, IconButton } from "@primer/react";
+import { CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon, XIcon } from "@primer/octicons-react";
+import { api } from "../lib/api";
+import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt } from "../lib/format";
+import type { Item, Project, Sel, State } from "../lib/types";
+import { Tag, useCopy } from "./ui";
+
+export function Detail({ p, sel, onSelect, onClose }: { p: Project; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void }) {
+  return (
+    <aside className="detail" aria-label="Details">
+      <IconButton className="close" icon={XIcon} variant="invisible" size="small" onClick={onClose} aria-label="Close details" />
+      {sel.t === "item" && <ItemDetail p={p} id={sel.id} onSelect={onSelect} />}
+      {sel.t === "pr" && <PrDetail p={p} n={sel.n} onSelect={onSelect} />}
+      {sel.t === "branch" && <BranchDetail p={p} name={sel.name} onSelect={onSelect} />}
+      {sel.t === "lane" && <LaneDetail p={p} s={sel.s} onSelect={onSelect} />}
+    </aside>
+  );
+}
+
+function useAction() {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return {
+    msg,
+    run: async (f: () => Promise<string | void>) => {
+      try { setMsg({ ok: true, text: (await f()) || "Done" }); } catch (e) { setMsg({ ok: false, text: String((e as Error)?.message ?? e) }); }
+    },
+  };
+}
+
+export function Actions({ p, file, line, prompt }: { p: Project; file?: string; line?: number; prompt: string }) {
+  const a = useAction();
+  const c = useCopy();
+  return (
+    <div className="actions">
+      <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openInVscode(p.path, file, line))}>Open in VS Code</Button>
+      <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
+        const r = await api.openInClaude(p.path, prompt);
+        if (!r.launched) { await navigator.clipboard.writeText(r.command); return "Launching isn't supported here: command copied"; }
+        return "Started Claude in Terminal";
+      })}>Open in Claude</Button>
+      <Button leadingVisual={CopyIcon} onClick={() => c.copy("prompt", prompt)}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
+      {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+    </div>
+  );
+}
+
+function ItemDetail({ p, id, onSelect }: { p: Project; id: string; onSelect: (s: Sel) => void }) {
+  const it: Item | undefined = p.items.find((i) => i.id === id) ?? p.codeTodos.find((i) => i.id === id);
+  if (!it) return <p className="muted">That item is gone after the last scan.</p>;
+  const m = it.kind === "codeTodo" ? { label: it.tag ?? "TODO", lane: "next", glyph: "○" } : STATE_META[it.state];
+  const prs = it.refs.map((r) => p.prs.find((x) => x.number === r)).filter(Boolean) as Project["prs"];
+  const cited = it.refs.filter((r) => !p.prs.some((x) => x.number === r));
+  return (
+    <div>
+      <Tag lane={m.lane as "now"}>{m.glyph} {m.label}</Tag>
+      <h2 className="dtitle">{it.text}</h2>
+      <dl className="facts">
+        {it.section && <><dt>Under</dt><dd>{it.section}</dd></>}
+        <dt>File</dt><dd><code>{it.file}:{it.line}</code></dd>
+        {it.kind !== "codeTodo" && <><dt>Found as</dt><dd>{{ checkbox: "a checkbox", table: "a status table row", bullet: "a backlog bullet", codeTodo: "" }[it.kind]}</dd></>}
+      </dl>
+      {prs.length > 0 && <h3 className="h3">Open pull requests it mentions</h3>}
+      {prs.map((x) => (
+        <div key={x.number} className="linkrow">
+          <button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>#{x.number} {x.title}</button>
+        </div>
+      ))}
+      {cited.length > 0 && <p className="muted small">Also cites {cited.map((n) => `#${n}`).join(", ")} (not open, so merged, closed or elsewhere).</p>}
+      <Actions p={p} file={it.file} line={it.line} prompt={taskPrompt(p, it)} />
+    </div>
+  );
+}
+
+function PrDetail({ p, n, onSelect }: { p: Project; n: number; onSelect: (s: Sel) => void }) {
+  const pr = p.prs.find((x) => x.number === n);
+  const a = useAction();
+  if (!pr) return <p className="muted">That pull request is no longer open.</p>;
+  const items = p.items.filter((i) => i.refs.includes(n));
+  return (
+    <div>
+      <Tag lane="now">⑂ PR #{pr.number}{pr.isDraft ? " · draft" : ""}</Tag>
+      <h2 className="dtitle">{pr.title}</h2>
+      <dl className="facts">
+        <dt>Branch</dt><dd><code>{pr.branch}</code></dd>
+        <dt>Author</dt><dd>{pr.author || "—"}</dd>
+        <dt>Updated</dt><dd>{pr.updatedAt ? ago(Date.parse(pr.updatedAt) / 1000) : "—"}</dd>
+      </dl>
+      {items.length > 0 && <h3 className="h3">Roadmap items that cite it</h3>}
+      {items.slice(0, 8).map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></div>)}
+      <div className="actions">
+        <Button variant="primary" leadingVisual={MarkGithubIcon} onClick={() => a.run(async () => { await api.openUrl(pr.url); return "Opened in browser"; })}>Open on GitHub</Button>
+        {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+      </div>
+    </div>
+  );
+}
+
+function BranchDetail({ p, name, onSelect }: { p: Project; name: string; onSelect: (s: Sel) => void }) {
+  const b = p.branches.find((x) => x.name === name);
+  if (!b) return <p className="muted">That branch is gone after the last scan.</p>;
+  return (
+    <div>
+      <Tag lane="next">⑂ {b.status}</Tag>
+      <h2 className="dtitle">{b.name}</h2>
+      <dl className="facts">
+        <dt>Ahead / behind</dt><dd>↑{b.ahead} ↓{b.behind} vs {p.defaultBranch}</dd>
+        <dt>Last commit</dt><dd>{b.lastSubject} <span className="muted">({ago(b.lastCommitTs)})</span></dd>
+        {b.worktree && <><dt>Worktree</dt><dd><code>{b.worktree}</code></dd></>}
+        {b.pr !== null && <><dt>Pull request</dt><dd><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: b.pr as number })}>#{b.pr}</button></dd></>}
+      </dl>
+      <Actions p={p} prompt={`In ${p.name}, review branch ${b.name} (${b.ahead} commits ahead of ${p.defaultBranch}). Tell me what it does, whether it is safe to merge, and what is left. Do not change anything yet.`} />
+    </div>
+  );
+}
+
+function LaneDetail({ p, s, onSelect }: { p: Project; s: State | "git"; onSelect: (s: Sel) => void }) {
+  if (s === "git") {
+    return (
+      <div>
+        <h2 className="dtitle">Branches & pull requests</h2>
+        {p.prs.map((x) => <div key={x.number} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>⑂ #{x.number} {x.title}</button></div>)}
+        {p.branches.filter((b) => !b.isDefault && b.status !== "merged").map((b) => <div key={b.name} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "branch", name: b.name })}>{b.name} <span className="muted">↑{b.ahead} · {b.status}</span></button></div>)}
+        <Actions p={p} prompt={projectPrompt(p)} />
+      </div>
+    );
+  }
+  const items = itemsIn(p, s);
+  const m = STATE_META[s];
+  return (
+    <div>
+      <Tag lane={m.lane as "now"}>{m.glyph} {m.label} · {items.length}</Tag>
+      <ul className="plain">
+        {items.slice(0, 60).map((i) => <li key={i.id}><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></li>)}
+      </ul>
+      {items.length > 60 && <p className="muted small">+{items.length - 60} more in the Board tab.</p>}
+    </div>
+  );
+}

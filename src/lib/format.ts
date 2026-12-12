@@ -1,0 +1,40 @@
+import type { Item, Project, State } from "./types";
+
+export function ago(ts: number, now = Date.now() / 1000): string {
+  if (!ts) return "never";
+  const d = Math.max(0, now - ts);
+  if (d < 3600) return `${Math.max(1, Math.round(d / 60))}m ago`;
+  if (d < 86400) return `${Math.round(d / 3600)}h ago`;
+  if (d < 86400 * 60) return `${Math.round(d / 86400)}d ago`;
+  return `${Math.round(d / 86400 / 30)}mo ago`;
+}
+
+export const STATE_META: Record<State, { label: string; glyph: string; lane: string }> = {
+  partial: { label: "Now", glyph: "▶", lane: "now" },
+  todo: { label: "Next", glyph: "○", lane: "next" },
+  blocked: { label: "Blocked", glyph: "■", lane: "blocked" },
+  done: { label: "Done", glyph: "✓", lane: "done" },
+};
+export const LANES: State[] = ["partial", "todo", "blocked", "done"];
+
+/** A project needs a look when something is blocked, changes are uncommitted, or branches wait on a PR. */
+export function needsAttention(p: Project): boolean {
+  return p.counts.blocked > 0 || p.dirty > 0 || p.branches.some((b) => b.status === "active" && b.pr === null && p.gh === "ok");
+}
+
+export function activityScore(p: Project): number {
+  return p.counts.partial * 2 + p.prs.length * 3 + p.branches.filter((b) => b.status === "active").length + (p.dirty > 0 ? 2 : 0);
+}
+
+export function itemsIn(p: Project, s: State): Item[] {
+  return p.items.filter((i) => i.state === s);
+}
+
+export function taskPrompt(p: Project, it: Item): string {
+  return `Pick up this task in ${p.name}: "${it.text}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything.`;
+}
+
+export function projectPrompt(p: Project): string {
+  const src = p.sources.length ? ` Start with ${p.sources.slice(0, 3).join(", ")}.` : "";
+  return `Review where ${p.name} stands and recommend what to pick up next.${src} List what is in flight, what is blocked, and the single best next task, then wait for my go-ahead.`;
+}

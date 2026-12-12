@@ -1,0 +1,383 @@
+use crate::git::{self, find_bin};
+use crate::model::*;
+use crate::parse;
+use regex::Regex;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Copy, Debug)]
+pub struct ScanOptions {
+    /// Ask `gh` (read-only) for open pull requests.
+    pub use_gh: bool,
+}
+
+impl Default for ScanOptions {
+    fn default() -> Self {
+        Self { use_gh: true }
+    }
+}
+
+const MAX_ITEMS: usize = 3000;
+const MAX_CODE_TODOS: usize = 80;
+const MAX_BRANCHES: usize = 60;
+const MAX_TRACKER_FILES: usize = 60;
+const SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "archive", "archived", "venv", "__pycache__", "Pods"];
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
+    let root = PathBuf::from(path);
+    if !root.is_dir() {
+        return Err(format!("{path} is not a directory"));
+    }
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());
+    let is_git = root.join(".git").exists();
+    let github_dir = root.join(".github").is_dir();
+
+    let mut signals = agent_file_signals(&root);
+    let mut p = Project {
+        path: path.to_string(),
+        name,
+        git: is_git,
+        github_dir,
+        agentic: false,
+        signals: vec![],
+        branch: None,
+        default_branch: None,
+        dirty: 0,
+        remote: None,
+        last_commit_ts: 0,
+        worktrees: 0,
+        items: vec![],
+        counts: Counts::default(),
+        percent: 0,
+        code_todos: vec![],
+        code_todo_total: 0,
+        sources: vec![],
+        branches: vec![],
+        prs: vec![],
+        gh: "off".into(),
+    };
+
+    if is_git {
+        read_git(&root, &mut p, &mut signals);
+    }
+
+    // trackers
+    let mut files = Vec::new();
+    collect_trackers(&root, &root, 0, &mut files);
+    files.sort();
+    files.truncate(MAX_TRACKER_FILES);
+    for rel in files {
+        let full = root.join(&rel);
+        let Ok(meta) = fs::metadata(&full) else { continue };
+        if meta.len() > 600_000 {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&full) else { continue };
+        let fname = rel.rsplit('/').next().unwrap_or(&rel);
+        let Some(role) = parse::file_role(fname) else { continue };
+        let found = parse::parse_markdown(&rel, &text, &role);
+        if !found.is_empty() {
+            p.sources.push(rel);
+            p.items.extend(found);
+        }
+        if p.items.len() >= MAX_ITEMS {
+            p.items.truncate(MAX_ITEMS);
+            break;
+        }
+    }
+
+    if is_git {
+        read_code_todos(&root, &mut p);
+    }
+    if is_git && opts.use_gh {
+        read_prs(&root, &mut p);
+    }
+
+    // PR links: an unfinished item that cites an open PR is in flight
+    let open: Vec<u32> = p.prs.iter().map(|x| x.number).collect();
+    for it in p.items.iter_mut() {
+        if it.state == State::Todo && it.refs.iter().any(|r| open.contains(r)) {
+            it.state = State::Partial;
+        }
+    }
+    for (n, it) in p.items.iter_mut().enumerate() {
+        it.id = format!("i{n}");
+    }
+    for (n, it) in p.code_todos.iter_mut().enumerate() {
+        it.id = format!("c{n}");
+    }
+    for it in &p.items {
+        match it.state {
+            State::Done => p.counts.done += 1,
+            State::Partial => p.counts.partial += 1,
+            State::Todo => p.counts.todo += 1,
+            State::Blocked => p.counts.blocked += 1,
+        }
+    }
+    p.percent = p.counts.percent();
+    signals.sort();
+    signals.dedup();
+    p.agentic = !signals.is_empty();
+    p.signals = signals;
+    Ok(p)
+}
+
+fn agent_file_signals(root: &Path) -> Vec<String> {
+    let checks: &[(&str, &str)] = &[
+        ("CLAUDE.md", "CLAUDE.md"),
+        ("CLAUDE.local.md", "CLAUDE.local.md"),
+        (".claude", ".claude/"),
+        ("AGENTS.md", "AGENTS.md"),
+        ("GEMINI.md", "GEMINI.md"),
+        (".cursor", ".cursor/"),
+        (".cursorrules", ".cursorrules"),
+        (".windsurfrules", ".windsurfrules"),
+        (".github/copilot-instructions.md", "Copilot instructions"),
+        (".github/agents", ".github/agents/"),
+        (".mcp.json", ".mcp.json"),
+        (".aider.conf.yml", "aider config"),
+    ];
+    checks.iter().filter(|(f, _)| root.join(f).exists()).map(|(_, l)| l.to_string()).collect()
+}
+
+fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
+    p.branch = git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "HEAD");
+    p.remote = git::run(root, &["remote", "get-url", "origin"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    p.last_commit_ts = git::run(root, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    p.dirty = git::run(root, &["status", "--porcelain=v1", "-uno"]).map(|s| s.lines().count() as u32).unwrap_or(0);
+
+    let default = git::run(root, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+        .ok()
+        .map(|s| s.trim().trim_start_matches("origin/").to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            ["main", "master", "trunk", "develop"]
+                .iter()
+                .find(|b| git::run(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_ok())
+                .map(|b| b.to_string())
+        })
+        .or_else(|| p.branch.clone());
+    p.default_branch = default.clone();
+
+    // worktrees: path per branch
+    let mut wt_of: std::collections::HashMap<String, String> = Default::default();
+    if let Ok(out) = git::run(root, &["worktree", "list", "--porcelain"]) {
+        let (mut cur_path, mut count) = (String::new(), 0u32);
+        for l in out.lines() {
+            if let Some(x) = l.strip_prefix("worktree ") {
+                cur_path = x.to_string();
+                count += 1;
+            } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
+                wt_of.insert(b.to_string(), cur_path.clone());
+            }
+        }
+        p.worktrees = count;
+    }
+
+    // branches (most recent first)
+    let fmt = "%(refname:short)%09%(committerdate:unix)%09%(HEAD)%09%(subject)";
+    if let Ok(out) = git::run(root, &["for-each-ref", "--sort=-committerdate", &format!("--format={fmt}"), "refs/heads"]) {
+        for l in out.lines().take(MAX_BRANCHES) {
+            let c: Vec<&str> = l.splitn(4, '\t').collect();
+            if c.len() < 4 {
+                continue;
+            }
+            let bname = c[0].to_string();
+            let ts: i64 = c[1].parse().unwrap_or(0);
+            let is_default = Some(&bname) == default.as_ref();
+            let (mut ahead, mut behind) = (0u32, 0u32);
+            if let (Some(d), false) = (&default, is_default) {
+                if let Ok(o) = git::run(root, &["rev-list", "--left-right", "--count", &format!("{d}...{bname}")]) {
+                    let mut it = o.split_whitespace();
+                    behind = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                    ahead = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                }
+            }
+            let age_days = (now() - ts).max(0) / 86_400;
+            let status = if is_default {
+                "default"
+            } else if ahead == 0 {
+                "merged"
+            } else if age_days <= 14 {
+                "active"
+            } else if age_days <= 60 {
+                "idle"
+            } else {
+                "stale"
+            };
+            p.branches.push(Branch {
+                worktree: wt_of.get(&bname).cloned(),
+                name: bname,
+                is_default,
+                current: c[2] == "*",
+                ahead,
+                behind,
+                last_commit_ts: ts,
+                last_subject: c[3].to_string(),
+                status: status.into(),
+                pr: None,
+            });
+        }
+    }
+
+    // agent co-authorship in recent history
+    if let Ok(out) = git::run(root, &["log", "-n", "100", "--format=%x00%B"]) {
+        let agent = Regex::new(r"(?i)co-authored-by:[^\n]*(claude|copilot|cursor|codex|gemini|aider|devin|anthropic)").unwrap();
+        let n = out.split('\0').filter(|c| agent.is_match(c)).count();
+        if n > 0 {
+            signals.push(format!("{n} of last 100 commits co-authored by an agent"));
+        }
+    }
+    if p.branches.iter().any(|b| ["claude/", "codex/", "copilot/", "cursor/", "agent/"].iter().any(|pre| b.name.starts_with(pre))) {
+        signals.push("agent-named branches".into());
+    }
+}
+
+fn read_code_todos(root: &Path, p: &mut Project) {
+    let args = [
+        "grep", "-n", "-I", "-E", r"(^|[^A-Za-z])(TODO|FIXME|HACK)[:( ]", "--", ".",
+        ":!*.md", ":!*.lock", ":!*lock.json", ":!*.min.js", ":!*.svg", ":!*.snap", ":!node_modules", ":!vendor", ":!dist",
+    ];
+    let Ok(out) = git::run(root, &args) else { return };
+    let tag = Regex::new(r"\b(TODO|FIXME|HACK)\b").unwrap();
+    for l in out.lines() {
+        let mut parts = l.splitn(3, ':');
+        let (Some(f), Some(n), Some(body)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        p.code_todo_total += 1;
+        if p.code_todos.len() >= MAX_CODE_TODOS {
+            continue;
+        }
+        let t = tag.find(body).map(|m| m.as_str().to_string());
+        let text = body.split_once(t.as_deref().unwrap_or("TODO")).map(|x| x.1).unwrap_or(body).trim_start_matches([':', '(', ')', ' ']).to_string();
+        let text = parse::clean(&text);
+        p.code_todos.push(Item {
+            id: String::new(),
+            text: if text.is_empty() { parse::clean(body) } else { text },
+            state: State::Todo,
+            kind: Kind::CodeTodo,
+            file: f.to_string(),
+            line: n.parse().unwrap_or(0),
+            section: String::new(),
+            refs: vec![],
+            tag: t,
+        });
+    }
+}
+
+fn read_prs(root: &Path, p: &mut Project) {
+    let Some(remote) = &p.remote else {
+        p.gh = "no-remote".into();
+        return;
+    };
+    if !remote.contains("github.com") {
+        p.gh = "no-remote".into();
+        return;
+    }
+    let Some(gh) = find_bin("gh") else {
+        p.gh = "no-gh".into();
+        return;
+    };
+    let args = ["pr", "list", "--state", "open", "--limit", "40", "--json", "number,title,headRefName,isDraft,url,updatedAt,author"];
+    match git::run_timeout(&gh, root, &args, 12) {
+        Ok(out) => {
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+            for x in v.as_array().cloned().unwrap_or_default() {
+                p.prs.push(Pr {
+                    number: x["number"].as_u64().unwrap_or(0) as u32,
+                    title: x["title"].as_str().unwrap_or("").to_string(),
+                    branch: x["headRefName"].as_str().unwrap_or("").to_string(),
+                    is_draft: x["isDraft"].as_bool().unwrap_or(false),
+                    url: x["url"].as_str().unwrap_or("").to_string(),
+                    updated_at: x["updatedAt"].as_str().unwrap_or("").to_string(),
+                    author: x["author"]["login"].as_str().unwrap_or("").to_string(),
+                });
+            }
+            for b in p.branches.iter_mut() {
+                b.pr = p.prs.iter().find(|x| x.branch == b.name).map(|x| x.number);
+            }
+            p.gh = "ok".into();
+        }
+        Err(e) => p.gh = format!("error: {e}"),
+    }
+}
+
+fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let path = e.path();
+        let Ok(ft) = e.file_type() else { continue };
+        let name = e.file_name().to_string_lossy().into_owned();
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            if depth < 3 && !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) {
+                collect_trackers(root, &path, depth + 1, out);
+            }
+        } else if name.ends_with(".md") && parse::file_role(&name).is_some() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").status().unwrap().success();
+        assert!(ok, "git {args:?}");
+    }
+
+    #[test]
+    fn scans_a_small_agentic_repo() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        git(r, &["init", "-q", "-b", "main"]);
+        git(r, &["config", "user.email", "t@t"]);
+        git(r, &["config", "user.name", "t"]);
+        fs::write(r.join("CLAUDE.md"), "rules").unwrap();
+        fs::write(r.join("ROADMAP.md"), "# Plan\n- [x] one\n- [~] two\n- [ ] three\n- [ ] four blocked by keys\n").unwrap();
+        fs::create_dir_all(r.join("archive")).unwrap();
+        fs::write(r.join("archive/OLD_ROADMAP.md"), "- [ ] ignored\n").unwrap();
+        fs::write(r.join("a.rs"), "// TODO: wire this up\nfn main(){}\n").unwrap();
+        git(r, &["add", "."]);
+        git(r, &["commit", "-q", "-m", "init\n\nCo-Authored-By: Claude <noreply@anthropic.com>"]);
+        git(r, &["checkout", "-q", "-b", "feat/x"]);
+        fs::write(r.join("b.txt"), "x").unwrap();
+        git(r, &["add", "."]);
+        git(r, &["commit", "-q", "-m", "feat"]);
+
+        let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        assert!(p.agentic);
+        assert!(p.signals.iter().any(|s| s == "CLAUDE.md"));
+        assert!(p.signals.iter().any(|s| s.contains("co-authored")));
+        assert_eq!(p.counts, Counts { done: 1, partial: 1, todo: 1, blocked: 1 });
+        assert_eq!(p.percent, 38);
+        assert_eq!(p.sources, vec!["ROADMAP.md".to_string()]);
+        assert_eq!(p.code_todo_total, 1);
+        assert_eq!(p.code_todos[0].text, "wire this up");
+        assert_eq!(p.default_branch.as_deref(), Some("main"));
+        let b = p.branches.iter().find(|b| b.name == "feat/x").unwrap();
+        assert_eq!((b.ahead, b.status.as_str()), (1, "active"));
+        assert_eq!(p.gh, "off");
+    }
+
+    #[test]
+    fn github_only_folder_is_a_project() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(t.path().join(".github")).unwrap();
+        fs::write(t.path().join("TODO.md"), "- do it\n").unwrap();
+        let p = scan_project(t.path().to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        assert!(!p.git && p.github_dir && !p.agentic);
+        assert_eq!(p.counts.todo, 1);
+    }
+}

@@ -1,0 +1,362 @@
+//! Generic markdown tracker parsing: checkboxes, status tables and backlog bullets.
+//! No project-specific rules: anything unusual is skipped, never guessed.
+
+use crate::model::{Item, Kind, State};
+use regex::Regex;
+use std::sync::OnceLock;
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).unwrap())
+}
+
+/// Lowercase, non-alphanumerics to single spaces, padded so `has("in flight")` matches whole words.
+fn norm(s: &str) -> String {
+    let mut out = String::from(" ");
+    let mut last_space = true;
+    for c in s.chars().flat_map(|c| c.to_lowercase()) {
+        if c.is_alphanumeric() {
+            out.push(c);
+            last_space = false;
+        } else if !last_space {
+            out.push(' ');
+            last_space = true;
+        }
+    }
+    if !last_space {
+        out.push(' ');
+    }
+    out
+}
+
+fn has(n: &str, phrase: &str) -> bool {
+    n.contains(&format!(" {phrase} "))
+}
+
+fn any(n: &str, phrases: &[&str]) -> bool {
+    phrases.iter().any(|p| has(n, p))
+}
+
+/// File-name stem tells us whether a markdown file is a tracker, and what its bare bullets mean.
+pub struct FileRole {
+    pub default_state: Option<State>,
+    pub all_in_flight: bool,
+}
+
+pub fn file_role(file_name: &str) -> Option<FileRole> {
+    let stem = file_name.rsplit_once('.').map(|x| x.0).unwrap_or(file_name);
+    let n = norm(stem);
+    if any(&n, &["in flight", "inflight"]) {
+        return Some(FileRole { default_state: Some(State::Partial), all_in_flight: true });
+    }
+    if any(&n, &["backlog", "todo", "tasks", "task list"]) {
+        return Some(FileRole { default_state: Some(State::Todo), all_in_flight: false });
+    }
+    if any(&n, &["roadmap", "state", "plan", "progress", "milestones", "checklist", "kanban"]) {
+        return Some(FileRole { default_state: None, all_in_flight: false });
+    }
+    None
+}
+
+/// A heading only sets a meaning when it is short and plain ("Backlog", "In progress"), so a prose
+/// heading such as "How the gates work now" does not turn its bullets into tasks.
+fn heading_state(title: &str) -> Option<State> {
+    let n = norm(title);
+    if n.split_whitespace().count() > 4 {
+        return None;
+    }
+    if any(&n, &["blocked", "waiting", "on hold", "parked"]) {
+        Some(State::Blocked)
+    } else if any(&n, &["in progress", "doing", "wip", "in flight", "underway"]) {
+        Some(State::Partial)
+    } else if any(&n, &["done", "completed", "shipped", "finished", "released"]) {
+        Some(State::Done)
+    } else if any(&n, &["backlog", "todo", "to do", "next", "up next", "planned", "later", "ideas", "someday", "upcoming"]) {
+        Some(State::Todo)
+    } else {
+        None
+    }
+}
+
+/// Map a table status cell to a state. A blank cell in a status column means not started.
+pub fn status_state(s: &str) -> Option<State> {
+    let n = norm(s);
+    let raw = s.trim();
+    if raw.is_empty() || raw == "-" || raw == "—" {
+        return Some(State::Todo);
+    }
+    if any(&n, &["blocked", "waiting", "on hold", "parked", "stalled"]) || raw.contains('⛔') {
+        return Some(State::Blocked);
+    }
+    if any(&n, &["not started", "not built", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
+        && !any(&n, &["in progress"])
+    {
+        return Some(State::Todo);
+    }
+    if any(&n, &["partial", "partly", "partially", "in progress", "wip", "started", "building", "review", "in review", "draft", "active", "claimed", "working", "not merged"])
+        || raw.contains('🚧')
+    {
+        return Some(State::Partial);
+    }
+    if any(&n, &["done", "merged", "complete", "completed", "shipped", "built", "released", "closed", "landed", "finished", "yes"]) || raw.contains('✅') {
+        return Some(State::Done);
+    }
+    None
+}
+
+fn block_words(n: &str) -> bool {
+    any(n, &["blocked", "blocked by", "waiting on", "waiting for", "on hold"])
+}
+
+pub fn clean(s: &str) -> String {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    let t = re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1");
+    let t: String = t.replace("**", "").replace("__", "").replace('`', "");
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > 240 {
+        let cut: String = t.chars().take(239).collect();
+        format!("{cut}…")
+    } else {
+        t
+    }
+}
+
+pub fn pr_refs(s: &str) -> Vec<u32> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(&R, r"(?i)(?:\bPRs?\s*#?|\bpull request\s*#?|#)(\d{1,6})\b");
+    let mut v: Vec<u32> = r.captures_iter(s).filter_map(|c| c[1].parse().ok()).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+fn split_row(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    t.split('|').map(|c| c.trim().to_string()).collect()
+}
+
+fn is_separator(cells: &[String]) -> bool {
+    !cells.is_empty() && cells.iter().all(|c| {
+        let c = c.trim();
+        c.len() >= 2 && c.chars().all(|ch| ch == '-' || ch == ':')
+    })
+}
+
+fn make(file: &str, line: usize, section: &str, text: &str, state: State, kind: Kind) -> Option<Item> {
+    let text = clean(text);
+    // a parenthetical fragment is a wrapped continuation line, not a task
+    if text.chars().count() < 3 || text.starts_with('(') {
+        return None;
+    }
+    let refs = pr_refs(&text);
+    Some(Item { id: String::new(), text, state, kind, file: file.to_string(), line: line as u32, section: section.to_string(), refs, tag: None })
+}
+
+pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> {
+    static CB: OnceLock<Regex> = OnceLock::new();
+    static BUL: OnceLock<Regex> = OnceLock::new();
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    let cb = re(&CB, r"^(\s*)[-*+]\s+\[([ xX~/\-])\]\s+(.*\S.*)$");
+    let bul = re(&BUL, r"^(\s*)(?:[-*+]|\d+[.)])\s+(.*\S.*)$");
+    let head = re(&HEAD, r"^(#{1,6})\s+(.*?)\s*#*\s*$");
+
+    let mut items = Vec::new();
+    let mut heads: Vec<(usize, String)> = Vec::new();
+    let mut in_code = false;
+    // table state: (status column, header row line) for the current table block
+    let mut table: Option<(Option<usize>, usize)> = None;
+
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, raw) in lines.iter().enumerate() {
+        let line = *raw;
+        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        let ln = i + 1;
+        let section = || heads.iter().rev().take(2).map(|h| h.1.as_str()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" › ");
+        let cur_heading_state = heads.last().and_then(|h| heading_state(&h.1));
+
+        if let Some(c) = head.captures(line) {
+            let lvl = c[1].len();
+            heads.retain(|h| h.0 < lvl);
+            heads.push((lvl, clean(&c[2])));
+            table = None;
+            continue;
+        }
+
+        if line.trim_start().starts_with('|') {
+            let cells = split_row(line);
+            match table {
+                None => {
+                    // header row: look for a status-like column
+                    let status_col = cells.iter().position(|c| {
+                        let n = norm(c);
+                        any(&n, &["status", "state", "done", "progress"])
+                    });
+                    table = Some((status_col, ln));
+                }
+                Some((status_col, hdr)) => {
+                    if ln == hdr + 1 && is_separator(&cells) {
+                        continue;
+                    }
+                    if is_separator(&cells) {
+                        continue;
+                    }
+                    let state = match status_col {
+                        Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
+                        None if role.all_in_flight => Some(State::Partial),
+                        None => None,
+                    };
+                    let state = if role.all_in_flight { state.or(Some(State::Partial)) } else { state };
+                    if let Some(mut st) = state {
+                        let parts: Vec<&str> = cells
+                            .iter()
+                            .enumerate()
+                            .filter(|(ix, c)| Some(*ix) != status_col && !c.trim().is_empty() && c.trim() != "—" && c.trim() != "-")
+                            .map(|(_, c)| c.as_str())
+                            .take(2)
+                            .collect();
+                        let body = parts.join(" — ");
+                        if st != State::Done && block_words(&norm(&body)) {
+                            st = State::Blocked;
+                        }
+                        if let Some(it) = make(rel_path, ln, &section(), &body, st, Kind::Table) {
+                            items.push(it);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        table = None;
+
+        if let Some(c) = cb.captures(line) {
+            let mark = &c[2];
+            let mut st = match mark {
+                "x" | "X" => State::Done,
+                "~" | "/" => State::Partial,
+                "-" => continue, // withdrawn
+                _ => State::Todo,
+            };
+            let body = &c[3];
+            if st != State::Done && (block_words(&norm(body)) || cur_heading_state == Some(State::Blocked)) {
+                st = State::Blocked;
+            }
+            if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
+                items.push(it);
+            }
+            continue;
+        }
+
+        // bare bullets only count in tracker files, at the top level, with a meaning from the file or heading
+        if let Some(c) = bul.captures(line) {
+            if c[1].len() > 1 {
+                continue;
+            }
+            let st = cur_heading_state.or(role.default_state);
+            if let Some(mut st) = st {
+                let body = &c[2];
+                // a long bullet is prose, not a task
+                if body.chars().count() > 160 {
+                    continue;
+                }
+                if st != State::Done && block_words(&norm(body)) {
+                    st = State::Blocked;
+                }
+                if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
+                    items.push(it);
+                }
+            }
+        }
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn role() -> FileRole {
+        FileRole { default_state: None, all_in_flight: false }
+    }
+
+    #[test]
+    fn checkboxes_and_sections() {
+        let md = "# Roadmap\n## Phase 1\n- [x] Login page\n- [~] Sync engine PR #12\n- [ ] Export\n- [ ] Billing blocked by legal\n- [-] dropped idea\n";
+        let it = parse_markdown("ROADMAP.md", md, &role());
+        assert_eq!(it.len(), 4);
+        assert_eq!(it[0].state, State::Done);
+        assert_eq!(it[1].state, State::Partial);
+        assert_eq!(it[1].refs, vec![12]);
+        assert_eq!(it[2].state, State::Todo);
+        assert_eq!(it[3].state, State::Blocked);
+        assert_eq!(it[0].section, "Roadmap › Phase 1");
+        assert_eq!(it[0].line, 3);
+    }
+
+    #[test]
+    fn status_tables() {
+        let md = "| Phase | Name | Status |\n|---|---|---|\n| 1 | Core | Merged (PR 5) |\n| 2 | UI | Partly |\n| 3 | Docs | |\n| 4 | Sync | Blocked on keys |\n| 5 | Odd | whatever |\n";
+        let it = parse_markdown("PLAN.md", md, &role());
+        let st: Vec<State> = it.iter().map(|i| i.state).collect();
+        assert_eq!(st, vec![State::Done, State::Partial, State::Todo, State::Blocked]);
+        assert_eq!(it[0].text, "1 — Core");
+        assert_eq!(it[0].refs, Vec::<u32>::new());
+    }
+
+    #[test]
+    fn tables_without_status_are_skipped_unless_in_flight() {
+        let md = "| Name | Notes |\n|---|---|\n| a | b |\n";
+        assert!(parse_markdown("README.md", md, &role()).is_empty());
+        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true };
+        let it = parse_markdown("IN_FLIGHT.md", md, &r);
+        assert_eq!(it.len(), 1);
+        assert_eq!(it[0].state, State::Partial);
+    }
+
+    #[test]
+    fn bullets_need_a_meaning() {
+        let md = "# Notes\n- loose bullet\n## Backlog\n- add dark mode\n## Blocked\n- waiting for keys\n## Done\n- shipped thing\n";
+        let it = parse_markdown("NOTES.md", md, &role());
+        let st: Vec<State> = it.iter().map(|i| i.state).collect();
+        assert_eq!(st, vec![State::Todo, State::Blocked, State::Done]);
+        let r = FileRole { default_state: Some(State::Todo), all_in_flight: false };
+        assert_eq!(parse_markdown("TODO.md", "- one thing\n", &r).len(), 1);
+    }
+
+    #[test]
+    fn prose_headings_and_long_bullets_are_not_tasks() {
+        let md = "## How the gates work now\n- a bullet under a prose heading\n## Backlog\n- short task\n- ".to_string() + &"long ".repeat(40) + "\n";
+        let it = parse_markdown("NOTES.md", &md, &role());
+        assert_eq!(it.len(), 1);
+        assert_eq!(it[0].text, "short task");
+    }
+
+    #[test]
+    fn code_fences_are_ignored() {
+        let md = "```\n- [ ] not real\n```\n- [ ] real\n";
+        assert_eq!(parse_markdown("ROADMAP.md", md, &role()).len(), 1);
+    }
+
+    #[test]
+    fn file_roles() {
+        assert!(file_role("ROADMAP.md").is_some());
+        assert!(file_role("BUILD_PLAN.md").is_some());
+        assert!(file_role("STUDIO_PART_TASKS.md").is_some());
+        assert!(file_role("IN_FLIGHT.md").unwrap().all_in_flight);
+        assert!(file_role("README.md").is_none());
+        assert!(file_role("explanation.md").is_none());
+        assert!(file_role("STATE.md").is_some());
+    }
+
+    #[test]
+    fn refs_and_clean() {
+        assert_eq!(pr_refs("see PR 265 and oratio-scheduler PR #46, issue #7"), vec![7, 46, 265]);
+        assert_eq!(clean("**Do** [the thing](http://x) `now`"), "Do the thing now");
+    }
+}

@@ -1,0 +1,151 @@
+import { useCallback, useState } from "react";
+import { Button, Flash, Label, UnderlineNav } from "@primer/react";
+import { CodeIcon, CommentDiscussionIcon, SyncIcon } from "@primer/octicons-react";
+import { api } from "../lib/api";
+import { flowCode, selFromNode } from "../lib/flow";
+import { ago, itemsIn, LANES, projectPrompt, STATE_META } from "../lib/format";
+import type { Item, Project, Sel, State } from "../lib/types";
+import type { Palette } from "../lib/mermaid";
+import { Detail } from "./Detail";
+import { MermaidView } from "./MermaidView";
+import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
+
+type Tab = "board" | "flow" | "git" | "code";
+
+export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, loading }: {
+  p: Project; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean;
+}) {
+  const [tab, setTab] = useState<Tab>("board");
+  const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const none = p.items.length === 0;
+
+  const build = useCallback((pal: Palette) => flowCode(p, pal, sel), [p, sel]);
+  const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
+
+  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["code", `Code TODOs (${p.codeTodoTotal})`]];
+
+  return (
+    <div className="pv">
+      <div className="pv-main">
+        <button className="back" onClick={onBack}>← All projects</button>
+        <header className="pv-head">
+          <Ring percent={p.percent} size={96} empty={none} />
+          <div className="pv-title">
+            <h1>{p.name} <AgentBadge agentic={p.agentic} signals={p.signals} /></h1>
+            <div className="pills"><Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} /><Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} /></div>
+            <Bar counts={p.counts} />
+            <p className="muted small">
+              {p.git ? <>⑂ {p.branch ?? "detached"}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
+              {p.signals.length > 0 && <> · agent signals: {p.signals.join(", ")}</>}
+            </p>
+          </div>
+          <div className="pv-actions">
+            <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p)).then((r) => setMsg(r.launched ? "Started Claude in Terminal" : "Launching isn't supported here")).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with Claude</Button>
+            <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
+          </div>
+        </header>
+        {msg && <Flash className="topflash">{msg}</Flash>}
+        {none && <div className="empty">No roadmap, backlog or in-flight files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
+
+        <UnderlineNav aria-label="Project views" className="tabs">
+          {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}
+        </UnderlineNav>
+
+        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} />}
+        {tab === "flow" && (
+          <div className="box">
+            <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
+            <MermaidView build={build} themeTick={themeTick} onNode={onNode} />
+          </div>
+        )}
+        {tab === "git" && <Git p={p} sel={sel} onSel={setSel} />}
+        {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
+      </div>
+      {sel && <Detail p={p} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
+    </div>
+  );
+}
+
+const PAGE = 8;
+
+function Board({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void }) {
+  const [more, setMore] = useState<Partial<Record<State, boolean>>>({});
+  const [doneOpen, setDoneOpen] = useState(false);
+  return (
+    <div className="board">
+      {LANES.map((s) => {
+        const all = itemsIn(p, s);
+        const m = STATE_META[s];
+        const collapsed = s === "done" && !doneOpen;
+        const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
+        return (
+          <section key={s} className={`lane ${m.lane}`} aria-label={m.label}>
+            <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{all.length}</span></h2>
+            {all.length === 0 && <p className="muted small">Nothing here.</p>}
+            {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
+            {list.map((i) => <Card key={i.id} i={i} p={p} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} />)}
+            {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function Card({ i, p, on, onSel }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void }) {
+  const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
+  return (
+    <button className={`icard${on ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>
+      <span className="itext">{i.text}</span>
+      <span className="imeta">{i.section || i.file}{open.length > 0 && <b className="prtag"> ⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
+    </button>
+  );
+}
+
+function Git({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void }) {
+  const live = p.branches.filter((b) => !b.isDefault);
+  return (
+    <div>
+      {p.gh !== "ok" && <p className="muted small">Pull requests: {{ off: "turned off", "no-remote": "no GitHub remote", "no-gh": "the gh command was not found" }[p.gh] ?? p.gh}.</p>}
+      {p.prs.length > 0 && <h2 className="h2">⑂ Open pull requests</h2>}
+      <div className="list">
+        {p.prs.map((x) => (
+          <button key={x.number} className={`row${sel?.t === "pr" && sel.n === x.number ? " on" : ""}`} onClick={() => onSel({ t: "pr", n: x.number })}>
+            <b>#{x.number}</b> <span className="grow">{x.title}</span>{x.isDraft && <Label>draft</Label>}<span className="muted">{x.branch}</span>
+          </button>
+        ))}
+      </div>
+      <h2 className="h2">Branches</h2>
+      {live.length === 0 && <p className="muted">Only the default branch.</p>}
+      <div className="list">
+        {live.map((b) => (
+          <button key={b.name} className={`row${sel?.t === "branch" && sel.name === b.name ? " on" : ""}`} onClick={() => onSel({ t: "branch", name: b.name })}>
+            <span className={`dot ${b.status}`} aria-hidden /> <span className="grow">{b.name}</span>
+            <span className="muted">↑{b.ahead} ↓{b.behind}</span><Label>{b.status}</Label><span className="muted">{ago(b.lastCommitTs)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CodeTodos({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void }) {
+  const c = useCopy();
+  if (p.codeTodoTotal === 0) return <p className="muted">No TODO / FIXME / HACK comments in tracked files.</p>;
+  return (
+    <div>
+      <p className="muted small">{p.codeTodoTotal} comments in code{p.codeTodoTotal > p.codeTodos.length ? `, showing the first ${p.codeTodos.length}` : ""}. These are not counted in the progress ring.
+        {" "}<button className="linkbtn" onClick={() => c.copy("todos", p.codeTodos.map((i) => `${i.file}:${i.line} ${i.tag} ${i.text}`).join("\n"))}>{c.done === "todos" ? "Copied ✓" : "Copy list"}</button></p>
+      <div className="list">
+        {p.codeTodos.map((i) => (
+          <button key={i.id} className={`row${sel?.t === "item" && sel.id === i.id ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>
+            <Label>{i.tag}</Label> <span className="grow">{i.text}</span><code className="muted">{i.file}:{i.line}</code>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
