@@ -7,6 +7,28 @@ word (never colour alone), and detail only opens when you click.
 
 It is a sibling of worktree-explorer, which prunes and cleans up. This one never changes a repository.
 
+## Screenshots
+
+Taken against a small throwaway demo set (five made-up projects: an agentic API with open pull requests, a mobile app,
+a docs repo with only a `TODO.md`, a CLI with a status-table plan, and a plain repo with no roadmap), so every state is on
+screen at once. Light and dark both come from GitHub's Primer tokens.
+
+**Overview**: one card per project with its progress ring and Now / Next / Blocked / Done counts, and everything in flight
+across projects at the top.
+
+![Overview, light](docs/screenshots/overview.png)
+![Overview, dark](docs/screenshots/overview-dark.png)
+
+**Board**: the same project as four lanes. Clicking a card opens its details, with the file and line it came from and the
+Open in VS Code and Open in Claude buttons.
+
+![Board](docs/screenshots/board.png)
+
+**Flow**: the project as a Mermaid diagram (lanes, items, the pull requests they cite). Every box is clickable and opens the
+same details panel.
+
+![Flow, dark](docs/screenshots/flow-dark.png)
+
 ## Features
 
 - **Scans a folder** (depth 3) for every directory with `.git` or `.github`. A linked worktree resolves to its

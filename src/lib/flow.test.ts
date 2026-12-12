@@ -25,6 +25,7 @@ describe("flow", () => {
     const l = label('say "hi" <b>');
     expect(l).not.toContain('"');
     expect(l).not.toContain("<b>");
+    expect(label("PR #12")).toBe("PR #35;12"); // Mermaid entity, so the hash survives
     expect(label("a ".repeat(60), 10, 2).split("<br/>").length).toBe(2);
   });
 

@@ -4,7 +4,7 @@ import { STATE_META } from "./format";
 
 /** Text safe inside a quoted Mermaid label, hard-wrapped on word boundaries. */
 export function label(s: string, max = 34, lines = 3): string {
-  const clean = s.replace(/["<>`#\[\]{}|]/g, "'").replace(/\s+/g, " ").trim();
+  const clean = s.replace(/["<>`\[\]{}|]/g, "'").replace(/#/g, "#35;").replace(/\s+/g, " ").trim();
   const words = clean.split(" ");
   const out: string[] = [];
   let cur = "";
@@ -106,7 +106,7 @@ export function flowCode(p: Project, pal: Palette, sel: Sel | null): string {
   }
   for (const n of shownPrs) {
     const x = p.prs.find((y) => y.number === n) as Pr | undefined;
-    if (x) L.push(`  ${prNodeId(n)}[["#${n} ${label(x.title, 26, 2)}${x.isDraft ? "<br/>draft" : ""}"]]:::pr${mark(prNodeId(n))}`);
+    if (x) L.push(`  ${prNodeId(n)}[["#35;${n} ${label(x.title, 26, 2)}${x.isDraft ? "<br/>draft" : ""}"]]:::pr${mark(prNodeId(n))}`);
   }
   return [...L, ...edges].join("\n");
 }
