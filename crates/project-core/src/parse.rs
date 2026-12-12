@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn refs_and_clean() {
-        assert_eq!(pr_refs("see PR 265 and oratio-scheduler PR #46, issue #7"), vec![7, 46, 265]);
+        assert_eq!(pr_refs("see PR 265 and demo-app PR #46, issue #7"), vec![7, 46, 265]);
         assert_eq!(clean("**Do** [the thing](http://x) `now`"), "Do the thing now");
     }
 }
