@@ -120,7 +120,7 @@ archives also have `.sha256` files: `shasum -a 256 -c <archive>.sha256` (macOS/L
 only catches a corrupted download. The attestation is the check that ties a file to this project's build.
 
 **Runtime requirements:** `git` on your `PATH`. `gh` (signed in) is optional and only used for open pull requests.
-Open in VS Code needs the `code` command; Open in Claude needs `claude` and, for the one-click launch, macOS Terminal.
+Open in VS Code needs the `code` command; Open in Claude needs `claude` and, for the one-click launch, a terminal: macOS Terminal, Windows PowerShell, or on Linux the first of x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, kitty, alacritty or xterm that is installed. If none starts, the app shows the command to copy.
 
 ## Build from source
 
