@@ -68,7 +68,30 @@ open an editor, open a terminal with `claude`, open a `https://github.com/` link
 
 ## Install
 
-There are no release builds yet: build it yourself below.
+Download the installer for your OS from the [Releases](../../releases) page (macOS `.dmg`, Windows `.msi`/`.exe`,
+Linux `.deb` / `.rpm` / `.AppImage`), or build it yourself below.
+
+The command-line tool and MCP server ship separately as `project-explorer-cli-<version>-<platform>` archives
+(macOS arm64/x86_64, Linux x86_64, Windows x86_64) with `.sha256` checksums. Unzip it, put the `project-cli` binary on
+your `PATH`, and see [Command line](#command-line) and [Use it from an AI app](#use-it-from-an-ai-app-mcp).
+
+> **Builds are not code-signed yet.** On macOS, if the app is blocked the first time, open System Settings → Privacy &
+> Security and choose *Open Anyway* (or run `xattr -dr com.apple.quarantine "/Applications/Project Explorer.app"`). On
+> Windows, SmartScreen shows "unknown publisher" → *More info* → *Run anyway*. Linux shows no warning.
+
+### Verify a download
+
+Unsigned does not have to mean unverifiable. Every release file has a GitHub **build-provenance attestation**: a signed
+record that this exact file was built from this repository by its release workflow. With the
+[GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify <downloaded-file> --repo oratiostudio/project-explorer
+```
+
+It checks the file's hash against the attestation and fails if the file was changed or came from anywhere else. The CLI
+archives also have `.sha256` files: `shasum -a 256 -c <archive>.sha256` (macOS/Linux) or `Get-FileHash` (Windows). A checksum
+only catches a corrupted download. The attestation is the check that ties a file to this project's build.
 
 **Runtime requirements:** `git` on your `PATH`. `gh` (signed in) is optional and only used for open pull requests.
 Open in VS Code needs the `code` command; Open in Claude needs `claude` and, for the one-click launch, macOS Terminal.
