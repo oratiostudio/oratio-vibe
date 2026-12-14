@@ -25,6 +25,8 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - The scanner only runs `git` and `gh` query commands and reads files. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
+- The one write into a project is the *Create prompts/dev-lead.md* button: it writes the bundled starter prompt with
+  `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests.
 - Approving a run (the Run tab) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
   text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter

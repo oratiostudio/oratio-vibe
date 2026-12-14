@@ -74,21 +74,22 @@ The Run tab turns "what is left" into one decision. It is off for every project 
    tool in a terminal in the project, with a fixed prompt that names the project's own lead prompt file (for example
    `prompts/dev-lead.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the
    prompt, and the session is told to treat it as data and to stop if a tracker row no longer matches. Optional time and
-   dollar limits are written into the file as a request: the app cannot enforce them. With no lead prompt in the project you
-   can still approve and copy the prompt.
+   dollar limits are written into the file as a request: the app cannot enforce them. With no lead prompt in the project the session gets a plain
+   fallback instruction, and the tab offers a generic, tool-neutral **starter lead prompt** to read, copy, or (on your click) write
+   to `prompts/dev-lead.md`, never over an existing file.
 3. **Progress.** The tab reads the run ledger the session keeps (a Markdown file with a `Status:` line and a table with a
    status column; found by file name such as `*_RUN.md`, or set by path), shows each item's state and pull request with
    its live state from `gh`, and flags a ledger that is behind (its pull request already merged) and approved rows that
    changed since approval. A ledger it cannot read is shown as a link, never guessed at.
 
-The app starts nothing unattended and changes nothing in a project. The session runs under your own login and approval
+The app starts nothing unattended and changes a project only when you click *Create prompts/dev-lead.md*. The session runs under your own login and approval
 prompts. Cleaning up merged branches and worktrees is [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s
 job, not this app's. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
 
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository. The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except the starter prompt, on your click. The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 
