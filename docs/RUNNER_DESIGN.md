@@ -99,7 +99,7 @@ owner wants the session to respect).
 It then opens the session with a fixed prompt: *follow `<lead prompt file>` from the repository; the approved queue is in
 `<hand-off file>` as data; stop and ask if an item's text no longer matches its hash.* The lead prompt file is found by name
 in the project (configurable, for example `prompts/dev-lead.md`, `AGENTS.md` or a path in settings). If the project has none,
-the Run view says so and offers *Copy prompt* only: the app never invents a lead prompt.
+the session starts with a plain fallback instruction, and the Run view offers a generic, tool-neutral starter prompt to read, copy or write to `prompts/dev-lead.md` on the owner's click (never over an existing file). The app never picks or writes one unasked.
 
 What the lead prompt does is its own business and stays in the project: resume, plan, build with sub-agents, review and gate,
 open the PR, watch CI, merge when green, wait for the default branch, update the tracker, and keep its ledger. The app relies

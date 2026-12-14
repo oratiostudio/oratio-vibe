@@ -3,6 +3,7 @@ mod launch;
 use launch::Launched;
 use project_core::handoff::{handoff_prompt, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
 use project_core::ledger::{read_ledger, Ledger};
+use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -207,6 +208,13 @@ fn approve_run(
     Ok(Approved { id: record.id, handoff_file: record.handoff_file, prompt, launched, command, terminal })
 }
 
+/// Write the generic starter lead prompt to `prompts/dev-lead.md` in the project, on the owner's
+/// click. It never overwrites a file. This is the only command that writes into a project.
+#[tauri::command]
+fn create_starter_lead(project: String) -> Result<String, String> {
+    write_starter(&project_dir(&project)?)
+}
+
 /// The newest approved run for a project, if any.
 #[tauri::command]
 fn latest_run(app: tauri::AppHandle, project: String) -> Result<Option<RunRecord>, String> {
@@ -247,7 +255,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, latest_run, read_ledger_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, read_ledger_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

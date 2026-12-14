@@ -63,7 +63,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
         )}
         {tab === "git" && <Git p={p} sel={sel} onSel={setSel} />}
         {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
-        {tab === "run" && <RunView p={p} useGh={useGh} />}
+        {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} />}
       </div>
       {sel && <Detail p={p} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
     </div>

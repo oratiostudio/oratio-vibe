@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { buildApproval, changedSince, ledgerBehind, LEDGER_META, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
 import { Tag, useCopy } from "./ui";
+import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
 const ON_KEY = "pe.run.on";
 const LEDGER_KEY = "pe.run.ledger.";
@@ -13,7 +14,7 @@ const SHOWN = 40;
 
 const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
 
-export function RunView({ p, useGh }: { p: Project; useGh: boolean }) {
+export function RunView({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefresh: () => void }) {
   const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
   const toggle = (v: boolean) => {
     const rest = loadOn().filter((x) => x !== p.path);
@@ -40,7 +41,7 @@ export function RunView({ p, useGh }: { p: Project; useGh: boolean }) {
         <span className="muted small">Run is on for this project.</span>
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
-      <Queue p={p} />
+      <Queue p={p} onRefresh={onRefresh} />
       <Progress p={p} useGh={useGh} />
     </div>
   );
@@ -51,7 +52,7 @@ function numOrNull(v: string): number | null {
   return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function Queue({ p }: { p: Project }) {
+function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
   const initial = useMemo(() => p.queue.ready.map((e) => e.id), [p.queue]);
   const [order, setOrder] = useState<string[]>(initial);
   const [included, setIncluded] = useState<Set<string>>(new Set(initial));
@@ -61,6 +62,7 @@ function Queue({ p }: { p: Project }) {
   const [lim, setLim] = useState({ perItemMinutes: "", perItemUsd: "", runMinutes: "", runUsd: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const c = useCopy();
 
   // a new scan replaces the queue
   useEffect(() => { setOrder(initial); setIncluded(new Set(initial)); }, [initial]);
@@ -95,14 +97,40 @@ function Queue({ p }: { p: Project }) {
   }
 
   const noLead = !p.leadPrompt;
+  const createStarter = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const rel = await api.createStarterLead(p.path);
+      setMsg({ ok: true, text: `Created ${rel} in ${p.name}. Edit it to match how the project works, then commit it.` });
+      onRefresh();
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error)?.message ?? e) });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section aria-label="Queue">
       <h2 className="h2">Ready to run · {items.length}</h2>
       <p className="muted small">
         {noLead
-          ? <>No lead prompt was found in this project (a file such as <code>prompts/dev-lead.md</code>), so a session cannot be started from here. You can still approve and copy the prompt.</>
+          ? <>No lead prompt was found in this project (a file such as <code>prompts/dev-lead.md</code>). The session will get only the approved queue and a plain "one item at a time, ask before anything outward-facing" instruction. A lead prompt gives it your project's own rules.</>
           : <>Lead prompt: <code>{p.leadPrompt}</code>. The session follows it from the repository.</>}
       </p>
+      {noLead && (
+        <details className="starter">
+          <summary>View the starter lead prompt</summary>
+          <p className="muted small">
+            A generic prompt that works with any AI coding tool: it reads the approved queue, works one item at a time to a reviewed pull request, keeps a ledger this tab can read, and stops to ask when a decision is yours.
+            It does not merge unless you change that line. Nothing is written to the project unless you click the button.
+          </p>
+          <pre className="starterbox" tabIndex={0}>{starterLead}</pre>
+          <div className="actions">
+            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("starter", starterLead)}>{c.done === "starter" ? "Copied ✓" : "Copy starter prompt"}</Button>
+            <Button size="small" disabled={busy} onClick={createStarter}>Create prompts/dev-lead.md in {p.name}</Button>
+          </div>
+        </details>
+      )}
       <div className="qtools">
         <Button size="small" onClick={() => setIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
         <Button size="small" onClick={() => setIncluded(new Set())}>Select none</Button>
@@ -138,7 +166,7 @@ function Queue({ p }: { p: Project }) {
       <p className="muted small">These go into the hand-off as a request. This app cannot enforce them on a session you run yourself.</p>
 
       <div className="actions">
-        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0 || noLead} onClick={() => approve(true)}>Approve {chosen} and open in Claude</Button>
+        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in Claude</Button>
         <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}

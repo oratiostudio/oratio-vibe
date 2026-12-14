@@ -9,6 +9,7 @@ pub mod model;
 pub mod parse;
 pub mod queue;
 pub mod scan;
+pub mod starter;
 
 pub use discover::{discover, Found};
 pub use model::*;

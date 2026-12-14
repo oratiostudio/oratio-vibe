@@ -33,6 +33,7 @@ export const api = {
     isDesktop ? invoke<Launched>("open_in_claude", { project, prompt }) : needsDesktop("Open in Claude"),
   approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean): Promise<Approved> =>
     isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start }) : needsDesktop("Approving a run"),
+  createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),
   latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
   // In a plain browser a ledger comes from /mock/ledger.json (made with `project-cli ledger FILE --json`).
   readLedger: (project: string, path: string, useGh: boolean): Promise<Ledger> =>
