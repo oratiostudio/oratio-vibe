@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Project Explorer (monochrome)">
+  <g fill="none" stroke="#000" stroke-width="56" stroke-linecap="round">
+    <path d="M300 512 C 430 512, 460 262, 612 262"/>
+    <path d="M300 512 H 612"/>
+    <path d="M300 512 C 430 512, 460 762, 612 762"/>
+  </g>
+  <circle cx="222" cy="512" r="112" fill="#000"/>
+  <circle cx="222" cy="512" r="44" fill="#fff"/>
+  <circle cx="712" cy="262" r="86" fill="#000"/>
+  <circle cx="712" cy="512" r="86" fill="#000"/>
+  <circle cx="712" cy="762" r="86" fill="#000"/>
+</svg>

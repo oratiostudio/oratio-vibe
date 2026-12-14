@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Project Explorer">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#388bfd"/>
+      <stop offset="1" stop-color="#0f4fc0"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#bg)"/>
+  <!-- branches from the hub to three nodes -->
+  <g fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" opacity=".92">
+    <path d="M404 512 C 520 512, 540 338, 636 338"/>
+    <path d="M404 512 H 636"/>
+    <path d="M404 512 C 520 512, 540 686, 636 686"/>
+  </g>
+  <!-- hub: the project -->
+  <circle cx="318" cy="512" r="96" fill="#ffffff"/>
+  <circle cx="318" cy="512" r="38" fill="#1f6feb"/>
+  <!-- nodes: done, now, blocked -->
+  <circle cx="702" cy="338" r="70" fill="#3fb950"/>
+  <circle cx="702" cy="512" r="70" fill="#ffffff"/>
+  <circle cx="702" cy="686" r="70" fill="#ff7b72"/>
+</svg>
