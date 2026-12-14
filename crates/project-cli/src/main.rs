@@ -38,6 +38,8 @@ fn usage() {
 
 USAGE
   project-cli scan [ROOT] [--json] [--no-gh]   print a snapshot of every project under ROOT
+  project-cli queue [ROOT] [--json] [--no-gh]  the work queue of every project: ready items in order, and on hold
+  project-cli ledger FILE [--json] [--no-gh]   read a run ledger (status and one row per item)
   project-cli mcp  [ROOT] [--no-gh]            run an MCP server on stdio (for Claude)
 
 ROOT defaults to $PROJECT_EXPLORER_ROOT, then ~/GitHub, then $HOME."
@@ -65,6 +67,46 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("queue") => match scan_all(&root, !flag("--no-gh")) {
+            Ok(ps) if flag("--json") => {
+                let v: Vec<_> = ps.iter().map(|p| serde_json::json!({ "project": p.name, "leadPrompt": p.lead_prompt, "queue": p.queue })).collect();
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            }
+            Ok(ps) => {
+                for p in ps.iter().filter(|p| !p.queue.ready.is_empty() || !p.queue.on_hold.is_empty()) {
+                    println!("{}  ({} ready, {} on hold){}", p.name, p.queue.ready.len(), p.queue.on_hold.len(), p.lead_prompt.as_ref().map(|l| format!("  lead prompt: {l}")).unwrap_or_default());
+                    let text = |id: &str| p.items.iter().find(|i| i.id == id).map(|i| i.text.clone()).unwrap_or_default();
+                    for (n, e) in p.queue.ready.iter().enumerate() {
+                        println!("  {:>2}. {}", n + 1, text(&e.id));
+                    }
+                    for h in &p.queue.on_hold {
+                        println!("   ■ {}  [{}]", text(&h.id), h.reason);
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        },
+        Some("ledger") => {
+            let Some(file) = args.get(1).filter(|a| !a.starts_with("--")) else { return usage() };
+            let path = std::path::Path::new(file);
+            let (dir, name) = (path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")), path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            match project_core::ledger::read_ledger(dir, &name, !flag("--no-gh")) {
+                Ok(l) if flag("--json") => println!("{}", serde_json::to_string_pretty(&l).unwrap()),
+                Ok(l) => {
+                    println!("{}  status: {}{}", l.path, l.status.as_deref().unwrap_or("?"), if l.parsed { "" } else { "  (no queue table found)" });
+                    for r in &l.rows {
+                        println!("  {:<14} {}{}{}", r.status, r.item, r.pr.map(|n| format!("  #{n}")).unwrap_or_default(), r.pr_state.as_ref().map(|s| format!(" ({s})")).unwrap_or_default());
+                    }
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("mcp") => mcp::serve(&root, !flag("--no-gh")),
         _ => usage(),
     }

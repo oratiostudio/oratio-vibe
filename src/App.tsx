@@ -46,7 +46,7 @@ export default function App() {
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
-              <ProjectView key={open.path} p={slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
+              <ProjectView key={open.path} p={slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : (
               <Home slots={r.slots} scanning={r.scanning} onOpen={(path, item) => setOpen({ path, item })} />
             )}

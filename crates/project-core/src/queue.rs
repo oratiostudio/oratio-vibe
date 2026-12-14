@@ -1,0 +1,350 @@
+//! The work queue: which unfinished items are ready to be handed to a coding session, in what
+//! order, and which are on hold and why. Read-only: it only looks at what the scan already found.
+
+use crate::model::{Item, Kind, Project, State};
+use crate::parse::{any, has, norm};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+use std::sync::OnceLock;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueEntry {
+    /// Item id from the scan (`i12`).
+    pub id: String,
+    /// Change-detection hash of the item text, so a row edited after approval can be noticed.
+    pub hash: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OnHold {
+    pub id: String,
+    pub reason: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Queue {
+    pub ready: Vec<QueueEntry>,
+    pub on_hold: Vec<OnHold>,
+}
+
+/// Phrases that mark work a person or an outside account has to do. Matched on whole words, and the
+/// matching phrase is shown as the reason, so a false positive is visible and explained.
+pub const NEEDS_PERSON: &[&str] = &[
+    "certificate", "certificates", "signing key", "signing keys", "code signing", "notarisation", "notarization", "legal",
+    "manual test", "manual check", "device test", "interview", "interviews", "stranger test", "account setup", "account set up",
+    "owner work", "human required", "lawyer",
+];
+
+/// FNV-1a 64-bit over the item text. This is change detection for a tracker row, not a security hash.
+pub fn item_hash(text: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in text.trim().as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+fn open_question() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?i)\bopen question\b|\bOQ[- ]?\d+\b").unwrap())
+}
+
+fn depends_on() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?i)\bdepend(?:s|ent)\s+(?:on|upon)\s+([^.;,()]+)").unwrap())
+}
+
+const AGENT_PREFIXES: &[&str] = &["claude/", "codex/", "copilot/", "cursor/", "agent/"];
+
+fn words(s: &str) -> Vec<String> {
+    norm(s).split_whitespace().filter(|w| w.len() >= 3).map(|w| w.to_string()).collect()
+}
+
+/// An item is claimed when an open or draft pull request cites it, or an agent-named branch carries
+/// at least two of the item's significant words in its name.
+fn claim(p: &Project, it: &Item) -> Option<String> {
+    if let Some(n) = it.refs.iter().find(|r| p.prs.iter().any(|x| x.number == **r)) {
+        let draft = p.prs.iter().find(|x| x.number == *n).map(|x| x.is_draft).unwrap_or(false);
+        return Some(format!("claimed by {}pull request #{n}", if draft { "draft " } else { "open " }));
+    }
+    let item_words = words(&it.text);
+    for b in p.branches.iter().filter(|b| !b.is_default && b.status != "merged") {
+        let Some(rest) = AGENT_PREFIXES.iter().find_map(|pre| b.name.strip_prefix(pre)) else { continue };
+        let bw = words(rest);
+        if bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w)) {
+            return Some(format!("claimed by branch {}", b.name));
+        }
+    }
+    None
+}
+
+/// Build the queue with the default rules.
+pub fn build_queue(p: &Project) -> Queue {
+    build_queue_with(p, NEEDS_PERSON)
+}
+
+pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
+    let cand: Vec<&Item> = p
+        .items
+        .iter()
+        .filter(|i| i.kind != Kind::CodeTodo && matches!(i.state, State::Todo | State::Partial | State::Blocked))
+        .collect();
+
+    // 1. rules that look at one item
+    let mut hold: Vec<Option<String>> = cand
+        .iter()
+        .map(|it| {
+            if it.state == State::Blocked {
+                return Some("marked blocked".to_string());
+            }
+            if open_question().is_match(&it.text) {
+                return Some("cites an open question".to_string());
+            }
+            let n = norm(&it.text);
+            if let Some(ph) = person_phrases.iter().find(|ph| has(&n, norm(ph).trim())) {
+                return Some(format!("needs a person or an account ({ph})"));
+            }
+            claim(p, it)
+        })
+        .collect();
+
+    // 2. dependencies: "depends on X" where X names another unfinished item
+    let unfinished: Vec<&Item> = p.items.iter().filter(|i| i.kind != Kind::CodeTodo && i.state != State::Done).collect();
+    let deps: Vec<Option<usize>> = cand
+        .iter()
+        .enumerate()
+        .map(|(ix, it)| {
+            let c = depends_on().captures(&it.text)?;
+            let want = norm(&c[1]);
+            let want = want.trim();
+            if want.len() < 3 {
+                return None;
+            }
+            let target = unfinished.iter().find(|o| o.id != it.id && norm(&o.text).contains(want))?;
+            cand.iter().position(|c| c.id == target.id).filter(|t| *t != ix)
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for ix in 0..cand.len() {
+            if hold[ix].is_none() {
+                if let Some(t) = deps[ix] {
+                    if hold[t].is_some() {
+                        hold[ix] = Some(format!("depends on a held item: {}", short(&cand[t].text)));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // 3. order: file order, dependencies first (stable)
+    let ready_ix: Vec<usize> = (0..cand.len()).filter(|i| hold[*i].is_none()).collect();
+    let mut placed: Vec<usize> = Vec::new();
+    let mut rest = ready_ix.clone();
+    while !rest.is_empty() {
+        let pick = rest.iter().position(|ix| match deps[*ix] {
+            Some(t) if ready_ix.contains(&t) => placed.contains(&t),
+            _ => true,
+        });
+        let at = pick.unwrap_or(0); // a dependency cycle: keep file order
+        placed.push(rest.remove(at));
+    }
+
+    Queue {
+        ready: placed.iter().map(|ix| QueueEntry { id: cand[*ix].id.clone(), hash: item_hash(&cand[*ix].text) }).collect(),
+        on_hold: (0..cand.len()).filter_map(|i| hold[i].clone().map(|r| OnHold { id: cand[i].id.clone(), reason: r })).collect(),
+    }
+}
+
+fn short(s: &str) -> String {
+    if s.chars().count() > 60 {
+        format!("{}…", s.chars().take(59).collect::<String>())
+    } else {
+        s.to_string()
+    }
+}
+
+const SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "archive", "archived", "venv", "__pycache__", "Pods"];
+
+/// Find a lead / operating prompt file (for example `prompts/dev-lead.md`), nearest to the root first.
+pub fn find_lead_prompt(root: &Path) -> Option<String> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    walk(root, root, 0, &mut |rel, depth| {
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        if !name.to_lowercase().ends_with(".md") {
+            return;
+        }
+        let stem = name.rsplit_once('.').map(|x| x.0).unwrap_or(name);
+        let n = norm(stem);
+        if any(&n, &["dev lead", "devlead", "development lead", "lead manager", "operating prompt"]) {
+            found.push((depth, rel.to_string()));
+        }
+    });
+    found.sort();
+    found.into_iter().next().map(|x| x.1)
+}
+
+pub(crate) fn walk(root: &Path, dir: &Path, depth: usize, f: &mut dyn FnMut(&str, usize)) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_symlink() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if ft.is_dir() {
+            if depth < 3 && !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) {
+                walk(root, &e.path(), depth + 1, f);
+            }
+        } else if let Ok(rel) = e.path().strip_prefix(root) {
+            f(&rel.to_string_lossy().replace('\\', "/"), depth);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Branch, Counts, Pr};
+
+    fn item(n: usize, text: &str, state: State, refs: Vec<u32>) -> Item {
+        Item { id: format!("i{n}"), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: n as u32 + 1, section: String::new(), refs, tag: None, hash: item_hash(text) }
+    }
+
+    fn project(items: Vec<Item>) -> Project {
+        Project {
+            path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
+            default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, items, counts: Counts::default(),
+            percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], gh: "off".into(),
+            queue: Queue::default(), lead_prompt: None, ledgers: vec![],
+        }
+    }
+
+    fn pr(n: u32, draft: bool) -> Pr {
+        Pr { number: n, title: "t".into(), branch: "b".into(), is_draft: draft, url: String::new(), updated_at: String::new(), author: String::new() }
+    }
+
+    fn branch(name: &str) -> Branch {
+        Branch { name: name.into(), is_default: false, current: false, ahead: 1, behind: 0, last_commit_ts: 0, last_subject: String::new(), status: "active".into(), pr: None, worktree: None }
+    }
+
+    fn ids(q: &Queue) -> Vec<&str> {
+        q.ready.iter().map(|e| e.id.as_str()).collect()
+    }
+
+    fn why<'a>(q: &'a Queue, id: &str) -> &'a str {
+        &q.on_hold.iter().find(|h| h.id == id).unwrap().reason
+    }
+
+    #[test]
+    fn done_items_and_code_todos_are_not_queued() {
+        let mut ct = item(2, "wire this up", State::Todo, vec![]);
+        ct.kind = Kind::CodeTodo;
+        let q = build_queue(&project(vec![item(0, "shipped", State::Done, vec![]), item(1, "add export", State::Todo, vec![]), ct]));
+        assert_eq!(ids(&q), vec!["i1"]);
+        assert!(q.on_hold.is_empty());
+    }
+
+    #[test]
+    fn blocked_questions_and_people_are_on_hold_with_a_reason() {
+        let q = build_queue(&project(vec![
+            item(0, "waiting on keys", State::Blocked, vec![]),
+            item(1, "pick pricing (see OQ-12)", State::Todo, vec![]),
+            item(2, "Buy a code signing certificate", State::Todo, vec![]),
+            item(3, "Run the manual test on a device", State::Todo, vec![]),
+            item(4, "Add dark mode", State::Todo, vec![]),
+        ]));
+        assert_eq!(ids(&q), vec!["i4"]);
+        assert_eq!(why(&q, "i0"), "marked blocked");
+        assert_eq!(why(&q, "i1"), "cites an open question");
+        assert!(why(&q, "i2").starts_with("needs a person or an account (certificate"), "{}", why(&q, "i2"));
+        assert!(why(&q, "i3").contains("manual test"));
+    }
+
+    #[test]
+    fn words_only_match_whole_words() {
+        let q = build_queue(&project(vec![item(0, "Add illegal-state checks", State::Todo, vec![]), item(1, "Update the legal page", State::Todo, vec![])]));
+        assert_eq!(ids(&q), vec!["i0"]);
+        assert!(why(&q, "i1").contains("legal"));
+    }
+
+    #[test]
+    fn claimed_by_a_pull_request_or_an_agent_branch() {
+        let mut p = project(vec![
+            item(0, "Sync engine", State::Partial, vec![12]),
+            item(1, "Export to CSV", State::Todo, vec![13]),
+            item(2, "Add export to PDF", State::Todo, vec![]),
+            item(3, "Billing page", State::Todo, vec![99]),
+        ]);
+        p.prs = vec![pr(12, false), pr(13, true)];
+        p.branches = vec![branch("claude/export-pdf"), branch("feature/billing-page")];
+        let q = build_queue(&p);
+        assert_eq!(why(&q, "i0"), "claimed by open pull request #12");
+        assert_eq!(why(&q, "i1"), "claimed by draft pull request #13");
+        assert_eq!(why(&q, "i2"), "claimed by branch claude/export-pdf");
+        // a branch without an agent prefix, and a PR that is not open, claim nothing
+        assert_eq!(ids(&q), vec!["i3"]);
+    }
+
+    #[test]
+    fn partial_work_nobody_claimed_is_ready() {
+        let q = build_queue(&project(vec![item(0, "Half-built importer", State::Partial, vec![])]));
+        assert_eq!(ids(&q), vec!["i0"]);
+    }
+
+    #[test]
+    fn dependencies_go_first_and_propagate_holds() {
+        let q = build_queue(&project(vec![
+            item(0, "Sync UI (depends on sync engine)", State::Todo, vec![]),
+            item(1, "Sync engine", State::Todo, vec![]),
+            item(2, "Publish (depends on code signing certificate)", State::Todo, vec![]),
+            item(3, "Signing certificate: buy one", State::Todo, vec![]),
+            item(4, "Release notes (depends on publish)", State::Todo, vec![]),
+        ]));
+        assert_eq!(ids(&q), vec!["i1", "i0"]);
+        assert!(why(&q, "i2").contains("certificate"));
+        assert!(why(&q, "i4").starts_with("depends on a held item"), "{}", why(&q, "i4"));
+    }
+
+    #[test]
+    fn a_dependency_cycle_keeps_file_order() {
+        let q = build_queue(&project(vec![
+            item(0, "Alpha thing (depends on beta thing)", State::Todo, vec![]),
+            item(1, "Beta thing (depends on alpha thing)", State::Todo, vec![]),
+        ]));
+        assert_eq!(ids(&q), vec!["i0", "i1"]);
+    }
+
+    #[test]
+    fn hash_tracks_the_text() {
+        assert_eq!(item_hash(" a "), item_hash("a"));
+        assert_ne!(item_hash("a"), item_hash("b"));
+        assert_eq!(item_hash("a").len(), 16);
+        assert_eq!(item_hash("a"), "af63dc4c8601ec8c"); // FNV-1a 64 of "a"
+    }
+
+    #[test]
+    fn finds_a_lead_prompt() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(t.path().join("prompts")).unwrap();
+        fs::create_dir_all(t.path().join("node_modules/x")).unwrap();
+        fs::write(t.path().join("prompts/dev-lead.md"), "x").unwrap();
+        fs::write(t.path().join("node_modules/x/dev-lead.md"), "x").unwrap();
+        fs::write(t.path().join("README.md"), "x").unwrap();
+        assert_eq!(find_lead_prompt(t.path()).as_deref(), Some("prompts/dev-lead.md"));
+        let e = tempfile::tempdir().unwrap();
+        assert_eq!(find_lead_prompt(e.path()), None);
+    }
+}

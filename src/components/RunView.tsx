@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
+import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
+import { api } from "../lib/api";
+import { buildApproval, changedSince, ledgerBehind, LEDGER_META, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
+import { Tag, useCopy } from "./ui";
+
+const ON_KEY = "pe.run.on";
+const LEDGER_KEY = "pe.run.ledger.";
+const WORKTREE_EXPLORER = "https://github.com/oratiostudio/worktree-explorer";
+const SHOWN = 40;
+
+const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
+
+export function RunView({ p, useGh }: { p: Project; useGh: boolean }) {
+  const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
+  const toggle = (v: boolean) => {
+    const rest = loadOn().filter((x) => x !== p.path);
+    localStorage.setItem(ON_KEY, JSON.stringify(v ? [...rest, p.path] : rest));
+    setOn(v);
+  };
+
+  if (!on) {
+    return (
+      <div className="box runoff">
+        <h2 className="h2" style={{ marginTop: 8 }}>Run</h2>
+        <p>
+          Approve a queue of the unfinished work in <b>{p.name}</b> once, then hand it to an AI coding session that follows the project's own lead prompt.
+          Nothing here changes the project: the queue is written to this app's data folder, and the session starts only when you click.
+        </p>
+        <p className="muted small">It is off for every project until you turn it on. {p.queue.ready.length} items are ready and {p.queue.onHold.length} are on hold.</p>
+        <Button variant="primary" onClick={() => toggle(true)}>Turn on Run for this project</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="run">
+      <div className="runbar">
+        <span className="muted small">Run is on for this project.</span>
+        <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
+      </div>
+      <Queue p={p} />
+      <Progress p={p} useGh={useGh} />
+    </div>
+  );
+}
+
+function numOrNull(v: string): number | null {
+  const n = Number(v);
+  return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function Queue({ p }: { p: Project }) {
+  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [p.queue]);
+  const [order, setOrder] = useState<string[]>(initial);
+  const [included, setIncluded] = useState<Set<string>>(new Set(initial));
+  const [topInput, setTopInput] = useState("5");
+  const [all, setAll] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [lim, setLim] = useState({ perItemMinutes: "", perItemUsd: "", runMinutes: "", runUsd: "" });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // a new scan replaces the queue
+  useEffect(() => { setOrder(initial); setIncluded(new Set(initial)); }, [initial]);
+
+  const items = queueItems(p, order);
+  const shown = all ? items : items.slice(0, SHOWN);
+  const chosen = items.filter((i) => included.has(i.id)).length;
+  const limits = (): Limits => ({ perItemMinutes: numOrNull(lim.perItemMinutes), perItemUsd: numOrNull(lim.perItemUsd), runMinutes: numOrNull(lim.runMinutes), runUsd: numOrNull(lim.runUsd) });
+
+  const approve = async (start: boolean) => {
+    const { items: a, onHold } = buildApproval(p, order, included);
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start);
+      if (start) {
+        if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
+        else setMsg({ ok: true, text: `Approved ${a.length} items and started Claude in ${r.terminal ?? "a terminal"}.` });
+      } else {
+        await navigator.clipboard.writeText(r.prompt);
+        setMsg({ ok: true, text: `Approved ${a.length} items. The prompt is copied: paste it into your AI tool in ${p.name}.` });
+      }
+      window.dispatchEvent(new Event("pe-run-approved"));
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error)?.message ?? e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (items.length === 0 && p.queue.onHold.length === 0) {
+    return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;
+  }
+
+  const noLead = !p.leadPrompt;
+  return (
+    <section aria-label="Queue">
+      <h2 className="h2">Ready to run · {items.length}</h2>
+      <p className="muted small">
+        {noLead
+          ? <>No lead prompt was found in this project (a file such as <code>prompts/dev-lead.md</code>), so a session cannot be started from here. You can still approve and copy the prompt.</>
+          : <>Lead prompt: <code>{p.leadPrompt}</code>. The session follows it from the repository.</>}
+      </p>
+      <div className="qtools">
+        <Button size="small" onClick={() => setIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
+        <Button size="small" onClick={() => setIncluded(new Set())}>Select none</Button>
+        <span className="topn">
+          <TextInput aria-label="How many from the top" size="small" type="number" min={1} value={topInput} onChange={(e) => setTopInput(e.target.value)} style={{ width: 70 }} />
+          <Button size="small" onClick={() => setIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
+        </span>
+        <span className="muted small">{chosen} of {items.length} selected</span>
+      </div>
+      <ol className="qlist">
+        {shown.map((i, n) => (
+          <li key={i.id} className={included.has(i.id) ? "" : "off"}>
+            <Checkbox aria-label={`Include: ${i.text}`} checked={included.has(i.id)} onChange={(e) => { const s = new Set(included); if (e.target.checked) s.add(i.id); else s.delete(i.id); setIncluded(s); }} />
+            <span className="qn" aria-hidden>{n + 1}</span>
+            <span className="qtext">
+              <span className="itext">{i.text}</span>
+              <span className="imeta">{i.section || i.file} · <code>{i.file}:{i.line}</code>{i.state === "partial" && <> · {LEDGER_META.building.glyph} part-built</>}</span>
+            </span>
+            <IconButton size="small" variant="invisible" icon={ArrowUpIcon} aria-label="Move up" disabled={order[0] === i.id} onClick={() => setOrder(moveId(order, i.id, -1))} />
+            <IconButton size="small" variant="invisible" icon={ArrowDownIcon} aria-label="Move down" disabled={order[order.length - 1] === i.id} onClick={() => setOrder(moveId(order, i.id, 1))} />
+          </li>
+        ))}
+      </ol>
+      {!all && items.length > SHOWN && <button className="more" onClick={() => setAll(true)}>+ {items.length - SHOWN} more</button>}
+
+      <h3 className="h3">Limits you want the session to respect (optional)</h3>
+      <div className="limits">
+        <FormControl><FormControl.Label>Minutes per item</FormControl.Label><TextInput type="number" min={1} value={lim.perItemMinutes} onChange={(e) => setLim({ ...lim, perItemMinutes: e.target.value })} /></FormControl>
+        <FormControl><FormControl.Label>Dollars per item</FormControl.Label><TextInput type="number" min={1} value={lim.perItemUsd} onChange={(e) => setLim({ ...lim, perItemUsd: e.target.value })} /></FormControl>
+        <FormControl><FormControl.Label>Minutes for the run</FormControl.Label><TextInput type="number" min={1} value={lim.runMinutes} onChange={(e) => setLim({ ...lim, runMinutes: e.target.value })} /></FormControl>
+        <FormControl><FormControl.Label>Dollars for the run</FormControl.Label><TextInput type="number" min={1} value={lim.runUsd} onChange={(e) => setLim({ ...lim, runUsd: e.target.value })} /></FormControl>
+      </div>
+      <p className="muted small">These go into the hand-off as a request. This app cannot enforce them on a session you run yourself.</p>
+
+      <div className="actions">
+        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0 || noLead} onClick={() => approve(true)}>Approve {chosen} and open in Claude</Button>
+        <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
+      </div>
+      {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
+
+      {p.queue.onHold.length > 0 && (
+        <>
+          <h2 className="h2"><button className="linkbtn" onClick={() => setHeld(!held)} aria-expanded={held}>{held ? "▾" : "▸"} On hold · {p.queue.onHold.length}</button></h2>
+          {held && (
+            <ul className="holdlist">
+              {p.queue.onHold.map((h) => {
+                const i = p.items.find((x) => x.id === h.id);
+                return i && <li key={h.id}><Tag lane="blocked">■ On hold</Tag><span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span></li>;
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
+  const [rec, setRec] = useState<RunRecord | null>(null);
+  const [ledger, setLedger] = useState<Ledger | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [path, setPath] = useState<string>(() => localStorage.getItem(LEDGER_KEY + p.path) ?? p.ledgers[0] ?? "");
+  const [busy, setBusy] = useState(false);
+  const c = useCopy();
+
+  const load = useCallback(async () => {
+    setBusy(true); setErr(null);
+    try {
+      setRec(await api.latestRun(p.path));
+      setLedger(path ? await api.readLedger(p.path, path, useGh) : null);
+    } catch (e) {
+      setLedger(null);
+      setErr(String((e as Error)?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  }, [p.path, path, useGh]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { const f = () => load(); window.addEventListener("pe-run-approved", f); return () => window.removeEventListener("pe-run-approved", f); }, [load]);
+
+  const changed = rec ? changedSince(p, rec) : [];
+  const prUrl = (n: number) => p.prs.find((x) => x.number === n)?.url ?? (p.remote ? `${p.remote.replace(/\.git$/, "")}/pull/${n}` : null);
+  const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
+
+  return (
+    <section aria-label="Run progress">
+      <h2 className="h2">Run progress</h2>
+      <div className="qtools">
+        <label className="ledgerpath">
+          <span className="small">Ledger file</span>
+          <TextInput size="small" block value={path} placeholder="path to the run ledger, relative to the project" spellCheck={false} list="ledger-files"
+            onChange={(e) => { setPath(e.target.value); localStorage.setItem(LEDGER_KEY + p.path, e.target.value); }} />
+        </label>
+        <datalist id="ledger-files">{p.ledgers.map((l) => <option key={l} value={l} />)}</datalist>
+        <Button size="small" leadingVisual={SyncIcon} onClick={load} disabled={busy}>{busy ? "Reading…" : "Refresh"}</Button>
+      </div>
+      {rec && (
+        <p className="muted small">
+          Last approved {new Date(rec.created).toLocaleString()}: {rec.items.length} items{rec.leadPrompt ? <>, lead prompt <code>{rec.leadPrompt}</code></> : null}.
+          {" "}<button className="linkbtn" onClick={() => c.copy("hand", rec.handoffFile)}>{c.done === "hand" ? "Path copied ✓" : "Copy hand-off file path"}</button>
+        </p>
+      )}
+      {changed.length > 0 && (
+        <Flash variant="warning" className="topflash">
+          {changed.length} approved {changed.length === 1 ? "row has" : "rows have"} changed or finished since approval: {changed.slice(0, 3).map((i) => `"${i.text.slice(0, 50)}"`).join(", ")}{changed.length > 3 ? "…" : ""}.
+        </Flash>
+      )}
+      {!path && !rec && <p className="muted">No run yet. Approve a queue above, and point this at the ledger the session keeps.</p>}
+      {err && path && <p className="muted small">Could not read the ledger: {err}</p>}
+      {ledger && !ledger.parsed && (
+        <p>No queue table was found in <code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
+      )}
+      {ledger && ledger.parsed && (
+        <>
+          <p className="small">
+            Run status: <Label>{ledger.status ?? "not stated"}</Label>
+            {ledger.before !== null && ledger.after !== null && <> · progress {ledger.before}% → {ledger.after}%</>}
+          </p>
+          <ul className="ledger">
+            {ledger.rows.map((r, n) => {
+              const m = LEDGER_META[r.status];
+              const behind = ledgerBehind(r.status, r.prState);
+              const url = r.pr ? prUrl(r.pr) : null;
+              return (
+                <li key={n}>
+                  <Tag lane={m.lane}>{m.glyph} {m.label}</Tag>
+                  <span className="ltext">
+                    <span className="itext">{r.item}</span>
+                    <span className="imeta">
+                      {r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
+                      {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
+                      {r.prState && <> {r.prState}</>}
+                      {r.note && <> · {r.note}</>}
+                      {behind && <b className="prtag"> · ledger is behind: {behind}</b>}
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="actions">
+            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("resume", resumePrompt(p.leadPrompt, ledger.path))}>{c.done === "resume" ? "Copied ✓" : "Copy resume prompt"}</Button>
+          </div>
+          {anyMerged && (
+            <p className="muted small">
+              Merged work leaves branches and worktrees behind. Clean them up in <button className="linkbtn" onClick={() => api.openUrl(WORKTREE_EXPLORER)}>worktree-explorer</button>: this app never deletes anything.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

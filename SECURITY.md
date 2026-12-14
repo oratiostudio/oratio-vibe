@@ -25,6 +25,12 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - The scanner only runs `git` and `gh` query commands and reads files. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
+- Approving a run (the Run tab) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
+  never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
+  text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter
+  neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
+  test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
+  no unattended session and has no write tool in its MCP server.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency
   review on pull requests. Dependabot keeps npm, Cargo and GitHub Actions dependencies current.

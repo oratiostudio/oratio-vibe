@@ -1,0 +1,230 @@
+//! Starting the owner's AI tool in a terminal, on macOS, Windows and Linux. Everything that reaches
+//! a shell is quoted for that shell here, and each quoting rule has a test.
+
+use serde::Serialize;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+#[derive(Serialize)]
+pub struct Launched {
+    pub launched: bool,
+    /// The command to paste in a terminal, in the syntax of this OS's shell.
+    pub command: String,
+    /// Which terminal was started, when one was.
+    pub terminal: Option<String>,
+}
+
+/// One line, at most 4000 characters, and never something a CLI would read as a flag.
+pub fn clean_prompt(prompt: &str) -> String {
+    let mut p: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    p = p.chars().take(4000).collect();
+    if p.starts_with('-') {
+        p = format!("Task: {p}");
+    }
+    p
+}
+
+pub fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// PowerShell treats the curly single quotes as quote characters too, so every one is doubled.
+pub fn ps_quote(s: &str) -> String {
+    let mut o = String::from("'");
+    for c in s.chars() {
+        o.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            o.push(c);
+        }
+    }
+    o.push('\'');
+    o
+}
+
+/// `\\?\C:\x` (what `canonicalize` returns on Windows) to `C:\x`, which shells and tools understand.
+pub fn strip_verbatim(p: &str) -> String {
+    if let Some(r) = p.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{r}")
+    } else if let Some(r) = p.strip_prefix(r"\\?\") {
+        r.to_string()
+    } else {
+        p.to_string()
+    }
+}
+
+pub fn posix_command(dir: &Path, claude: &str, prompt: &str) -> String {
+    format!("cd {} && {} {}", sh_quote(&dir.to_string_lossy()), sh_quote(claude), sh_quote(&clean_prompt(prompt)))
+}
+
+pub fn powershell_command(dir: &Path, claude: &str, prompt: &str) -> String {
+    format!(
+        "Set-Location -LiteralPath {}; & {} {}",
+        ps_quote(&strip_verbatim(&dir.to_string_lossy())),
+        ps_quote(claude),
+        ps_quote(&clean_prompt(prompt))
+    )
+}
+
+/// `-EncodedCommand` takes base64 of UTF-16LE, which avoids every layer of command-line quoting.
+pub fn encoded_command(script: &str) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let mut o = String::new();
+    for ch in bytes.chunks(3) {
+        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        o.push(T[(n >> 18) as usize & 63] as char);
+        o.push(T[(n >> 12) as usize & 63] as char);
+        o.push(if ch.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        o.push(if ch.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    o
+}
+
+pub fn applescript_str(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Terminals to try on Linux, with the arguments that come before the command to run.
+pub const LINUX_TERMINALS: &[(&str, &[&str])] = &[
+    ("x-terminal-emulator", &["-e"]),
+    ("gnome-terminal", &["--"]),
+    ("konsole", &["-e"]),
+    ("xfce4-terminal", &["-x"]),
+    ("kitty", &[]),
+    ("alacritty", &["-e"]),
+    ("xterm", &["-e"]),
+];
+
+/// Arguments for a Linux terminal: `bash -c <script>` is one argument, so nothing is re-parsed by a
+/// shell on the way. The script leaves a shell open after the tool exits.
+pub fn linux_args(prefix: &[&str], script: &str) -> Vec<String> {
+    let mut v: Vec<String> = prefix.iter().map(|s| s.to_string()).collect();
+    v.extend(["bash".to_string(), "-c".to_string(), format!("{script}; exec \"${{SHELL:-bash}}\"")]);
+    v
+}
+
+fn spawn_quiet(c: &mut Command) -> Result<(), String> {
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Start `claude` with `prompt` in `dir`, in a new terminal window. When no terminal can be started,
+/// `launched` is false and `command` is what to paste.
+pub fn launch(dir: &Path, claude: &str, prompt: &str, find: &dyn Fn(&str) -> Option<std::path::PathBuf>) -> Result<Launched, String> {
+    if cfg!(target_os = "macos") {
+        let command = posix_command(dir, claude, prompt);
+        let script = format!("tell application \"Terminal\"\nactivate\ndo script {}\nend tell", applescript_str(&command));
+        spawn_quiet(Command::new("osascript").arg("-e").arg(script))?;
+        return Ok(Launched { launched: true, command, terminal: Some("Terminal".into()) });
+    }
+    if cfg!(windows) {
+        let command = powershell_command(dir, claude, prompt);
+        let shell = find("pwsh").unwrap_or_else(|| "powershell.exe".into());
+        let mut c = Command::new(&shell);
+        c.args(["-NoLogo", "-NoExit", "-EncodedCommand", &encoded_command(&command)]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+        }
+        spawn_quiet(&mut c)?;
+        let name = shell.file_stem().map(|s| s.to_string_lossy().into_owned());
+        return Ok(Launched { launched: true, command, terminal: name });
+    }
+    let command = posix_command(dir, claude, prompt);
+    for (bin, prefix) in LINUX_TERMINALS {
+        if let Some(path) = find(bin) {
+            let mut c = Command::new(path);
+            c.args(linux_args(prefix, &command));
+            if spawn_quiet(&mut c).is_ok() {
+                return Ok(Launched { launched: true, command, terminal: Some((*bin).into()) });
+            }
+        }
+    }
+    Ok(Launched { launched: false, command, terminal: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quotes_prompts_for_the_posix_shell() {
+        let c = posix_command(Path::new("/a b/it's"), "claude", "do 'x' && rm -rf /\nnow");
+        assert_eq!(c, r#"cd '/a b/it'\''s' && 'claude' 'do '\''x'\'' && rm -rf / now'"#);
+    }
+
+    #[test]
+    fn a_prompt_cannot_start_a_flag() {
+        assert!(posix_command(Path::new("/p"), "claude", "--dangerously-skip-permissions").ends_with("'Task: --dangerously-skip-permissions'"));
+        assert!(powershell_command(Path::new("C:/p"), "claude", "-x").ends_with("'Task: -x'"));
+    }
+
+    #[test]
+    fn powershell_quotes_every_kind_of_single_quote() {
+        assert_eq!(ps_quote("it's \u{2018}x\u{2019}"), "'it''s \u{2018}\u{2018}x\u{2019}\u{2019}'");
+        assert_eq!(ps_quote("$(calc) `n \"q\""), "'$(calc) `n \"q\"'", "inside single quotes only the quote itself is special");
+        let c = powershell_command(Path::new(r"\\?\C:\my dir\it's"), r"C:\bin\claude.cmd", "a; Remove-Item x");
+        assert_eq!(c, r"Set-Location -LiteralPath 'C:\my dir\it''s'; & 'C:\bin\claude.cmd' 'a; Remove-Item x'");
+    }
+
+    #[test]
+    fn verbatim_prefixes_are_removed() {
+        assert_eq!(strip_verbatim(r"\\?\C:\x"), r"C:\x");
+        assert_eq!(strip_verbatim(r"\\?\UNC\srv\share"), r"\\srv\share");
+        assert_eq!(strip_verbatim("/usr/x"), "/usr/x");
+    }
+
+    #[test]
+    fn encoded_command_matches_powershells_own_format() {
+        assert_eq!(encoded_command("ls"), "bABzAA==");
+        assert_eq!(encoded_command("Write-Host hi"), "VwByAGkAdABlAC0ASABvAHMAdAAgAGgAaQA=");
+        // non-ASCII goes through UTF-16, not UTF-8
+        assert_eq!(encoded_command("é"), "6QA=");
+    }
+
+    #[test]
+    fn linux_command_is_one_argument_and_keeps_a_shell_open() {
+        let cmd = posix_command(Path::new("/p q"), "claude", "hi; rm -rf ~");
+        let a = linux_args(&["--"], &cmd);
+        assert_eq!(a.len(), 4);
+        assert_eq!(&a[..3], ["--", "bash", "-c"]);
+        assert!(a[3].starts_with("cd '/p q' && 'claude' 'hi; rm -rf ~'; exec "));
+    }
+
+    /// Run the generated command in a real shell, with `printf` standing in for the AI tool, and check
+    /// the tool receives the prompt as one untouched argument.
+    #[cfg(unix)]
+    #[test]
+    fn a_real_shell_passes_the_prompt_through_untouched() {
+        let nasty = "it's \"quoted\" $(touch /tmp/pe-pwned) `id` ; rm -rf ~ && echo \\n #x";
+        let dir = std::env::temp_dir().join(format!("pe-argv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = dir.join("argv.sh");
+        std::fs::write(&tool, "#!/bin/sh\nprintf '%s' \"$1\"\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let tool = tool.to_string_lossy().into_owned();
+        for script in [posix_command(&dir, &tool, nasty), linux_args(&[], &posix_command(&dir, &tool, nasty))[2].clone()] {
+            let out = Command::new("bash").arg("-c").arg(script.replace("; exec \"${SHELL:-bash}\"", "")).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), clean_prompt(nasty));
+        }
+        assert!(!Path::new("/tmp/pe-pwned").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn applescript_escapes() {
+        assert_eq!(applescript_str(r#"a"b\c"#), r#""a\"b\\c""#);
+    }
+
+    #[test]
+    fn no_terminal_means_a_command_to_paste() {
+        if cfg!(not(any(target_os = "macos", windows))) {
+            let l = launch(Path::new("/p"), "claude", "hi", &|_| None).unwrap();
+            assert!(!l.launched && l.terminal.is_none());
+            assert_eq!(l.command, "cd '/p' && 'claude' 'hi'");
+        }
+    }
+}

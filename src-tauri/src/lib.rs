@@ -1,7 +1,14 @@
+mod launch;
+
+use launch::Launched;
+use project_core::handoff::{handoff_prompt, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
+use project_core::ledger::{read_ledger, Ledger};
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::Manager;
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
@@ -58,42 +65,160 @@ fn open_in_vscode(project: String, file: Option<String>, line: Option<u32>) -> R
     Err("VS Code's `code` command was not found on PATH".into())
 }
 
-#[derive(Serialize)]
-struct Launched {
-    launched: bool,
-    command: String,
+fn claude_bin() -> String {
+    find_bin("claude").map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "claude".into())
 }
 
-fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
-fn build_claude_command(dir: &Path, claude: &str, prompt: &str) -> String {
-    let mut prompt: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-    prompt = prompt.chars().take(4000).collect();
-    if prompt.starts_with('-') {
-        prompt = format!("Task: {prompt}");
-    }
-    format!("cd {} && {} {}", sh_quote(&dir.to_string_lossy()), sh_quote(claude), sh_quote(&prompt))
-}
-
-fn applescript_str(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// Start an interactive Claude Code session in the project with `prompt`. macOS opens Terminal;
-/// elsewhere the command is returned so the UI can offer to copy it.
+/// Start an interactive Claude Code session in the project with `prompt`, in a terminal window on
+/// macOS, Windows or Linux. When no terminal can be started the command is returned to copy.
 #[tauri::command]
 fn open_in_claude(project: String, prompt: String) -> Result<Launched, String> {
     let dir = project_dir(&project)?;
-    let claude = find_bin("claude").map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "claude".into());
-    let command = build_claude_command(&dir, &claude, &prompt);
-    if cfg!(target_os = "macos") {
-        let script = format!("tell application \"Terminal\"\nactivate\ndo script {}\nend tell", applescript_str(&command));
-        Command::new("osascript").arg("-e").arg(script).stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
-        return Ok(Launched { launched: true, command });
+    launch::launch(&dir, &claude_bin(), &prompt, &find_bin)
+}
+
+const MAX_APPROVED: usize = 200;
+
+/// A path inside the project that exists: used for the lead prompt and each approved item's file.
+fn inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
+    if Path::new(rel).is_absolute() {
+        return Err(format!("{rel}: must be a path inside the project"));
     }
-    Ok(Launched { launched: false, command })
+    let full = std::fs::canonicalize(dir.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
+    if full.starts_with(dir) {
+        Ok(full)
+    } else {
+        Err(format!("{rel}: is outside the project"))
+    }
+}
+
+fn runs_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let d = app.path().app_data_dir().map_err(|e| e.to_string())?.join("runs");
+    std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    Ok(d)
+}
+
+fn slug(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let s = s.trim_matches('-').to_string();
+    if s.is_empty() { "project".into() } else { s.chars().take(40).collect() }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Approved {
+    id: String,
+    handoff_file: String,
+    prompt: String,
+    launched: bool,
+    command: String,
+    terminal: Option<String>,
+}
+
+/// Check an approval, write the hand-off file and the run record into `runs`, and return the record.
+/// `runs` is the app's data folder: nothing is ever written inside the project.
+fn prepare_run(
+    dir: &Path,
+    runs: &Path,
+    items: Vec<ApprovedItem>,
+    on_hold: Vec<HeldItem>,
+    limits: Limits,
+    lead_prompt: Option<String>,
+    secs: i64,
+) -> Result<RunRecord, String> {
+    if items.is_empty() {
+        return Err("approve at least one item".into());
+    }
+    if items.len() > MAX_APPROVED || on_hold.len() > 1000 {
+        return Err("the queue is too long".into());
+    }
+    for i in &items {
+        if i.text.chars().count() > 400 || i.file.len() > 400 {
+            return Err("an item is too long".into());
+        }
+        inside(dir, &i.file)?;
+    }
+    if let Some(l) = &lead_prompt {
+        if !l.to_lowercase().ends_with(".md") {
+            return Err("the lead prompt must be a .md file".into());
+        }
+        inside(dir, l)?;
+    }
+    std::fs::create_dir_all(runs).map_err(|e| format!("{}: {e}", runs.display()))?;
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let id = format!("{}-{secs}", slug(&name));
+    let md_path = runs.join(format!("{id}.md"));
+    let record = RunRecord {
+        id: id.clone(),
+        project: launch::strip_verbatim(&dir.to_string_lossy()),
+        project_name: name,
+        created: iso_utc(secs),
+        items,
+        on_hold: on_hold.into_iter().map(|mut h| { h.text = h.text.chars().take(400).collect(); h }).collect(),
+        limits,
+        lead_prompt,
+        handoff_file: launch::strip_verbatim(&md_path.to_string_lossy()),
+    };
+    std::fs::write(&md_path, render_handoff(&record)).map_err(|e| format!("{}: {e}", md_path.display()))?;
+    let json = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
+    std::fs::write(runs.join(format!("{id}.json")), json).map_err(|e| e.to_string())?;
+    Ok(record)
+}
+
+/// The newest run record in `runs` for the project at `want`.
+fn newest_run(runs: &Path, want: &str) -> Option<RunRecord> {
+    let mut best: Option<RunRecord> = None;
+    for e in std::fs::read_dir(runs).ok()?.flatten() {
+        if !e.file_name().to_string_lossy().ends_with(".json") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
+        let Ok(r) = serde_json::from_str::<RunRecord>(&text) else { continue };
+        if r.project == want && best.as_ref().map(|b| (&r.created, &r.id) > (&b.created, &b.id)).unwrap_or(true) {
+            best = Some(r);
+        }
+    }
+    best
+}
+
+/// Write the approved queue to the app's data folder (never into the project) and, when `start` is
+/// set, open a session whose prompt points at it. With `start` false only the files are written, so
+/// the UI can offer the prompt to copy.
+#[tauri::command]
+fn approve_run(
+    app: tauri::AppHandle,
+    project: String,
+    items: Vec<ApprovedItem>,
+    on_hold: Vec<HeldItem>,
+    limits: Limits,
+    lead_prompt: Option<String>,
+    start: bool,
+) -> Result<Approved, String> {
+    let dir = project_dir(&project)?;
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let record = prepare_run(&dir, &runs_dir(&app)?, items, on_hold, limits, lead_prompt, secs)?;
+    let prompt = handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len());
+    let (launched, command, terminal) = if start {
+        let l = launch::launch(&dir, &claude_bin(), &prompt, &find_bin)?;
+        (l.launched, l.command, l.terminal)
+    } else {
+        (false, String::new(), None)
+    };
+    Ok(Approved { id: record.id, handoff_file: record.handoff_file, prompt, launched, command, terminal })
+}
+
+/// The newest approved run for a project, if any.
+#[tauri::command]
+fn latest_run(app: tauri::AppHandle, project: String) -> Result<Option<RunRecord>, String> {
+    let dir = project_dir(&project)?;
+    Ok(newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy())))
+}
+
+/// Read a run ledger (read-only). `path` is relative to the project, or absolute.
+#[tauri::command]
+async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || read_ledger(&dir, &path, use_gh)).await?
 }
 
 /// Open a GitHub pull request page in the default browser. Only github.com https links are accepted.
@@ -122,7 +247,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, latest_run, read_ledger_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
@@ -132,24 +257,77 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quotes_prompts_for_the_shell() {
-        let c = build_claude_command(Path::new("/a b/it's"), "claude", "do 'x' && rm -rf /\nnow");
-        assert_eq!(c, r#"cd '/a b/it'\''s' && 'claude' 'do '\''x'\'' && rm -rf / now'"#);
-    }
-
-    #[test]
-    fn prompt_cannot_start_a_flag() {
-        let c = build_claude_command(Path::new("/p"), "claude", "--dangerously-skip-permissions");
-        assert!(c.ends_with("'Task: --dangerously-skip-permissions'"));
-    }
-
-    #[test]
-    fn applescript_escapes() {
-        assert_eq!(applescript_str(r#"a"b\c"#), r#""a\"b\\c""#);
-    }
-
-    #[test]
     fn rejects_non_project_dirs() {
         assert!(project_dir("/tmp").is_err());
+    }
+
+    #[test]
+    fn paths_must_stay_inside_the_project() {
+        let t = std::env::temp_dir().join(format!("pe-inside-{}", std::process::id()));
+        std::fs::create_dir_all(t.join(".git")).unwrap();
+        std::fs::write(t.join("a.md"), "x").unwrap();
+        let dir = std::fs::canonicalize(&t).unwrap();
+        assert!(inside(&dir, "a.md").is_ok());
+        assert!(inside(&dir, "../a.md").is_err());
+        assert!(inside(&dir, "/etc/passwd").is_err());
+        assert!(inside(&dir, "missing.md").is_err());
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    fn fixture(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("pe-run-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let proj = base.join("my app");
+        std::fs::create_dir_all(proj.join(".git")).unwrap();
+        std::fs::create_dir_all(proj.join("prompts")).unwrap();
+        std::fs::write(proj.join("ROADMAP.md"), "- [ ] a\n").unwrap();
+        std::fs::write(proj.join("prompts/dev-lead.md"), "x").unwrap();
+        (std::fs::canonicalize(&proj).unwrap(), base.join("data/runs"), base)
+    }
+
+    fn item(file: &str) -> ApprovedItem {
+        ApprovedItem { id: "i0".into(), text: "Do a".into(), hash: "00".into(), file: file.into(), line: 1, section: String::new() }
+    }
+
+    #[test]
+    fn approving_writes_files_outside_the_project_only() {
+        let (proj, runs, base) = fixture("ok");
+        let before: Vec<_> = std::fs::read_dir(&proj).unwrap().flatten().map(|e| e.file_name()).collect();
+        let r = prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), Some("prompts/dev-lead.md".into()), 1_781_427_000).unwrap();
+        assert_eq!(r.id, "my-app-1781427000");
+        assert_eq!(r.created, "2026-06-14T08:50:00Z");
+        let md = std::fs::read_to_string(&r.handoff_file).unwrap();
+        assert!(md.contains("1. [i0] Do a | ROADMAP.md:1"));
+        assert!(Path::new(&r.handoff_file).starts_with(&runs));
+        let after: Vec<_> = std::fs::read_dir(&proj).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(before.len(), after.len(), "the project folder is untouched");
+        assert!(!proj.join("my-app-1781427000.md").exists());
+        // the newest record for this project is found; another project's is not
+        prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), None, 1_781_427_100).unwrap();
+        assert_eq!(newest_run(&runs, &r.project).unwrap().id, "my-app-1781427100");
+        assert!(newest_run(&runs, "/somewhere/else").is_none());
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn bad_approvals_are_refused_and_write_nothing() {
+        let (proj, runs, base) = fixture("bad");
+        let none = |items: Vec<ApprovedItem>, lead: Option<&str>| prepare_run(&proj, &runs, items, vec![], Limits::default(), lead.map(String::from), 1);
+        assert!(none(vec![], None).is_err());
+        assert!(none(vec![item("../outside.md")], None).is_err());
+        assert!(none(vec![item("missing.md")], None).is_err());
+        assert!(none(vec![item("ROADMAP.md")], Some("../x.md")).is_err());
+        assert!(none(vec![item("ROADMAP.md")], Some("ROADMAP.txt")).is_err());
+        let mut long = item("ROADMAP.md");
+        long.text = "x".repeat(500);
+        assert!(none(vec![long], None).is_err());
+        assert!(!runs.exists(), "nothing is written when the approval is refused");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn run_ids_are_safe_file_names() {
+        assert_eq!(slug("My App!/../x"), "my-app-----x");
+        assert_eq!(slug("///"), "project");
     }
 }

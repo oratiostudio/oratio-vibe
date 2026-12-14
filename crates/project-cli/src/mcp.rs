@@ -45,7 +45,11 @@ fn tool_list() -> Value {
       { "name": "whats_in_flight", "description": "Everything in flight across all projects: items marked partly done, open PRs, active unmerged branches, and blocked items.",
         "inputSchema": { "type": "object", "properties": {} } },
       { "name": "search_items", "description": "Search roadmap, backlog and in-flight items by text; optionally filter by state (done, partial, todo, blocked).",
-        "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "state": { "type": "string" } }, "required": ["query"] } }
+        "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "state": { "type": "string" } }, "required": ["query"] } },
+      { "name": "get_queue", "description": "The work queue for one project: unfinished items that are ready to start, in order, and the items on hold with the reason. Read-only: it cannot approve or start anything.",
+        "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
+      { "name": "get_run_ledger", "description": "The progress of a run in one project, read from its run ledger file (status, and each item's state and pull request). Read-only.",
+        "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "path": { "type": "string", "description": "Ledger file, relative to the project. Defaults to the first one found." } }, "required": ["name"] } }
     ])
 }
 
@@ -94,6 +98,27 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                 }
             }
             Ok(json!(out))
+        }
+        "get_queue" => {
+            let n = a["name"].as_str().ok_or("name is required")?;
+            let p = find(ps, n).ok_or_else(|| format!("no project matching '{n}'"))?;
+            let item = |id: &str| p.items.iter().find(|i| i.id == id);
+            Ok(json!({
+                "project": p.name,
+                "leadPrompt": p.lead_prompt,
+                "ready": p.queue.ready.iter().filter_map(|e| item(&e.id)).map(|i| item_json(p, i)).collect::<Vec<_>>(),
+                "onHold": p.queue.on_hold.iter().filter_map(|h| item(&h.id).map(|i| { let mut v = item_json(p, i); v["reason"] = json!(h.reason); v })).collect::<Vec<_>>(),
+            }))
+        }
+        "get_run_ledger" => {
+            let n = a["name"].as_str().ok_or("name is required")?;
+            let p = find(ps, n).ok_or_else(|| format!("no project matching '{n}'"))?;
+            let rel = match a["path"].as_str() {
+                Some(r) => r.to_string(),
+                None => p.ledgers.first().cloned().ok_or("no run ledger found in this project")?,
+            };
+            let l = project_core::ledger::read_ledger(std::path::Path::new(&p.path), &rel, false)?;
+            Ok(json!(l))
         }
         _ => Err(format!("unknown tool {name}")),
     }
@@ -155,7 +180,7 @@ mod tests {
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}), "/x", false, &mut c).is_none());
         let t = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}), "/x", false, &mut c).unwrap();
-        assert_eq!(t["result"]["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(t["result"]["tools"].as_array().unwrap().len(), 6);
         let e = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_project","arguments":{"name":"zzz"}}}), "/x", false, &mut c).unwrap();
         assert_eq!(e["result"]["isError"], true);
     }
