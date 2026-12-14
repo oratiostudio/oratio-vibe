@@ -29,4 +29,5 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency
   review on pull requests. Dependabot keeps npm, Cargo and GitHub Actions dependencies current.
 - All third-party GitHub Actions are pinned to full commit SHAs, and workflows request least-privilege tokens.
-- There are no release builds yet.
+- Release builds are not code-signed yet. Every release file carries a GitHub build-provenance attestation; see
+  "Verify a download" in the README.
