@@ -82,6 +82,9 @@ fn classify(raw: &str) -> &'static str {
         "merged"
     } else if any(&n, &["in review", "review", "pr open", "ci pending", "pr opened"]) {
         "inReview"
+    } else if any(&n, &["not started", "not yet started", "not begun"]) {
+        // checked before the building words, which include "started"
+        "queued"
     } else if any(&n, &["building", "build", "built", "in progress", "working", "running", "started", "claimed", "planning", "gating", "integrating", "wip"]) {
         "building"
     } else if any(&n, &["queued", "queue", "todo", "pending", "next", "not started"]) {
@@ -98,8 +101,9 @@ fn percent_after(text: &str, word: &str) -> Option<u32> {
 
 pub fn parse_ledger(path: &str, text: &str) -> Ledger {
     static ST: OnceLock<Regex> = OnceLock::new();
-    let st = ST.get_or_init(|| Regex::new(r"(?im)^\W*status\W*:\W*([a-z]+)").unwrap());
-    let status = st.captures(text).map(|c| c[1].to_lowercase());
+    let st = ST.get_or_init(|| Regex::new(r"(?im)^\W*status\W*:\W*([a-z][^.;(,—\n]*)").unwrap());
+    // the first clause of the line: "in progress — 2 of 5 merged" reads "in progress", "running. Started 12-14" reads "running"
+    let status = st.captures(text).map(|c| c[1].trim().to_lowercase());
 
     let lines: Vec<&str> = text.lines().collect();
     let mut rows = Vec::new();
@@ -228,6 +232,15 @@ mod tests {
         assert_eq!(classify("fix round 1 done (findings 1, 2)"), "unknown");
         assert_eq!(classify("Done"), "merged");
         assert_eq!(classify("merged 2026-12-05"), "merged");
+    }
+
+    #[test]
+    fn a_multi_word_status_line_and_not_started_rows_read_correctly() {
+        let md = "Status: in progress — 2 of 3 merged\n\n| Item | Status |\n|---|---|\n| A | merged |\n| B | not started |\n| C | started |\n";
+        let l = parse_ledger("L.md", md);
+        assert_eq!(l.status.as_deref(), Some("in progress"));
+        let st: Vec<&str> = l.rows.iter().map(|r| r.status.as_str()).collect();
+        assert_eq!(st, vec!["merged", "queued", "building"]);
     }
 
     #[test]
