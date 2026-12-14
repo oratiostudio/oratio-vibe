@@ -60,6 +60,9 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         branches: vec![],
         prs: vec![],
         gh: "off".into(),
+        queue: Default::default(),
+        lead_prompt: None,
+        ledgers: vec![],
     };
 
     if is_git {
@@ -120,6 +123,9 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         }
     }
     p.percent = p.counts.percent();
+    p.queue = crate::queue::build_queue(&p);
+    p.lead_prompt = crate::queue::find_lead_prompt(&root);
+    p.ledgers = crate::ledger::find_ledgers(&root, crate::ledger::DEFAULT_PATTERNS);
     signals.sort();
     signals.dedup();
     p.agentic = !signals.is_empty();
@@ -255,9 +261,11 @@ fn read_code_todos(root: &Path, p: &mut Project) {
         let t = tag.find(body).map(|m| m.as_str().to_string());
         let text = body.split_once(t.as_deref().unwrap_or("TODO")).map(|x| x.1).unwrap_or(body).trim_start_matches([':', '(', ')', ' ']).to_string();
         let text = parse::clean(&text);
+        let text = if text.is_empty() { parse::clean(body) } else { text };
         p.code_todos.push(Item {
             id: String::new(),
-            text: if text.is_empty() { parse::clean(body) } else { text },
+            hash: crate::queue::item_hash(&text),
+            text,
             state: State::Todo,
             kind: Kind::CodeTodo,
             file: f.to_string(),

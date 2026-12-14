@@ -3,7 +3,7 @@ export type Kind = "checkbox" | "table" | "bullet" | "codeTodo";
 
 export interface Item {
   id: string; text: string; state: State; kind: Kind; file: string; line: number;
-  section: string; refs: number[]; tag: string | null;
+  section: string; refs: number[]; tag: string | null; hash: string;
 }
 export interface Branch {
   name: string; isDefault: boolean; current: boolean; ahead: number; behind: number;
@@ -19,9 +19,25 @@ export interface Project {
   branch: string | null; defaultBranch: string | null; dirty: number; remote: string | null; lastCommitTs: number;
   worktrees: number; items: Item[]; counts: Counts; percent: number; codeTodos: Item[]; codeTodoTotal: number;
   sources: string[]; branches: Branch[]; prs: Pr[]; gh: string;
+  queue: Queue; leadPrompt: string | null; ledgers: string[];
 }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
-export interface Launched { launched: boolean; command: string }
+export interface Launched { launched: boolean; command: string; terminal: string | null }
+
+export interface QueueEntry { id: string; hash: string }
+export interface OnHold { id: string; reason: string }
+export interface Queue { ready: QueueEntry[]; onHold: OnHold[] }
+export interface ApprovedItem { id: string; text: string; hash: string; file: string; line: number; section: string }
+export interface HeldItem { id: string; text: string; reason: string }
+export interface Limits { perItemMinutes: number | null; perItemUsd: number | null; runMinutes: number | null; runUsd: number | null }
+export interface RunRecord {
+  id: string; project: string; projectName: string; created: string; items: ApprovedItem[]; onHold: HeldItem[];
+  limits: Limits; leadPrompt: string | null; handoffFile: string;
+}
+export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null }
+export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "parked" | "blocked" | "needsDecision" | "unknown";
+export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string }
+export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean }
 
 /** What is selected in the board or the flow diagram. */
 export type Sel =

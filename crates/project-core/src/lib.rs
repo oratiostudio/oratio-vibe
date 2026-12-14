@@ -3,10 +3,14 @@
 
 pub mod discover;
 pub mod git;
+pub mod handoff;
+pub mod ledger;
 pub mod model;
 pub mod parse;
+pub mod queue;
 pub mod scan;
 
 pub use discover::{discover, Found};
 pub use model::*;
+pub use queue::{build_queue, Queue};
 pub use scan::{scan_project, ScanOptions};

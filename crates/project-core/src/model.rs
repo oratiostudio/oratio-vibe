@@ -1,3 +1,4 @@
+use crate::queue::Queue;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +35,9 @@ pub struct Item {
     pub refs: Vec<u32>,
     /// TODO / FIXME / HACK for code items.
     pub tag: Option<String>,
+    /// Change-detection hash of `text`. It does not depend on the id, which shifts between scans.
+    #[serde(default)]
+    pub hash: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -114,4 +118,13 @@ pub struct Project {
     pub prs: Vec<Pr>,
     /// ok | off | no-remote | no-gh | error: ...
     pub gh: String,
+    /// The work queue built from the items above (see `queue`).
+    #[serde(default)]
+    pub queue: Queue,
+    /// A lead / operating prompt file found in the project (relative path), if any.
+    #[serde(default)]
+    pub lead_prompt: Option<String>,
+    /// Run-ledger files found in the project (relative paths).
+    #[serde(default)]
+    pub ledgers: Vec<String>,
 }

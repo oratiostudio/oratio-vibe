@@ -10,7 +10,7 @@ fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
 }
 
 /// Lowercase, non-alphanumerics to single spaces, padded so `has("in flight")` matches whole words.
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     let mut out = String::from(" ");
     let mut last_space = true;
     for c in s.chars().flat_map(|c| c.to_lowercase()) {
@@ -28,11 +28,11 @@ fn norm(s: &str) -> String {
     out
 }
 
-fn has(n: &str, phrase: &str) -> bool {
+pub(crate) fn has(n: &str, phrase: &str) -> bool {
     n.contains(&format!(" {phrase} "))
 }
 
-fn any(n: &str, phrases: &[&str]) -> bool {
+pub(crate) fn any(n: &str, phrases: &[&str]) -> bool {
     phrases.iter().any(|p| has(n, p))
 }
 
@@ -55,6 +55,18 @@ pub fn file_role(file_name: &str) -> Option<FileRole> {
         return Some(FileRole { default_state: None, all_in_flight: false });
     }
     None
+}
+
+/// Ticket fields ("Tests: ...", "Review: ...") describe a task above them; they are not tasks themselves.
+fn is_field_label(body: &str) -> bool {
+    const LABELS: &[&str] = &[
+        "acceptance", "acceptance criteria", "tests", "test", "review", "reviews", "note", "notes", "owner", "files", "depends on",
+        "effort", "priority", "phase", "requirements", "exit", "evidence", "risk", "risks", "scope", "out of scope", "why", "how",
+    ];
+    let t = body.trim_start_matches(|c: char| c == '*' || c == '_' || c == '`' || c.is_whitespace());
+    let Some((label, _)) = t.split_once(':') else { return false };
+    let label = label.trim_matches(|c: char| c == '*' || c == '_' || c == '`' || c.is_whitespace()).to_lowercase();
+    LABELS.contains(&label.as_str())
 }
 
 /// A heading only sets a meaning when it is short and plain ("Backlog", "In progress"), so a prose
@@ -129,14 +141,14 @@ pub fn pr_refs(s: &str) -> Vec<u32> {
     v
 }
 
-fn split_row(line: &str) -> Vec<String> {
+pub(crate) fn split_row(line: &str) -> Vec<String> {
     let t = line.trim();
     let t = t.strip_prefix('|').unwrap_or(t);
     let t = t.strip_suffix('|').unwrap_or(t);
     t.split('|').map(|c| c.trim().to_string()).collect()
 }
 
-fn is_separator(cells: &[String]) -> bool {
+pub(crate) fn is_separator(cells: &[String]) -> bool {
     !cells.is_empty() && cells.iter().all(|c| {
         let c = c.trim();
         c.len() >= 2 && c.chars().all(|ch| ch == '-' || ch == ':')
@@ -150,7 +162,8 @@ fn make(file: &str, line: usize, section: &str, text: &str, state: State, kind: 
         return None;
     }
     let refs = pr_refs(&text);
-    Some(Item { id: String::new(), text, state, kind, file: file.to_string(), line: line as u32, section: section.to_string(), refs, tag: None })
+    let hash = crate::queue::item_hash(&text);
+    Some(Item { id: String::new(), text, state, kind, file: file.to_string(), line: line as u32, section: section.to_string(), refs, tag: None, hash })
 }
 
 pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> {
@@ -261,8 +274,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             let st = cur_heading_state.or(role.default_state);
             if let Some(mut st) = st {
                 let body = &c[2];
-                // a long bullet is prose, not a task
-                if body.chars().count() > 160 {
+                // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
+                if body.chars().count() > 160 || is_field_label(body) {
                     continue;
                 }
                 if st != State::Done && block_words(&norm(body)) {
@@ -335,6 +348,14 @@ mod tests {
         let it = parse_markdown("NOTES.md", &md, &role());
         assert_eq!(it.len(), 1);
         assert_eq!(it[0].text, "short task");
+    }
+
+    #[test]
+    fn ticket_fields_are_not_tasks() {
+        let md = "## Backlog\n### B0-00 Doc check\n- **Acceptance:** lints all files\n- **Tests:** run it\n- Review: RV-DOC.\n- Fix: the login bug\n- add dark mode\n";
+        let it = parse_markdown("BACKLOG.md", md, &FileRole { default_state: Some(State::Todo), all_in_flight: false });
+        let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(t, vec!["Fix: the login bug", "add dark mode"]);
     }
 
     #[test]

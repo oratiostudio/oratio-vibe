@@ -57,14 +57,40 @@ same details panel.
 | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
+| Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
+
+## Run: hand a queue to a coding session
+
+The Run tab turns "what is left" into one decision. It is off for every project until you turn it on.
+
+1. **Queue.** Unfinished roadmap and backlog items, in file order with dependencies first (`depends on …`). Left out, and
+   listed as **on hold** with the reason: blocked rows, rows that cite an open question, work that needs a person or an
+   account (certificates, legal, manual device tests, interviews), items that wait on one of those, and items already
+   claimed by an open or draft pull request or an agent-named branch. Reorder with the arrows, tick what to include, or
+   select the top N.
+2. **Approve.** One click writes the approved queue to this app's data folder (never into the project) and opens your AI
+   tool in a terminal in the project, with a fixed prompt that names the project's own lead prompt file (for example
+   `prompts/dev-lead.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the
+   prompt, and the session is told to treat it as data and to stop if a tracker row no longer matches. Optional time and
+   dollar limits are written into the file as a request: the app cannot enforce them. With no lead prompt in the project you
+   can still approve and copy the prompt.
+3. **Progress.** The tab reads the run ledger the session keeps (a Markdown file with a `Status:` line and a table with a
+   status column; found by file name such as `*_RUN.md`, or set by path), shows each item's state and pull request with
+   its live state from `gh`, and flags a ledger that is behind (its pull request already merged) and approved rows that
+   changed since approval. A ledger it cannot read is shown as a link, never guessed at.
+
+The app starts nothing unattended and changes nothing in a project. The session runs under your own login and approval
+prompts. Cleaning up merged branches and worktrees is [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s
+job, not this app's. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
 
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository. The only side effects are the three launchers, each started by an explicit click:
-open an editor, open a terminal with `claude`, open a `https://github.com/` link.
+Nothing writes to a repository. The only side effects are the launchers, each started by an explicit click: open an
+editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
+Approving a run writes two files to the app's own data folder and nowhere else.
 
 ## Install
 
@@ -125,6 +151,8 @@ src/                  React UI (Home, Board, Flow, Detail)
 ```bash
 project-cli scan ~/GitHub            # table
 project-cli scan ~/GitHub --json     # everything
+project-cli queue ~/GitHub           # the work queue of each project: ready in order, and on hold
+project-cli ledger path/to/RUN.md    # read a run ledger (add --json)
 project-cli mcp ~/GitHub             # MCP server on stdio
 ```
 
@@ -139,18 +167,18 @@ cargo build --release -p project-cli
 claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHub
 ```
 
-Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`. Results are cached for 60 s.
-
-Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`. Results are cached for 60 s. Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
+Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`, `get_queue`, `get_run_ledger`. Results are cached for 60 s. Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
 
 ## Integrations
 
 **Open in VS Code.** From any item (jumps to `file:line`), branch or project. Uses the `code` command, found on
 `PATH` or in the usual install folders; falls back to `open -b com.microsoft.VSCode` on macOS (no line number).
 
-**Open in Claude.** From any item, branch or project. On macOS it opens Terminal in the project folder and runs
+**Open in Claude.** From any item, branch or project. It opens a terminal in the project folder and runs
 `claude '<prompt>'` with a ready-made prompt (the item, where it is, "check for in-flight claims first, then plan
-before changing anything"). Elsewhere it copies the command. "Copy prompt" always works. The launchers only
+before changing anything"): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
+Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
+terminal can be started it copies the command. "Copy prompt" always works. The launchers only
 accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`.
 
 ## Platform support
@@ -159,9 +187,9 @@ accept a folder that has `.git` or `.github`, shell-quote everything, and never 
 |-|-------|-------|---------|
 | Scanning, board, flow, MCP, CLI | ✅ | ✅ | ✅ (best effort) |
 | Open in VS Code | ✅ | ✅ (needs `code` on PATH) | ✅ (needs `code` on PATH) |
-| Open in Claude (one click) | ✅ opens Terminal | copies the command | copies the command |
+| Open in Claude (one click) | ✅ opens Terminal | ✅ first terminal found, else copies the command | ✅ opens PowerShell, else copies the command |
 
-CI builds and tests on all three; macOS has had the most hands-on use.
+CI builds and tests on all three. macOS has had the most hands-on use; the Windows and Linux terminal launchers are covered by quoting tests but have not been run by hand yet.
 
 ## Quality and security
 

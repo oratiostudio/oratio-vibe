@@ -7,13 +7,14 @@ import { ago, itemsIn, LANES, projectPrompt, STATE_META } from "../lib/format";
 import type { Item, Project, Sel, State } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
 import { Detail } from "./Detail";
+import { RunView } from "./RunView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-type Tab = "board" | "flow" | "git" | "code";
+type Tab = "board" | "flow" | "git" | "code" | "run";
 
-export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, loading }: {
-  p: Project; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean;
+export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, loading, useGh }: {
+  p: Project; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("board");
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
@@ -23,7 +24,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
   const build = useCallback((pal: Palette) => flowCode(p, pal, sel), [p, sel]);
   const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
 
-  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["code", `Code TODOs (${p.codeTodoTotal})`]];
+  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
 
   return (
     <div className="pv">
@@ -62,6 +63,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
         )}
         {tab === "git" && <Git p={p} sel={sel} onSel={setSel} />}
         {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
+        {tab === "run" && <RunView p={p} useGh={useGh} />}
       </div>
       {sel && <Detail p={p} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
     </div>

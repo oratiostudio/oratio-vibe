@@ -1,4 +1,4 @@
-import type { Found, Launched, Project } from "./types";
+import type { ApprovedItem, Approved, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -31,6 +31,14 @@ export const api = {
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
   openInClaude: (project: string, prompt: string): Promise<Launched> =>
     isDesktop ? invoke<Launched>("open_in_claude", { project, prompt }) : needsDesktop("Open in Claude"),
+  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean): Promise<Approved> =>
+    isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start }) : needsDesktop("Approving a run"),
+  latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
+  // In a plain browser a ledger comes from /mock/ledger.json (made with `project-cli ledger FILE --json`).
+  readLedger: (project: string, path: string, useGh: boolean): Promise<Ledger> =>
+    isDesktop
+      ? invoke<Ledger>("read_ledger_cmd", { project, path, useGh })
+      : fetch("/mock/ledger.json").then((r) => (r.ok ? (r.json() as Promise<Ledger>) : Promise.reject(new Error("no mock ledger")))),
   openUrl: (url: string): Promise<void> => (isDesktop ? invoke<void>("open_url", { url }) : (window.open(url, "_blank", "noopener"), Promise.resolve())),
   pickFolder: async (): Promise<string | null> => {
     if (!isDesktop) return null;
