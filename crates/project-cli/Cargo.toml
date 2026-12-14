@@ -1,6 +1,6 @@
 [package]
 name = "project-cli"
-version = "0.1.0"
+version = "0.1.1"
 description = "CLI and MCP server for Project Explorer."
 license = "MIT"
 edition = "2021"
