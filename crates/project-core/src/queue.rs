@@ -105,9 +105,7 @@ pub fn stale_reason(branch: &Branch, wt: Option<&WorktreeInfo>, now: i64) -> Opt
         if w.status == "ABANDONED" {
             return Some(if w.missing { "its worktree folder is missing".into() } else { "its worktree is abandoned".into() });
         }
-        if w.live.is_none() {
-            return None;
-        }
+        w.live.as_ref()?;
     }
     let days = (now - branch.last_commit_ts) / 86_400;
     if branch.last_commit_ts > 0 && days >= STALE_CLAIM_DAYS {
