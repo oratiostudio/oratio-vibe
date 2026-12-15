@@ -1,4 +1,4 @@
-import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, Project, Provenance, RunRecord } from "./types";
+import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, RunRecord } from "./types";
 
 /** Items of the project's queue in the owner's order, as full items. */
 export function queueItems(p: Project, order: string[]): Item[] {
@@ -113,4 +113,9 @@ export function figureFromInputs(tokens: string, minutes: string, cost: string, 
 export function actualFromLedger(rows: LedgerRow[]): CostFigure | null {
   const t = ledgerTotals(rows);
   return t.cost === null && t.tokens === null && t.minutes === null ? null : { ...t, provenance: "reported" };
+}
+
+/** Approximate amount at a price table's prices (same rule as the Rust side). */
+export function computeCost(tokens: number | null, minutes: number | null, t: PriceTable): number {
+  return ((tokens ?? 0) / 1e6) * t.perMillionTokens + ((minutes ?? 0) / 60) * t.perHour;
 }

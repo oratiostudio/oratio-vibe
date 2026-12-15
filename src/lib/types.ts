@@ -33,9 +33,11 @@ export interface Limits { perItemMinutes: number | null; perItemUsd: number | nu
 /** Where a figure came from: measured by the app, reported by a session or the owner, or estimated. */
 export type Provenance = "measured" | "reported" | "estimated";
 export interface CostFigure { tokens: number | null; minutes: number | null; cost: number | null; provenance: Provenance }
+/** Unit prices in force for a record; a new version is added on every edit and old ones are kept. */
+export interface PriceTable { version: number; perMillionTokens: number; perHour: number; updated: string }
 export interface RunRecord {
   id: string; project: string; projectName: string; created: string; items: ApprovedItem[]; onHold: HeldItem[];
-  limits: Limits; leadPrompt: string | null; handoffFile: string; planned?: CostFigure | null; actual?: CostFigure | null;
+  limits: Limits; leadPrompt: string | null; handoffFile: string; planned?: CostFigure | null; actual?: CostFigure | null; priceTable?: PriceTable | null;
 }
 export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null }
 export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "parked" | "blocked" | "needsDecision" | "unknown";

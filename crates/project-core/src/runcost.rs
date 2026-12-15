@@ -1,6 +1,7 @@
 //! Planned and actual cost on a stored run record. The records live in the app's own data folder, never in a project.
 
 use crate::handoff::{CostFigure, RunRecord};
+use crate::prices::PriceTable;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +18,8 @@ fn write(path: &Path, r: &RunRecord) -> Result<(), String> {
 }
 
 /// Set the planned and/or actual figure on a run record. `None` leaves that figure as it was. Both are validated first.
-pub fn set_run_cost(runs: &Path, id: &str, planned: Option<CostFigure>, actual: Option<CostFigure>) -> Result<RunRecord, String> {
+/// The price table in force is stored with the record the first time a figure is saved, and then kept.
+pub fn set_run_cost(runs: &Path, id: &str, planned: Option<CostFigure>, actual: Option<CostFigure>, prices: Option<&PriceTable>) -> Result<RunRecord, String> {
     for f in planned.iter().chain(actual.iter()) {
         f.validate()?;
     }
@@ -29,6 +31,9 @@ pub fn set_run_cost(runs: &Path, id: &str, planned: Option<CostFigure>, actual: 
     }
     if actual.is_some() {
         r.actual = actual;
+    }
+    if (r.planned.is_some() || r.actual.is_some()) && r.price_table.is_none() {
+        r.price_table = prices.cloned();
     }
     write(&path, &r)?;
     Ok(r)
@@ -48,6 +53,7 @@ pub fn clear_run_costs(runs: &Path) -> Result<u32, String> {
         if r.planned.is_some() || r.actual.is_some() {
             r.planned = None;
             r.actual = None;
+            r.price_table = None;
             write(&path, &r)?;
             n += 1;
         }
@@ -61,7 +67,7 @@ mod tests {
     use crate::handoff::{Limits, Provenance};
 
     fn rec(id: &str) -> RunRecord {
-        RunRecord { id: id.into(), project: "/p".into(), project_name: "p".into(), created: "t".into(), items: vec![], on_hold: vec![], limits: Limits::default(), lead_prompt: None, handoff_file: "/h.md".into(), planned: None, actual: None }
+        RunRecord { id: id.into(), project: "/p".into(), project_name: "p".into(), created: "t".into(), items: vec![], on_hold: vec![], limits: Limits::default(), lead_prompt: None, handoff_file: "/h.md".into(), planned: None, actual: None, price_table: None }
     }
     fn fig(tokens: u64, p: Provenance) -> CostFigure {
         CostFigure { tokens: Some(tokens), minutes: None, cost: Some(1.5), provenance: p }
@@ -71,10 +77,10 @@ mod tests {
     fn records_carry_planned_and_actual_with_provenance() {
         let t = tempfile::tempdir().unwrap();
         write(&t.path().join("r1.json"), &rec("r1")).unwrap();
-        let r = set_run_cost(t.path(), "r1", Some(fig(1000, Provenance::Estimated)), None).unwrap();
+        let r = set_run_cost(t.path(), "r1", Some(fig(1000, Provenance::Estimated)), None, None).unwrap();
         assert_eq!(r.planned.as_ref().unwrap().provenance, Provenance::Estimated);
         assert!(r.actual.is_none());
-        let r = set_run_cost(t.path(), "r1", None, Some(fig(900, Provenance::Reported))).unwrap();
+        let r = set_run_cost(t.path(), "r1", None, Some(fig(900, Provenance::Reported)), None).unwrap();
         assert_eq!((r.planned.unwrap().tokens, r.actual.unwrap().tokens), (Some(1000), Some(900)));
         let raw = fs::read_to_string(t.path().join("r1.json")).unwrap();
         assert!(raw.contains("\"provenance\": \"reported\""));
@@ -97,11 +103,24 @@ mod tests {
         let neg = CostFigure { tokens: None, minutes: Some(-1.0), cost: None, provenance: Provenance::Reported };
         let nan = CostFigure { tokens: None, minutes: None, cost: Some(f64::NAN), provenance: Provenance::Reported };
         for bad in [empty, neg, nan] {
-            assert!(set_run_cost(t.path(), "r1", Some(bad), None).is_err());
+            assert!(set_run_cost(t.path(), "r1", Some(bad), None, None).is_err());
         }
-        assert!(set_run_cost(t.path(), "../r1", Some(fig(1, Provenance::Reported)), None).is_err());
-        assert!(set_run_cost(t.path(), "missing", Some(fig(1, Provenance::Reported)), None).is_err());
-        assert!(set_run_cost(t.path(), "r1", None, None).unwrap().planned.is_none());
+        assert!(set_run_cost(t.path(), "../r1", Some(fig(1, Provenance::Reported)), None, None).is_err());
+        assert!(set_run_cost(t.path(), "missing", Some(fig(1, Provenance::Reported)), None, None).is_err());
+        assert!(set_run_cost(t.path(), "r1", None, None, None).unwrap().planned.is_none());
+    }
+
+    #[test]
+    fn the_price_table_is_stored_with_the_record_once_and_not_replaced() {
+        let t = tempfile::tempdir().unwrap();
+        write(&t.path().join("r1.json"), &rec("r1")).unwrap();
+        let v1 = PriceTable { version: 1, per_million_tokens: 10.0, per_hour: 60.0, updated: "d".into() };
+        let v2 = PriceTable { version: 2, ..v1.clone() };
+        let r = set_run_cost(t.path(), "r1", Some(fig(1, Provenance::Estimated)), None, Some(&v1)).unwrap();
+        assert_eq!(r.price_table.as_ref().map(|p| p.version), Some(1));
+        let r = set_run_cost(t.path(), "r1", None, Some(fig(2, Provenance::Reported)), Some(&v2)).unwrap();
+        assert_eq!(r.price_table.map(|p| p.version), Some(1), "the record keeps the version its figures were first saved under");
+        assert!(set_run_cost(t.path(), "r1", None, None, Some(&v2)).unwrap().price_table.is_some());
     }
 
     #[test]
@@ -110,8 +129,8 @@ mod tests {
         for id in ["a", "b", "c"] {
             write(&t.path().join(format!("{id}.json")), &rec(id)).unwrap();
         }
-        set_run_cost(t.path(), "a", Some(fig(1, Provenance::Estimated)), Some(fig(2, Provenance::Reported))).unwrap();
-        set_run_cost(t.path(), "b", None, Some(fig(3, Provenance::Measured))).unwrap();
+        set_run_cost(t.path(), "a", Some(fig(1, Provenance::Estimated)), Some(fig(2, Provenance::Reported)), None).unwrap();
+        set_run_cost(t.path(), "b", None, Some(fig(3, Provenance::Measured)), None).unwrap();
         assert_eq!(clear_run_costs(t.path()).unwrap(), 2);
         assert_eq!(clear_run_costs(t.path()).unwrap(), 0);
         let a: RunRecord = serde_json::from_str(&fs::read_to_string(t.path().join("a.json")).unwrap()).unwrap();

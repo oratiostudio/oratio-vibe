@@ -88,6 +88,9 @@ pub struct RunRecord {
     /// Actual cost at the end of a run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actual: Option<CostFigure>,
+    /// The price table in force when the first figure was saved, kept with the record so its amounts can be reproduced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_table: Option<crate::prices::PriceTable>,
 }
 
 const OPEN: &str = "<<<QUEUE-DATA";
@@ -195,6 +198,7 @@ mod tests {
             handoff_file: "/data/h.md".into(),
             planned: None,
             actual: None,
+            price_table: None,
         }
     }
 

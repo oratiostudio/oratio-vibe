@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actualFromLedger, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
+import { actualFromLedger, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -71,5 +71,13 @@ describe("run cost figures", () => {
     const r = (o: object) => ({ item: "x", status: "merged", rawStatus: "", pr: null, prState: null, note: "", ...o }) as never;
     expect(actualFromLedger([r({})])).toBeNull();
     expect(actualFromLedger([r({ tokens: 5, cost: 1 }), r({ tokens: 7 })])).toEqual({ tokens: 12, minutes: null, cost: 1, provenance: "reported" });
+  });
+});
+
+describe("price table", () => {
+  it("prices tokens per million and minutes per hour", () => {
+    const t = { version: 1, perMillionTokens: 10, perHour: 60, updated: "d" };
+    expect(computeCost(2_000_000, 30, t)).toBeCloseTo(50);
+    expect(computeCost(null, null, t)).toBe(0);
   });
 });

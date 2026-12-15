@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
-import { actualFromLedger, figureFromInputs, fmtUsage } from "../lib/run";
-import type { CostFigure, Ledger, Provenance, RunRecord } from "../lib/types";
+import { actualFromLedger, computeCost, figureFromInputs, fmtUsage } from "../lib/run";
+import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
 import { confirmConsent, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
@@ -54,11 +54,14 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
   const confirm = () => { confirmConsent(localStorage, allow); setProjectCost(localStorage, projectPath, true); setStep("idle"); onChange(); };
   const forget = async () => {
     const f = forgetCostData(localStorage);
-    let runs = 0;
+    let runs = 0, versions = 0;
     let err = "";
-    try { runs = await api.clearRunCosts(); } catch (e) { err = String((e as Error)?.message ?? e); }
-    const lines = runs ? [...f.lines, `planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`] : f.lines;
-    setGone({ lines: err ? [...lines, `NOT deleted: run record costs (${err})`] : lines, keys: f.keys + runs + (err ? 1 : 0) });
+    try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; } catch (e) { err = String((e as Error)?.message ?? e); }
+    const lines = [...f.lines];
+    if (runs) lines.push(`planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`);
+    if (versions) lines.push(`${versions} price-table ${versions === 1 ? "version" : "versions"}`);
+    if (err) lines.push(`NOT deleted: run record costs and prices (${err})`);
+    setGone({ lines, keys: f.keys + runs + versions + (err ? 1 : 0) });
     setSure(false); onChange();
   };
 
@@ -90,7 +93,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
       <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, and the price table. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
       </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>
@@ -114,6 +117,15 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
     else if (!f) setMsg("Enter at least one figure.");
     else save(f, null);
   };
+  const [prices, setPrices] = useState<PriceTable[]>([]);
+  useEffect(() => { api.priceHistory().then(setPrices, () => setPrices([])); }, []);
+  const price = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
+  const priceIt = () => {
+    if (!price) return;
+    const f = figureFromInputs(t, m, "", "estimated");
+    if (f === "invalid" || !f || (f.tokens === null && f.minutes === null)) { setMsg("Enter tokens and/or minutes first."); return; }
+    setC(computeCost(f.tokens, f.minutes, price).toFixed(2)); setProv("estimated"); setMsg(null);
+  };
   const fromLedger = ledger?.parsed ? actualFromLedger(ledger.rows) : null;
   return (
     <div className="runcost">
@@ -127,10 +139,40 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
           <Select.Option value="reported">reported</Select.Option>
           <Select.Option value="measured">measured</Select.Option>
         </Select>
+        <Button size="small" disabled={!price} onClick={priceIt}>Price it</Button>
         <Button size="small" onClick={savePlanned}>Save planned</Button>
         <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from ledger (reported)</Button>
       </div>
       {msg && <p className="muted small">{msg}</p>}
+      <PriceEditor prices={prices} onSaved={(t) => setPrices([...prices, t])} />
+      {rec.priceTable && <p className="muted small">This run's amounts use price table v{rec.priceTable.version} ({rec.priceTable.updated.slice(0, 10)}).</p>}
     </div>
+  );
+}
+
+/** Unit prices for tokens and hours. Editing adds a version; earlier versions stay, and each run record keeps the one it was saved under. */
+function PriceEditor({ prices, onSaved }: { prices: PriceTable[]; onSaved: (t: PriceTable) => void }) {
+  const cur = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
+  const [open, setOpen] = useState(false);
+  const [pm, setPm] = useState(""), [ph, setPh] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    const a = Number(pm.replace(/[,$\s]/g, "")), b = Number(ph.replace(/[,$\s]/g, ""));
+    if (!pm.trim() || !ph.trim() || !Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) { setErr("Both prices must be numbers, zero or more."); return; }
+    try { onSaved(await api.addPriceVersion(a, b)); setOpen(false); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
+  };
+  return (
+    <p className="muted small">
+      Prices (approximate): {cur ? <>v{cur.version}: ${cur.perMillionTokens} per million tokens, ${cur.perHour} per hour</> : "not set"}.{" "}
+      <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>
+      {open && (
+        <span className="qtools">
+          <TextInput size="small" aria-label="Dollars per million tokens" placeholder="$ per million tokens" value={pm} onChange={(e) => setPm(e.target.value)} />
+          <TextInput size="small" aria-label="Dollars per hour" placeholder="$ per hour" value={ph} onChange={(e) => setPh(e.target.value)} />
+          <Button size="small" onClick={save}>Save as new version</Button>
+        </span>
+      )}
+      {err && <> {err}</>}
+    </p>
   );
 }
