@@ -70,8 +70,9 @@ mod tests {
 
     #[test]
     fn the_text_is_tool_neutral() {
-        let t = STARTER_LEAD.to_lowercase();
-        for w in ["opus", "sonnet", "haiku", "/code-review", "/security-review", "oratio"] {
+        // Names of instruction files (`AGENTS.md`, `CLAUDE.md`) are read by several tools and are fine.
+        let t = STARTER_LEAD.to_lowercase().replace("claude.md", "");
+        for w in ["opus", "sonnet", "haiku", "/code-review", "/security-review", "oratio", "claude", "codex", "copilot", "gemini", "grok", "cursor", "chatgpt", "openai", "anthropic"] {
             assert!(!t.contains(w), "{w}");
         }
     }

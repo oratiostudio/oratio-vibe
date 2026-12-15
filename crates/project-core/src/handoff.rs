@@ -187,6 +187,17 @@ pub fn iso_utc(secs: i64) -> String {
 mod tests {
     use super::*;
 
+    /// The text a session is given works with any AI tool, so it names none of them.
+    #[test]
+    fn the_hand_off_and_prompt_name_no_tool() {
+        for lead in [None, Some("prompts/dev-lead.md")] {
+            let p = handoff_prompt(lead, "/data/runs/r1.md", 3).to_lowercase();
+            for w in ["claude", "codex", "copilot", "gemini", "grok", "cursor", "chatgpt", "openai", "anthropic"] {
+                assert!(!p.contains(w), "{w} in {p}");
+            }
+        }
+    }
+
     fn record() -> RunRecord {
         RunRecord {
             id: "r1".into(),

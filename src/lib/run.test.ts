@@ -107,3 +107,14 @@ describe("usage log figure", () => {
     expect(actualFromUsage({ ...u, messages: 0 }, null)).toBeNull();
   });
 });
+
+describe("prompts work with any AI tool", () => {
+  it("name no tool", async () => {
+    const { projectPrompt, taskPrompt } = await import("./format");
+    const p = { name: "app", sources: ["ROADMAP.md"] } as never;
+    const it = { text: "Add export", file: "ROADMAP.md", line: 4, section: "Phase 1" } as never;
+    for (const t of [projectPrompt(p), taskPrompt(p, it)]) {
+      expect(t.toLowerCase()).not.toMatch(/claude|codex|copilot|gemini|grok|cursor|chatgpt|openai|anthropic/);
+    }
+  });
+});
