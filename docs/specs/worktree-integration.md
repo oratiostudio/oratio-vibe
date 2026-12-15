@@ -218,14 +218,12 @@ Branch names, PR titles, item text and ledger notes are attacker-controlled text
 
 Phases 1 to 3 change nothing on disk and can ship without the promise change. Phase 4 is the decision point.
 
-## 10. Open questions
+## 10. Decisions
 
-- Phase 5 gives `worktree-core` its first network call besides a requested fetch (`gh pr list --head <branch> --state
-  merged`). Is that acceptable for worktree-explorer, or should the check live in a separate opt-in feature of the crate?
-- Should cleanup results be written into the run ledger file (a repo change), or only shown in the app? This spec shows
-  them in the app only.
-- Should a removed worktree's undo commands be kept anywhere after the app closes, for example in the app's data folder?
-- Is the 14-day threshold for a stale claim right, or should it follow the project's existing branch ages (active ≤14 d,
-  idle ≤60 d)?
-- Where worktree-explorer's repo list and Project Explorer's scan root disagree, which list is the allow-list for writes?
-  This spec uses Project Explorer's own scan.
+Answered by the owner on 2026-12-15.
+
+- **PR-merge check (phase 5):** an opt-in feature of `worktree-core`, off by default, enabled by an explicit per-call flag, so the crate makes no network call unless asked.
+- **Cleanup results:** shown in the app only, never written to the run ledger.
+- **Undo commands:** kept in the app's data folder after a removal, outside the project, so a removal can still be undone after the app closes.
+- **Stale claim threshold:** 14 days, fixed.
+- **Write allow-list:** Project Explorer's own scan. A repo it did not find is never written to, whatever worktree-explorer's list says.

@@ -19,6 +19,7 @@ pub mod sessions;
 pub mod starter;
 pub mod usage;
 pub mod visibility;
+pub mod worktrees;
 
 pub use discover::{discover, Found};
 pub use model::*;

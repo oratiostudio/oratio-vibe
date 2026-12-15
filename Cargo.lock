@@ -2386,6 +2386,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "worktree-core",
 ]
 
 [[package]]
@@ -4261,6 +4262,15 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "worktree-core"
+version = "0.2.0"
+source = "git+https://github.com/oratiostudio/worktree-explorer?tag=v0.2.0#6e5a8852bacf92216f32399e054d995b098530df"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "writeable"
