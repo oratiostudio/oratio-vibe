@@ -70,16 +70,20 @@ fn open_in_vscode(project: String, file: Option<String>, line: Option<u32>) -> R
     Err("VS Code's `code` command was not found on PATH".into())
 }
 
-fn claude_bin() -> String {
-    find_bin("claude").map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "claude".into())
+/// The tool named by a setting, defaulting to Claude Code, and where it is on PATH.
+fn tool_bin(tool: Option<&str>) -> Result<(launch::Tool, String), String> {
+    let t = launch::Tool::parse(tool.unwrap_or("claude"))?;
+    let program = find_bin(t.program()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| t.program().into());
+    Ok((t, program))
 }
 
 /// Start an interactive Claude Code session in the project with `prompt`, in a terminal window on
 /// macOS, Windows or Linux. When no terminal can be started the command is returned to copy.
 #[tauri::command]
-fn open_in_claude(project: String, prompt: String) -> Result<Launched, String> {
+fn open_in_claude(project: String, prompt: String, tool: Option<String>) -> Result<Launched, String> {
     let dir = project_dir(&project)?;
-    launch::launch(&dir, &claude_bin(), &prompt, &find_bin)
+    let (t, program) = tool_bin(tool.as_deref())?;
+    launch::launch(&dir, t, &program, &prompt, &find_bin)
 }
 
 const MAX_APPROVED: usize = 200;
@@ -258,13 +262,15 @@ fn approve_run(
     lead_prompt: Option<String>,
     start: bool,
     share_money: bool,
+    tool: Option<String>,
 ) -> Result<Approved, String> {
     let dir = project_dir(&project)?;
+    let (t, program) = tool_bin(tool.as_deref())?;
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let record = prepare_run(&dir, &runs_dir(&app)?, items, on_hold, limits, lead_prompt, secs, share_money)?;
     let prompt = handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len());
     let (launched, command, terminal) = if start {
-        let l = launch::launch(&dir, &claude_bin(), &prompt, &find_bin)?;
+        let l = launch::launch(&dir, t, &program, &prompt, &find_bin)?;
         (l.launched, l.command, l.terminal)
     } else {
         (false, String::new(), None)

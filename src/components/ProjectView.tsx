@@ -4,6 +4,7 @@ import { CodeIcon, CommentDiscussionIcon, SyncIcon } from "@primer/octicons-reac
 import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META } from "../lib/format";
+import { toolFor, useTool } from "../lib/tool";
 import type { Item, Project, Sel, State } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
 import { Detail } from "./Detail";
@@ -19,6 +20,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
   const [tab, setTab] = useState<Tab>("board");
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
   const [msg, setMsg] = useState<string | null>(null);
+  const tool = useTool(p.path);
   const none = p.items.length === 0;
 
   const build = useCallback((pal: Palette) => flowCode(p, pal, sel), [p, sel]);
@@ -43,7 +45,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p)).then((r) => setMsg(r.launched ? "Started Claude in Terminal" : "Launching isn't supported here")).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with Claude</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path)).then((r) => setMsg(r.launched ? `Started ${tool.info.short} in Terminal` : "Launching isn't supported here")).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>

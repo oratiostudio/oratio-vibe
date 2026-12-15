@@ -31,10 +31,10 @@ export const api = {
       : mock().then((ps) => ps.find((p) => p.path === path) ?? Promise.reject(new Error("not in mock data"))),
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
-  openInClaude: (project: string, prompt: string): Promise<Launched> =>
-    isDesktop ? invoke<Launched>("open_in_claude", { project, prompt }) : needsDesktop("Open in Claude"),
-  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean): Promise<Approved> =>
-    isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney }) : needsDesktop("Approving a run"),
+  openInClaude: (project: string, prompt: string, tool: string): Promise<Launched> =>
+    isDesktop ? invoke<Launched>("open_in_claude", { project, prompt, tool }) : needsDesktop("Open in the AI tool"),
+  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean, tool: string): Promise<Approved> =>
+    isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool }) : needsDesktop("Approving a run"),
   /** Exactly what a session would be given for this approval. Writes and starts nothing. */
   previewHandoff: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, shareMoney: boolean): Promise<{ handoff: string; prompt: string }> =>
     isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney }) : needsDesktop("The hand-off preview"),

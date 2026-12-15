@@ -1,0 +1,62 @@
+import { useSyncExternalStore } from "react";
+
+/** The AI tools a launch can start. The same ids are the only ones the app's launcher accepts. */
+export const TOOLS = [
+  { id: "claude", name: "Claude Code", short: "Claude" },
+  { id: "codex", name: "Codex", short: "Codex" },
+] as const;
+export type ToolId = (typeof TOOLS)[number]["id"];
+
+export const DEFAULT_TOOL: ToolId = "claude";
+/** Display preferences, not cost data, so they are outside the cost prefix and survive "delete every cost record". */
+export const GLOBAL_KEY = "pe.ui.tool";
+export const PROJECT_KEY = "pe.ui.toolByProject";
+const EVENT = "pe-tool-changed";
+
+export const isTool = (v: unknown): v is ToolId => TOOLS.some((t) => t.id === v);
+
+function read(key: string): string | null { try { return localStorage.getItem(key); } catch { return null; } }
+function write(key: string, v: string) { try { localStorage.setItem(key, v); } catch { /* the choice just does not persist */ } window.dispatchEvent(new Event(EVENT)); }
+
+export function globalTool(): ToolId {
+  const v = read(GLOBAL_KEY);
+  return isTool(v) ? v : DEFAULT_TOOL;
+}
+
+function projectMap(): Record<string, ToolId> {
+  try {
+    const m = JSON.parse(read(PROJECT_KEY) ?? "{}");
+    if (!m || typeof m !== "object" || Array.isArray(m)) return {};
+    return Object.fromEntries(Object.entries(m).filter(([, v]) => isTool(v))) as Record<string, ToolId>;
+  } catch { return {}; }
+}
+
+/** The project's own choice, if it has one. */
+export const projectTool = (path: string): ToolId | null => projectMap()[path] ?? null;
+
+/** The tool a launch for this project uses: its own choice, else the global one, else Claude Code. */
+export const toolFor = (path: string): ToolId => projectTool(path) ?? globalTool();
+
+export const setGlobalTool = (t: ToolId) => write(GLOBAL_KEY, t);
+export function setProjectTool(path: string, t: ToolId | null) {
+  const m = projectMap();
+  if (t) m[path] = t; else delete m[path];
+  write(PROJECT_KEY, JSON.stringify(m));
+}
+
+export const toolInfo = (id: ToolId) => TOOLS.find((t) => t.id === id) ?? TOOLS[0];
+
+const subscribe = (cb: () => void) => {
+  window.addEventListener(EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => { window.removeEventListener(EVENT, cb); window.removeEventListener("storage", cb); };
+};
+
+/** Re-renders when either setting changes, in this window or another. */
+export function useTool(path: string) {
+  const key = useSyncExternalStore(subscribe, () => `${globalTool()}|${projectTool(path) ?? ""}`);
+  const [g, pr] = key.split("|");
+  const global = g as ToolId;
+  const own = (pr || null) as ToolId | null;
+  return { tool: own ?? global, global, own, info: toolInfo(own ?? global) };
+}

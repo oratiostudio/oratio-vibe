@@ -120,6 +120,8 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .starter { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid var(--borderColor-default); border-radius: 8px; background: var(--bgColor-default); }
 .starter summary { cursor: pointer; font-weight: 600; }
 .starterbox { max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: 12px; padding: 10px 12px; margin: 8px 0 0; border: 1px solid var(--borderColor-muted); border-radius: 6px; background: var(--bgColor-muted); }
+.toolpick { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin: 6px 0 10px; }
+.toolpick select { font: inherit; background: var(--bgColor-muted, transparent); color: inherit; border: 1px solid var(--borderColor-default, #888); border-radius: 6px; padding: 2px 6px; }
 .runbar { display: flex; gap: 10px; align-items: center; justify-content: flex-end; }
 .qtools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 10px; }
 .topn { display: inline-flex; gap: 6px; align-items: center; }
