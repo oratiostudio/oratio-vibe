@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
-import { buildApproval, changedSince, fmtUsage, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import { useAmounts } from "../lib/amounts";
+import { buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
 import { exposureWarning, projectCostOn } from "../lib/cost";
 import { BudgetLine, CostMarker, CostSetup, RunCost } from "./CostPanel";
@@ -228,7 +229,8 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
 
   const changed = rec ? changedSince(p, rec) : [];
   const prUrl = (n: number) => p.prs.find((x) => x.number === n)?.url ?? (p.remote ? `${p.remote.replace(/\.git$/, "")}/pull/${n}` : null);
-  const totals = ledger && costOn ? fmtUsage(ledgerTotals(ledger.rows)) : "";
+  const A = useAmounts();
+  const totals = ledger && costOn ? A.usage(ledgerTotals(ledger.rows)) : "";
   const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
 
   return (
@@ -285,7 +287,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
                       {r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
                       {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
                       {r.prState && <> {r.prState}</>}
-                      {costOn && fmtUsage(r) && <> · {fmtUsage(r)}</>}
+                      {costOn && A.usage(r) && <> · {A.usage(r)}</>}
                       {r.note && <> · {r.note}</>}
                       {behind && <b className="prtag"> · ledger is behind: {behind}</b>}
                     </span>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { confirmConsent, exposureWarning, forgetCostData, getBudget, loadConsent, setBudget, setUsageLogs, usageLogsOn, projectCostOn, setProjectCost } from "./cost";
+import { confirmConsent, exposureWarning, forgetCostData, getAlertShare, getBudget, loadConsent, setAlertShare, setBudget, setUsageLogs, usageLogsOn, projectCostOn, setProjectCost } from "./cost";
 
 class Mem {
   m = new Map<string, string>();
@@ -97,5 +97,17 @@ describe("usage-log opt-in", () => {
     expect(f.lines.join("|")).toMatch(/permission to read usage logs for 1 project/);
     expect(usageLogsOn(s, "/a")).toBe(false);
     expect(s.length).toBe(0);
+  });
+});
+
+describe("alert threshold", () => {
+  it("defaults to 80, accepts 1 to 100 only, and is deleted by forget", () => {
+    expect(getAlertShare(s)).toBe(80);
+    expect(setAlertShare(s, 60)).toBe(true);
+    expect(getAlertShare(s)).toBe(60);
+    for (const bad of [0, 101, 1.5, NaN]) expect(setAlertShare(s, bad)).toBe(false);
+    expect(getAlertShare(s)).toBe(60);
+    expect(forgetCostData(s).keys).toBe(1);
+    expect(getAlertShare(s)).toBe(80);
   });
 });

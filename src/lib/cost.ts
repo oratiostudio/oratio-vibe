@@ -1,6 +1,8 @@
 // Cost tracking is off until the owner confirms the notice, and is then enabled per project (design 3 and 4).
 // Everything the app keeps about cost lives under one key prefix so "delete all cost records" cannot miss any.
 
+import { DEFAULT_ALERT_SHARE, parseShare } from "./forecast";
+
 export const COST_PREFIX = "pe.cost.";
 const CONSENT_KEY = COST_PREFIX + "consent";
 const PROJECTS_KEY = COST_PREFIX + "projects";
@@ -117,5 +119,20 @@ export function setUsageLogs(s: Store, path: string, on: boolean): boolean {
   const rest = usageProjects(s).filter((x) => x !== path);
   if (on || rest.length) s.setItem(USAGE_KEY, JSON.stringify(on ? [...rest, path] : rest)); else s.removeItem(USAGE_KEY);
   if (on) { const c = loadConsent(s); if (c) s.setItem(CONSENT_KEY, JSON.stringify({ ...c, allow: { ...c.allow, usageLogs: true } })); }
+  return true;
+}
+
+const ALERT_KEY = COST_PREFIX + "alertshare";
+
+/** Percent of budget at which a soft alert appears (1 to 100, default 80). */
+export function getAlertShare(s: Store): number {
+  const v = s.getItem(ALERT_KEY);
+  return v === null ? DEFAULT_ALERT_SHARE : parseShare(v);
+}
+
+/** Returns false for anything that is not a whole percent from 1 to 100. */
+export function setAlertShare(s: Store, pct: number): boolean {
+  if (!Number.isInteger(pct) || pct < 1 || pct > 100) return false;
+  if (pct === DEFAULT_ALERT_SHARE) s.removeItem(ALERT_KEY); else s.setItem(ALERT_KEY, String(pct));
   return true;
 }

@@ -6,6 +6,7 @@ import { useTheme, type ThemeChoice } from "./lib/theme";
 import { useProjects } from "./lib/useProjects";
 import { useProgrammes } from "./lib/useProgrammes";
 import { applyHolds } from "./lib/programme";
+import { useAmounts } from "./lib/amounts";
 import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
 import { ProjectView } from "./components/ProjectView";
@@ -19,6 +20,7 @@ export default function App() {
   const slot = open ? r.slots[open.path] : undefined;
   const [draft, setDraft] = useState<string | null>(null);
   const programmes = useProgrammes();
+  const amounts = useAmounts();
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
   const [held, setHeld] = useState<Project | null>(null);
@@ -53,6 +55,10 @@ export default function App() {
             <FormControl layout="horizontal">
               <Checkbox checked={r.useGh} onChange={(e) => r.setUseGh(e.target.checked)} />
               <FormControl.Label>GitHub PRs</FormControl.Label>
+            </FormControl>
+            <FormControl layout="horizontal">
+              <Checkbox checked={amounts.hidden} onChange={(e) => amounts.setHidden(e.target.checked)} />
+              <FormControl.Label>Hide amounts</FormControl.Label>
             </FormControl>
             <span className="spacer" />
             <SegmentedControl aria-label="Color theme" onChange={(i) => setChoice(THEMES[i])}>

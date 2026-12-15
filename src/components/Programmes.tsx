@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, TextInput } from "@primer/react";
 import { api } from "../lib/api";
 import { loadConsent, projectCostOn } from "../lib/cost";
+import { useAmounts } from "../lib/amounts";
 import { fmtAge, rollup, type LogEntry, type Rollup } from "../lib/programme";
 import type { Ledger, Programme, Project, RunRecord } from "../lib/types";
 import type { Slot } from "../lib/useProjects";
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
 const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "parked" };
 const MAX_LEDGERS = 3;
 
@@ -14,6 +14,7 @@ const MAX_LEDGERS = 3;
 export function Programmes({ slots, list, error, onSave, onOpen }: {
   slots: Record<string, Slot>; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
 }) {
+  const { usd, hidden } = useAmounts();
   const projects = useMemo(() => Object.fromEntries(Object.entries(slots).flatMap(([k, s]) => (s.data ? [[k, s.data]] : []))) as Record<string, Project>, [slots]);
   const [ledgers, setLedgers] = useState<Record<string, Ledger[]>>({});
   const [runs, setRuns] = useState<Record<string, RunRecord | null>>({});
@@ -79,7 +80,7 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
         ))}
       </div>
       {editing ? (
-        <Editor all={Object.values(projects)} value={editing.draft} canBudget={consent}
+        <Editor all={Object.values(projects)} value={editing.draft} canBudget={consent && !hidden}
           onCancel={() => setEditing(null)}
           onSave={(d) => persist(editing.at >= 0 ? list.map((p, i) => (i === editing.at ? d : p)) : [...list, d])}
           onDelete={editing.at >= 0 ? () => persist(list.filter((_, i) => i !== editing.at)) : undefined} />
@@ -140,8 +141,8 @@ function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
       </fieldset>
       <FormControl disabled={!canBudget}>
         <FormControl.Label>Shared budget in dollars (optional)</FormControl.Label>
-        <TextInput value={budget} disabled={!canBudget} onChange={(e) => setBudget(e.target.value)} />
-        {!canBudget && <FormControl.Caption>Turn on cost tracking for a project first: the budget is cost data and needs the cost notice confirmed.</FormControl.Caption>}
+        <TextInput value={canBudget ? budget : ""} disabled={!canBudget} onChange={(e) => setBudget(e.target.value)} />
+        {!canBudget && <FormControl.Caption>The budget is cost data: it needs the cost notice confirmed, and it is not shown or editable while amounts are hidden.</FormControl.Caption>}
       </FormControl>
       {err && <p className="muted small">{err}</p>}
       <div className="actions">

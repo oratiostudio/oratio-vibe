@@ -6,12 +6,15 @@ import "@primer/primitives/dist/css/primitives.css";
 import "./styles.css";
 import { applyTheme, type ThemeChoice } from "./lib/theme";
 import App from "./App";
+import { AmountsProvider } from "./lib/amounts";
 
 // Apply the saved theme before first paint to avoid a light flash in dark mode.
 applyTheme((localStorage.getItem("pe.theme") as ThemeChoice) || "system");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <AmountsProvider>
+      <App />
+    </AmountsProvider>
   </React.StrictMode>,
 );
