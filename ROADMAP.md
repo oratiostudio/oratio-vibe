@@ -66,6 +66,14 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 - [x] Sessions list on the Run tab from `claude agents --json`, matched to projects by folder: working, idle or waiting for you and why, with no output copied (documented exception to the git and gh only rule for core, in CLAUDE.md, CONTRIBUTING.md and SECURITY.md). Left for later: matching sessions to run records, a process-alive fallback for other tools, and checking that desktop sessions appear in the list
 - [x] Offer Claude Code desktop as a launch option: runs `claude --desktop` in the project folder and copies the short prompt to paste, since a desktop session cannot be started with a prompt from outside
 
+## Phase 8: worktree integration
+
+- [x] Phase 1, dependency and model: add worktree-core at v0.2.0, add WorktreeInfo and the mapping, with tests on a throwaway repo (docs/specs/worktree-integration.md section 9) (PR #26)
+- [x] Phase 2, Worktrees view and Detail: the tab, the per-worktree VS Code and Claude targets, and the Board line for linked Now items (PR #27)
+- [x] Phase 3, stale claims: queue rule change in project-core::queue with tests; the Run tab shows stale claims and lets them be ticked (PR #28)
+- [x] Phase 4, candidates and guarded cleanup: candidate rules in project-core, read-only; opt-in per-project cleanup through worktree-core's checks (PR #29)
+- [~] Phase 5, squash-merge proof upstream: the worktree-explorer side is merged (oratiostudio/worktree-explorer#34, the opt-in pr-merge-check feature); still to do here is the tag bump once worktree-explorer releases it, and offering squash-merged branches
+
 ## Related work and follow-ups
 
 - [x] Check the Run tab's starter prompt panel in the running desktop app and add Run screenshots to docs/screenshots (taken from the 0.1.2 build on main with a demo project, toolbar cropped out)
