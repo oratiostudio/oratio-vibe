@@ -62,7 +62,8 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 ## Choice of AI tool for Run
 
 - [ ] Choose the AI tool for Run launches per project or globally, with Claude Code CLI as the default and the launcher taking the program and its argument template from a setting
-- [ ] Find out whether Claude Code desktop can be started with a folder and a prompt from outside, then add it as a launch option if it can (owner is researching this), depends on Choose the AI tool for Run launches per project or globally
+- [ ] Offer Claude Code desktop as a launch option by running `claude --desktop` in the project folder and copying the short prompt to paste, since a desktop session cannot be started with a prompt from outside (owner is researching the details), depends on Choose the AI tool for Run launches per project or globally
+- [ ] Sessions list on the Run tab from `claude agents --json`, matched to projects by folder and to run records: running, busy, idle or waiting for you and why, with no output copied, and a process-alive fallback for other tools (needs a documented exception to the git and gh only rule for core, and a check that desktop sessions appear in the list)
 - [ ] Make the hand-off prompt and the starter lead prompt tool-neutral, with wording per tool where a tool needs it
 
 ## Related work and follow-ups
