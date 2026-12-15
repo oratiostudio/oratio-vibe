@@ -62,7 +62,7 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 ## Related work and follow-ups
 
 - [ ] Check the Run tab's starter prompt panel in the running desktop app and refresh the screenshots in docs/screenshots
-- [ ] Verify the build-provenance attestations on the 0.1.2 release files
+- [x] Verify the build-provenance attestations on the 0.1.2 release files (checked the macOS arm64 CLI archive, the universal .dmg and the Windows setup .exe on 2026-12-15; the other 12 files were not checked) (PR #19)
 - [ ] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3)
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
