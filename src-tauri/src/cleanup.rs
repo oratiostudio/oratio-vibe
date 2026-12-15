@@ -189,10 +189,12 @@ mod tests {
         let wt = t.path().join("wt");
         git(&proj, &["worktree", "add", "-q", "-b", "claude/done", wt.to_str().unwrap()]);
         let repo_s = proj.to_str().unwrap();
-        let rm = Candidate { command: String::new(), ..cand("removeWorktree", &std::fs::canonicalize(&wt).unwrap().to_string_lossy()) };
+        // where no process detector exists (Windows) core refuses without the owner's acknowledgement, so the test gives it there
+        let no_detector = !worktree_core::proc::available();
+        let rm = Candidate { command: String::new(), process_ack: no_detector, ..cand("removeWorktree", &std::fs::canonicalize(&wt).unwrap().to_string_lossy()) };
         let plan = Plan { candidates: vec![rm.clone(), cand("deleteBranch", "claude/done")], not_offered: vec![] };
         // the branch is still checked out in the worktree, so core refuses it; the worktree goes first
-        let first = run(repo_s, &plan, &[req("removeWorktree", &rm.target, false)]).unwrap();
+        let first = run(repo_s, &plan, &[req("removeWorktree", &rm.target, no_detector)]).unwrap();
         assert!(first[0].ok, "{first:?}");
         assert!(!wt.exists());
         assert!(first[0].undo.as_deref().unwrap().contains("worktree add"));
@@ -212,8 +214,9 @@ mod tests {
         let wt = t.path().join("wt");
         git(&proj, &["worktree", "add", "-q", "-b", "claude/dirty", wt.to_str().unwrap()]);
         std::fs::write(wt.join("new.txt"), "work").unwrap();
-        let c = cand("removeWorktree", &std::fs::canonicalize(&wt).unwrap().to_string_lossy());
-        let out = run(proj.to_str().unwrap(), &Plan { candidates: vec![c.clone()], not_offered: vec![] }, &[req("removeWorktree", &c.target, false)]).unwrap();
+        let no_detector = !worktree_core::proc::available();
+        let c = Candidate { process_ack: no_detector, ..cand("removeWorktree", &std::fs::canonicalize(&wt).unwrap().to_string_lossy()) };
+        let out = run(proj.to_str().unwrap(), &Plan { candidates: vec![c.clone()], not_offered: vec![] }, &[req("removeWorktree", &c.target, no_detector)]).unwrap();
         assert!(!out[0].ok && out[0].message.contains("refusing"), "{out:?}");
         assert!(wt.join("new.txt").exists(), "nothing was deleted");
         let main_branch = run(proj.to_str().unwrap(), &Plan { candidates: vec![cand("deleteBranch", "main")], not_offered: vec![] }, &[req("deleteBranch", "main", false)]).unwrap();
