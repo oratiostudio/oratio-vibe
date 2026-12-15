@@ -6,12 +6,15 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Launched {
     pub launched: bool,
     /// The command to paste in a terminal, in the syntax of this OS's shell.
     pub command: String,
     /// Which terminal was started, when one was.
     pub terminal: Option<String>,
+    /// True when the tool cannot be given a prompt from outside: the owner pastes it in themselves.
+    pub paste_prompt: bool,
 }
 
 /// One line, at most 4000 characters, and never something a CLI would read as a flag.
@@ -30,6 +33,9 @@ pub fn clean_prompt(prompt: &str) -> String {
 pub enum Tool {
     Claude,
     Codex,
+    /// Claude Code's desktop app, opened on the project folder with `claude --desktop`. It cannot be
+    /// started with a prompt from outside, so the prompt is copied for the owner to paste.
+    ClaudeDesktop,
 }
 
 impl Tool {
@@ -37,6 +43,7 @@ impl Tool {
         match id {
             "claude" => Ok(Tool::Claude),
             "codex" => Ok(Tool::Codex),
+            "claude-desktop" => Ok(Tool::ClaudeDesktop),
             other => Err(format!("Unknown AI tool: {}", other.chars().take(40).collect::<String>())),
         }
     }
@@ -44,12 +51,12 @@ impl Tool {
     /// The program looked up on PATH.
     pub fn program(self) -> &'static str {
         match self {
-            Tool::Claude => "claude",
+            Tool::Claude | Tool::ClaudeDesktop => "claude",
             Tool::Codex => "codex",
         }
     }
 
-    /// Arguments that come before the prompt. Both tools take the prompt as one positional argument.
+    /// Arguments that come before the prompt. The terminal tools take the prompt as one positional argument.
     pub fn args(self) -> &'static [&'static str] {
         &[]
     }
@@ -143,6 +150,22 @@ pub fn linux_args(prefix: &[&str], script: &str) -> Vec<String> {
     v
 }
 
+/// `claude --desktop` in the project folder: fixed arguments, no shell and no prompt, so nothing to quote.
+pub fn desktop_process(dir: &Path, program: &str) -> Command {
+    let mut c = Command::new(program);
+    c.arg("--desktop").current_dir(dir);
+    c
+}
+
+/// The same thing as a line to paste, for the owner to see.
+pub fn desktop_display(dir: &Path, program: &str) -> String {
+    if cfg!(windows) {
+        format!("Set-Location -LiteralPath {}; & {} '--desktop'", ps_quote(&strip_verbatim(&dir.to_string_lossy())), ps_quote(program))
+    } else {
+        format!("cd {} && {} '--desktop'", sh_quote(&dir.to_string_lossy()), sh_quote(program))
+    }
+}
+
 fn spawn_quiet(c: &mut Command) -> Result<(), String> {
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
@@ -150,11 +173,15 @@ fn spawn_quiet(c: &mut Command) -> Result<(), String> {
 /// Start `tool` (at `program`, its resolved path) with `prompt` in `dir`, in a new terminal window.
 /// When no terminal can be started, `launched` is false and `command` is what to paste.
 pub fn launch(dir: &Path, tool: Tool, program: &str, prompt: &str, find: &dyn Fn(&str) -> Option<std::path::PathBuf>) -> Result<Launched, String> {
+    if tool == Tool::ClaudeDesktop {
+        spawn_quiet(&mut desktop_process(dir, program))?;
+        return Ok(Launched { launched: true, command: desktop_display(dir, program), terminal: Some("Claude Code desktop".into()), paste_prompt: true });
+    }
     if cfg!(target_os = "macos") {
         let command = posix_command(dir, tool, program, prompt);
         let script = format!("tell application \"Terminal\"\nactivate\ndo script {}\nend tell", applescript_str(&command));
         spawn_quiet(Command::new("osascript").arg("-e").arg(script))?;
-        return Ok(Launched { launched: true, command, terminal: Some("Terminal".into()) });
+        return Ok(Launched { launched: true, command, terminal: Some("Terminal".into()), paste_prompt: false });
     }
     if cfg!(windows) {
         let command = powershell_command(dir, tool, program, prompt);
@@ -168,7 +195,7 @@ pub fn launch(dir: &Path, tool: Tool, program: &str, prompt: &str, find: &dyn Fn
         }
         spawn_quiet(&mut c)?;
         let name = shell.file_stem().map(|s| s.to_string_lossy().into_owned());
-        return Ok(Launched { launched: true, command, terminal: name });
+        return Ok(Launched { launched: true, command, terminal: name, paste_prompt: false });
     }
     let command = posix_command(dir, tool, program, prompt);
     for (bin, prefix) in LINUX_TERMINALS {
@@ -176,11 +203,11 @@ pub fn launch(dir: &Path, tool: Tool, program: &str, prompt: &str, find: &dyn Fn
             let mut c = Command::new(path);
             c.args(linux_args(prefix, &command));
             if spawn_quiet(&mut c).is_ok() {
-                return Ok(Launched { launched: true, command, terminal: Some((*bin).into()) });
+                return Ok(Launched { launched: true, command, terminal: Some((*bin).into()), paste_prompt: false });
             }
         }
     }
-    Ok(Launched { launched: false, command, terminal: None })
+    Ok(Launched { launched: false, command, terminal: None, paste_prompt: false })
 }
 
 #[cfg(test)]
@@ -286,5 +313,17 @@ mod tests {
         assert_eq!(Tool::Codex.program(), "codex");
         let w = powershell_command(Path::new("C:/p"), Tool::Codex, r"C:\bin\codex.cmd", "a'b");
         assert!(w.ends_with("& 'C:\\bin\\codex.cmd' 'a''b'"), "{w}");
+    }
+
+    #[test]
+    fn desktop_opens_the_folder_with_fixed_arguments_and_no_prompt() {
+        assert_eq!(Tool::parse("claude-desktop"), Ok(Tool::ClaudeDesktop));
+        assert_eq!(Tool::ClaudeDesktop.program(), "claude");
+        let c = desktop_process(Path::new("/p q/it's"), "claude");
+        assert_eq!(c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>(), ["--desktop"], "the prompt is never an argument");
+        assert_eq!(c.get_current_dir(), Some(Path::new("/p q/it's")));
+        if cfg!(not(windows)) {
+            assert_eq!(desktop_display(Path::new("/p q/it's"), "claude"), r#"cd '/p q/it'\''s' && 'claude' '--desktop'"#);
+        }
     }
 }

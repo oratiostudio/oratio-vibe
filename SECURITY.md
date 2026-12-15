@@ -22,7 +22,7 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 
 ## How the project defends itself
 
-- The scanner only runs `git` and `gh` query commands and reads files. The launchers in `src-tauri/src/lib.rs` accept only a
+- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the Run tab's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
 - The one write into a project is the *Create prompts/dev-lead.md* button: it writes the bundled starter prompt with

@@ -118,3 +118,14 @@ describe("prompts work with any AI tool", () => {
     }
   });
 });
+
+describe("session state", () => {
+  it("reads each state, and does not guess an unknown one", async () => {
+    const { sessionState } = await import("./run");
+    expect(sessionState({ status: "busy", waitingFor: null })).toEqual({ label: "working", tone: "work" });
+    expect(sessionState({ status: "idle", waitingFor: null }).tone).toBe("idle");
+    expect(sessionState({ status: "waiting", waitingFor: "approve a command" })).toEqual({ label: "waiting for you: approve a command", tone: "need" });
+    expect(sessionState({ status: "waiting", waitingFor: null }).label).toBe("waiting for you");
+    expect(sessionState({ status: "unknown", waitingFor: null }).tone).toBe("unknown");
+  });
+});

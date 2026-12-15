@@ -63,8 +63,8 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 - [x] Choose the AI tool for Run launches per project or globally, with Claude Code CLI as the default: a fixed list (Claude Code, Codex) the launcher looks up by name, never a program or flags typed into a setting; Copilot CLI and Grok Build are added once their prompt argument is checked
 - [x] Make the hand-off prompt and the starter lead prompt tool-neutral, with wording per tool where a tool needs it (they already named no tool; tests now keep it that way, and `CLAUDE.md` stays as one named instruction file)
-- [ ] Sessions list on the Run tab from `claude agents --json`, matched to projects by folder and to run records: running, busy, idle or waiting for you and why, with no output copied, and a process-alive fallback for other tools (needs a documented exception to the git and gh only rule for core, and a check that desktop sessions appear in the list)
-- [ ] Offer Claude Code desktop as a launch option by running `claude --desktop` in the project folder and copying the short prompt to paste, since a desktop session cannot be started with a prompt from outside (owner is researching the details), depends on Choose the AI tool for Run launches per project or globally
+- [x] Sessions list on the Run tab from `claude agents --json`, matched to projects by folder: working, idle or waiting for you and why, with no output copied (documented exception to the git and gh only rule for core, in CLAUDE.md, CONTRIBUTING.md and SECURITY.md). Left for later: matching sessions to run records, a process-alive fallback for other tools, and checking that desktop sessions appear in the list
+- [x] Offer Claude Code desktop as a launch option: runs `claude --desktop` in the project folder and copies the short prompt to paste, since a desktop session cannot be started with a prompt from outside
 
 ## Related work and follow-ups
 

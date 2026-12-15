@@ -1,5 +1,5 @@
 - Mark roadmap items `- [ ]` not started, `- [~]` in progress, or `- [x]` done.
-- Keep `crates/project-core` read-only: run only `git` and `gh` query commands and read files, never write to a repository.
+- Keep `crates/project-core` read-only: run only `git` and `gh` query commands and read files, never write to a repository. One documented exception: `claude agents --json` in `crates/project-core/src/sessions.rs`, with fixed arguments, a time limit and no output copied beyond session state.
 - Any new launcher must validate its input, quote everything passed to a shell, and include a test.
 - Pin new or changed GitHub Actions to a full commit SHA, with the version in a trailing comment.
 - Keep tracker parsing generic, and add a test in `crates/project-core/src/parse.rs` for parsing changes.

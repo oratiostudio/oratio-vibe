@@ -4,7 +4,7 @@ import { CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon, XIcon } from "@primer
 import { api } from "../lib/api";
 import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt } from "../lib/format";
 import type { Item, Project, Sel, State } from "../lib/types";
-import { toolFor, toolInfo, useTool } from "../lib/tool";
+import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 
 export function Detail({ p, sel, onSelect, onClose }: { p: Project; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void }) {
@@ -38,8 +38,7 @@ export function Actions({ p, file, line, prompt }: { p: Project; file?: string; 
       <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openInVscode(p.path, file, line))}>Open in VS Code</Button>
       <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
         const r = await api.openInClaude(p.path, prompt, toolFor(p.path));
-        if (!r.launched) { await navigator.clipboard.writeText(r.command); return "Launching isn't supported here: command copied"; }
-        return `Started ${toolInfo(toolFor(p.path)).short} in Terminal`;
+        return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
       })}>Open in {tool.info.short}</Button>
       <Button leadingVisual={CopyIcon} onClick={() => c.copy("prompt", prompt)}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}

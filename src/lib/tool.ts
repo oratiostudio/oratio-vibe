@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
+import type { Launched } from "./types";
 
 /** The AI tools a launch can start. The same ids are the only ones the app's launcher accepts. */
 export const TOOLS = [
   { id: "claude", name: "Claude Code", short: "Claude" },
   { id: "codex", name: "Codex", short: "Codex" },
+  { id: "claude-desktop", name: "Claude Code desktop (you paste the prompt)", short: "Claude desktop" },
 ] as const;
 export type ToolId = (typeof TOOLS)[number]["id"];
 
@@ -59,4 +61,17 @@ export function useTool(path: string) {
   const global = g as ToolId;
   const own = (pr || null) as ToolId | null;
   return { tool: own ?? global, global, own, info: toolInfo(own ?? global) };
+}
+
+/** What to tell the owner after a launch. A tool that cannot take a prompt from outside gets it on the clipboard to paste. */
+export async function afterLaunch(r: Launched, prompt: string, short: string, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
+  if (r.pastePrompt) {
+    await copy(prompt);
+    return `Opened ${short} on the project. The prompt is copied: paste it in the new session.`;
+  }
+  if (!r.launched) {
+    await copy(r.command);
+    return "Launching isn't supported here: command copied";
+  }
+  return `Started ${short} in Terminal`;
 }

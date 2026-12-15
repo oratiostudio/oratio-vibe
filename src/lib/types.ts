@@ -22,7 +22,8 @@ export interface Project {
   queue: Queue; leadPrompt: string | null; ledgers: string[];
 }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
-export interface Launched { launched: boolean; command: string; terminal: string | null }
+export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
+export interface Session { pid: number; cwd: string; name: string; sessionId: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
 
 export interface QueueEntry { id: string; hash: string }
 export interface OnHold { id: string; reason: string }
@@ -39,7 +40,7 @@ export interface RunRecord {
   id: string; project: string; projectName: string; created: string; items: ApprovedItem[]; onHold: HeldItem[];
   limits: Limits; leadPrompt: string | null; handoffFile: string; planned?: CostFigure | null; actual?: CostFigure | null; priceTable?: PriceTable | null;
 }
-export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null }
+export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
 export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "parked" | "blocked" | "needsDecision" | "unknown";
 export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string; cost?: number | null; tokens?: number | null; minutes?: number | null }
 export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean; modified?: number }

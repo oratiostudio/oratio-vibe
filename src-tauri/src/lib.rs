@@ -86,6 +86,23 @@ fn open_in_claude(project: String, prompt: String, tool: Option<String>) -> Resu
     launch::launch(&dir, t, &program, &prompt, &find_bin)
 }
 
+#[derive(Serialize)]
+struct SessionList {
+    installed: bool,
+    sessions: Vec<project_core::sessions::Session>,
+}
+
+/// Live Claude Code sessions in this project's folder, from `claude agents --json`. Read-only: state and
+/// process ids only, no transcript or output.
+#[tauri::command]
+fn list_sessions_cmd(project: String) -> Result<SessionList, String> {
+    let dir = project_dir(&project)?;
+    Ok(match project_core::sessions::list()? {
+        None => SessionList { installed: false, sessions: vec![] },
+        Some(all) => SessionList { installed: true, sessions: project_core::sessions::for_project(&all, &dir) },
+    })
+}
+
 const MAX_APPROVED: usize = 200;
 
 /// A path inside the project that exists: used for the lead prompt and each approved item's file.
@@ -136,6 +153,7 @@ struct Approved {
     launched: bool,
     command: String,
     terminal: Option<String>,
+    paste_prompt: bool,
 }
 
 /// Validate an approval and build its record. Reads the project only to check paths; writes nothing.
@@ -269,13 +287,13 @@ fn approve_run(
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let record = prepare_run(&dir, &runs_dir(&app)?, items, on_hold, limits, lead_prompt, secs, share_money)?;
     let prompt = handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len());
-    let (launched, command, terminal) = if start {
+    let (launched, command, terminal, paste_prompt) = if start {
         let l = launch::launch(&dir, t, &program, &prompt, &find_bin)?;
-        (l.launched, l.command, l.terminal)
+        (l.launched, l.command, l.terminal, l.paste_prompt)
     } else {
-        (false, String::new(), None)
+        (false, String::new(), None, false)
     };
-    Ok(Approved { id: record.id, handoff_file: record.handoff_file, prompt, launched, command, terminal })
+    Ok(Approved { id: record.id, handoff_file: record.handoff_file, prompt, launched, command, terminal, paste_prompt })
 }
 
 /// Write the generic starter lead prompt to `prompts/dev-lead.md` in the project, on the owner's
@@ -444,7 +462,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
