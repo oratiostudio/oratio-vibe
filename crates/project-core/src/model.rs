@@ -17,6 +17,10 @@ pub enum Kind {
     Table,
     Bullet,
     CodeTodo,
+    /// An open or closed GitHub issue. Shown, searched and counted, but never put in a run queue.
+    Issue,
+    /// The Status line of a spec file, a summary rather than a task.
+    Spec,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

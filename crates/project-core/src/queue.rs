@@ -85,6 +85,11 @@ fn claim(p: &Project, it: &Item) -> Option<String> {
 }
 
 /// Build the queue with the default rules.
+/// Only items that live in a file of the project can go into a run: not code TODOs, GitHub issues or a spec's status summary.
+fn queueable(i: &Item) -> bool {
+    !matches!(i.kind, Kind::CodeTodo | Kind::Issue | Kind::Spec)
+}
+
 pub fn build_queue(p: &Project) -> Queue {
     build_queue_with(p, NEEDS_PERSON)
 }
@@ -93,7 +98,7 @@ pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
     let cand: Vec<&Item> = p
         .items
         .iter()
-        .filter(|i| i.kind != Kind::CodeTodo && matches!(i.state, State::Todo | State::Partial | State::Blocked))
+        .filter(|i| queueable(i) && matches!(i.state, State::Todo | State::Partial | State::Blocked))
         .collect();
 
     // 1. rules that look at one item
@@ -115,7 +120,7 @@ pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
         .collect();
 
     // 2. dependencies: "depends on X" where X names another unfinished item
-    let unfinished: Vec<&Item> = p.items.iter().filter(|i| i.kind != Kind::CodeTodo && i.state != State::Done).collect();
+    let unfinished: Vec<&Item> = p.items.iter().filter(|i| queueable(i) && i.state != State::Done).collect();
     let deps: Vec<Option<usize>> = cand
         .iter()
         .enumerate()
@@ -172,7 +177,7 @@ pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
 /// Returns holds for items of `p` that are still unfinished; the caller moves them out of `ready`.
 pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
     let mut out = Vec::new();
-    for it in p.items.iter().filter(|i| i.kind != Kind::CodeTodo && matches!(i.state, State::Todo | State::Partial)) {
+    for it in p.items.iter().filter(|i| queueable(i) && matches!(i.state, State::Todo | State::Partial)) {
         let Some(c) = depends_on().captures(&it.text) else { continue };
         let Some((proj, text)) = c[1].split_once(':') else { continue };
         let (proj, text) = (norm(proj), norm(text));
@@ -181,7 +186,7 @@ pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
             continue;
         }
         let Some(other) = others.iter().find(|o| o.path != p.path && norm(&o.name).trim() == proj) else { continue };
-        let found: Vec<&Item> = other.items.iter().filter(|o| o.kind != Kind::CodeTodo && norm(&o.text).contains(text)).collect();
+        let found: Vec<&Item> = other.items.iter().filter(|o| queueable(o) && norm(&o.text).contains(text)).collect();
         // held while any matching item is unfinished; a target that is only found as done does not hold
         if let Some(t) = found.iter().find(|o| o.state != State::Done) {
             out.push(OnHold { id: it.id.clone(), reason: format!("depends on {}: {}", other.name, short(&t.text)) });

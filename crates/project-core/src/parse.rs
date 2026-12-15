@@ -40,19 +40,43 @@ pub(crate) fn any(n: &str, phrases: &[&str]) -> bool {
 pub struct FileRole {
     pub default_state: Option<State>,
     pub all_in_flight: bool,
+    /// A file in a specs or plans folder: its Status line, its phasing section and its open questions count.
+    pub spec: bool,
+}
+
+const SPEC_DIRS: &[&str] = &["specs", "spec", "plans", "plan"];
+
+/// True when a project-relative path sits inside a folder named specs, spec, plans or plan.
+pub fn in_spec_dir(rel: &str) -> bool {
+    let mut parts: Vec<&str> = rel.split('/').collect();
+    parts.pop();
+    parts.iter().any(|d| SPEC_DIRS.contains(&d.to_lowercase().as_str()))
+}
+
+/// The role of a markdown file: by its name, and as a spec when it lives in a specs or plans folder.
+pub fn role_for(rel: &str) -> Option<FileRole> {
+    let fname = rel.rsplit('/').next().unwrap_or(rel);
+    let by_name = file_role(fname);
+    if !in_spec_dir(rel) {
+        return by_name;
+    }
+    Some(match by_name {
+        Some(r) => FileRole { spec: true, ..r },
+        None => FileRole { default_state: None, all_in_flight: false, spec: true },
+    })
 }
 
 pub fn file_role(file_name: &str) -> Option<FileRole> {
     let stem = file_name.rsplit_once('.').map(|x| x.0).unwrap_or(file_name);
     let n = norm(stem);
     if any(&n, &["in flight", "inflight"]) {
-        return Some(FileRole { default_state: Some(State::Partial), all_in_flight: true });
+        return Some(FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false });
     }
     if any(&n, &["backlog", "todo", "tasks", "task list"]) {
-        return Some(FileRole { default_state: Some(State::Todo), all_in_flight: false });
+        return Some(FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false });
     }
     if any(&n, &["roadmap", "state", "plan", "progress", "milestones", "checklist", "kanban"]) {
-        return Some(FileRole { default_state: None, all_in_flight: false });
+        return Some(FileRole { default_state: None, all_in_flight: false, spec: false });
     }
     None
 }
@@ -89,6 +113,21 @@ fn heading_state(title: &str) -> Option<State> {
     }
 }
 
+/// Headings that only mean something in a spec: its phases are work to do, its open questions need a decision.
+fn spec_heading_state(title: &str, spec_done: bool) -> Option<State> {
+    let n = norm(title);
+    if n.split_whitespace().count() > 5 {
+        return None;
+    }
+    if any(&n, &["open questions", "open decisions", "decisions needed", "unresolved"]) {
+        Some(State::Blocked)
+    } else if any(&n, &["phasing", "phases", "phase plan", "rollout", "milestones", "implementation plan", "build order"]) {
+        Some(if spec_done { State::Done } else { State::Todo })
+    } else {
+        None
+    }
+}
+
 /// Map a table status cell to a state. A blank cell in a status column means not started.
 pub fn status_state(s: &str) -> Option<State> {
     let n = norm(s);
@@ -99,7 +138,7 @@ pub fn status_state(s: &str) -> Option<State> {
     if any(&n, &["blocked", "waiting", "on hold", "parked", "stalled"]) || raw.contains('⛔') {
         return Some(State::Blocked);
     }
-    if any(&n, &["not started", "not built", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
+    if any(&n, &["not started", "not built", "nothing built", "proposal", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
         && !any(&n, &["in progress"])
     {
         return Some(State::Todo);
@@ -174,6 +213,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let bul = re(&BUL, r"^(\s*)(?:[-*+]|\d+[.)])\s+(.*\S.*)$");
     let head = re(&HEAD, r"^(#{1,6})\s+(.*?)\s*#*\s*$");
 
+    static STATUS: OnceLock<Regex> = OnceLock::new();
+    let status_re = re(&STATUS, r"(?i)^\s*(?:[-*+]\s+)?[*_]*status[*_]*\s*[:：]\s*[*_]*\s*(.*\S)\s*$");
+    let mut spec_done = false;
+    let mut spec_status_seen = false;
     let mut items = Vec::new();
     let mut heads: Vec<(usize, String)> = Vec::new();
     let mut in_code = false;
@@ -192,7 +235,25 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
         let ln = i + 1;
         let section = || heads.iter().rev().take(2).map(|h| h.1.as_str()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" › ");
-        let cur_heading_state = heads.last().and_then(|h| heading_state(&h.1));
+        let cur_heading_state = heads
+            .last()
+            .and_then(|h| heading_state(&h.1))
+            .or_else(|| if role.spec { heads.iter().rev().find_map(|h| spec_heading_state(&h.1, spec_done)) } else { None });
+
+        if role.spec && !spec_status_seen {
+            if let Some(c) = status_re.captures(line) {
+                spec_status_seen = true;
+                let status = clean(&c[1]);
+                if let Some(st) = status_state(&status) {
+                    spec_done = st == State::Done;
+                    let title = heads.iter().find(|h| h.0 == 1).map(|h| h.1.clone()).unwrap_or_else(|| rel_path.rsplit('/').next().unwrap_or(rel_path).trim_end_matches(".md").to_string());
+                    if let Some(it) = make(rel_path, ln, &section(), &format!("{title}: {status}"), st, Kind::Spec) {
+                        items.push(it);
+                    }
+                }
+                continue;
+            }
+        }
 
         if let Some(c) = head.captures(line) {
             let lvl = c[1].len();
@@ -275,7 +336,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             if let Some(mut st) = st {
                 let body = &c[2];
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
-                if body.chars().count() > 160 || is_field_label(body) {
+                if body.chars().count() > if role.spec { 240 } else { 160 } || is_field_label(body) {
                     continue;
                 }
                 if st != State::Done && block_words(&norm(body)) {
@@ -295,7 +356,7 @@ mod tests {
     use super::*;
 
     fn role() -> FileRole {
-        FileRole { default_state: None, all_in_flight: false }
+        FileRole { default_state: None, all_in_flight: false, spec: false }
     }
 
     #[test]
@@ -313,6 +374,35 @@ mod tests {
     }
 
     #[test]
+    fn specs_use_their_status_line_phasing_and_open_questions() {
+        let md = "# Core split\n\nStatus: proposal, nothing built.\n\n## Phasing\n\n1. Extract the crate\n2. Publish the mod\n- not a long one but fine\n\n## Notes\n\n- prose bullet\n\n## Open questions\n\n- Which license?\n";
+        let spec = FileRole { default_state: None, all_in_flight: false, spec: true };
+        let it = parse_markdown("docs/specs/a.md", md, &spec);
+        let got: Vec<(Kind, State, &str)> = it.iter().map(|i| (i.kind, i.state, i.text.as_str())).collect();
+        assert_eq!(got[0], (Kind::Spec, State::Todo, "Core split: proposal, nothing built."));
+        assert_eq!(got[1], (Kind::Bullet, State::Todo, "Extract the crate"));
+        assert_eq!(got[2].2, "Publish the mod");
+        assert_eq!(*got.last().unwrap(), (Kind::Bullet, State::Blocked, "Which license?"));
+        assert!(!got.iter().any(|g| g.2 == "prose bullet"));
+        // the same text in an ordinary file is not a spec
+        assert!(parse_markdown("NOTES.md", md, &role()).is_empty());
+        // a finished spec marks its phases done
+        let done = parse_markdown("s.md", "# S\nStatus: implemented and shipped\n## Phases\n1. One\n", &spec);
+        assert_eq!(done[1].state, State::Done);
+    }
+
+    #[test]
+    fn roles_by_folder() {
+        assert!(role_for("docs/specs/x.md").unwrap().spec);
+        assert!(role_for("plans/x.md").unwrap().spec);
+        assert!(role_for("docs/other/x.md").is_none());
+        assert!(role_for("ROADMAP.md").is_some_and(|r| !r.spec));
+        let r = role_for("specs/BACKLOG.md").unwrap();
+        assert!(r.spec && r.default_state == Some(State::Todo));
+        assert!(in_spec_dir("a/Specs/b.md") && !in_spec_dir("specs.md") && !in_spec_dir("a/b.md"));
+    }
+
+    #[test]
     fn status_tables() {
         let md = "| Phase | Name | Status |\n|---|---|---|\n| 1 | Core | Merged (PR 5) |\n| 2 | UI | Partly |\n| 3 | Docs | |\n| 4 | Sync | Blocked on keys |\n| 5 | Odd | whatever |\n";
         let it = parse_markdown("PLAN.md", md, &role());
@@ -326,7 +416,7 @@ mod tests {
     fn tables_without_status_are_skipped_unless_in_flight() {
         let md = "| Name | Notes |\n|---|---|\n| a | b |\n";
         assert!(parse_markdown("README.md", md, &role()).is_empty());
-        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true };
+        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false };
         let it = parse_markdown("IN_FLIGHT.md", md, &r);
         assert_eq!(it.len(), 1);
         assert_eq!(it[0].state, State::Partial);
@@ -338,7 +428,7 @@ mod tests {
         let it = parse_markdown("NOTES.md", md, &role());
         let st: Vec<State> = it.iter().map(|i| i.state).collect();
         assert_eq!(st, vec![State::Todo, State::Blocked, State::Done]);
-        let r = FileRole { default_state: Some(State::Todo), all_in_flight: false };
+        let r = FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false };
         assert_eq!(parse_markdown("TODO.md", "- one thing\n", &r).len(), 1);
     }
 
@@ -353,7 +443,7 @@ mod tests {
     #[test]
     fn ticket_fields_are_not_tasks() {
         let md = "## Backlog\n### B0-00 Doc check\n- **Acceptance:** lints all files\n- **Tests:** run it\n- Review: RV-DOC.\n- Fix: the login bug\n- add dark mode\n";
-        let it = parse_markdown("BACKLOG.md", md, &FileRole { default_state: Some(State::Todo), all_in_flight: false });
+        let it = parse_markdown("BACKLOG.md", md, &FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false });
         let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
         assert_eq!(t, vec!["Fix: the login bug", "add dark mode"]);
     }
