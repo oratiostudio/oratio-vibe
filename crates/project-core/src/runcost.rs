@@ -1,0 +1,121 @@
+//! Planned and actual cost on a stored run record. The records live in the app's own data folder, never in a project.
+
+use crate::handoff::{CostFigure, RunRecord};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn record_path(runs: &Path, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty() || id.len() > 120 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("not a run id".into());
+    }
+    Ok(runs.join(format!("{id}.json")))
+}
+
+fn write(path: &Path, r: &RunRecord) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(r).map_err(|e| e.to_string())?;
+    fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Set the planned and/or actual figure on a run record. `None` leaves that figure as it was. Both are validated first.
+pub fn set_run_cost(runs: &Path, id: &str, planned: Option<CostFigure>, actual: Option<CostFigure>) -> Result<RunRecord, String> {
+    for f in planned.iter().chain(actual.iter()) {
+        f.validate()?;
+    }
+    let path = record_path(runs, id)?;
+    let text = fs::read_to_string(&path).map_err(|_| format!("no run record {id}"))?;
+    let mut r: RunRecord = serde_json::from_str(&text).map_err(|e| format!("run record {id}: {e}"))?;
+    if planned.is_some() {
+        r.planned = planned;
+    }
+    if actual.is_some() {
+        r.actual = actual;
+    }
+    write(&path, &r)?;
+    Ok(r)
+}
+
+/// Remove planned and actual cost from every run record. Returns how many records held any. Nothing else changes.
+pub fn clear_run_costs(runs: &Path) -> Result<u32, String> {
+    let Ok(rd) = fs::read_dir(runs) else { return Ok(0) };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let path = e.path();
+        if path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let Ok(mut r) = serde_json::from_str::<RunRecord>(&text) else { continue };
+        if r.planned.is_some() || r.actual.is_some() {
+            r.planned = None;
+            r.actual = None;
+            write(&path, &r)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handoff::{Limits, Provenance};
+
+    fn rec(id: &str) -> RunRecord {
+        RunRecord { id: id.into(), project: "/p".into(), project_name: "p".into(), created: "t".into(), items: vec![], on_hold: vec![], limits: Limits::default(), lead_prompt: None, handoff_file: "/h.md".into(), planned: None, actual: None }
+    }
+    fn fig(tokens: u64, p: Provenance) -> CostFigure {
+        CostFigure { tokens: Some(tokens), minutes: None, cost: Some(1.5), provenance: p }
+    }
+
+    #[test]
+    fn records_carry_planned_and_actual_with_provenance() {
+        let t = tempfile::tempdir().unwrap();
+        write(&t.path().join("r1.json"), &rec("r1")).unwrap();
+        let r = set_run_cost(t.path(), "r1", Some(fig(1000, Provenance::Estimated)), None).unwrap();
+        assert_eq!(r.planned.as_ref().unwrap().provenance, Provenance::Estimated);
+        assert!(r.actual.is_none());
+        let r = set_run_cost(t.path(), "r1", None, Some(fig(900, Provenance::Reported))).unwrap();
+        assert_eq!((r.planned.unwrap().tokens, r.actual.unwrap().tokens), (Some(1000), Some(900)));
+        let raw = fs::read_to_string(t.path().join("r1.json")).unwrap();
+        assert!(raw.contains("\"provenance\": \"reported\""));
+    }
+
+    #[test]
+    fn old_records_without_cost_still_load_and_stay_clean() {
+        let t = tempfile::tempdir().unwrap();
+        write(&t.path().join("r1.json"), &rec("r1")).unwrap();
+        let raw = fs::read_to_string(t.path().join("r1.json")).unwrap();
+        assert!(!raw.contains("planned") && !raw.contains("actual"));
+        assert!(serde_json::from_str::<RunRecord>(&raw).is_ok());
+    }
+
+    #[test]
+    fn bad_figures_and_ids_are_refused_and_nothing_is_written() {
+        let t = tempfile::tempdir().unwrap();
+        write(&t.path().join("r1.json"), &rec("r1")).unwrap();
+        let empty = CostFigure { tokens: None, minutes: None, cost: None, provenance: Provenance::Reported };
+        let neg = CostFigure { tokens: None, minutes: Some(-1.0), cost: None, provenance: Provenance::Reported };
+        let nan = CostFigure { tokens: None, minutes: None, cost: Some(f64::NAN), provenance: Provenance::Reported };
+        for bad in [empty, neg, nan] {
+            assert!(set_run_cost(t.path(), "r1", Some(bad), None).is_err());
+        }
+        assert!(set_run_cost(t.path(), "../r1", Some(fig(1, Provenance::Reported)), None).is_err());
+        assert!(set_run_cost(t.path(), "missing", Some(fig(1, Provenance::Reported)), None).is_err());
+        assert!(set_run_cost(t.path(), "r1", None, None).unwrap().planned.is_none());
+    }
+
+    #[test]
+    fn clearing_removes_cost_from_every_record_and_counts_them() {
+        let t = tempfile::tempdir().unwrap();
+        for id in ["a", "b", "c"] {
+            write(&t.path().join(format!("{id}.json")), &rec(id)).unwrap();
+        }
+        set_run_cost(t.path(), "a", Some(fig(1, Provenance::Estimated)), Some(fig(2, Provenance::Reported))).unwrap();
+        set_run_cost(t.path(), "b", None, Some(fig(3, Provenance::Measured))).unwrap();
+        assert_eq!(clear_run_costs(t.path()).unwrap(), 2);
+        assert_eq!(clear_run_costs(t.path()).unwrap(), 0);
+        let a: RunRecord = serde_json::from_str(&fs::read_to_string(t.path().join("a.json")).unwrap()).unwrap();
+        assert!(a.planned.is_none() && a.actual.is_none());
+        assert_eq!(clear_run_costs(&t.path().join("nope")).unwrap(), 0);
+    }
+}

@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { Button, Checkbox, Flash, FormControl, Label } from "@primer/react";
+import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
+import { api } from "../lib/api";
+import { actualFromLedger, figureFromInputs, fmtUsage } from "../lib/run";
+import type { CostFigure, Ledger, Provenance, RunRecord } from "../lib/types";
 import { confirmConsent, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
@@ -49,7 +52,15 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
     setProjectCost(localStorage, projectPath, true); onChange();
   };
   const confirm = () => { confirmConsent(localStorage, allow); setProjectCost(localStorage, projectPath, true); setStep("idle"); onChange(); };
-  const forget = () => { setGone(forgetCostData(localStorage)); setSure(false); onChange(); };
+  const forget = async () => {
+    const f = forgetCostData(localStorage);
+    let runs = 0;
+    let err = "";
+    try { runs = await api.clearRunCosts(); } catch (e) { err = String((e as Error)?.message ?? e); }
+    const lines = runs ? [...f.lines, `planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`] : f.lines;
+    setGone({ lines: err ? [...lines, `NOT deleted: run record costs (${err})`] : lines, keys: f.keys + runs + (err ? 1 : 0) });
+    setSure(false); onChange();
+  };
 
   return (
     <div className="costsetup">
@@ -76,14 +87,50 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
           </div>
         </div>
       )}
-      {consent && (
-        <p className="muted small">
+      <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice and cost tracking for all projects. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
-        </p>
-      )}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+      </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
+    </div>
+  );
+}
+
+
+const fig = (f: CostFigure | null | undefined) => (f ? <>{fmtUsage(f)} <Label variant="secondary">{f.provenance}</Label></> : <span className="muted">not set</span>);
+
+/** Planned and actual cost for the latest run, each labelled measured, reported or estimated. Shown only while cost tracking is on. */
+export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledger | null; onSaved: (r: RunRecord) => void }) {
+  const [t, setT] = useState(""), [m, setM] = useState(""), [c, setC] = useState("");
+  const [prov, setProv] = useState<Provenance>("estimated");
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async (planned: CostFigure | null, actual: CostFigure | null) => {
+    try { onSaved(await api.setRunCost(rec.id, planned, actual)); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
+  };
+  const savePlanned = () => {
+    const f = figureFromInputs(t, m, c, prov);
+    if (f === "invalid") setMsg("Tokens, minutes and cost must be numbers, zero or more.");
+    else if (!f) setMsg("Enter at least one figure.");
+    else save(f, null);
+  };
+  const fromLedger = ledger?.parsed ? actualFromLedger(ledger.rows) : null;
+  return (
+    <div className="runcost">
+      <p className="small">Planned: {fig(rec.planned)} · Actual: {fig(rec.actual)}</p>
+      <div className="qtools">
+        <TextInput size="small" aria-label="Planned tokens" placeholder="tokens" value={t} onChange={(e) => setT(e.target.value)} />
+        <TextInput size="small" aria-label="Planned minutes" placeholder="minutes" value={m} onChange={(e) => setM(e.target.value)} />
+        <TextInput size="small" aria-label="Planned cost" placeholder="cost" value={c} onChange={(e) => setC(e.target.value)} />
+        <Select size="small" aria-label="Where the planned figure comes from" value={prov} onChange={(e) => setProv(e.target.value as Provenance)}>
+          <Select.Option value="estimated">estimated</Select.Option>
+          <Select.Option value="reported">reported</Select.Option>
+          <Select.Option value="measured">measured</Select.Option>
+        </Select>
+        <Button size="small" onClick={savePlanned}>Save planned</Button>
+        <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from ledger (reported)</Button>
+      </div>
+      {msg && <p className="muted small">{msg}</p>}
     </div>
   );
 }

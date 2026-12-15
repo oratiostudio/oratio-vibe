@@ -1,7 +1,7 @@
 mod launch;
 
 use launch::Launched;
-use project_core::handoff::{handoff_prompt, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
+use project_core::handoff::{handoff_prompt, CostFigure, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
 use project_core::ledger::{read_ledger, Ledger};
 use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
@@ -159,6 +159,8 @@ fn prepare_run(
         limits,
         lead_prompt,
         handoff_file: launch::strip_verbatim(&md_path.to_string_lossy()),
+        planned: None,
+        actual: None,
     };
     std::fs::write(&md_path, render_handoff(&record)).map_err(|e| format!("{}: {e}", md_path.display()))?;
     let json = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
@@ -222,6 +224,18 @@ fn latest_run(app: tauri::AppHandle, project: String) -> Result<Option<RunRecord
     Ok(newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy())))
 }
 
+/// Set the planned and/or actual cost on a stored run record (the app's own data folder, never a project).
+#[tauri::command]
+fn set_run_cost_cmd(app: tauri::AppHandle, run_id: String, planned: Option<CostFigure>, actual: Option<CostFigure>) -> Result<RunRecord, String> {
+    project_core::runcost::set_run_cost(&runs_dir(&app)?, &run_id, planned, actual)
+}
+
+/// Remove planned and actual cost from every stored run record; returns how many records held any.
+#[tauri::command]
+fn clear_run_costs_cmd(app: tauri::AppHandle) -> Result<u32, String> {
+    project_core::runcost::clear_run_costs(&runs_dir(&app)?)
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -262,7 +276,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, read_ledger_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_run_costs_cmd, read_ledger_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

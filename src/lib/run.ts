@@ -1,4 +1,4 @@
-import type { ApprovedItem, HeldItem, Item, LedgerRow, LedgerStatus, Project, RunRecord } from "./types";
+import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, Project, Provenance, RunRecord } from "./types";
 
 /** Items of the project's queue in the owner's order, as full items. */
 export function queueItems(p: Project, order: string[]): Item[] {
@@ -93,4 +93,24 @@ export function fmtUsage(u: { cost?: number | null; tokens?: number | null; minu
 /** The ledger has a Cost, Tokens or Minutes column with at least one readable figure. */
 export function hasCostColumns(rows: LedgerRow[]): boolean {
   return rows.some((r) => [r.cost, r.tokens, r.minutes].some((v) => typeof v === "number"));
+}
+
+/** A figure from the form's text boxes. Null when nothing usable was typed; a box that is not a number zero or more fails the whole figure. */
+export function figureFromInputs(tokens: string, minutes: string, cost: string, provenance: Provenance): CostFigure | null | "invalid" {
+  const num = (t: string): number | null | "bad" => {
+    const v = t.trim().replace(/[,$\s]/g, "");
+    if (!v) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : "bad";
+  };
+  const [t, m, c] = [num(tokens), num(minutes), num(cost)];
+  if (t === "bad" || m === "bad" || c === "bad") return "invalid";
+  if (t === null && m === null && c === null) return null;
+  return { tokens: t === null ? null : Math.round(t), minutes: m, cost: c, provenance };
+}
+
+/** The ledger's totals as an actual figure. They are what the session wrote down, so they are reported, not measured. */
+export function actualFromLedger(rows: LedgerRow[]): CostFigure | null {
+  const t = ledgerTotals(rows);
+  return t.cost === null && t.tokens === null && t.minutes === null ? null : { ...t, provenance: "reported" };
 }

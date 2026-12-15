@@ -33,6 +33,42 @@ pub struct Limits {
     pub run_usd: Option<f64>,
 }
 
+/// Where a cost figure came from. Never blank: a figure without provenance is not stored.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Provenance {
+    /// Read by the app from a source it did not get from the session (for example a usage log).
+    Measured,
+    /// Stated by the session or the owner, as written in a ledger.
+    Reported,
+    /// A guess or a forecast.
+    Estimated,
+}
+
+/// Planned or actual usage for a run. Tokens and minutes are the more reliable measures; the amount is approximate.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CostFigure {
+    pub tokens: Option<u64>,
+    pub minutes: Option<f64>,
+    pub cost: Option<f64>,
+    pub provenance: Provenance,
+}
+
+impl CostFigure {
+    /// At least one figure, and none negative or not a number.
+    pub fn validate(&self) -> Result<(), String> {
+        let ok = |v: Option<f64>| v.is_none_or(|x| x.is_finite() && x >= 0.0);
+        if self.tokens.is_none() && self.minutes.is_none() && self.cost.is_none() {
+            return Err("a cost figure needs tokens, minutes or an amount".into());
+        }
+        if !ok(self.minutes) || !ok(self.cost) {
+            return Err("cost figures must be zero or more".into());
+        }
+        Ok(())
+    }
+}
+
 /// What the app keeps about an approved run, so the Run tab can show it later.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +82,12 @@ pub struct RunRecord {
     pub limits: Limits,
     pub lead_prompt: Option<String>,
     pub handoff_file: String,
+    /// Planned cost, set by the owner when cost tracking is on for the project. Never written to the hand-off file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned: Option<CostFigure>,
+    /// Actual cost at the end of a run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual: Option<CostFigure>,
 }
 
 const OPEN: &str = "<<<QUEUE-DATA";
@@ -151,6 +193,8 @@ mod tests {
             limits: Limits { per_item_minutes: Some(45), per_item_usd: Some(5.0), run_minutes: None, run_usd: Some(40.0) },
             lead_prompt: Some("prompts/dev-lead.md".into()),
             handoff_file: "/data/h.md".into(),
+            planned: None,
+            actual: None,
         }
     }
 
