@@ -36,10 +36,10 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## Phase 4: programme level
 
-- [ ] Programme grouping: a named set of projects in a local config file with an optional shared budget (design 5.4)
-- [ ] Programme roll-up on the home view: spend, remaining, stuck items, open decisions and their age (design 5.4), depends on Programme grouping
-- [ ] Cross-project "depends on" in the queue (design 5.4), depends on Programme grouping
-- [ ] Decision and risk log built from the needs-decision and stuck rows in ledgers (design 5.4), depends on Programme grouping
+- [x] Programme grouping: a named set of projects in a local config file with an optional shared budget (design 5.4) (PR #13)
+- [x] Programme roll-up on the home view: spend, remaining, stuck items, open decisions and their age (design 5.4), depends on Programme grouping (PR #13)
+- [x] Cross-project "depends on" in the queue (design 5.4), depends on Programme grouping (PR #13)
+- [x] Decision and risk log built from the needs-decision and stuck rows in ledgers (design 5.4), depends on Programme grouping (PR #13)
 
 ## Phase 5: forecasts and alerts
 

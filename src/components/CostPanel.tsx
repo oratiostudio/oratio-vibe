@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
-import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, fmtUsage } from "../lib/run";
+import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs } from "../lib/run";
+import { useAmounts } from "../lib/amounts";
+import { alerts, forecast, outliers } from "../lib/forecast";
 import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
-import { confirmConsent, getBudget, setBudget, setUsageLogs, usageLogsOn, USAGE_TOOL, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
+import { confirmConsent, getAlertShare, setAlertShare, getBudget, setBudget, setUsageLogs, usageLogsOn, USAGE_TOOL, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
 
@@ -102,7 +104,10 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
 }
 
 
-const fig = (f: CostFigure | null | undefined) => (f ? <>{fmtUsage(f)} <Label variant="secondary">{f.provenance}</Label></> : <span className="muted">not set</span>);
+function Fig({ f }: { f: CostFigure | null | undefined }) {
+  const A = useAmounts();
+  return f ? <>{A.usage(f)} <Label variant="secondary">{f.provenance}</Label></> : <span className="muted">not set</span>;
+}
 
 /** Planned and actual cost for the latest run, each labelled measured, reported or estimated. Shown only while cost tracking is on. */
 export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledger | null; onSaved: (r: RunRecord) => void }) {
@@ -130,7 +135,7 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
   const fromLedger = ledger?.parsed ? actualFromLedger(ledger.rows) : null;
   return (
     <div className="runcost">
-      <p className="small">Planned: {fig(rec.planned)} · Actual: {fig(rec.actual)}</p>
+      <p className="small">Planned: <Fig f={rec.planned} /> · Actual: <Fig f={rec.actual} /></p>
       <div className="qtools">
         <TextInput size="small" aria-label="Planned tokens" placeholder="tokens" value={t} onChange={(e) => setT(e.target.value)} />
         <TextInput size="small" aria-label="Planned minutes" placeholder="minutes" value={m} onChange={(e) => setM(e.target.value)} />
@@ -179,31 +184,64 @@ function PriceEditor({ prices, onSaved }: { prices: PriceTable[]; onSaved: (t: P
   );
 }
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
-
-/** Budget, spend and remaining for the project, with cost per merged item. Spend is what the ledger or run record reports. */
+/** Budget, spend and remaining for the project, with cost per merged item, a forecast range, costly items and soft alerts.
+ *  Spend is what the ledger or run record reports. Every figure honours the hide-amounts switch. */
 export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null }) {
+  const A = useAmounts();
   const [budget, setB] = useState<number | null>(() => getBudget(localStorage, projectPath));
+  const [share, setShare] = useState<number>(() => getAlertShare(localStorage));
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState("");
+  const [shareText, setShareText] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const sum = budgetSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual);
+  const rows = ledger?.parsed ? ledger.rows : [];
+  const sum = budgetSummary(budget, rows, rec?.actual);
+  const fc = forecast(rows);
+  const out = outliers(rows);
+  const warn = alerts({ budget, spend: sum.spend, runCap: rec?.limits.runUsd ?? null, remaining: fc.remaining, medianCost: out.median, sharePct: share });
   const save = () => {
     const raw = text.trim().replace(/[,$\s]/g, "");
     const v = raw === "" ? null : Number(raw);
     if (v !== null && (!Number.isFinite(v) || v < 0)) { setErr("The budget must be a number, zero or more."); return; }
-    setBudget(localStorage, projectPath, v); setB(getBudget(localStorage, projectPath)); setEdit(false); setErr(null);
+    const pct = Number(shareText.trim());
+    if (!setAlertShare(localStorage, pct)) { setErr("The alert level must be a whole percent from 1 to 100."); return; }
+    setBudget(localStorage, projectPath, v); setB(getBudget(localStorage, projectPath)); setShare(getAlertShare(localStorage)); setEdit(false); setErr(null);
   };
+  const range = (r: { low: number; high: number }, fmt: (n: number) => string) => `${fmt(r.low)} to ${fmt(r.high)}`;
+  const tok = (n: number) => A.usage({ tokens: Math.round(n) });
   return (
-    <p className="small">
-      Budget: <b>{budget === null ? "not set" : usd(budget)}</b>
-      {" · "}Spend (reported): <b>{sum.spend === null ? "unknown" : usd(sum.spend)}</b>
-      {sum.remaining !== null && <>{" · "}{sum.remaining >= 0 ? <>Remaining: <b>{usd(sum.remaining)}</b></> : <b className="prtag">Over budget by {usd(-sum.remaining)}</b>}</>}
-      {sum.perMerged !== null && <>{" · "}Per merged item: <b>{usd(sum.perMerged)}</b> ({sum.merged} merged)</>}
-      {" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); }}>{edit ? "Cancel" : "Set budget"}</button>
-      {edit && <span className="qtools"><TextInput size="small" aria-label="Budget in dollars" placeholder="$ budget (empty clears)" value={text} onChange={(e) => setText(e.target.value)} /><Button size="small" onClick={save}>Save budget</Button></span>}
-      {err && <> {err}</>}
-    </p>
+    <>
+      {warn.map((a) => <Flash key={a.kind} variant="warning" className="topflash">{A.hidden ? "A cost alert is active (amounts hidden)." : a.text} The app cannot stop a session you run yourself.</Flash>)}
+      <p className="small">
+        Budget: <b>{budget === null ? "not set" : A.usd(budget)}</b>
+        {" · "}Spend (reported): <b>{sum.spend === null ? "unknown" : A.usd(sum.spend)}</b>
+        {sum.remaining !== null && <>{" · "}{sum.remaining >= 0 ? <>Remaining: <b>{A.usd(sum.remaining)}</b></> : <b className="prtag">Over budget by {A.usd(-sum.remaining)}</b>}</>}
+        {sum.perMerged !== null && <>{" · "}Per merged item: <b>{A.usd(sum.perMerged)}</b> ({sum.merged} merged)</>}
+        {!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); setShareText(String(share)); }}>{edit ? "Cancel" : "Set budget"}</button></>}
+        {edit && !A.hidden && (
+          <span className="qtools">
+            <TextInput size="small" aria-label="Budget in dollars" placeholder="$ budget (empty clears)" value={text} onChange={(e) => setText(e.target.value)} />
+            <TextInput size="small" aria-label="Alert at percent of budget" placeholder="alert at %" value={shareText} onChange={(e) => setShareText(e.target.value)} />
+            <Button size="small" onClick={save}>Save</Button>
+          </span>
+        )}
+        {err && <> {err}</>}
+      </p>
+      {fc.remaining > 0 && (
+        <p className="small">
+          Forecast for the {fc.remaining} remaining {fc.remaining === 1 ? "item" : "items"} <Label variant="secondary">estimated</Label>{" "}
+          {fc.cost || fc.tokens
+            ? <>{fc.tokens && <>{range(fc.tokens, tok)}</>}{fc.tokens && fc.cost && " · "}{fc.cost && <>{range(fc.cost, A.usd)}</>} <span className="muted">(middle half of {fc.basedOn} merged items, median {fc.cost ? A.usd(fc.cost.mid) : tok(fc.tokens!.mid)})</span></>
+            : <span className="muted">needs cost or token figures on at least 3 merged items.</span>}
+        </p>
+      )}
+      {(out.items.length > 0 || out.reworkCost !== null) && (
+        <p className="small">
+          {out.items.length > 0 && <>Costly items (over {2}× the {A.usd(out.median ?? 0)} median): {out.items.slice(0, 5).map((i) => `${i.item.length > 40 ? `${i.item.slice(0, 39)}…` : i.item} (${A.hidden ? "hidden" : `${i.times.toFixed(1)}×`})`).join(", ")}. </>}
+          {out.reworkCost !== null && <>Rework: {out.reworkItems} {out.reworkItems === 1 ? "row" : "rows"} marked retried or reworked cost {A.usd(out.reworkCost)} <span className="muted">(read from the status and note text)</span>.</>}
+        </p>
+      )}
+    </>
   );
 }
 
