@@ -95,6 +95,36 @@ Nothing writes to a repository except the starter prompt, on your click. The onl
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 
+## Privacy and cost data
+
+Cost tracking is optional, off for every project, and about figures that are commercially sensitive. What the app does:
+
+- **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
+  outbound actions are your clicks (opening a `https://github.com/` link) and, if you leave "GitHub PRs" on, the `gh` command
+  asking GitHub about pull requests and, for a ledger with cost columns, whether the repository is private.
+- **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
+  programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" on the Run tab
+  removes all of them and says what it removed.
+- **It tells you before anything is switched on.** Turning cost tracking on for a project first shows a notice listing every path
+  below, with each switch off until you confirm. A "Cost data on" marker sits on every screen that shows an amount, and
+  "Hide amounts" in the header masks the figures for screen sharing.
+
+What the app does **not** control is what happens to the data once it is handed on. These are the paths by which it can leave
+this computer, and what the app does about each:
+
+| Path | What can leave | Default and safeguard |
+| --- | --- | --- |
+| **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
+| **The hand-off to an AI session** | Your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The session's provider handles it under that tool's terms. |
+| **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. The calling program, and so its model provider, receives what is returned. |
+| **Exported reports (CSV, Markdown)** | The ledger's figures | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
+| **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, numbers only. See [SECURITY.md](SECURITY.md). |
+| **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
+
+Cost data is not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and
+disk encryption, not by the app. Figures carry where they came from: measured (read from a usage log), reported (written by a
+session or by you) or estimated; dollar amounts are approximate, and tokens and minutes are the more reliable measures.
+
 ## Install
 
 Download the installer for your OS from the [Releases](../../releases) page (macOS `.dmg`, Windows `.msi`/`.exe`,
@@ -170,7 +200,7 @@ cargo build --release -p project-cli
 claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHub
 ```
 
-Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`, `get_queue`, `get_run_ledger`. Results are cached for 60 s. Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
+Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`, `get_queue`, `get_run_ledger`. Results are cached for 60 s. Cost, token and minute figures are left out of `get_run_ledger` and `project-cli ledger --json` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
 
 ## Integrations
 

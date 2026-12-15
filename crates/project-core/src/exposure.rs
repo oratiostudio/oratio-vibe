@@ -1,0 +1,139 @@
+//! Which projects may have cost figures in the MCP server and CLI output. Off for every project until the owner turns it on in
+//! the app, which writes the list below to the app's data folder. The CLI and MCP server read it and fail closed: a missing,
+//! unreadable or malformed file means "no project", never "all".
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const APP_IDENTIFIER: &str = "dev.project-explorer.app";
+
+/// The app's data folder, the same one the desktop app writes to. `PROJECT_EXPLORER_DATA` overrides it (used by tests).
+pub fn data_dir() -> Option<PathBuf> {
+    if let Ok(d) = std::env::var("PROJECT_EXPLORER_DATA") {
+        return (!d.is_empty()).then(|| PathBuf::from(d));
+    }
+    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    if cfg!(target_os = "macos") {
+        home.map(|h| Path::new(&h).join("Library/Application Support").join(APP_IDENTIFIER))
+    } else if cfg!(windows) {
+        std::env::var("APPDATA").ok().filter(|h| !h.is_empty()).map(|a| Path::new(&a).join(APP_IDENTIFIER))
+    } else {
+        std::env::var("XDG_DATA_HOME").ok().filter(|h| !h.is_empty()).map(PathBuf::from).or_else(|| home.map(|h| Path::new(&h).join(".local/share"))).map(|d| d.join(APP_IDENTIFIER))
+    }
+}
+
+pub fn exposure_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("cost-exposure.json")
+}
+
+/// Project folders whose cost figures may be returned by the MCP server and CLI.
+pub fn load(data_dir: &Path) -> Vec<String> {
+    fs::read_to_string(exposure_file(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Turn the setting on or off for one project folder.
+pub fn set(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    if project.trim().is_empty() || project.chars().any(|c| c.is_control()) {
+        return Err("not a project folder".into());
+    }
+    let mut list: Vec<String> = load(data_dir).into_iter().filter(|p| p != project).collect();
+    if on {
+        list.push(project.to_string());
+    }
+    if list.is_empty() {
+        let _ = fs::remove_file(exposure_file(data_dir));
+        return Ok(());
+    }
+    fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
+    fs::write(exposure_file(data_dir), serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// True only when `project` is on the list. Any doubt (no data folder, no list, a path that cannot be resolved) is false.
+pub fn enabled(data_dir: Option<&Path>, project: &Path) -> bool {
+    let Some(d) = data_dir else { return false };
+    load(d).iter().any(|p| same(Path::new(p), project))
+}
+
+/// The nearest folder at or above `file` that has a `.git`, the project a ledger file belongs to.
+pub fn project_root_of(file: &Path) -> Option<PathBuf> {
+    let abs = fs::canonicalize(file).ok()?;
+    abs.ancestors().skip(1).find(|d| d.join(".git").exists()).map(Path::to_path_buf)
+}
+
+/// Remove the list. Returns how many projects it held.
+pub fn clear(data_dir: &Path) -> usize {
+    let n = load(data_dir).len();
+    let _ = fs::remove_file(exposure_file(data_dir));
+    n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(t: &Path, name: &str) -> PathBuf {
+        let p = t.join(name);
+        fs::create_dir_all(p.join(".git")).unwrap();
+        p
+    }
+
+    #[test]
+    fn off_unless_the_project_is_listed_and_fails_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, a, b) = (t.path().join("data"), project(t.path(), "a"), project(t.path(), "b"));
+        assert!(!enabled(Some(&data), &a), "no file");
+        assert!(!enabled(None, &a), "no data folder");
+        set(&data, a.to_str().unwrap(), true).unwrap();
+        assert!(enabled(Some(&data), &a));
+        assert!(!enabled(Some(&data), &b), "per project");
+        fs::write(exposure_file(&data), "{not json").unwrap();
+        assert!(!enabled(Some(&data), &a), "a malformed file means nobody");
+        fs::write(exposure_file(&data), "\"all\"").unwrap();
+        assert!(!enabled(Some(&data), &a), "the wrong shape means nobody");
+    }
+
+    #[test]
+    fn matches_the_same_folder_by_its_real_path_and_a_gone_folder_never_matches() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let a = project(t.path(), "a");
+        set(&data, a.to_str().unwrap(), true).unwrap();
+        let roundabout = a.join("..").join("a");
+        assert!(enabled(Some(&data), &roundabout));
+        fs::remove_dir_all(&a).unwrap();
+        assert!(!enabled(Some(&data), &a));
+    }
+
+    #[test]
+    fn set_off_removes_and_clear_reports() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        set(&data, "/x", true).unwrap();
+        set(&data, "/y", true).unwrap();
+        set(&data, "/x", false).unwrap();
+        assert_eq!(load(&data), vec!["/y".to_string()]);
+        assert_eq!(clear(&data), 1);
+        assert_eq!(clear(&data), 0);
+        assert!(set(&data, "", true).is_err());
+        assert!(!exposure_file(&data).exists());
+    }
+
+    #[test]
+    fn finds_the_project_a_ledger_belongs_to() {
+        let t = tempfile::tempdir().unwrap();
+        let a = project(t.path(), "a");
+        fs::create_dir_all(a.join("build-log")).unwrap();
+        fs::write(a.join("build-log/X_RUN.md"), "x").unwrap();
+        assert_eq!(project_root_of(&a.join("build-log/X_RUN.md")).unwrap(), fs::canonicalize(&a).unwrap());
+        let loose = t.path().join("loose.md");
+        fs::write(&loose, "x").unwrap();
+        assert!(project_root_of(&loose).is_none());
+    }
+}

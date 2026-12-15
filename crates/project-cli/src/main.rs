@@ -93,7 +93,14 @@ fn main() {
             let Some(file) = args.get(1).filter(|a| !a.starts_with("--")) else { return usage() };
             let path = std::path::Path::new(file);
             let (dir, name) = (path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")), path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-            match project_core::ledger::read_ledger(dir, &name, !flag("--no-gh")) {
+            match project_core::ledger::read_ledger(dir, &name, !flag("--no-gh")).map(|mut l| {
+                // cost figures stay out unless the owner allowed them for this project in the app
+                let allowed = project_core::exposure::project_root_of(path).is_some_and(|r| project_core::exposure::enabled(project_core::exposure::data_dir().as_deref(), &r));
+                if !allowed {
+                    l.strip_cost();
+                }
+                l
+            }) {
                 Ok(l) if flag("--json") => println!("{}", serde_json::to_string_pretty(&l).unwrap()),
                 Ok(l) => {
                     println!("{}  status: {}{}", l.path, l.status.as_deref().unwrap_or("?"), if l.parsed { "" } else { "  (no queue table found)" });

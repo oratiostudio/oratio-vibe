@@ -51,6 +51,17 @@ pub struct Ledger {
     pub modified: i64,
 }
 
+impl Ledger {
+    /// Remove the cost, token and minute figures from every row. Used wherever the owner has not allowed them to leave the app.
+    pub fn strip_cost(&mut self) {
+        for r in self.rows.iter_mut() {
+            r.cost = None;
+            r.tokens = None;
+            r.minutes = None;
+        }
+    }
+}
+
 /// File-name patterns for a ledger (`*` is a wildcard, case-insensitive).
 pub const DEFAULT_PATTERNS: &[&str] = &["*_RUN.md", "*RUN_LEDGER*.md"];
 

@@ -5,8 +5,8 @@ import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
 import { buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
-import { exposureWarning, projectCostOn } from "../lib/cost";
-import { BudgetLine, CostMarker, CostSetup, RunCost } from "./CostPanel";
+import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
+import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost } from "./CostPanel";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -65,6 +65,9 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
   const [lim, setLim] = useState({ perItemMinutes: "", perItemUsd: "", runMinutes: "", runUsd: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shareMoney, setShareMoney] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
 
   // a new scan replaces the queue
@@ -73,13 +76,17 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
   const chosen = items.filter((i) => included.has(i.id)).length;
+  const moneySet = numOrNull(lim.perItemUsd) !== null || numOrNull(lim.runUsd) !== null;
+  const mayShareMoney = !!loadConsent(localStorage)?.allow.handoff;
+  // dollar limits go to the session only when the owner allowed that path in the cost notice and ticked the box here
+  const sendMoney = shareMoney && mayShareMoney && moneySet;
   const limits = (): Limits => ({ perItemMinutes: numOrNull(lim.perItemMinutes), perItemUsd: numOrNull(lim.perItemUsd), runMinutes: numOrNull(lim.runMinutes), runUsd: numOrNull(lim.runUsd) });
 
   const approve = async (start: boolean) => {
     const { items: a, onHold } = buildApproval(p, order, included);
     setBusy(true); setMsg(null);
     try {
-      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start);
+      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney);
       if (start) {
         if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
         else setMsg({ ok: true, text: `Approved ${a.length} items and started Claude in ${r.terminal ?? "a terminal"}.` });
@@ -94,6 +101,16 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    let live = true;
+    const { items: a, onHold } = buildApproval(p, order, included);
+    if (a.length === 0) { setPreview("Select at least one item to see what the session would receive."); return; }
+    api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e)));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewOpen, order, included, lim, sendMoney, p]);
 
   if (items.length === 0 && p.queue.onHold.length === 0) {
     return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;
@@ -167,6 +184,25 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
         <FormControl><FormControl.Label>Dollars for the run</FormControl.Label><TextInput type="number" min={1} value={lim.runUsd} onChange={(e) => setLim({ ...lim, runUsd: e.target.value })} /></FormControl>
       </div>
       <p className="muted small">These go into the hand-off as a request. This app cannot enforce them on a session you run yourself.</p>
+      {moneySet && (
+        <FormControl disabled={!mayShareMoney}>
+          <Checkbox checked={sendMoney} disabled={!mayShareMoney} onChange={(e) => setShareMoney(e.target.checked)} />
+          <FormControl.Label>Share my dollar limits with the session</FormControl.Label>
+          <FormControl.Caption>{mayShareMoney ? "Off by default: money figures go to the AI tool and its provider." : "Not shared: that path was left off in the cost notice, so only the time limits go in the hand-off."}</FormControl.Caption>
+        </FormControl>
+      )}
+      <details className="starter" onToggle={(e) => setPreviewOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>Preview exactly what the session receives</summary>
+        {typeof preview === "string" && <p className="muted small">{preview}</p>}
+        {preview && typeof preview !== "string" && (
+          <>
+            <p className="muted small">The prompt it starts with:</p>
+            <pre className="starterbox" tabIndex={0}>{preview.prompt}</pre>
+            <p className="muted small">The hand-off file it reads (written to this app's data folder when you approve):</p>
+            <pre className="starterbox" tabIndex={0}>{preview.handoff}</pre>
+          </>
+        )}
+      </details>
 
       <div className="actions">
         <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in Claude</Button>
@@ -263,6 +299,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
       )}
       {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
       {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} />}
+      {costOn && ledger?.parsed && loadConsent(localStorage)?.allow.exports && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
       {ledger && ledger.parsed && (

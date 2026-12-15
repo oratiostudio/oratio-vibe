@@ -1,6 +1,6 @@
 # Project and programme management: budget, cost and reporting (design proposal)
 
-Status: proposal, nothing built. Written 2026-12-15 against version 0.1.2.
+Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) except the open decisions in section 9 (hard caps, encryption at rest, third-party push). Written 2026-12-15 against version 0.1.2.
 
 ## 1. Goal
 

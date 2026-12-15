@@ -2375,6 +2375,7 @@ version = "0.1.2"
 dependencies = [
  "project-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

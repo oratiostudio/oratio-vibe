@@ -49,6 +49,25 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   - *Residual risk.* A log written by an attacker could inflate a total (it is a self-contained file on your own disk), and the
     app cannot verify the tool's numbers. The reader trusts the files in your home folder as much as you do.
   - To add another tool, implement `UsageSource` in `crates/project-core/src/usage.rs` with the same rules and tests.
+- **Cost data and the paths it can leave by.** The app keeps cost, token, minute and budget figures only in its own storage and
+  data folder and sends nothing anywhere. Defences, each off until the owner turns it on and each covered by tests:
+  - *Notice and opt-in.* A notice listing every path below, with all switches off, must be confirmed before cost tracking can
+    be turned on, and it is turned on per project. A missing or malformed setting reads as off.
+  - *The hand-off file* carries time limits but not dollar limits unless that path is allowed and ticked; the exact prompt and
+    file are shown before a session starts.
+  - *The MCP server and CLI* strip cost, token and minute figures from ledger output unless the project is on the allow list
+    in the app's data folder. The list is read fail-closed (no file, bad JSON, wrong shape, a folder that cannot be resolved,
+    or a ledger outside any git project all mean "not allowed"). Turning cost off for a project also removes it from the list.
+  - *Exports* (CSV, Markdown) are written only on request, only to the app's data folder, never over an existing file, with
+    spreadsheet-formula cells defused. The unencrypted file and its path are shown first.
+  - *The ledger in a repository* can be pushed public: the app warns when a ledger has cost columns and the remote is public
+    or unknown, but cannot stop a push.
+  - *Screens*: "Hide amounts" masks figures but not free text in ledger notes or item names.
+  - *Forget*: "Delete every cost record" removes run-record costs, the price table, programme budgets, permissions and exported
+    reports, and reports what it removed.
+  - *Residual risk.* Cost data is not encrypted at rest and the app cannot protect what you hand on (a repository, an AI
+    session, an exported file). The Tauri commands do not themselves check the opt-in, which lives in the webview; the
+    interface gates them. Re-verify that the app makes no network requests of its own before each release that touches cost data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency
   review on pull requests. Dependabot keeps npm, Cargo and GitHub Actions dependencies current.
