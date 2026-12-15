@@ -8,6 +8,7 @@ pub mod ledger;
 pub mod model;
 pub mod parse;
 pub mod prices;
+pub mod programme;
 pub mod queue;
 pub mod runcost;
 pub mod scan;

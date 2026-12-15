@@ -31,8 +31,8 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## Phase 3: usage-log reader
 
-- [ ] Optional adapter that totals per-session token usage for one AI tool and links it to a run, behind its own opt-in that names the folders it reads (design 5.2), depends on Extend the run record with planned cost
-- [ ] Tests and a threat-model entry in SECURITY.md for reading files outside the project (design 7), depends on Optional adapter that totals per-session token usage
+- [x] Optional adapter that totals per-session token usage for one AI tool and links it to a run, behind its own opt-in that names the folders it reads (design 5.2), depends on Extend the run record with planned cost (PR #12)
+- [x] Tests and a threat-model entry in SECURITY.md for reading files outside the project (design 7), depends on Optional adapter that totals per-session token usage (PR #12)
 
 ## Phase 4: programme level
 

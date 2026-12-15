@@ -45,6 +45,10 @@ pub struct Ledger {
     pub after: Option<u32>,
     /// False when no queue table was found: show the file as a link instead.
     pub parsed: bool,
+    /// When the file was last changed, in seconds since 1970 (0 when unknown). A row carries no date of its own,
+    /// so this is the nearest thing to "how long has this been waiting".
+    #[serde(default)]
+    pub modified: i64,
 }
 
 /// File-name patterns for a ledger (`*` is a wildcard, case-insensitive).
@@ -186,7 +190,7 @@ pub fn parse_ledger(path: &str, text: &str) -> Ledger {
         }
         parsed = !rows.is_empty();
     }
-    Ledger { path: path.to_string(), status, rows, before: percent_after(text, "before"), after: percent_after(text, "after"), parsed }
+    Ledger { path: path.to_string(), status, rows, before: percent_after(text, "before"), after: percent_after(text, "after"), parsed, modified: 0 }
 }
 
 /// Resolve each row's pull request to a live state with `gh pr view` (read-only, at most 30 lookups).
@@ -223,6 +227,7 @@ pub fn read_ledger(root: &Path, rel: &str, use_gh: bool) -> Result<Ledger, Strin
     }
     let text = fs::read_to_string(&full).map_err(|e| format!("{rel}: {e}"))?;
     let mut l = parse_ledger(rel, &text);
+    l.modified = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
     if use_gh && root.join(".git").exists() {
         add_pr_states(root, &mut l.rows);
     }
@@ -304,6 +309,7 @@ mod tests {
         assert_eq!(find_ledgers(t.path(), DEFAULT_PATTERNS), vec!["build-log/A_RUN.md".to_string()]);
         let l = read_ledger(t.path(), "build-log/A_RUN.md", false).unwrap();
         assert_eq!(l.rows.len(), 7);
+        assert!(l.modified > 1_700_000_000, "the file's change time is read");
         assert!(read_ledger(t.path(), "README.txt", false).is_err());
     }
 }

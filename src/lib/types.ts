@@ -42,7 +42,7 @@ export interface RunRecord {
 export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null }
 export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "parked" | "blocked" | "needsDecision" | "unknown";
 export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string; cost?: number | null; tokens?: number | null; minutes?: number | null }
-export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean }
+export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean; modified?: number }
 
 /** What is selected in the board or the flow diagram. */
 export type Sel =
@@ -53,3 +53,6 @@ export type Sel =
 
 export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number }
 export interface UsageFolders { tool: string; folders: string[] }
+
+/** A named set of projects with an optional shared budget (dollars). The budget is cost data. */
+export interface Programme { name: string; projects: string[]; budgetUsd?: number | null }

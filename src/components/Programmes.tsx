@@ -1,0 +1,154 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Checkbox, Flash, FormControl, Label, TextInput } from "@primer/react";
+import { api } from "../lib/api";
+import { loadConsent, projectCostOn } from "../lib/cost";
+import { fmtAge, rollup, type LogEntry, type Rollup } from "../lib/programme";
+import type { Ledger, Programme, Project, RunRecord } from "../lib/types";
+import type { Slot } from "../lib/useProjects";
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "parked" };
+const MAX_LEDGERS = 3;
+
+/** Programmes on the home view: roll-up, decision and risk log, and a small editor. */
+export function Programmes({ slots, list, error, onSave, onOpen }: {
+  slots: Record<string, Slot>; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
+}) {
+  const projects = useMemo(() => Object.fromEntries(Object.entries(slots).flatMap(([k, s]) => (s.data ? [[k, s.data]] : []))) as Record<string, Project>, [slots]);
+  const [ledgers, setLedgers] = useState<Record<string, Ledger[]>>({});
+  const [runs, setRuns] = useState<Record<string, RunRecord | null>>({});
+  const [editing, setEditing] = useState<{ at: number; draft: Programme } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  const paths = useMemo(() => [...new Set(list.flatMap((p) => p.projects))].filter((p) => projects[p]), [list, projects]);
+  // Read each member's ledgers (local files, no network) and, for projects with cost tracking on, the latest run record.
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const L: Record<string, Ledger[]> = {}, R: Record<string, RunRecord | null> = {};
+      await Promise.all(paths.map(async (path) => {
+        const got = await Promise.all(projects[path].ledgers.slice(0, MAX_LEDGERS).map((l) => api.readLedger(path, l, false).catch(() => null)));
+        L[path] = got.filter((x): x is Ledger => !!x);
+        if (projectCostOn(localStorage, path)) R[path] = await api.latestRun(path).catch(() => null);
+      }));
+      if (live) { setLedgers(L); setRuns(R); }
+    })();
+    return () => { live = false; };
+  }, [paths, projects, tick]);
+
+  const consent = loadConsent(localStorage) !== null;
+  const now = Date.now() / 1000;
+  const rolls: Rollup[] = useMemo(
+    () => list.map((p) => rollup(p, projects, ledgers, runs, (path) => projectCostOn(localStorage, path), consent, now)),
+    [list, projects, ledgers, runs, consent, tick], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const persist = async (next: Programme[]) => { if (await onSave(next)) { setEditing(null); setTick((n) => n + 1); } };
+
+  return (
+    <section aria-label="Programmes">
+      <h2 className="h2">Programmes</h2>
+      {error && <Flash variant="danger">{error}</Flash>}
+      {list.length === 0 && !editing && <p className="muted small">A programme groups projects so you can see their spend, stuck work and open decisions together.</p>}
+      <div className="grid">
+        {rolls.map((r, ix) => (
+          <div key={r.programme.name} className="card programme">
+            <h3>{r.programme.name}</h3>
+            <p className="small">
+              {r.found} of {r.programme.projects.length} projects found
+              {r.missing.length > 0 && <span className="muted"> (not in this scan: {r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}
+            </p>
+            <p className="small">
+              <b>{r.stuck}</b> stuck · <b>{r.decisions}</b> {r.decisions === 1 ? "decision" : "decisions"} open
+              {r.oldestDecisionSecs !== null && <> (oldest: ledger unchanged {fmtAge(r.oldestDecisionSecs)})</>}
+            </p>
+            {r.costProjects > 0 && consent ? (
+              <p className="small">
+                <Label variant="attention">Cost data on</Label> {r.costProjects} {r.costProjects === 1 ? "project" : "projects"} counted ·
+                {" "}spend {r.spend === null ? "unknown" : usd(r.spend)}
+                {r.budget !== null && <> of {usd(r.budget)}{r.remaining !== null && (r.remaining >= 0 ? <> · remaining <b>{usd(r.remaining)}</b></> : <> · <b className="prtag">over by {usd(-r.remaining)}</b></>)}</>}
+              </p>
+            ) : r.programme.budgetUsd ? <p className="muted small">The budget is hidden until cost tracking is on for a project in this programme.</p> : null}
+            <div className="actions">
+              <Button size="small" onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decision and risk log (${r.log.length})`}</Button>
+              <Button size="small" onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
+            </div>
+            {open === r.programme.name && <Log entries={r.log} onOpen={onOpen} />}
+          </div>
+        ))}
+      </div>
+      {editing ? (
+        <Editor all={Object.values(projects)} value={editing.draft} canBudget={consent}
+          onCancel={() => setEditing(null)}
+          onSave={(d) => persist(editing.at >= 0 ? list.map((p, i) => (i === editing.at ? d : p)) : [...list, d])}
+          onDelete={editing.at >= 0 ? () => persist(list.filter((_, i) => i !== editing.at)) : undefined} />
+      ) : (
+        <Button size="small" onClick={() => setEditing({ at: -1, draft: { name: "", projects: [], budgetUsd: null } })}>New programme…</Button>
+      )}
+    </section>
+  );
+}
+
+function Log({ entries, onOpen }: { entries: LogEntry[]; onOpen: (path: string) => void }) {
+  if (!entries.length) return <p className="muted small">Nothing is waiting on a decision or stuck.</p>;
+  return (
+    <>
+      <ul className="proglog">
+        {entries.map((e, i) => (
+          <li key={i}>
+            <Label variant={e.kind === "decision" ? "attention" : e.kind === "blocked" ? "danger" : "secondary"}>{KIND[e.kind]}</Label>{" "}
+            <button className="linkbtn" onClick={() => onOpen(e.path)}>{e.project}</button>: {e.text}
+            <span className="muted small"> · {e.source === "ledger" ? `ledger unchanged ${fmtAge(e.ageSecs)}` : "roadmap"}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">Rows carry no date, so the age is how long their ledger file has been unchanged: a row can be older than that, never younger.</p>
+    </>
+  );
+}
+
+function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
+  all: Project[]; value: Programme; canBudget: boolean; onSave: (p: Programme) => void; onCancel: () => void; onDelete?: () => void;
+}) {
+  const [name, setName] = useState(value.name);
+  const [sel, setSel] = useState<Set<string>>(new Set(value.projects));
+  const [budget, setBudget] = useState(value.budgetUsd ? String(value.budgetUsd) : "");
+  const [err, setErr] = useState<string | null>(null);
+  const submit = () => {
+    const raw = budget.trim().replace(/[,$\s]/g, "");
+    const b = raw === "" ? null : Number(raw);
+    if (b !== null && (!Number.isFinite(b) || b < 0)) { setErr("The budget must be a number, zero or more."); return; }
+    if (!name.trim()) { setErr("Give the programme a name."); return; }
+    // keep members that are not in this scan, so a smaller scan does not silently drop them
+    const unseen = value.projects.filter((p) => !all.some((a) => a.path === p));
+    onSave({ name: name.trim(), projects: [...all.filter((a) => sel.has(a.path)).map((a) => a.path), ...unseen], budgetUsd: canBudget ? b : value.budgetUsd ?? null });
+  };
+  return (
+    <div className="box costbox" role="group" aria-label="Edit programme">
+      <FormControl><FormControl.Label>Name</FormControl.Label><TextInput value={name} onChange={(e) => setName(e.target.value)} /></FormControl>
+      <fieldset className="costswitches">
+        <legend className="small">Projects</legend>
+        <div className="progpick">
+          {all.map((p) => (
+            <FormControl key={p.path}>
+              <Checkbox checked={sel.has(p.path)} onChange={(e) => { const n = new Set(sel); if (e.target.checked) n.add(p.path); else n.delete(p.path); setSel(n); }} />
+              <FormControl.Label>{p.name}</FormControl.Label>
+            </FormControl>
+          ))}
+        </div>
+      </fieldset>
+      <FormControl disabled={!canBudget}>
+        <FormControl.Label>Shared budget in dollars (optional)</FormControl.Label>
+        <TextInput value={budget} disabled={!canBudget} onChange={(e) => setBudget(e.target.value)} />
+        {!canBudget && <FormControl.Caption>Turn on cost tracking for a project first: the budget is cost data and needs the cost notice confirmed.</FormControl.Caption>}
+      </FormControl>
+      {err && <p className="muted small">{err}</p>}
+      <div className="actions">
+        <Button variant="primary" size="small" onClick={submit}>Save programme</Button>
+        <Button size="small" onClick={onCancel}>Cancel</Button>
+        {onDelete && <Button size="small" variant="danger" onClick={onDelete}>Delete programme</Button>}
+      </div>
+    </div>
+  );
+}

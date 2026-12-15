@@ -70,6 +70,8 @@ The Run tab turns "what is left" into one decision. It is off for every project 
    account (certificates, legal, manual device tests, interviews), items that wait on one of those, and items already
    claimed by an open or draft pull request or an agent-named branch. Reorder with the arrows, tick what to include, or
    select the top N.
+   Across projects: when both are in the same programme, `depends on <project>: <item text>` holds an item until that
+   item in the other project is done.
 2. **Approve.** One click writes the approved queue to this app's data folder (never into the project) and opens your AI
    tool in a terminal in the project, with a fixed prompt that names the project's own lead prompt file (for example
    `prompts/dev-lead.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the

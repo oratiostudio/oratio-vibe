@@ -139,3 +139,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .costpaths li { margin-bottom: 6px; }
 .costswitches { border: 0; padding: 0; margin: 8px 0; }
 .costmarker { display: inline-block; }
+.programme { cursor: default; text-align: left; }
+.proglog { padding-left: 18px; margin: 8px 0; }
+.proglog li { margin-bottom: 4px; }
+.progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }

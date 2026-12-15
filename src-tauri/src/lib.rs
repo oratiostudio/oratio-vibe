@@ -3,6 +3,7 @@ mod launch;
 use launch::Launched;
 use project_core::handoff::{handoff_prompt, CostFigure, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
 use project_core::prices::{self, PriceTable};
+use project_core::programme::{self, Programme};
 use project_core::ledger::{read_ledger, Ledger};
 use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
@@ -103,6 +104,7 @@ fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 struct ClearedCosts {
     records: u32,
     price_versions: u32,
+    programme_budgets: u32,
 }
 
 fn runs_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -251,7 +253,26 @@ fn set_run_cost_cmd(app: tauri::AppHandle, run_id: String, planned: Option<CostF
 fn clear_cost_records_cmd(app: tauri::AppHandle) -> Result<ClearedCosts, String> {
     let records = project_core::runcost::clear_run_costs(&runs_dir(&app)?)?;
     let price_versions = prices::clear(&data_dir(&app)?) as u32;
-    Ok(ClearedCosts { records, price_versions })
+    let programme_budgets = programme::clear_budgets(&data_dir(&app)?)?;
+    Ok(ClearedCosts { records, price_versions, programme_budgets })
+}
+
+/// Every programme (a named set of projects with an optional shared budget).
+#[tauri::command]
+fn programmes_cmd(app: tauri::AppHandle) -> Result<Vec<Programme>, String> {
+    Ok(programme::load(&data_dir(&app)?))
+}
+
+/// Replace the programme list after validating it.
+#[tauri::command]
+fn save_programmes_cmd(app: tauri::AppHandle, programmes: Vec<Programme>) -> Result<Vec<Programme>, String> {
+    programme::save(&data_dir(&app)?, programmes)
+}
+
+/// Queue holds from `depends on <project>: <item>` rules, given the other projects of the programme. Pure: reads nothing.
+#[tauri::command]
+fn cross_holds_cmd(project: Project, others: Vec<Project>) -> Vec<project_core::queue::OnHold> {
+    project_core::queue::cross_project_holds(&project, &others)
 }
 
 /// Every price-table version, oldest first.
@@ -330,7 +351,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, read_ledger_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
