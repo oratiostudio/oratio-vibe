@@ -55,6 +55,10 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 - [ ] Show exactly what the hand-off contains before a session starts, with budget figures off by default (design 3)
 - [ ] Document the privacy model and the exposure paths in README and SECURITY.md (design 4)
 
+## Tracker sources beyond ROADMAP files
+
+- [ ] Read items from specs and plans folders (Status line, phasing, open questions) and from GitHub issues, shown read-only and kept out of run queues
+
 ## Related work and follow-ups
 
 - [ ] Check the Run tab's starter prompt panel in the running desktop app and refresh the screenshots in docs/screenshots

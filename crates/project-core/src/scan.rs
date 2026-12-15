@@ -81,8 +81,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
             continue;
         }
         let Ok(text) = fs::read_to_string(&full) else { continue };
-        let fname = rel.rsplit('/').next().unwrap_or(&rel);
-        let Some(role) = parse::file_role(fname) else { continue };
+        let Some(role) = parse::role_for(&rel) else { continue };
         let found = parse::parse_markdown(&rel, &text, &role);
         if !found.is_empty() {
             p.sources.push(rel);
@@ -99,6 +98,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
     }
     if is_git && opts.use_gh {
         read_prs(&root, &mut p);
+        read_issues(&root, &mut p);
     }
 
     // PR links: an unfinished item that cites an open PR is in flight
@@ -314,6 +314,50 @@ fn read_prs(root: &Path, p: &mut Project) {
     }
 }
 
+/// GitHub issues as read-only items: open ones as to do (blocked or in progress by label, or in flight when an open pull request
+/// cites them), closed-as-completed ones as done. Closed as not planned are left out. Any failure leaves the project as it was.
+fn read_issues(root: &Path, p: &mut Project) {
+    if !p.remote.as_deref().is_some_and(|r| r.contains("github.com")) {
+        return;
+    }
+    let Some(gh) = find_bin("gh") else { return };
+    let args = ["issue", "list", "--state", "all", "--limit", "100", "--json", "number,title,state,stateReason,labels"];
+    let Ok(out) = git::run_timeout(&gh, root, &args, 12) else { return };
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+    let cited: Vec<u32> = p.prs.iter().flat_map(|x| parse::pr_refs(&x.title)).collect();
+    p.items.extend(issue_items(&v, &cited));
+}
+
+fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
+    const MAX_ISSUES: usize = 100;
+    let mut out = Vec::new();
+    for x in v.as_array().cloned().unwrap_or_default().iter().take(MAX_ISSUES) {
+        let n = x["number"].as_u64().unwrap_or(0) as u32;
+        let title = x["title"].as_str().unwrap_or("");
+        if n == 0 || title.trim().is_empty() {
+            continue;
+        }
+        let labels: Vec<String> = x["labels"].as_array().cloned().unwrap_or_default().iter().filter_map(|l| l["name"].as_str().map(parse::norm)).collect();
+        let has_label = |words: &[&str]| labels.iter().any(|l| parse::any(l, words));
+        let state = if x["state"].as_str() == Some("CLOSED") {
+            if x["stateReason"].as_str() == Some("NOT_PLANNED") {
+                continue;
+            }
+            State::Done
+        } else if has_label(&["blocked", "on hold", "waiting", "parked"]) {
+            State::Blocked
+        } else if has_label(&["in progress", "wip", "doing", "in review"]) || cited.contains(&n) {
+            State::Partial
+        } else {
+            State::Todo
+        };
+        let text = parse::clean(title);
+        let hash = crate::queue::item_hash(&text);
+        out.push(Item { id: String::new(), text, state, kind: Kind::Issue, file: format!("GitHub issue #{n}"), line: 0, section: "GitHub issues".into(), refs: vec![], tag: None, hash });
+    }
+    out
+}
+
 fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -327,9 +371,12 @@ fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
             if depth < 3 && !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) {
                 collect_trackers(root, &path, depth + 1, out);
             }
-        } else if name.ends_with(".md") && parse::file_role(&name).is_some() {
+        } else if name.ends_with(".md") {
             if let Ok(rel) = path.strip_prefix(root) {
-                out.push(rel.to_string_lossy().replace('\\', "/"));
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if parse::role_for(&rel).is_some() {
+                    out.push(rel);
+                }
             }
         }
     }
@@ -377,6 +424,56 @@ mod tests {
         let b = p.branches.iter().find(|b| b.name == "feat/x").unwrap();
         assert_eq!((b.ahead, b.status.as_str()), (1, "active"));
         assert_eq!(p.gh, "off");
+    }
+
+    #[test]
+    fn spec_folders_count_even_without_a_tracker_name() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path().join("proj");
+        fs::create_dir_all(r.join("docs/specs")).unwrap();
+        fs::create_dir_all(r.join("docs/other")).unwrap();
+        fs::write(r.join("docs/specs/core-split.md"), "# Core split\n\nStatus: phases 1-5 done, publishing the mod is not done\n\n## Phasing\n\n1. Extract the crate\n2. Publish the mod\n\n## Open questions\n\n- Which license?\n").unwrap();
+        fs::write(r.join("docs/other/notes.md"), "# Notes\n\n- not a tracker\n").unwrap();
+        let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        assert_eq!(p.sources, vec!["docs/specs/core-split.md".to_string()]);
+        let by = |k: Kind| p.items.iter().filter(|i| i.kind == k).count();
+        assert_eq!(by(Kind::Spec), 1);
+        assert_eq!(p.items.iter().filter(|i| i.state == State::Blocked && i.text == "Which license?").count(), 1);
+        assert!(p.items.iter().any(|i| i.text == "Publish the mod" && i.state == State::Todo));
+        // the Status summary is not work; the phases and the open question are
+        assert!(!p.queue.ready.iter().any(|e| p.items.iter().any(|i| i.id == e.id && i.kind == Kind::Spec)));
+        assert!(p.queue.ready.len() == 2 && p.queue.on_hold.len() == 1, "{:?}", p.queue);
+    }
+
+    #[test]
+    fn issues_become_read_only_items() {
+        let v: serde_json::Value = serde_json::from_str(r#"[
+          {"number":1,"title":"Add export","state":"OPEN","stateReason":"","labels":[]},
+          {"number":2,"title":"Needs keys","state":"OPEN","stateReason":"","labels":[{"name":"Blocked"}]},
+          {"number":3,"title":"Sync engine","state":"OPEN","stateReason":"","labels":[{"name":"in-progress"}]},
+          {"number":4,"title":"Fix login","state":"OPEN","stateReason":"","labels":[]},
+          {"number":5,"title":"Shipped thing","state":"CLOSED","stateReason":"COMPLETED","labels":[]},
+          {"number":6,"title":"Won't do","state":"CLOSED","stateReason":"NOT_PLANNED","labels":[]},
+          {"number":0,"title":"bad","state":"OPEN","labels":[]}
+        ]"#).unwrap();
+        let it = issue_items(&v, &[4]);
+        let st: Vec<(String, State)> = it.iter().map(|i| (i.text.clone(), i.state)).collect();
+        assert_eq!(st, vec![("Add export".into(), State::Todo), ("Needs keys".into(), State::Blocked), ("Sync engine".into(), State::Partial), ("Fix login".into(), State::Partial), ("Shipped thing".into(), State::Done)]);
+        assert!(it.iter().all(|i| i.kind == Kind::Issue && i.file.starts_with("GitHub issue #")));
+        // never in a run queue
+        let mut p = scan_project(t_empty().path().to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        p.items = it;
+        for (n, i) in p.items.iter_mut().enumerate() {
+            i.id = format!("i{n}");
+        }
+        let q = crate::queue::build_queue(&p);
+        assert!(q.ready.is_empty() && q.on_hold.is_empty());
+    }
+
+    fn t_empty() -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(t.path().join(".git")).unwrap();
+        t
     }
 
     #[test]

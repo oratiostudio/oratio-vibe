@@ -1,5 +1,5 @@
 export type State = "done" | "partial" | "todo" | "blocked";
-export type Kind = "checkbox" | "table" | "bullet" | "codeTodo";
+export type Kind = "checkbox" | "table" | "bullet" | "codeTodo" | "issue" | "spec";
 
 export interface Item {
   id: string; text: string; state: State; kind: Kind; file: string; line: number;

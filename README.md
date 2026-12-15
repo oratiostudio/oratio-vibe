@@ -43,6 +43,14 @@ same details panel.
   - bare bullets, only where the file or a short heading gives them a meaning (`Backlog`, `In progress`,
     `Blocked`, `Done`); long prose bullets and prose headings are ignored.
   - Anything it cannot place is skipped, never guessed. `archive/`, `node_modules/`, `target/` etc. are skipped.
+- **Specs and plans folders.** Any `.md` file under a folder named `specs`, `spec`, `plans` or `plan` (for example
+  `docs/specs/`) is read whatever it is called. Its `Status:` line becomes one summary item, bullets and numbered lines under
+  a `Phasing`/`Phases`/`Rollout` heading are work to do (done if the spec says it is shipped), and bullets under
+  `Open questions` are on hold. A spec's phases are shown as not started unless the spec ticks them off itself, so read the
+  Status line beside them.
+- **GitHub issues**, when GitHub lookups are on: up to 100 issues from `gh issue list`. Open is to do, a `blocked`/`on hold`
+  label is blocked, an `in progress`/`wip` label or an open pull request citing it is in flight, closed as completed is done,
+  closed as not planned is skipped. Issues are shown, searched and counted, but are read-only: they never go into a run queue.
 - **Code TODOs**: `TODO` / `FIXME` / `HACK` comments from `git grep`. Listed apart, not in the progress ring.
 - **Git**: current branch, uncommitted files, worktrees, and every branch's state against the default branch
   (merged, active ≤14 days, idle ≤60, stale), plus open pull requests through `gh` (read-only, 12 s timeout,

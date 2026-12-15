@@ -57,8 +57,8 @@ function ItemDetail({ p, id, onSelect }: { p: Project; id: string; onSelect: (s:
       <h2 className="dtitle">{it.text}</h2>
       <dl className="facts">
         {it.section && <><dt>Under</dt><dd>{it.section}</dd></>}
-        <dt>File</dt><dd><code>{it.file}:{it.line}</code></dd>
-        {it.kind !== "codeTodo" && <><dt>Found as</dt><dd>{{ checkbox: "a checkbox", table: "a status table row", bullet: "a backlog bullet", codeTodo: "" }[it.kind]}</dd></>}
+        <dt>{it.kind === "issue" ? "Source" : "File"}</dt><dd><code>{it.kind === "issue" ? it.file : `${it.file}:${it.line}`}</code></dd>
+        {it.kind !== "codeTodo" && <><dt>Found as</dt><dd>{{ checkbox: "a checkbox", table: "a status table row", bullet: "a backlog bullet", codeTodo: "", issue: "a GitHub issue (read-only, not in run queues)", spec: "the Status line of a spec file" }[it.kind]}</dd></>}
       </dl>
       {prs.length > 0 && <h3 className="h3">Open pull requests it mentions</h3>}
       {prs.map((x) => (
@@ -67,7 +67,7 @@ function ItemDetail({ p, id, onSelect }: { p: Project; id: string; onSelect: (s:
         </div>
       ))}
       {cited.length > 0 && <p className="muted small">Also cites {cited.map((n) => `#${n}`).join(", ")} (not open, so merged, closed or elsewhere).</p>}
-      <Actions p={p} file={it.file} line={it.line} prompt={taskPrompt(p, it)} />
+      <Actions p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} />
     </div>
   );
 }
