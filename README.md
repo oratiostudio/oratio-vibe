@@ -29,6 +29,12 @@ same details panel.
 
 ![Flow, dark](docs/screenshots/flow-dark.png)
 
+**Run**: turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
+written to the project until you click the button.
+
+![Run, light](docs/screenshots/run.png)
+![Run, dark](docs/screenshots/run-dark.png)
+
 ## Features
 
 - **Scans a folder** (depth 3) for every directory with `.git` or `.github`. A linked worktree resolves to its
