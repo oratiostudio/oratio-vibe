@@ -7,6 +7,7 @@ import { buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META,
 import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
 import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
 import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost } from "./CostPanel";
+import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -44,8 +45,30 @@ export function RunView({ p, useGh, onRefresh }: { p: Project; useGh: boolean; o
         <span className="muted small">Run is on for this project.</span>
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
+      <ToolPicker path={p.path} />
       <Queue p={p} onRefresh={onRefresh} />
       <Progress p={p} useGh={useGh} />
+    </div>
+  );
+}
+
+/** Which AI tool launches use: one choice for every project, and an optional different one for this project. */
+function ToolPicker({ path }: { path: string }) {
+  const t = useTool(path);
+  return (
+    <div className="toolpick small">
+      <label>AI tool for this project{" "}
+        <select aria-label="AI tool for this project" value={t.own ?? ""} onChange={(e) => setProjectTool(path, e.target.value === "" ? null : (e.target.value as ToolId))}>
+          <option value="">Same as the default ({toolInfo(t.global).name})</option>
+          {TOOLS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
+      <label>Default for every project{" "}
+        <select aria-label="Default AI tool for every project" value={t.global} onChange={(e) => setGlobalTool(e.target.value as ToolId)}>
+          {TOOLS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
+      <span className="muted">The tool must be installed and on your PATH. Hand-off prompts are the same for every tool.</span>
     </div>
   );
 }
@@ -57,6 +80,7 @@ function numOrNull(v: string): number | null {
 
 function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
   const initial = useMemo(() => p.queue.ready.map((e) => e.id), [p.queue]);
+  const tool = useTool(p.path);
   const [order, setOrder] = useState<string[]>(initial);
   const [included, setIncluded] = useState<Set<string>>(new Set(initial));
   const [topInput, setTopInput] = useState("5");
@@ -86,10 +110,10 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
     const { items: a, onHold } = buildApproval(p, order, included);
     setBusy(true); setMsg(null);
     try {
-      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney);
+      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path));
       if (start) {
         if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
-        else setMsg({ ok: true, text: `Approved ${a.length} items and started Claude in ${r.terminal ?? "a terminal"}.` });
+        else setMsg({ ok: true, text: `Approved ${a.length} items and started ${toolInfo(toolFor(p.path)).short} in ${r.terminal ?? "a terminal"}.` });
       } else {
         await navigator.clipboard.writeText(r.prompt);
         setMsg({ ok: true, text: `Approved ${a.length} items. The prompt is copied: paste it into your AI tool in ${p.name}.` });
@@ -205,7 +229,7 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
       </details>
 
       <div className="actions">
-        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in Claude</Button>
+        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
         <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
