@@ -25,9 +25,9 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## Phase 2: planned against actual
 
-- [ ] Extend the run record with planned cost and actual cost, each labelled measured, reported or estimated (design 5.1), depends on Per-project opt-in for cost tracking
-- [ ] Versioned, editable price table for tokens and hours, stored with each record (design 5.1), depends on Extend the run record with planned cost
-- [ ] Budget, spend and remaining per project, with cost per merged item, on the Run tab (design 5.3), depends on Extend the run record with planned cost
+- [x] Extend the run record with planned cost and actual cost, each labelled measured, reported or estimated (design 5.1), depends on Per-project opt-in for cost tracking (PR #11)
+- [x] Versioned, editable price table for tokens and hours, stored with each record (design 5.1), depends on Extend the run record with planned cost (PR #11)
+- [x] Budget, spend and remaining per project, with cost per merged item, on the Run tab (design 5.3), depends on Extend the run record with planned cost (PR #11)
 
 ## Phase 3: usage-log reader
 

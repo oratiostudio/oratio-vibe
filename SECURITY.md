@@ -33,6 +33,22 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
   no unattended session and has no write tool in its MCP server.
+- **Reading files outside the project (usage logs).** One optional feature reads files that are not in the project: the
+  token-usage logs an AI tool keeps (today Claude Code, under `~/.claude/projects`). Threat model and defences:
+  - *Off by default.* It needs cost tracking on for the project and its own opt-in, which shows the exact folder first.
+    Turning cost tracking off, or "Delete every cost record", removes the permission.
+  - *The folder is derived, never typed.* It is the tool's root plus the project path with every character that is not a
+    letter or digit replaced by `-`, so a hostile path cannot contain `..` or a separator and cannot leave the root. Tested.
+  - *Read-only and bounded.* Only `.jsonl` files directly in that folder are opened; symbolic links are not followed; files over
+    256 MB and more than 2,000 files are skipped and counted. Nothing is written, moved or deleted.
+  - *Only numbers leave the reader.* Each line is parsed into a struct holding the usage counts, timestamp, message id and
+    working folder; message text is skipped by the parser and never stored, logged or returned. A test puts text in a log and
+    checks it cannot appear in the result. Lines from a different folder that encode to the same name are ignored.
+  - *Figures are labelled `measured`, and stay local.* They go into the run record in the app's data folder. They leave the
+    machine only by the paths in the cost notice (committing, hand-off, MCP/CLI, export), each off by default.
+  - *Residual risk.* A log written by an attacker could inflate a total (it is a self-contained file on your own disk), and the
+    app cannot verify the tool's numbers. The reader trusts the files in your home folder as much as you do.
+  - To add another tool, implement `UsageSource` in `crates/project-core/src/usage.rs` with the same rules and tests.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency
   review on pull requests. Dependabot keeps npm, Cargo and GitHub Actions dependencies current.

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { confirmConsent, exposureWarning, forgetCostData, getBudget, loadConsent, setBudget, projectCostOn, setProjectCost } from "./cost";
+import { confirmConsent, exposureWarning, forgetCostData, getBudget, loadConsent, setBudget, setUsageLogs, usageLogsOn, projectCostOn, setProjectCost } from "./cost";
 
 class Mem {
   m = new Map<string, string>();
@@ -74,5 +74,28 @@ describe("budget", () => {
     expect(getBudget(s, "/a")).toBeNull();
     setBudget(s, "/a", 5); setBudget(s, "/a", null);
     expect(getBudget(s, "/a")).toBeNull();
+  });
+});
+
+describe("usage-log opt-in", () => {
+  it("needs cost tracking on first, is per project, and records the notice switch", () => {
+    expect(setUsageLogs(s, "/a", true)).toBe(false);
+    confirmConsent(s);
+    expect(setUsageLogs(s, "/a", true)).toBe(false);
+    setProjectCost(s, "/a", true);
+    expect(usageLogsOn(s, "/a")).toBe(false);
+    expect(setUsageLogs(s, "/a", true)).toBe(true);
+    expect(usageLogsOn(s, "/a")).toBe(true);
+    expect(usageLogsOn(s, "/b")).toBe(false);
+    expect(loadConsent(s)?.allow.usageLogs).toBe(true);
+    setProjectCost(s, "/a", false);
+    expect(usageLogsOn(s, "/a")).toBe(false);
+  });
+  it("is reported and removed by forget", () => {
+    confirmConsent(s); setProjectCost(s, "/a", true); setUsageLogs(s, "/a", true);
+    const f = forgetCostData(s);
+    expect(f.lines.join("|")).toMatch(/permission to read usage logs for 1 project/);
+    expect(usageLogsOn(s, "/a")).toBe(false);
+    expect(s.length).toBe(0);
   });
 });

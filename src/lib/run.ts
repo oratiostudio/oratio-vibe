@@ -1,4 +1,4 @@
-import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, RunRecord } from "./types";
+import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, RunRecord, UsageTotals } from "./types";
 
 /** Items of the project's queue in the owner's order, as full items. */
 export function queueItems(p: Project, order: string[]): Item[] {
@@ -132,4 +132,12 @@ export function budgetSummary(budget: number | null, rows: LedgerRow[], actual: 
     remaining: budget !== null && spend !== null ? budget - spend : null,
     perMerged: spend !== null && merged > 0 ? spend / merged : null,
   };
+}
+
+/** A run's actual figure from a tool's usage log. Tokens are measured and exclude cache reads (shown separately). The amount, when a
+ *  price table exists, is tokens at those prices: approximate, but derived from measured tokens only. */
+export function actualFromUsage(u: UsageTotals, price: PriceTable | null): CostFigure | null {
+  const tokens = u.input + u.output + u.cacheCreation;
+  if (u.messages === 0) return null;
+  return { tokens, minutes: null, cost: price ? computeCost(tokens, null, price) : null, provenance: "measured" };
 }

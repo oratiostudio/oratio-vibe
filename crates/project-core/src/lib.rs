@@ -12,6 +12,7 @@ pub mod queue;
 pub mod runcost;
 pub mod scan;
 pub mod starter;
+pub mod usage;
 pub mod visibility;
 
 pub use discover::{discover, Found};

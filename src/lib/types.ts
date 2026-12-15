@@ -50,3 +50,6 @@ export type Sel =
   | { t: "pr"; n: number }
   | { t: "branch"; name: string }
   | { t: "lane"; s: State | "git" };
+
+export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number }
+export interface UsageFolders { tool: string; folders: string[] }
