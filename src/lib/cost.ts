@@ -68,7 +68,9 @@ export function forgetCostData(s: Store): Forgotten {
   if (projects.length) lines.push(`cost tracking turned on for ${projects.length} ${projects.length === 1 ? "project" : "projects"}`);
   const keys: string[] = [];
   for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && k.startsWith(COST_PREFIX)) keys.push(k); }
-  const other = keys.filter((k) => k !== CONSENT_KEY && k !== PROJECTS_KEY);
+  const usage = usageProjects(s);
+  if (usage.length) lines.push(`permission to read usage logs for ${usage.length} ${usage.length === 1 ? "project" : "projects"}`);
+  const other = keys.filter((k) => k !== CONSENT_KEY && k !== PROJECTS_KEY && k !== USAGE_KEY);
   if (other.length) lines.push(`${other.length} other cost ${other.length === 1 ? "record" : "records"}`);
   keys.forEach((k) => s.removeItem(k));
   return { lines, keys: keys.length };
@@ -95,5 +97,25 @@ export function setBudget(s: Store, path: string, usd: number | null): boolean {
   if (usd === null || usd === 0) { s.removeItem(budgetKey(path)); return true; }
   if (!Number.isFinite(usd) || usd < 0) return false;
   s.setItem(budgetKey(path), String(usd));
+  return true;
+}
+
+const USAGE_KEY = COST_PREFIX + "usagelogs";
+/** The tool the usage-log reader supports today. Others are added in the Rust `usage::sources` list and here. */
+export const USAGE_TOOL = "claude-code";
+
+const usageProjects = (s: Store): string[] => { const v = readJson<unknown>(s, USAGE_KEY); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; };
+
+/** The usage-log reader is on only when cost tracking is on for the project and the owner opted in to reading logs for it. */
+export function usageLogsOn(s: Store, path: string): boolean {
+  return projectCostOn(s, path) && usageProjects(s).includes(path);
+}
+
+/** Opt in or out of reading a tool's usage logs for one project. Opting in needs cost tracking on, and records the notice's switch. */
+export function setUsageLogs(s: Store, path: string, on: boolean): boolean {
+  if (on && !projectCostOn(s, path)) return false;
+  const rest = usageProjects(s).filter((x) => x !== path);
+  if (on || rest.length) s.setItem(USAGE_KEY, JSON.stringify(on ? [...rest, path] : rest)); else s.removeItem(USAGE_KEY);
+  if (on) { const c = loadConsent(s); if (c) s.setItem(CONSENT_KEY, JSON.stringify({ ...c, allow: { ...c.allow, usageLogs: true } })); }
   return true;
 }

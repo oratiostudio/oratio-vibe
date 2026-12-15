@@ -281,6 +281,29 @@ async fn remote_visibility_cmd(project: String, use_gh: bool) -> Result<String, 
     blocking(move || project_core::visibility::remote_visibility(&dir, use_gh).to_string()).await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UsageFolders {
+    tool: String,
+    folders: Vec<String>,
+}
+
+/// The exact folders a usage-log reader would open for this project. Reads nothing.
+#[tauri::command]
+fn usage_folders_cmd(project: String, tool: String) -> Result<UsageFolders, String> {
+    let dir = project_dir(&project)?;
+    let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
+    Ok(UsageFolders { tool: src.name().to_string(), folders: src.folders(&dir).iter().map(|p| launch::strip_verbatim(&p.to_string_lossy())).collect() })
+}
+
+/// Total a tool's recorded token usage for the project since `since` (read-only; only usage numbers are returned).
+#[tauri::command]
+async fn read_usage_cmd(project: String, tool: String, since: String) -> Result<project_core::usage::UsageTotals, String> {
+    let dir = project_dir(&project)?;
+    let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
+    blocking(move || src.read(&dir, &since)).await?
+}
+
 /// Open a GitHub pull request page in the default browser. Only github.com https links are accepted.
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -307,7 +330,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, read_ledger_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, read_ledger_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

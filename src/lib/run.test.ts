@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actualFromLedger, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
+import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -93,5 +93,17 @@ describe("budget summary", () => {
     const actual = { tokens: null, minutes: null, cost: 9, provenance: "reported" } as const;
     expect(budgetSummary(null, [r({})], actual)).toEqual({ budget: null, spend: 9, remaining: null, merged: 0, perMerged: null });
     expect(budgetSummary(50, [r({})], null)).toEqual({ budget: 50, spend: null, remaining: null, merged: 0, perMerged: null });
+  });
+});
+
+describe("usage log figure", () => {
+  const u = { input: 10, output: 70, cacheCreation: 200, cacheRead: 2000, messages: 2, sessions: 1, filesSkipped: 0 };
+  it("is measured, leaves out cache reads, and prices only when a table exists", () => {
+    expect(actualFromUsage(u, null)).toEqual({ tokens: 280, minutes: null, cost: null, provenance: "measured" });
+    const f = actualFromUsage(u, { version: 1, perMillionTokens: 1_000_000, perHour: 0, updated: "d" });
+    expect(f?.cost).toBeCloseTo(280);
+  });
+  it("is nothing when the log holds no messages in the window", () => {
+    expect(actualFromUsage({ ...u, messages: 0 }, null)).toBeNull();
   });
 });
