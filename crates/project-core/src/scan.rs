@@ -51,6 +51,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         remote: None,
         last_commit_ts: 0,
         worktrees: 0,
+        worktree_detail: vec![],
         items: vec![],
         counts: Counts::default(),
         percent: 0,

@@ -131,4 +131,36 @@ pub struct Project {
     /// Run-ledger files found in the project (relative paths).
     #[serde(default)]
     pub ledgers: Vec<String>,
+    /// Per-worktree detail from `worktree-core`. Empty until a project is opened (see `worktrees`).
+    #[serde(default)]
+    pub worktree_detail: Vec<WorktreeInfo>,
+}
+
+/// One worktree as Project Explorer shows it. Mapped from `worktree_core::git::Worktree` so core types never reach the frontend.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeInfo {
+    pub path: String,
+    pub branch: Option<String>,
+    pub is_main: bool,
+    /// SAFE | NEEDS COMMIT | NEEDS PUSH | NEEDS MERGE | ABANDONED | CONFLICTED, from worktree-core
+    pub status: String,
+    pub reasons: Vec<String>,
+    /// agent | assisted | human | unknown
+    pub owner: String,
+    /// staged + modified + untracked + conflicted
+    pub dirty: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub last_commit_ts: i64,
+    /// The folder is gone but git still lists the worktree.
+    pub missing: bool,
+    pub ignored_files: Vec<String>,
+    /// Programs with this worktree as their working directory, when process checks ran.
+    pub live: Option<Vec<String>>,
+    /// Links back to intent, filled from the scan.
+    pub pr: Option<u32>,
+    pub pr_state: Option<String>,
+    pub items: Vec<String>,
+    pub ledger_row: Option<String>,
 }

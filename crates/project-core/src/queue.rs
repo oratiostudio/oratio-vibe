@@ -255,7 +255,7 @@ mod tests {
     fn project(items: Vec<Item>) -> Project {
         Project {
             path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
-            default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, items, counts: Counts::default(),
+            default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, worktree_detail: vec![], items, counts: Counts::default(),
             percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], gh: "off".into(),
             queue: Queue::default(), lead_prompt: None, ledgers: vec![],
         }
