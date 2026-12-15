@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
-import { buildApproval, changedSince, fmtUsage, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import { buildApproval, changedSince, fmtUsage, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
+import { exposureWarning, projectCostOn } from "../lib/cost";
+import { CostMarker, CostSetup } from "./CostPanel";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -194,7 +196,19 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [path, setPath] = useState<string>(() => localStorage.getItem(LEDGER_KEY + p.path) ?? p.ledgers[0] ?? "");
   const [busy, setBusy] = useState(false);
+  const [costTick, setCostTick] = useState(0);
+  const [visibility, setVisibility] = useState<string | null>(null);
   const c = useCopy();
+  const costOn = useMemo(() => projectCostOn(localStorage, p.path), [p.path, costTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const costCols = ledger?.parsed ? hasCostColumns(ledger.rows) : false;
+
+  useEffect(() => {
+    if (!costCols) { setVisibility(null); return; }
+    let live = true;
+    api.remoteVisibility(p.path, useGh).then((v) => live && setVisibility(v), () => live && setVisibility("unknown"));
+    return () => { live = false; };
+  }, [costCols, p.path, useGh]);
+  const warn = exposureWarning(costCols, costCols ? visibility ?? "unknown" : null);
 
   const load = useCallback(async () => {
     setBusy(true); setErr(null);
@@ -214,7 +228,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
 
   const changed = rec ? changedSince(p, rec) : [];
   const prUrl = (n: number) => p.prs.find((x) => x.number === n)?.url ?? (p.remote ? `${p.remote.replace(/\.git$/, "")}/pull/${n}` : null);
-  const totals = ledger ? fmtUsage(ledgerTotals(ledger.rows)) : "";
+  const totals = ledger && costOn ? fmtUsage(ledgerTotals(ledger.rows)) : "";
   const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
 
   return (
@@ -245,8 +259,11 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
       {ledger && !ledger.parsed && (
         <p>No queue table was found in <code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
       )}
+      {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
+      {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
       {ledger && ledger.parsed && (
         <>
+          {!costOn && costCols && <p className="muted small">This ledger records cost figures. They stay hidden while cost tracking is off.</p>}
           <p className="small">
             Run status: <Label>{ledger.status ?? "not stated"}</Label>
             {ledger.before !== null && ledger.after !== null && <> · progress {ledger.before}% → {ledger.after}%</>}
@@ -266,7 +283,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
                       {r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
                       {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
                       {r.prState && <> {r.prState}</>}
-                      {fmtUsage(r) && <> · {fmtUsage(r)}</>}
+                      {costOn && fmtUsage(r) && <> · {fmtUsage(r)}</>}
                       {r.note && <> · {r.note}</>}
                       {behind && <b className="prtag"> · ledger is behind: {behind}</b>}
                     </span>

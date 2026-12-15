@@ -229,6 +229,13 @@ async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<
     blocking(move || read_ledger(&dir, &path, use_gh)).await?
 }
 
+/// Whether the project's remote is private (read-only; asks `gh` only when `use_gh`).
+#[tauri::command]
+async fn remote_visibility_cmd(project: String, use_gh: bool) -> Result<String, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || project_core::visibility::remote_visibility(&dir, use_gh).to_string()).await
+}
+
 /// Open a GitHub pull request page in the default browser. Only github.com https links are accepted.
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -255,7 +262,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, read_ledger_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, read_ledger_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

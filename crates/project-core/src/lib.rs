@@ -10,6 +10,7 @@ pub mod parse;
 pub mod queue;
 pub mod scan;
 pub mod starter;
+pub mod visibility;
 
 pub use discover::{discover, Found};
 pub use model::*;

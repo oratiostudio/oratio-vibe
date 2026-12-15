@@ -89,3 +89,8 @@ export function fmtUsage(u: { cost?: number | null; tokens?: number | null; minu
   if (typeof u.cost === "number") out.push(`$${u.cost.toFixed(2)}`);
   return out.join(" · ");
 }
+
+/** The ledger has a Cost, Tokens or Minutes column with at least one readable figure. */
+export function hasCostColumns(rows: LedgerRow[]): boolean {
+  return rows.some((r) => [r.cost, r.tokens, r.minutes].some((v) => typeof v === "number"));
+}
