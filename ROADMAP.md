@@ -43,10 +43,10 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## Phase 5: forecasts and alerts
 
-- [ ] Forecast for the remaining queue as a range, from historical cost per item (design 5.3), depends on Budget, spend and remaining per project
-- [ ] Items that cost far more than the median, and rework cost (design 5.3), depends on Budget, spend and remaining per project
-- [ ] Soft alerts at a configurable share of budget and when a run's projected cost exceeds its cap (design 5.5), depends on Budget, spend and remaining per project
-- [ ] Hide-amounts toggle for presenting or screen sharing (design 3)
+- [x] Forecast for the remaining queue as a range, from historical cost per item (design 5.3), depends on Budget, spend and remaining per project (PR #14)
+- [x] Items that cost far more than the median, and rework cost (design 5.3), depends on Budget, spend and remaining per project (PR #14)
+- [x] Soft alerts at a configurable share of budget and when a run's projected cost exceeds its cap (design 5.5), depends on Budget, spend and remaining per project (PR #14)
+- [x] Hide-amounts toggle for presenting or screen sharing (design 3) (PR #14)
 
 ## Phase 6: export and exposure
 

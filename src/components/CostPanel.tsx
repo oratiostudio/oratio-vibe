@@ -25,7 +25,13 @@ function Paths({ allow }: { allow: Record<SwitchId, boolean> | null }) {
 /** The marker every screen that shows an amount carries, with a way to see what leaves the machine and to turn cost off. */
 export function CostMarker({ projectPath, onChange }: { projectPath: string; onChange: () => void }) {
   const [open, setOpen] = useState(false);
+  const [exposed, setExposed] = useState(false);
+  const [exposeErr, setExposeErr] = useState<string | null>(null);
   const c = loadConsent(localStorage);
+  useEffect(() => { api.costExposure().then((l) => setExposed(l.includes(projectPath)), () => setExposed(false)); }, [projectPath]);
+  const setExposure = async (on: boolean) => {
+    try { await api.setCostExposure(projectPath, on); setExposed(on); setExposeErr(null); } catch (e) { setExposeErr(String((e as Error)?.message ?? e)); }
+  };
   return (
     <span className="costmarker">
       <Label variant="attention">Cost data on</Label>{" "}
@@ -34,7 +40,13 @@ export function CostMarker({ projectPath, onChange }: { projectPath: string; onC
         <div className="box costbox">
           <p className="small">{NOTICE}</p>
           <Paths allow={c?.allow ?? NO_SWITCHES} />
-          <Button size="small" onClick={() => { setProjectCost(localStorage, projectPath, false); onChange(); }}>Turn cost data off for this project</Button>
+          <FormControl disabled={!c?.allow.mcpCli}>
+            <Checkbox checked={exposed} disabled={!c?.allow.mcpCli} onChange={(e) => setExposure(e.target.checked)} />
+            <FormControl.Label>Include cost figures in MCP and command-line output for this project</FormControl.Label>
+            <FormControl.Caption>{c?.allow.mcpCli ? "Off by default. The calling program, and so its model provider, would receive the figures." : "Not allowed: that path was left off in the cost notice."}</FormControl.Caption>
+          </FormControl>
+          {exposeErr && <p className="muted small">{exposeErr}</p>}
+          <Button size="small" onClick={() => { api.setCostExposure(projectPath, false).catch(() => {}); setProjectCost(localStorage, projectPath, false); onChange(); }}>Turn cost data off for this project</Button>
         </div>
       )}
     </span>
@@ -56,15 +68,17 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
   const confirm = () => { confirmConsent(localStorage, allow); setProjectCost(localStorage, projectPath, true); setStep("idle"); onChange(); };
   const forget = async () => {
     const f = forgetCostData(localStorage);
-    let runs = 0, versions = 0, budgets = 0;
+    let runs = 0, versions = 0, budgets = 0, exposed = 0, exported = 0;
     let err = "";
-    try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; budgets = r.programmeBudgets; } catch (e) { err = String((e as Error)?.message ?? e); }
+    try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; budgets = r.programmeBudgets; exposed = r.exposureProjects; exported = r.exports; } catch (e) { err = String((e as Error)?.message ?? e); }
     const lines = [...f.lines];
     if (runs) lines.push(`planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`);
     if (versions) lines.push(`${versions} price-table ${versions === 1 ? "version" : "versions"}`);
     if (budgets) lines.push(`${budgets} programme ${budgets === 1 ? "budget" : "budgets"}`);
+    if (exposed) lines.push(`permission to show cost in MCP and CLI output for ${exposed} ${exposed === 1 ? "project" : "projects"}`);
+    if (exported) lines.push(`${exported} exported ${exported === 1 ? "report" : "reports"}`);
     if (err) lines.push(`NOT deleted: run record costs and prices (${err})`);
-    setGone({ lines, keys: f.keys + runs + versions + budgets + (err ? 1 : 0) });
+    setGone({ lines, keys: f.keys + runs + versions + budgets + exposed + exported + (err ? 1 : 0) });
     setSure(false); onChange();
   };
 
@@ -96,7 +110,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
       <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, the price table and programme budgets. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, the price table, programme budgets, MCP and CLI permissions and exported reports. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
       </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>
@@ -278,5 +292,35 @@ function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: PriceTabl
       {on && <>Claude Code usage logs: allowed. <Button size="small" onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}
       {msg && <p>{msg}</p>}
     </div>
+  );
+}
+
+/** Write an unencrypted CSV or Markdown report of the ledger. Only offered when the notice allowed exports, and never while amounts are hidden. */
+export function ExportPanel({ projectPath, ledgerPath }: { projectPath: string; ledgerPath: string }) {
+  const A = useAmounts();
+  const [dir, setDir] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { if (open) api.exportsDir().then(setDir, (e) => setErr(String((e as Error)?.message ?? e))); }, [open]);
+  const go = async (format: "csv" | "markdown") => {
+    try { setDone(await api.exportReport(projectPath, ledgerPath, format, getBudget(localStorage, projectPath))); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
+  };
+  if (A.hidden) return <p className="muted small">Exporting is off while amounts are hidden.</p>;
+  return (
+    <p className="small">
+      <button className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close export" : "Export cost report…"}</button>
+      {open && (
+        <span className="box costbox" style={{ display: "block" }}>
+          <b>The file is not encrypted.</b> It will be written to <code>{dir ?? "…"}</code>, as a new file named after the project and the time, and the full path is shown here when it is done. Anyone who can read that folder, or who you send the file to, can read the figures. Nothing is exported automatically, and "Delete every cost record" removes these files.
+          <span className="actions">
+            <Button size="small" onClick={() => go("csv")}>Export CSV</Button>
+            <Button size="small" onClick={() => go("markdown")}>Export Markdown</Button>
+          </span>
+          {done && <span style={{ display: "block" }}>Saved: <code>{done}</code></span>}
+          {err && <span style={{ display: "block" }}>{err}</span>}
+        </span>
+      )}
+    </p>
   );
 }

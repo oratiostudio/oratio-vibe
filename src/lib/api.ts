@@ -17,6 +17,8 @@ const mock = () => (mockCache ??= fetch("/mock/projects.json").then((r) => {
 
 const needsDesktop = (what: string) => Promise.reject(new Error(`${what} needs the desktop app (npm run tauri dev)`));
 
+export interface ClearedCosts { records: number; priceVersions: number; programmeBudgets: number; exposureProjects: number; exports: number }
+
 export const api = {
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   discover: (root: string): Promise<Found[]> =>
@@ -31,8 +33,19 @@ export const api = {
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
   openInClaude: (project: string, prompt: string): Promise<Launched> =>
     isDesktop ? invoke<Launched>("open_in_claude", { project, prompt }) : needsDesktop("Open in Claude"),
-  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean): Promise<Approved> =>
-    isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start }) : needsDesktop("Approving a run"),
+  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean): Promise<Approved> =>
+    isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney }) : needsDesktop("Approving a run"),
+  /** Exactly what a session would be given for this approval. Writes and starts nothing. */
+  previewHandoff: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, shareMoney: boolean): Promise<{ handoff: string; prompt: string }> =>
+    isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney }) : needsDesktop("The hand-off preview"),
+  /** Projects whose cost figures may appear in MCP and CLI output. */
+  costExposure: (): Promise<string[]> => (isDesktop ? invoke<string[]>("cost_exposure_cmd") : Promise.resolve([])),
+  setCostExposure: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_cost_exposure_cmd", { project, on }) : needsDesktop("This setting")),
+  /** The folder reports are written to. */
+  exportsDir: (): Promise<string> => (isDesktop ? invoke<string>("exports_dir_cmd") : needsDesktop("Exporting")),
+  /** Write an unencrypted CSV or Markdown report and resolve to its full path. */
+  exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null): Promise<string> =>
+    isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget }) : needsDesktop("Exporting"),
   createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),
   latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
   /** Set the planned and/or actual cost on a run record. A null leaves that figure as it was. */
@@ -52,8 +65,8 @@ export const api = {
   /** Queue holds from `depends on <project>: <item>` rules. Reads nothing. */
   crossHolds: (project: Project, others: Project[]): Promise<OnHold[]> => (isDesktop ? invoke<OnHold[]>("cross_holds_cmd", { project, others }) : Promise.resolve([])),
   /** Delete planned and actual cost, the price history and programme budgets. */
-  clearCostRecords: (): Promise<{ records: number; priceVersions: number; programmeBudgets: number }> =>
-    isDesktop ? invoke<{ records: number; priceVersions: number; programmeBudgets: number }>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0 }),
+  clearCostRecords: (): Promise<ClearedCosts> =>
+    isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),
   // In a plain browser a ledger comes from /mock/ledger.json (made with `project-cli ledger FILE --json`).
   readLedger: (project: string, path: string, useGh: boolean): Promise<Ledger> =>
     isDesktop

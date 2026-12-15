@@ -117,7 +117,11 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                 Some(r) => r.to_string(),
                 None => p.ledgers.first().cloned().ok_or("no run ledger found in this project")?,
             };
-            let l = project_core::ledger::read_ledger(std::path::Path::new(&p.path), &rel, false)?;
+            let mut l = project_core::ledger::read_ledger(std::path::Path::new(&p.path), &rel, false)?;
+            // cost figures stay out unless the owner allowed them for this project in the app
+            if !project_core::exposure::enabled(project_core::exposure::data_dir().as_deref(), std::path::Path::new(&p.path)) {
+                l.strip_cost();
+            }
             Ok(json!(l))
         }
         _ => Err(format!("unknown tool {name}")),
@@ -183,5 +187,47 @@ mod tests {
         assert_eq!(t["result"]["tools"].as_array().unwrap().len(), 6);
         let e = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_project","arguments":{"name":"zzz"}}}), "/x", false, &mut c).unwrap();
         assert_eq!(e["result"]["isError"], true);
+    }
+
+    // PROJECT_EXPLORER_DATA is process-wide, so the tests that set it run one at a time.
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    const LEDGER: &str = "Status: running\n\n| Item | Status | Cost | Tokens | Minutes |\n|---|---|---|---|---|\n| A | merged | $2.50 | 1.5k | 30 |\n";
+
+    fn project_with_ledger(t: &std::path::Path) -> std::path::PathBuf {
+        let p = t.join("proj");
+        std::fs::create_dir_all(p.join(".git")).unwrap();
+        std::fs::write(p.join("A_RUN.md"), LEDGER).unwrap();
+        p
+    }
+
+    fn ledger_via_mcp(p: &std::path::Path) -> Value {
+        let proj = project_core::scan_project(p.to_str().unwrap(), &project_core::ScanOptions { use_gh: false }).unwrap();
+        call("get_run_ledger", &json!({"name": "proj"}), &[proj]).unwrap()
+    }
+
+    #[test]
+    fn cost_figures_stay_out_of_mcp_output_unless_the_project_is_allowed() {
+        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let t = tempfile::tempdir().unwrap();
+        let p = project_with_ledger(t.path());
+        let data = t.path().join("data");
+        std::env::set_var("PROJECT_EXPLORER_DATA", &data);
+
+        let off = ledger_via_mcp(&p);
+        assert_eq!(off["rows"][0]["item"], "A");
+        for k in ["cost", "tokens", "minutes"] {
+            assert!(off["rows"][0][k].is_null(), "{k} must be left out by default: {off}");
+        }
+
+        project_core::exposure::set(&data, std::fs::canonicalize(&p).unwrap().to_str().unwrap(), true).unwrap();
+        let on = ledger_via_mcp(&p);
+        assert_eq!(on["rows"][0]["cost"], 2.5);
+        assert_eq!(on["rows"][0]["tokens"], 1500);
+
+        // a malformed list fails closed
+        std::fs::write(project_core::exposure::exposure_file(&data), "{").unwrap();
+        assert!(ledger_via_mcp(&p)["rows"][0]["cost"].is_null());
+        std::env::remove_var("PROJECT_EXPLORER_DATA");
     }
 }

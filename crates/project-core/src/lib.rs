@@ -2,6 +2,8 @@
 //! it only runs `git` and `gh` query commands and reads files.
 
 pub mod discover;
+pub mod export;
+pub mod exposure;
 pub mod git;
 pub mod handoff;
 pub mod ledger;

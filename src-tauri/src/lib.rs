@@ -2,6 +2,8 @@ mod launch;
 
 use launch::Launched;
 use project_core::handoff::{handoff_prompt, CostFigure, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
+use project_core::export::{self, Format};
+use project_core::exposure;
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
 use project_core::ledger::{read_ledger, Ledger};
@@ -105,6 +107,8 @@ struct ClearedCosts {
     records: u32,
     price_versions: u32,
     programme_budgets: u32,
+    exposure_projects: u32,
+    exports: u32,
 }
 
 fn runs_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -130,16 +134,15 @@ struct Approved {
     terminal: Option<String>,
 }
 
-/// Check an approval, write the hand-off file and the run record into `runs`, and return the record.
-/// `runs` is the app's data folder: nothing is ever written inside the project.
-fn prepare_run(
+/// Validate an approval and build its record. Reads the project only to check paths; writes nothing.
+fn build_record(
     dir: &Path,
-    runs: &Path,
     items: Vec<ApprovedItem>,
     on_hold: Vec<HeldItem>,
     limits: Limits,
     lead_prompt: Option<String>,
     secs: i64,
+    handoff_file: String,
 ) -> Result<RunRecord, String> {
     if items.is_empty() {
         return Err("approve at least one item".into());
@@ -159,12 +162,9 @@ fn prepare_run(
         }
         inside(dir, l)?;
     }
-    std::fs::create_dir_all(runs).map_err(|e| format!("{}: {e}", runs.display()))?;
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let id = format!("{}-{secs}", slug(&name));
-    let md_path = runs.join(format!("{id}.md"));
-    let record = RunRecord {
-        id: id.clone(),
+    Ok(RunRecord {
+        id: format!("{}-{secs}", slug(&name)),
         project: launch::strip_verbatim(&dir.to_string_lossy()),
         project_name: name,
         created: iso_utc(secs),
@@ -172,15 +172,60 @@ fn prepare_run(
         on_hold: on_hold.into_iter().map(|mut h| { h.text = h.text.chars().take(400).collect(); h }).collect(),
         limits,
         lead_prompt,
-        handoff_file: launch::strip_verbatim(&md_path.to_string_lossy()),
+        handoff_file,
         planned: None,
         actual: None,
         price_table: None,
-    };
-    std::fs::write(&md_path, render_handoff(&record)).map_err(|e| format!("{}: {e}", md_path.display()))?;
+    })
+}
+
+/// Check an approval, write the hand-off file and the run record into `runs`, and return the record.
+/// `runs` is the app's data folder: nothing is ever written inside the project. Dollar limits go into the hand-off only
+/// when `share_money` is set; the record kept here always holds what the owner entered.
+#[allow(clippy::too_many_arguments)]
+fn prepare_run(
+    dir: &Path,
+    runs: &Path,
+    items: Vec<ApprovedItem>,
+    on_hold: Vec<HeldItem>,
+    limits: Limits,
+    lead_prompt: Option<String>,
+    secs: i64,
+    share_money: bool,
+) -> Result<RunRecord, String> {
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let md_path = runs.join(format!("{}-{secs}.md", slug(&name)));
+    let record = build_record(dir, items, on_hold, limits, lead_prompt, secs, launch::strip_verbatim(&md_path.to_string_lossy()))?;
+    std::fs::create_dir_all(runs).map_err(|e| format!("{}: {e}", runs.display()))?;
+    std::fs::write(&md_path, render_handoff(&record, share_money)).map_err(|e| format!("{}: {e}", md_path.display()))?;
     let json = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
-    std::fs::write(runs.join(format!("{id}.json")), json).map_err(|e| e.to_string())?;
+    std::fs::write(runs.join(format!("{}.json", record.id)), json).map_err(|e| e.to_string())?;
     Ok(record)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HandoffPreview {
+    /// The hand-off file exactly as it would be written.
+    handoff: String,
+    /// The prompt the session starts with, exactly.
+    prompt: String,
+}
+
+/// What a session would be given for this approval, before anything is written or started.
+#[tauri::command]
+fn preview_handoff_cmd(
+    project: String,
+    items: Vec<ApprovedItem>,
+    on_hold: Vec<HeldItem>,
+    limits: Limits,
+    lead_prompt: Option<String>,
+    share_money: bool,
+) -> Result<HandoffPreview, String> {
+    let dir = project_dir(&project)?;
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let record = build_record(&dir, items, on_hold, limits, lead_prompt, secs, "(the hand-off file, written when you approve)".into())?;
+    Ok(HandoffPreview { handoff: render_handoff(&record, share_money), prompt: handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len()) })
 }
 
 /// The newest run record in `runs` for the project at `want`.
@@ -203,6 +248,7 @@ fn newest_run(runs: &Path, want: &str) -> Option<RunRecord> {
 /// set, open a session whose prompt points at it. With `start` false only the files are written, so
 /// the UI can offer the prompt to copy.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one flat argument per field the UI sends
 fn approve_run(
     app: tauri::AppHandle,
     project: String,
@@ -211,10 +257,11 @@ fn approve_run(
     limits: Limits,
     lead_prompt: Option<String>,
     start: bool,
+    share_money: bool,
 ) -> Result<Approved, String> {
     let dir = project_dir(&project)?;
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let record = prepare_run(&dir, &runs_dir(&app)?, items, on_hold, limits, lead_prompt, secs)?;
+    let record = prepare_run(&dir, &runs_dir(&app)?, items, on_hold, limits, lead_prompt, secs, share_money)?;
     let prompt = handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len());
     let (launched, command, terminal) = if start {
         let l = launch::launch(&dir, &claude_bin(), &prompt, &find_bin)?;
@@ -254,7 +301,47 @@ fn clear_cost_records_cmd(app: tauri::AppHandle) -> Result<ClearedCosts, String>
     let records = project_core::runcost::clear_run_costs(&runs_dir(&app)?)?;
     let price_versions = prices::clear(&data_dir(&app)?) as u32;
     let programme_budgets = programme::clear_budgets(&data_dir(&app)?)?;
-    Ok(ClearedCosts { records, price_versions, programme_budgets })
+    let exposure_projects = exposure::clear(&data_dir(&app)?) as u32;
+    let exports = export::clear(&data_dir(&app)?) as u32;
+    Ok(ClearedCosts { records, price_versions, programme_budgets, exposure_projects, exports })
+}
+
+/// Projects whose cost figures may appear in MCP and CLI output.
+#[tauri::command]
+fn cost_exposure_cmd(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    Ok(exposure::load(&data_dir(&app)?))
+}
+
+/// Allow or stop cost figures in MCP and CLI output for one project.
+#[tauri::command]
+fn set_cost_exposure_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    exposure::set(&data_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()), on)
+}
+
+/// The folder reports are written to.
+#[tauri::command]
+fn exports_dir_cmd(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(launch::strip_verbatim(&export::exports_dir(&data_dir(&app)?).to_string_lossy()))
+}
+
+/// Write an unencrypted CSV or Markdown report of a ledger into the exports folder and return its full path.
+#[tauri::command]
+fn export_report_cmd(app: tauri::AppHandle, project: String, path: String, format: String, budget: Option<f64>) -> Result<String, String> {
+    let dir = project_dir(&project)?;
+    let fmt = Format::parse(&format).ok_or("format must be csv or markdown")?;
+    if budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
+        return Err("the budget must be zero or more".into());
+    }
+    let l = read_ledger(&dir, &path, false)?;
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let body = match fmt {
+        Format::Csv => export::render_csv(&l),
+        Format::Markdown => export::render_markdown(&name, &l, budget, &iso_utc(secs)),
+    };
+    let out = export::write_report(&data_dir(&app)?, &name, fmt, &body, secs)?;
+    Ok(launch::strip_verbatim(&out.to_string_lossy()))
 }
 
 /// Every programme (a named set of projects with an optional shared budget).
@@ -351,7 +438,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
@@ -397,7 +484,7 @@ mod tests {
     fn approving_writes_files_outside_the_project_only() {
         let (proj, runs, base) = fixture("ok");
         let before: Vec<_> = std::fs::read_dir(&proj).unwrap().flatten().map(|e| e.file_name()).collect();
-        let r = prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), Some("prompts/dev-lead.md".into()), 1_781_427_000).unwrap();
+        let r = prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), Some("prompts/dev-lead.md".into()), 1_781_427_000, false).unwrap();
         assert_eq!(r.id, "my-app-1781427000");
         assert_eq!(r.created, "2026-06-14T08:50:00Z");
         let md = std::fs::read_to_string(&r.handoff_file).unwrap();
@@ -407,7 +494,7 @@ mod tests {
         assert_eq!(before.len(), after.len(), "the project folder is untouched");
         assert!(!proj.join("my-app-1781427000.md").exists());
         // the newest record for this project is found; another project's is not
-        prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), None, 1_781_427_100).unwrap();
+        prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), None, 1_781_427_100, false).unwrap();
         assert_eq!(newest_run(&runs, &r.project).unwrap().id, "my-app-1781427100");
         assert!(newest_run(&runs, "/somewhere/else").is_none());
         std::fs::remove_dir_all(&base).ok();
@@ -416,7 +503,7 @@ mod tests {
     #[test]
     fn bad_approvals_are_refused_and_write_nothing() {
         let (proj, runs, base) = fixture("bad");
-        let none = |items: Vec<ApprovedItem>, lead: Option<&str>| prepare_run(&proj, &runs, items, vec![], Limits::default(), lead.map(String::from), 1);
+        let none = |items: Vec<ApprovedItem>, lead: Option<&str>| prepare_run(&proj, &runs, items, vec![], Limits::default(), lead.map(String::from), 1, false);
         assert!(none(vec![], None).is_err());
         assert!(none(vec![item("../outside.md")], None).is_err());
         assert!(none(vec![item("missing.md")], None).is_err());
