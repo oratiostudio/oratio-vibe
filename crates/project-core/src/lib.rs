@@ -2,6 +2,7 @@
 //! it only runs `git` and `gh` query commands and reads files, plus the one fixed `claude agents --json`
 //! query in `sessions`.
 
+pub mod cleanup;
 pub mod discover;
 pub mod export;
 pub mod exposure;

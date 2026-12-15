@@ -23,10 +23,11 @@ work.
 
 ## 2. Non-goals
 
-- **No repo changes from the app.** `project-core`, the app and the MCP server stay read-only. There is no new crate that
+- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is the one exception; `project-core` and the MCP server still never write.) `project-core`, the app and the MCP server stay read-only. There is no new crate that
   can write to a repository or start a session by itself.
-- **No cleanup.** Removing worktrees and branches after a merge is the job of worktree-explorer. When an item is merged the
-  app shows a link to open the project there. It does not delete or prune anything.
+- **Cleanup is not part of the run queue.** When an item is merged the app shows a link to open the project in worktree-explorer. Removing
+  worktrees and branches is a separate, opt-in feature (see the worktree integration spec): read-only by default, per project,
+  desktop-only, and through worktree-core's checks.
 - **No second copy of the lead prompt.** The prompt lives in the project and is read from there. The app never stores,
   edits or rewrites it.
 - No headless or unattended sessions, no parallel items, no hosted service, no keys held by the app.
@@ -47,7 +48,7 @@ work.
 
 ## 4. Safety model
 
-The read-only promise is Explorer's main feature, so it is kept whole.
+The read-only promise is Explorer's main feature, so it is kept whole. The one change is worktree cleanup: read-only by default, opt-in per project, desktop-only, and through worktree-core's checks (see the worktree integration spec and SECURITY.md).
 
 - **Reads and launches only.** The only new side effect is one more launcher, started by an explicit click, of the same
   kind as the three that exist: it opens a terminal in the project folder and starts the owner's AI tool with a prompt. The

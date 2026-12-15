@@ -2400,6 +2400,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+ "worktree-core",
 ]
 
 [[package]]

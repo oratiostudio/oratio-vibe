@@ -26,26 +26,59 @@ pub fn exposure_file(data_dir: &Path) -> PathBuf {
     data_dir.join("cost-exposure.json")
 }
 
-/// Project folders whose cost figures may be returned by the MCP server and CLI.
-pub fn load(data_dir: &Path) -> Vec<String> {
-    fs::read_to_string(exposure_file(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// Project folders where the owner turned on guarded worktree cleanup. Same rules as the cost list: off for every project until
+/// the owner turns it on in the app, and a missing, unreadable or malformed file means "no project".
+pub fn cleanup_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("worktree-cleanup.json")
 }
 
-/// Turn the setting on or off for one project folder.
-pub fn set(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+fn load_file(file: &Path) -> Vec<String> {
+    fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn set_file(data_dir: &Path, file: &Path, project: &str, on: bool) -> Result<(), String> {
     if project.trim().is_empty() || project.chars().any(|c| c.is_control()) {
         return Err("not a project folder".into());
     }
-    let mut list: Vec<String> = load(data_dir).into_iter().filter(|p| p != project).collect();
+    let mut list: Vec<String> = load_file(file).into_iter().filter(|p| p != project).collect();
     if on {
         list.push(project.to_string());
     }
     if list.is_empty() {
-        let _ = fs::remove_file(exposure_file(data_dir));
+        let _ = fs::remove_file(file);
         return Ok(());
     }
     fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    fs::write(exposure_file(data_dir), serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    fs::write(file, serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+fn listed(list: &[String], project: &Path) -> bool {
+    list.iter().any(|p| same(Path::new(p), project))
+}
+
+/// Project folders whose cost figures may be returned by the MCP server and CLI.
+pub fn load(data_dir: &Path) -> Vec<String> {
+    load_file(&exposure_file(data_dir))
+}
+
+/// Turn the setting on or off for one project folder.
+pub fn set(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    set_file(data_dir, &exposure_file(data_dir), project, on)
+}
+
+/// Project folders where cleanup is turned on.
+pub fn load_cleanup(data_dir: &Path) -> Vec<String> {
+    load_file(&cleanup_file(data_dir))
+}
+
+/// Turn guarded cleanup on or off for one project folder.
+pub fn set_cleanup(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    set_file(data_dir, &cleanup_file(data_dir), project, on)
+}
+
+/// True only when cleanup is on for `project`. Any doubt is false.
+pub fn cleanup_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
+    data_dir.is_some_and(|d| listed(&load_cleanup(d), project))
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -57,8 +90,7 @@ fn same(a: &Path, b: &Path) -> bool {
 
 /// True only when `project` is on the list. Any doubt (no data folder, no list, a path that cannot be resolved) is false.
 pub fn enabled(data_dir: Option<&Path>, project: &Path) -> bool {
-    let Some(d) = data_dir else { return false };
-    load(d).iter().any(|p| same(Path::new(p), project))
+    data_dir.is_some_and(|d| listed(&load(d), project))
 }
 
 /// The nearest folder at or above `file` that has a `.git`, the project a ledger file belongs to.
@@ -123,6 +155,24 @@ mod tests {
         assert_eq!(clear(&data), 0);
         assert!(set(&data, "", true).is_err());
         assert!(!exposure_file(&data).exists());
+    }
+
+    #[test]
+    fn cleanup_is_its_own_per_project_list_and_fails_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, a, b) = (t.path().join("data"), project(t.path(), "a"), project(t.path(), "b"));
+        assert!(!cleanup_enabled(Some(&data), &a), "off by default");
+        assert!(!cleanup_enabled(None, &a));
+        set_cleanup(&data, a.to_str().unwrap(), true).unwrap();
+        assert!(cleanup_enabled(Some(&data), &a));
+        assert!(!cleanup_enabled(Some(&data), &b), "per project");
+        assert!(!enabled(Some(&data), &a), "cost exposure is a separate setting");
+        fs::write(cleanup_file(&data), "{not json").unwrap();
+        assert!(!cleanup_enabled(Some(&data), &a), "a malformed file means nobody");
+        set_cleanup(&data, a.to_str().unwrap(), true).unwrap();
+        set_cleanup(&data, a.to_str().unwrap(), false).unwrap();
+        assert!(!cleanup_enabled(Some(&data), &a));
+        assert!(set_cleanup(&data, "", true).is_err());
     }
 
     #[test]

@@ -28,6 +28,12 @@ export interface WorktreeInfo {
   /** Programs running inside it; null when the live check did not run or could not. */
   live: string[] | null; pr: number | null; prState: string | null; items: string[]; ledgerRow: string | null;
 }
+export type CleanupKind = "removeWorktree" | "deleteBranch" | "deleteGoneBranch" | "prune";
+export interface CleanupCandidate { kind: CleanupKind; target: string; label: string; reason: string; command: string; undo: string | null; warning: string | null; processAck: boolean }
+export interface CleanupPlan { candidates: CleanupCandidate[]; notOffered: { label: string; why: string }[] }
+export interface CleanupView { enabled: boolean; plan: CleanupPlan; liveError: string | null }
+export interface CleanupRequest { kind: CleanupKind; target: string; ack: boolean }
+export interface CleanupOutcome { kind: CleanupKind; target: string; label: string; command: string; ok: boolean; message: string; undo: string | null }
 export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | null; queue: Queue }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
 export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }

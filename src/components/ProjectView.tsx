@@ -7,6 +7,7 @@ import { ago, itemsIn, LANES, projectPrompt, STATE_META, WT_STATUS, worktreeLine
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
 import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
+import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
 import { RunView } from "./RunView";
 import { MermaidView } from "./MermaidView";
@@ -74,7 +75,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
           </div>
         )}
         {tab === "git" && <Git p={p} sel={sel} onSel={setSel} />}
-        {tab === "worktrees" && <Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} />}
+        {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} /></>}
         {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
         {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} />}
       </div>
