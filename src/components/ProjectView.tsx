@@ -1,18 +1,18 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
-import { ago, itemsIn, LANES, projectPrompt, STATE_META } from "../lib/format";
+import { ago, itemsIn, LANES, projectPrompt, STATE_META, WT_STATUS, worktreeLine, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
-import type { Item, Project, Sel, State } from "../lib/types";
+import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
 import { Detail } from "./Detail";
 import { RunView } from "./RunView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-type Tab = "board" | "flow" | "git" | "code" | "run";
+type Tab = "board" | "flow" | "git" | "worktrees" | "code" | "run";
 
 export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, loading, useGh }: {
   p: Project; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean;
@@ -21,12 +21,22 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
   const [msg, setMsg] = useState<string | null>(null);
   const tool = useTool(p.path);
+  const [wts, setWts] = useState<{ list: WorktreeInfo[]; liveError: string | null; live: boolean } | null>(null);
+  const [wtErr, setWtErr] = useState<string | null>(null);
+  // One snapshot when a project is opened, in the background; the live-program check runs only while the Worktrees tab is shown.
+  const wantLive = tab === "worktrees";
+  useEffect(() => {
+    if (!p.git || p.worktrees < 2 && !wantLive) return;
+    let stale = false;
+    api.worktrees(p, wantLive).then((r) => { if (!stale) { setWts({ list: r.worktrees, liveError: r.liveError, live: wantLive }); setWtErr(null); } }).catch((e) => { if (!stale) setWtErr(String(e?.message ?? e)); });
+    return () => { stale = true; };
+  }, [p, wantLive]);
   const none = p.items.length === 0;
 
   const build = useCallback((pal: Palette) => flowCode(p, pal, sel), [p, sel]);
   const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
 
-  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
+  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
 
   return (
     <div className="pv">
@@ -56,7 +66,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
           {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}
         </UnderlineNav>
 
-        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} />}
+        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} />}
         {tab === "flow" && (
           <div className="box">
             <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
@@ -64,17 +74,18 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
           </div>
         )}
         {tab === "git" && <Git p={p} sel={sel} onSel={setSel} />}
+        {tab === "worktrees" && <Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} />}
         {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
         {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} />}
       </div>
-      {sel && <Detail p={p} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
     </div>
   );
 }
 
 const PAGE = 8;
 
-function Board({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void }) {
+function Board({ p, sel, onSel, wts }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void; wts: WorktreeInfo[] }) {
   const [more, setMore] = useState<Partial<Record<State, boolean>>>({});
   const [doneOpen, setDoneOpen] = useState(false);
   return (
@@ -89,7 +100,7 @@ function Board({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel)
             <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{all.length}</span></h2>
             {all.length === 0 && <p className="muted small">Nothing here.</p>}
             {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
-            {list.map((i) => <Card key={i.id} i={i} p={p} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} />)}
+            {list.map((i) => <Card key={i.id} i={i} p={p} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
             {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
           </section>
         );
@@ -98,12 +109,13 @@ function Board({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel)
   );
 }
 
-function Card({ i, p, on, onSel }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void }) {
+function Card({ i, p, on, onSel, wt }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
   return (
     <button className={`icard${on ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>
       <span className="itext">{i.text}</span>
       <span className="imeta">{i.section || i.file}{open.length > 0 && <b className="prtag"> ⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
+      {wt && <span className="imeta wtline">{worktreeLine(wt)}</span>}
     </button>
   );
 }
@@ -130,6 +142,37 @@ function Git({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) =
             <span className="muted">↑{b.ahead} ↓{b.behind}</span><Label>{b.status}</Label><span className="muted">{ago(b.lastCommitTs)}</span>
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; liveError: string | null; live: boolean } | null; err: string | null; sel: Sel | null; onSel: (s: Sel) => void }) {
+  if (err) return <Flash variant="danger">{err}</Flash>;
+  if (!wts) return <p className="muted">Reading worktrees…</p>;
+  const { list, liveError, live } = wts;
+  return (
+    <div>
+      <p className="muted small">
+        {list.length} worktree{list.length === 1 ? "" : "s"}. This view only reads.
+        {" "}{liveError ? `Live check unavailable: ${liveError}.` : live ? "Live check done just now." : "Checking which programs are running…"}
+      </p>
+      <div className="list">
+        {list.map((w) => {
+          const m = WT_STATUS[w.status] ?? { glyph: "?", tone: "idle" as const };
+          return (
+            <button key={w.path} className={`row${sel?.t === "worktree" && sel.path === w.path ? " on" : ""}`} onClick={() => onSel({ t: "worktree", path: w.path })}>
+              <span className={`wtglyph ${m.tone}`} aria-hidden>{m.glyph}</span>
+              <span className="grow">{wtName(w.path)}{w.branch ? <span className="muted"> · {w.branch}</span> : <span className="muted"> · detached</span>}{w.isMain && <span className="muted"> · main checkout</span>}</span>
+              <Label>{w.status.toLowerCase()}</Label>
+              <span className="muted">{w.owner}</span>
+              {w.live === null ? <span className="muted">live ?</span> : w.live.length > 0 ? <b>{w.live.join(", ")}</b> : <span className="muted">no programs</span>}
+              <span className="muted">{w.dirty > 0 ? `● ${w.dirty} ` : ""}↑{w.ahead} ↓{w.behind}</span>
+              <span className="muted">{w.pr ? `⑂ #${w.pr}` : w.isMain ? "" : "unlinked"}</span>
+              <span className="muted">{w.missing ? "missing" : ago(w.lastCommitTs)}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

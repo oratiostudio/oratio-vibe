@@ -1,7 +1,9 @@
 //! Worktree insight from `worktree-core`. Read-only: only `snapshot` is called, never anything from `worktree_core::actions`.
 //! Core types are mapped into `model::WorktreeInfo` here so a change in the core breaks one function, not the frontend.
 
-use crate::model::WorktreeInfo;
+use crate::ledger::LedgerRow;
+use crate::model::{Project, WorktreeInfo};
+use std::path::{Path, PathBuf};
 use worktree_core::git::{self, Worktree};
 
 /// Map one core worktree. Links to intent (PR, items, ledger row) and live processes are filled in later, not here.
@@ -33,6 +35,53 @@ pub fn load(path: &str) -> Result<Vec<WorktreeInfo>, String> {
     let mut list: Vec<WorktreeInfo> = snap.worktrees.iter().map(map).collect();
     list.sort_by_key(|w| !w.is_main);
     Ok(list)
+}
+
+/// Link each non-main worktree back to intent, in this order: branch to open pull request, pull request to items, pull request
+/// to ledger row, then (agent-named branches only) branch name to items. A worktree that links to nothing stays unlinked.
+pub fn link(list: &mut [WorktreeInfo], p: &Project, ledger: &[LedgerRow]) {
+    for w in list.iter_mut().filter(|w| !w.is_main) {
+        let Some(branch) = w.branch.clone() else { continue };
+        if let Some(pr) = p.prs.iter().find(|x| x.branch == branch) {
+            w.pr = Some(pr.number);
+            w.pr_state = Some(if pr.is_draft { "draft" } else { "open" }.into());
+            w.items = p.items.iter().filter(|i| i.refs.contains(&pr.number)).map(|i| i.id.clone()).collect();
+            w.ledger_row = ledger.iter().find(|r| r.pr == Some(pr.number)).map(|r| r.item.clone());
+        }
+        if w.items.is_empty() {
+            w.items = p.items.iter().filter(|i| crate::queue::branch_names_item(&branch, i)).map(|i| i.id.clone()).collect();
+        }
+    }
+}
+
+/// Fill `live` with the programs whose working directory is inside each worktree. Read-only (`lsof` and `ps`). Where the check
+/// cannot run (Windows, no `lsof`) `live` stays `None` and the error says why, so "unknown" is never shown as "nobody".
+pub fn check_live(list: &mut [WorktreeInfo]) -> Result<(), String> {
+    let paths: Vec<String> = list.iter().filter(|w| !w.missing).map(|w| w.path.clone()).collect();
+    let procs = worktree_core::proc::active(&paths)?;
+    for w in list.iter_mut().filter(|w| !w.missing) {
+        let root = std::fs::canonicalize(&w.path).unwrap_or_else(|_| PathBuf::from(&w.path));
+        w.live = Some(
+            procs.iter()
+                .filter(|p| std::fs::canonicalize(&p.cwd).map(|c| c.starts_with(&root)).unwrap_or_else(|_| Path::new(&p.cwd).starts_with(&w.path)))
+                .map(|p| p.command.clone())
+                .collect(),
+        );
+    }
+    Ok(())
+}
+
+/// The folder of a worktree that belongs to the repository at `project`, for launchers. Anything git does not list as a
+/// worktree of that repository, and any worktree whose folder is gone, is refused, so a launcher cannot be aimed elsewhere.
+pub fn resolve(project: &str, worktree: &str) -> Result<PathBuf, String> {
+    let wanted = std::fs::canonicalize(worktree).map_err(|e| format!("{worktree}: {e}"))?;
+    let snap = git::snapshot(project)?;
+    snap.worktrees
+        .iter()
+        .filter(|w| !w.missing)
+        .find(|w| std::fs::canonicalize(&w.path).map(|c| c == wanted).unwrap_or(false))
+        .map(|_| wanted)
+        .ok_or_else(|| format!("{worktree} is not a worktree of this project"))
 }
 
 #[cfg(test)]
@@ -127,5 +176,60 @@ mod tests {
     fn a_path_that_is_not_a_repository_is_an_error() {
         let t = tempfile::tempdir().unwrap();
         assert!(load(t.path().to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn links_worktrees_to_pull_requests_items_and_ledger_rows() {
+        use crate::model::{Item, Kind, Pr, State};
+        let item = |id: &str, text: &str, refs: Vec<u32>| Item { id: id.into(), text: text.into(), state: State::Todo, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: 1, section: String::new(), refs, tag: None, hash: String::new() };
+        let mut p = crate::queue::tests::project(vec![item("i1", "Add CSV export", vec![7]), item("i2", "Build the pdf export page", vec![]), item("i3", "Unrelated", vec![])]);
+        p.prs = vec![Pr { number: 7, title: "CSV".into(), branch: "feature/csv".into(), is_draft: true, url: String::new(), updated_at: String::new(), author: String::new() }];
+        let row = |pr| LedgerRow { item: "Add CSV export".into(), status: "inReview".into(), raw_status: String::new(), pr, pr_state: None, note: String::new(), cost: None, tokens: None, minutes: None };
+        let wt = |branch: &str, main: bool| WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: main, status: "SAFE".into(), reasons: vec![], owner: "unknown".into(), dirty: 0, ahead: 0, behind: 0, last_commit_ts: 0, missing: false, ignored_files: vec![], live: None, pr: None, pr_state: None, items: vec![], ledger_row: None };
+        let mut l = vec![wt("main", true), wt("feature/csv", false), wt("claude/build-pdf-export-page", false), wt("feature/other", false)];
+        link(&mut l, &p, &[row(Some(7))]);
+        assert!(l[0].pr.is_none() && l[0].items.is_empty(), "the main checkout is never linked");
+        assert_eq!((l[1].pr, l[1].pr_state.as_deref(), l[1].items.clone(), l[1].ledger_row.as_deref()), (Some(7), Some("draft"), vec!["i1".to_string()], Some("Add CSV export")));
+        assert_eq!(l[2].items, vec!["i2".to_string()], "agent-named branch links by name");
+        assert!(l[2].pr.is_none());
+        assert!(l[3].pr.is_none() && l[3].items.is_empty() && l[3].ledger_row.is_none(), "unlinked stays unlinked");
+    }
+
+    #[test]
+    fn resolve_accepts_only_this_repositorys_existing_worktrees() {
+        let (t, main) = repo();
+        let ok = t.path().join("ok");
+        git(&main, &["worktree", "add", "-q", "-b", "ok", ok.to_str().unwrap()]);
+        let gone = t.path().join("gone");
+        git(&main, &["worktree", "add", "-q", "-b", "gone", gone.to_str().unwrap()]);
+        std::fs::remove_dir_all(&gone).unwrap();
+        let m = main.to_str().unwrap();
+        assert_eq!(resolve(m, ok.to_str().unwrap()).unwrap(), std::fs::canonicalize(&ok).unwrap());
+        assert!(resolve(m, m).is_ok(), "the main checkout is a worktree too");
+        assert!(resolve(m, gone.to_str().unwrap()).is_err(), "a missing folder");
+        assert!(resolve(m, t.path().to_str().unwrap()).is_err(), "a folder that is not a worktree");
+        assert!(resolve(m, ok.join("..").to_str().unwrap()).is_err(), "a parent path");
+        let other = tempfile::tempdir().unwrap();
+        assert!(resolve(m, other.path().to_str().unwrap()).is_err(), "an unrelated folder");
+        assert!(resolve(other.path().to_str().unwrap(), m).is_err(), "a project that is not a repository");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn live_check_finds_a_program_running_inside_a_worktree() {
+        if !worktree_core::proc::available() {
+            return;
+        }
+        let (t, main) = repo();
+        let wt = t.path().join("busy");
+        git(&main, &["worktree", "add", "-q", "-b", "busy", wt.to_str().unwrap()]);
+        let mut child = Command::new("sleep").arg("5").current_dir(&wt).spawn().unwrap();
+        let mut l = load(main.to_str().unwrap()).unwrap();
+        let r = check_live(&mut l);
+        child.kill().ok();
+        child.wait().ok();
+        r.unwrap();
+        assert!(find(&l, "busy").live.as_ref().unwrap().iter().any(|c| c == "sleep"), "{l:#?}");
+        assert_eq!(find(&l, "main").live.as_ref().map(|v| v.iter().any(|c| c == "sleep")), Some(false));
     }
 }

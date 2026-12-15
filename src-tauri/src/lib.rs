@@ -53,9 +53,14 @@ fn open_in_vscode(project: String, file: Option<String>, line: Option<u32>) -> R
         }
         None => None,
     };
+    vscode(&dir, target, line)
+}
+
+/// Open `dir` (and optionally one file inside it) in VS Code. The caller has already validated both paths.
+fn vscode(dir: &std::path::Path, target: Option<PathBuf>, line: Option<u32>) -> Result<String, String> {
     if let Some(code) = find_bin("code") {
         let mut c = Command::new(code);
-        c.arg(&dir);
+        c.arg(dir);
         if let Some(t) = &target {
             c.arg("--goto").arg(format!("{}:{}", t.display(), line.unwrap_or(1)));
         }
@@ -63,11 +68,54 @@ fn open_in_vscode(project: String, file: Option<String>, line: Option<u32>) -> R
         return Ok("Opened in VS Code".into());
     }
     if cfg!(target_os = "macos") {
-        let t = target.unwrap_or(dir);
+        let t = target.unwrap_or_else(|| dir.to_path_buf());
         Command::new("open").args(["-b", "com.microsoft.VSCode"]).arg(t).spawn().map_err(|e| e.to_string())?;
         return Ok("Opened in VS Code (line number needs the `code` command: install it from VS Code's command palette)".into());
     }
     Err("VS Code's `code` command was not found on PATH".into())
+}
+
+/// The folder of one of this project's own worktrees. Git must list it for this repository and the folder must exist.
+fn worktree_dir(project: &str, worktree: &str) -> Result<PathBuf, String> {
+    let dir = project_dir(project)?;
+    project_core::worktrees::resolve(&dir.to_string_lossy(), worktree)
+}
+
+/// Open one worktree's folder in VS Code, not the main checkout.
+#[tauri::command]
+fn open_worktree_in_vscode(project: String, worktree: String) -> Result<String, String> {
+    vscode(&worktree_dir(&project, &worktree)?, None, None)
+}
+
+/// Start the chosen AI tool in one worktree's folder.
+#[tauri::command]
+fn open_worktree_in_claude(project: String, worktree: String, prompt: String, tool: Option<String>) -> Result<Launched, String> {
+    let dir = worktree_dir(&project, &worktree)?;
+    let (t, program) = tool_bin(tool.as_deref())?;
+    launch::launch(&dir, t, &program, &prompt, &find_bin)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorktreeList {
+    worktrees: Vec<project_core::model::WorktreeInfo>,
+    /// Why the live-program check did not run, when it was asked for and could not.
+    live_error: Option<String>,
+}
+
+/// Worktrees of an opened project, linked back to its pull requests, items and newest ledger. Read-only. The live-program check
+/// runs only when asked for (the Worktrees view), never from the home scan.
+#[tauri::command]
+async fn worktrees_cmd(project: Project, check_live: bool) -> Result<WorktreeList, String> {
+    let dir = project_dir(&project.path)?;
+    blocking(move || {
+        let mut list = project_core::worktrees::load(&dir.to_string_lossy())?;
+        let rows = project.ledgers.first().and_then(|l| read_ledger(&dir, l, false).ok()).map(|l| l.rows).unwrap_or_default();
+        project_core::worktrees::link(&mut list, &project, &rows);
+        let live_error = if check_live { project_core::worktrees::check_live(&mut list).err() } else { None };
+        Ok(WorktreeList { worktrees: list, live_error })
+    })
+    .await?
 }
 
 /// The tool named by a setting, defaulting to Claude Code, and where it is on PATH.
@@ -462,7 +510,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
@@ -470,6 +518,24 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worktree_launchers_refuse_folders_that_are_not_worktrees_of_the_project() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("r");
+        std::fs::create_dir_all(&repo).unwrap();
+        let g = |args: &[&str]| assert!(Command::new("git").current_dir(&repo).args(args).output().unwrap().status.success());
+        g(&["init", "-q", "-b", "main"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+        let r = repo.to_str().unwrap();
+        assert!(worktree_dir(r, r).is_ok());
+        assert!(worktree_dir(r, "/tmp").is_err());
+        assert!(worktree_dir(r, "/").is_err());
+        assert!(worktree_dir("/tmp", r).is_err(), "not a project folder");
+        assert!(worktree_dir(r, &format!("{r}/../r/..")).is_err());
+        assert!(open_worktree_in_vscode(r.into(), "/etc".into()).is_err());
+        assert!(open_worktree_in_claude(r.into(), "/etc".into(), "hi".into(), None).is_err());
+    }
 
     #[test]
     fn rejects_non_project_dirs() {

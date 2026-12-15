@@ -42,6 +42,7 @@ export function selNodeId(sel: Sel | null, p: Project): string | null {
   if (sel.t === "lane") return laneNodeId(sel.s);
   if (sel.t === "pr") return prNodeId(sel.n);
   if (sel.t === "branch") { const i = p.branches.findIndex((b) => b.name === sel.name); return i >= 0 ? branchNodeId(i) : null; }
+  if (sel.t === "worktree") return null;
   const it = p.items.find((i) => i.id === sel.id);
   return it ? itemNodeId(it) : null;
 }

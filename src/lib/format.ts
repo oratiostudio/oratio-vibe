@@ -1,4 +1,4 @@
-import type { Item, Project, State } from "./types";
+import type { Item, Project, State, WorktreeInfo } from "./types";
 
 export function ago(ts: number, now = Date.now() / 1000): string {
   if (!ts) return "never";
@@ -37,4 +37,29 @@ export function taskPrompt(p: Project, it: Item): string {
 export function projectPrompt(p: Project): string {
   const src = p.sources.length ? ` Start with ${p.sources.slice(0, 3).join(", ")}.` : "";
   return `Review where ${p.name} stands and recommend what to pick up next.${src} List what is in flight, what is blocked, and the single best next task, then wait for my go-ahead.`;
+}
+
+/** The folder name of a worktree path. */
+export const wtName = (path: string): string => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+
+/** Words for the glyph of a worktree status. */
+export const WT_STATUS: Record<string, { glyph: string; tone: "ok" | "warn" | "bad" | "idle" }> = {
+  SAFE: { glyph: "✓", tone: "ok" },
+  "NEEDS COMMIT": { glyph: "●", tone: "warn" },
+  "NEEDS PUSH": { glyph: "↑", tone: "warn" },
+  "NEEDS MERGE": { glyph: "⑂", tone: "warn" },
+  ABANDONED: { glyph: "○", tone: "idle" },
+  CONFLICTED: { glyph: "✕", tone: "bad" },
+};
+
+/** One line for a Board card whose item has a worktree: where it is and what is going on there. */
+export function worktreeLine(w: WorktreeInfo, now = Date.now() / 1000): string {
+  const name = wtName(w.path);
+  if (w.missing) return `in worktree ${name}, folder missing`;
+  const agent = w.live?.some((c) => /claude|codex|copilot|cursor|agent/i.test(c));
+  if (agent) return `in worktree ${name}, agent live`;
+  const days = w.lastCommitTs ? Math.floor((now - w.lastCommitTs) / 86400) : 0;
+  const bits = [days >= 1 ? `idle ${days} day${days === 1 ? "" : "s"}` : "active today"];
+  if (w.dirty > 0) bits.push(`${w.dirty} uncommitted`);
+  return `in worktree ${name}, ${bits.join(", ")}`;
 }

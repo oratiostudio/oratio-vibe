@@ -153,3 +153,11 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .proglog { padding-left: 18px; margin: 8px 0; }
 .proglog li { margin-bottom: 4px; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }
+
+.wtglyph { width: 1.2em; text-align: center; font-weight: 600; }
+.wtglyph.ok { color: var(--fgColor-success); }
+.wtglyph.warn { color: var(--fgColor-attention); }
+.wtglyph.bad { color: var(--fgColor-danger); }
+.wtglyph.idle { color: var(--fgColor-muted); }
+.wtline { display: block; color: var(--fgColor-accent); }
+.reasons { margin: 0 0 8px; padding-left: 18px; }
