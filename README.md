@@ -1,6 +1,6 @@
 # Project Explorer
 
-A read-only desktop app (Tauri 2 · Rust · React · Mermaid) that gives one visual snapshot of the work
+A read-only-by-default desktop app (Tauri 2 · Rust · React · Mermaid) that gives one visual snapshot of the work
 across all your projects: roadmap, what is in flight, what is blocked, the backlog, and the branches and
 pull requests behind it. Built to be digested at a glance: no walls of text, every number has a glyph and a
 word (never colour alone), and detail only opens when you click.
@@ -105,9 +105,28 @@ job, not this app's. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except the starter prompt, on your click. The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except the starter prompt, on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
+
+### Worktrees and guarded cleanup
+
+The Worktrees tab reads each worktree's state through the [worktree-core](https://github.com/oratiostudio/worktree-explorer) library
+(`git` query commands only, plus `lsof` and `ps` to see which programs are running in a worktree) and links it to its pull request,
+items and run-ledger row. The Run tab marks a claim by an agent-named branch as a *stale claim* when its worktree is abandoned, or the
+branch has had no commit for 14 days and nothing is running; it stays on hold unless you tick it back in.
+
+**Cleanup is read-only by default, opt-in per project, desktop-only, and goes through worktree-core's checks.**
+
+- It is off for every project until you switch it on in that project's Worktrees tab. A missing or unreadable setting means off.
+- A worktree or branch is offered only when worktree-core already calls it safe to remove **and** the project's own records say it is
+  finished (its items are done, or its run ledger row says merged). Work that is uncommitted, unpushed, unmerged, in conflict, in use by a
+  running program, or linked to an open pull request is listed with the reason and never offered.
+- Nothing runs until you confirm a dialog that lists the exact git commands and the command that undoes each. The app then checks the
+  request against a fresh snapshot, and worktree-core re-proves safety again right before it acts. Refusals are shown word for word.
+- Only projects found by this app's own scan can be written to. Undo commands are kept in the app's data folder (`cleanup-undo.log`), not in
+  any repository. Results are shown in the app and never written into a run ledger.
+- There is no cleanup over MCP or the command line.
 
 ## Privacy and cost data
 

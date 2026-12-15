@@ -161,3 +161,9 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .wtglyph.idle { color: var(--fgColor-muted); }
 .wtline { display: block; color: var(--fgColor-accent); }
 .reasons { margin: 0 0 8px; padding-left: 18px; }
+
+.cleanup { margin-top: 24px; }
+.cleanswitch { display: block; margin: 8px 0; }
+.row.cand { cursor: default; }
+.cleanreview { margin: 12px 0; }
+.cleandone { margin-top: 12px; }

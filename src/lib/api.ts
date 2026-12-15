@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord, Session, WorktreeList } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -40,6 +40,14 @@ export const api = {
     isDesktop ? invoke<string>("open_worktree_in_vscode", { project, worktree }) : needsDesktop("Open in VS Code"),
   openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string): Promise<Launched> =>
     isDesktop ? invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, tool }) : needsDesktop("Open in the AI tool"),
+  /** Cleanup candidates for an opened project, and whether the owner turned cleanup on for it. Read-only. */
+  cleanupPlan: (project: string, useGh: boolean): Promise<CleanupView> =>
+    isDesktop ? invoke<CleanupView>("cleanup_plan_cmd", { project, useGh }) : needsDesktop("Cleanup"),
+  setCleanupEnabled: (project: string, on: boolean): Promise<void> =>
+    isDesktop ? invoke<void>("set_cleanup_enabled_cmd", { project, on }) : needsDesktop("Cleanup"),
+  /** The only call that writes to a repository. The app re-checks every request against a fresh snapshot. */
+  cleanupRun: (root: string, project: string, useGh: boolean, actions: CleanupRequest[]): Promise<CleanupOutcome[]> =>
+    isDesktop ? invoke<CleanupOutcome[]>("cleanup_run_cmd", { root, project, useGh, actions }) : needsDesktop("Cleanup"),
   /** Live sessions in the project's folder. State and process ids only. */
   listSessions: (project: string): Promise<{ installed: boolean; sessions: Session[] }> =>
     isDesktop ? invoke<{ installed: boolean; sessions: Session[] }>("list_sessions_cmd", { project }) : needsDesktop("The sessions list"),

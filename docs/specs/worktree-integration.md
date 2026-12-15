@@ -218,7 +218,13 @@ Branch names, PR titles, item text and ledger notes are attacker-controlled text
 
 Phases 1 to 3 change nothing on disk and can ship without the promise change. Phase 4 is the decision point.
 
-## 10. Decisions
+## 10. Status
+
+- Phases 1 to 4 are built. Phase 4 writes only through `src-tauri/src/cleanup.rs`. Differences from section 7 as built: cleanup results are shown in the app and not
+  copied into the run ledger view (decision below); undo commands are appended to `cleanup-undo.log` in the app's data folder; the squash-merge
+  "Merged by PR #n (verify)" line is not shown yet, so those branches are simply not offered until phase 5.
+
+## 11. Decisions
 
 Answered by the owner on 2026-12-15.
 

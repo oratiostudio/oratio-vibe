@@ -15,6 +15,8 @@ use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
+mod cleanup;
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
@@ -73,6 +75,66 @@ fn vscode(dir: &std::path::Path, target: Option<PathBuf>, line: Option<u32>) -> 
         return Ok("Opened in VS Code (line number needs the `code` command: install it from VS Code's command palette)".into());
     }
     Err("VS Code's `code` command was not found on PATH".into())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CleanupView {
+    enabled: bool,
+    plan: project_core::cleanup::Plan,
+    live_error: Option<String>,
+}
+
+/// Whether guarded cleanup is turned on for this project.
+#[tauri::command]
+fn cleanup_enabled_cmd(app: tauri::AppHandle, project: String) -> Result<bool, String> {
+    let dir = project_dir(&project)?;
+    Ok(exposure::cleanup_enabled(Some(&data_dir(&app)?), &dir))
+}
+
+/// Turn guarded cleanup on or off for one project. Off for every project until the owner does this.
+#[tauri::command]
+fn set_cleanup_enabled_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    exposure::set_cleanup(&data_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()), on)
+}
+
+/// The newest ledger's rows, for intent. Read-only; an unreadable ledger just means no ledger evidence.
+fn ledger_rows(dir: &std::path::Path, p: &Project) -> Vec<project_core::ledger::LedgerRow> {
+    p.ledgers.first().and_then(|l| read_ledger(dir, l, false).ok()).map(|l| l.rows).unwrap_or_default()
+}
+
+/// What could be cleaned up in a project right now, and what is listed but never offered. Read-only.
+#[tauri::command]
+async fn cleanup_plan_cmd(app: tauri::AppHandle, project: String, use_gh: bool) -> Result<CleanupView, String> {
+    let dir = project_dir(&project)?;
+    let enabled = exposure::cleanup_enabled(Some(&data_dir(&app)?), &dir);
+    blocking(move || {
+        let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh })?;
+        let rows = ledger_rows(&dir, &p);
+        let (_, plan, live_error) = project_core::cleanup::load_plan(&dir.to_string_lossy(), &p, &rows)?;
+        Ok(CleanupView { enabled, plan, live_error })
+    })
+    .await?
+}
+
+/// Run the owner's confirmed selection. Gated three ways (see `cleanup.rs`); `root` is the scan root the project must be found under.
+#[tauri::command]
+async fn cleanup_run_cmd(app: tauri::AppHandle, root: String, project: String, use_gh: bool, actions: Vec<cleanup::Request>) -> Result<Vec<cleanup::Outcome>, String> {
+    let data = data_dir(&app)?;
+    let dir = cleanup::authorize(Some(&data), &root, std::path::Path::new(&project))?;
+    blocking(move || {
+        let repo = dir.to_string_lossy().into_owned();
+        // a fresh scan and snapshot decide what is a candidate now, not whatever the screen showed
+        let p = scan_project(&repo, &ScanOptions { use_gh })?;
+        let rows = ledger_rows(&dir, &p);
+        let (_, plan, _) = project_core::cleanup::load_plan(&repo, &p, &rows)?;
+        let outcomes = cleanup::run(&repo, &plan, &actions)?;
+        let when = iso_utc(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
+        cleanup::remember_undo(&data, &repo, &outcomes, &when)?;
+        Ok(outcomes)
+    })
+    .await?
 }
 
 /// The folder of one of this project's own worktrees. Git must list it for this repository and the folder must exist.
@@ -514,7 +576,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

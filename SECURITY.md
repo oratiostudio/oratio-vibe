@@ -27,6 +27,17 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   AppleScript, and never let a prompt start with `-`. They have unit tests.
 - The one write into a project is the *Create prompts/dev-lead.md* button: it writes the bundled starter prompt with
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests.
+- **Guarded cleanup is the only other write into a repository** (Worktrees tab, desktop app only). It is off for every project until the
+  owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The
+  Tauri commands in `src-tauri/src/cleanup.rs` refuse a project that the current scan did not find, and refuse any request that is not
+  exactly one of the candidates computed right now from a fresh snapshot; a candidate needs both `worktree-core`'s verdict that it is
+  removable and a reason from the project's own records. The write itself is `worktree_core::actions`, which re-reads and re-proves
+  safety immediately before acting (no uncommitted, unpushed or unmerged work, no ignored files that removal would delete, no running
+  program, never the main checkout, default or current branch) and returns an undo command. The dialog lists every git command
+  first; a deleted branch whose remote is gone, and a removal where no process detector exists, each need a separate tick box.
+  Branch names, pull request titles and item text are untrusted text: they only add a reason to show a candidate and are
+  shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write. Tests cover the switch, the scan
+  allow-list, refusal of non-candidates, and `worktree-core` refusing dirty work even when asked.
 - Approving a run (the Run tab) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
   text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter
