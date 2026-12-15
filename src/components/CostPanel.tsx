@@ -1,6 +1,9 @@
-import { useState } from "react";
-import { Button, Checkbox, Flash, FormControl, Label } from "@primer/react";
-import { confirmConsent, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
+import { useEffect, useState } from "react";
+import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
+import { api } from "../lib/api";
+import { actualFromLedger, budgetSummary, computeCost, figureFromInputs, fmtUsage } from "../lib/run";
+import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
+import { confirmConsent, getBudget, setBudget, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
 
@@ -49,7 +52,18 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
     setProjectCost(localStorage, projectPath, true); onChange();
   };
   const confirm = () => { confirmConsent(localStorage, allow); setProjectCost(localStorage, projectPath, true); setStep("idle"); onChange(); };
-  const forget = () => { setGone(forgetCostData(localStorage)); setSure(false); onChange(); };
+  const forget = async () => {
+    const f = forgetCostData(localStorage);
+    let runs = 0, versions = 0;
+    let err = "";
+    try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; } catch (e) { err = String((e as Error)?.message ?? e); }
+    const lines = [...f.lines];
+    if (runs) lines.push(`planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`);
+    if (versions) lines.push(`${versions} price-table ${versions === 1 ? "version" : "versions"}`);
+    if (err) lines.push(`NOT deleted: run record costs and prices (${err})`);
+    setGone({ lines, keys: f.keys + runs + versions + (err ? 1 : 0) });
+    setSure(false); onChange();
+  };
 
   return (
     <div className="costsetup">
@@ -76,14 +90,117 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
           </div>
         </div>
       )}
-      {consent && (
-        <p className="muted small">
+      <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice and cost tracking for all projects. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
-        </p>
-      )}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, and the price table. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+      </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>
+  );
+}
+
+
+const fig = (f: CostFigure | null | undefined) => (f ? <>{fmtUsage(f)} <Label variant="secondary">{f.provenance}</Label></> : <span className="muted">not set</span>);
+
+/** Planned and actual cost for the latest run, each labelled measured, reported or estimated. Shown only while cost tracking is on. */
+export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledger | null; onSaved: (r: RunRecord) => void }) {
+  const [t, setT] = useState(""), [m, setM] = useState(""), [c, setC] = useState("");
+  const [prov, setProv] = useState<Provenance>("estimated");
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async (planned: CostFigure | null, actual: CostFigure | null) => {
+    try { onSaved(await api.setRunCost(rec.id, planned, actual)); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
+  };
+  const savePlanned = () => {
+    const f = figureFromInputs(t, m, c, prov);
+    if (f === "invalid") setMsg("Tokens, minutes and cost must be numbers, zero or more.");
+    else if (!f) setMsg("Enter at least one figure.");
+    else save(f, null);
+  };
+  const [prices, setPrices] = useState<PriceTable[]>([]);
+  useEffect(() => { api.priceHistory().then(setPrices, () => setPrices([])); }, []);
+  const price = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
+  const priceIt = () => {
+    if (!price) return;
+    const f = figureFromInputs(t, m, "", "estimated");
+    if (f === "invalid" || !f || (f.tokens === null && f.minutes === null)) { setMsg("Enter tokens and/or minutes first."); return; }
+    setC(computeCost(f.tokens, f.minutes, price).toFixed(2)); setProv("estimated"); setMsg(null);
+  };
+  const fromLedger = ledger?.parsed ? actualFromLedger(ledger.rows) : null;
+  return (
+    <div className="runcost">
+      <p className="small">Planned: {fig(rec.planned)} · Actual: {fig(rec.actual)}</p>
+      <div className="qtools">
+        <TextInput size="small" aria-label="Planned tokens" placeholder="tokens" value={t} onChange={(e) => setT(e.target.value)} />
+        <TextInput size="small" aria-label="Planned minutes" placeholder="minutes" value={m} onChange={(e) => setM(e.target.value)} />
+        <TextInput size="small" aria-label="Planned cost" placeholder="cost" value={c} onChange={(e) => setC(e.target.value)} />
+        <Select size="small" aria-label="Where the planned figure comes from" value={prov} onChange={(e) => setProv(e.target.value as Provenance)}>
+          <Select.Option value="estimated">estimated</Select.Option>
+          <Select.Option value="reported">reported</Select.Option>
+          <Select.Option value="measured">measured</Select.Option>
+        </Select>
+        <Button size="small" disabled={!price} onClick={priceIt}>Price it</Button>
+        <Button size="small" onClick={savePlanned}>Save planned</Button>
+        <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from ledger (reported)</Button>
+      </div>
+      {msg && <p className="muted small">{msg}</p>}
+      <PriceEditor prices={prices} onSaved={(t) => setPrices([...prices, t])} />
+      {rec.priceTable && <p className="muted small">This run's amounts use price table v{rec.priceTable.version} ({rec.priceTable.updated.slice(0, 10)}).</p>}
+    </div>
+  );
+}
+
+/** Unit prices for tokens and hours. Editing adds a version; earlier versions stay, and each run record keeps the one it was saved under. */
+function PriceEditor({ prices, onSaved }: { prices: PriceTable[]; onSaved: (t: PriceTable) => void }) {
+  const cur = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
+  const [open, setOpen] = useState(false);
+  const [pm, setPm] = useState(""), [ph, setPh] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    const a = Number(pm.replace(/[,$\s]/g, "")), b = Number(ph.replace(/[,$\s]/g, ""));
+    if (!pm.trim() || !ph.trim() || !Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) { setErr("Both prices must be numbers, zero or more."); return; }
+    try { onSaved(await api.addPriceVersion(a, b)); setOpen(false); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
+  };
+  return (
+    <p className="muted small">
+      Prices (approximate): {cur ? <>v{cur.version}: ${cur.perMillionTokens} per million tokens, ${cur.perHour} per hour</> : "not set"}.{" "}
+      <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>
+      {open && (
+        <span className="qtools">
+          <TextInput size="small" aria-label="Dollars per million tokens" placeholder="$ per million tokens" value={pm} onChange={(e) => setPm(e.target.value)} />
+          <TextInput size="small" aria-label="Dollars per hour" placeholder="$ per hour" value={ph} onChange={(e) => setPh(e.target.value)} />
+          <Button size="small" onClick={save}>Save as new version</Button>
+        </span>
+      )}
+      {err && <> {err}</>}
+    </p>
+  );
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** Budget, spend and remaining for the project, with cost per merged item. Spend is what the ledger or run record reports. */
+export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null }) {
+  const [budget, setB] = useState<number | null>(() => getBudget(localStorage, projectPath));
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const sum = budgetSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual);
+  const save = () => {
+    const raw = text.trim().replace(/[,$\s]/g, "");
+    const v = raw === "" ? null : Number(raw);
+    if (v !== null && (!Number.isFinite(v) || v < 0)) { setErr("The budget must be a number, zero or more."); return; }
+    setBudget(localStorage, projectPath, v); setB(getBudget(localStorage, projectPath)); setEdit(false); setErr(null);
+  };
+  return (
+    <p className="small">
+      Budget: <b>{budget === null ? "not set" : usd(budget)}</b>
+      {" · "}Spend (reported): <b>{sum.spend === null ? "unknown" : usd(sum.spend)}</b>
+      {sum.remaining !== null && <>{" · "}{sum.remaining >= 0 ? <>Remaining: <b>{usd(sum.remaining)}</b></> : <b className="prtag">Over budget by {usd(-sum.remaining)}</b>}</>}
+      {sum.perMerged !== null && <>{" · "}Per merged item: <b>{usd(sum.perMerged)}</b> ({sum.merged} merged)</>}
+      {" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); }}>{edit ? "Cancel" : "Set budget"}</button>
+      {edit && <span className="qtools"><TextInput size="small" aria-label="Budget in dollars" placeholder="$ budget (empty clears)" value={text} onChange={(e) => setText(e.target.value)} /><Button size="small" onClick={save}>Save budget</Button></span>}
+      {err && <> {err}</>}
+    </p>
   );
 }

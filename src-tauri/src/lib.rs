@@ -1,7 +1,8 @@
 mod launch;
 
 use launch::Launched;
-use project_core::handoff::{handoff_prompt, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
+use project_core::handoff::{handoff_prompt, CostFigure, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
+use project_core::prices::{self, PriceTable};
 use project_core::ledger::{read_ledger, Ledger};
 use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
@@ -93,6 +94,17 @@ fn inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     }
 }
 
+fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClearedCosts {
+    records: u32,
+    price_versions: u32,
+}
+
 fn runs_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let d = app.path().app_data_dir().map_err(|e| e.to_string())?.join("runs");
     std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
@@ -159,6 +171,9 @@ fn prepare_run(
         limits,
         lead_prompt,
         handoff_file: launch::strip_verbatim(&md_path.to_string_lossy()),
+        planned: None,
+        actual: None,
+        price_table: None,
     };
     std::fs::write(&md_path, render_handoff(&record)).map_err(|e| format!("{}: {e}", md_path.display()))?;
     let json = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
@@ -222,6 +237,36 @@ fn latest_run(app: tauri::AppHandle, project: String) -> Result<Option<RunRecord
     Ok(newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy())))
 }
 
+/// Set the planned and/or actual cost on a stored run record (the app's own data folder, never a project).
+/// The price table in force is kept with the record.
+#[tauri::command]
+fn set_run_cost_cmd(app: tauri::AppHandle, run_id: String, planned: Option<CostFigure>, actual: Option<CostFigure>) -> Result<RunRecord, String> {
+    let data = data_dir(&app)?;
+    let history = prices::load_history(&data);
+    project_core::runcost::set_run_cost(&runs_dir(&app)?, &run_id, planned, actual, prices::current(&history))
+}
+
+/// Remove planned and actual cost, and the price history, from the app's data folder.
+#[tauri::command]
+fn clear_cost_records_cmd(app: tauri::AppHandle) -> Result<ClearedCosts, String> {
+    let records = project_core::runcost::clear_run_costs(&runs_dir(&app)?)?;
+    let price_versions = prices::clear(&data_dir(&app)?) as u32;
+    Ok(ClearedCosts { records, price_versions })
+}
+
+/// Every price-table version, oldest first.
+#[tauri::command]
+fn price_history_cmd(app: tauri::AppHandle) -> Result<Vec<PriceTable>, String> {
+    Ok(prices::load_history(&data_dir(&app)?))
+}
+
+/// Add a new price-table version (old versions are kept).
+#[tauri::command]
+fn add_price_version_cmd(app: tauri::AppHandle, per_million_tokens: f64, per_hour: f64) -> Result<PriceTable, String> {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    prices::add_version(&data_dir(&app)?, per_million_tokens, per_hour, &iso_utc(secs))
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -262,7 +307,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, read_ledger_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, read_ledger_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord } from "./types";
+import type { ApprovedItem, Approved, CostFigure, PriceTable, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -35,6 +35,16 @@ export const api = {
     isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start }) : needsDesktop("Approving a run"),
   createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),
   latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
+  /** Set the planned and/or actual cost on a run record. A null leaves that figure as it was. */
+  setRunCost: (runId: string, planned: CostFigure | null, actual: CostFigure | null): Promise<RunRecord> =>
+    isDesktop ? invoke<RunRecord>("set_run_cost_cmd", { runId, planned, actual }) : needsDesktop("Saving a cost"),
+  /** Every price-table version, oldest first. */
+  priceHistory: (): Promise<PriceTable[]> => (isDesktop ? invoke<PriceTable[]>("price_history_cmd") : Promise.resolve([])),
+  addPriceVersion: (perMillionTokens: number, perHour: number): Promise<PriceTable> =>
+    isDesktop ? invoke<PriceTable>("add_price_version_cmd", { perMillionTokens, perHour }) : needsDesktop("Saving prices"),
+  /** Delete planned and actual cost from every run record, and the price history. */
+  clearCostRecords: (): Promise<{ records: number; priceVersions: number }> =>
+    isDesktop ? invoke<{ records: number; priceVersions: number }>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0 }),
   // In a plain browser a ledger comes from /mock/ledger.json (made with `project-cli ledger FILE --json`).
   readLedger: (project: string, path: string, useGh: boolean): Promise<Ledger> =>
     isDesktop

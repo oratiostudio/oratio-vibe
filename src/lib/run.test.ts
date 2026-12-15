@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApproval, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
+import { actualFromLedger, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -57,5 +57,41 @@ describe("ledger usage", () => {
     const t = ledgerTotals([row({ tokens: 1_200_000, minutes: 45, cost: 1.5 }), row({ tokens: 300_000, minutes: 30, cost: null })]);
     expect(t).toEqual({ cost: 1.5, tokens: 1_500_000, minutes: 75 });
     expect(fmtUsage(t)).toBe("1.5M tokens · 1h 15m · $1.50");
+  });
+});
+
+describe("run cost figures", () => {
+  it("reads the form, refuses bad numbers, and treats an empty form as nothing", () => {
+    expect(figureFromInputs("1,200", " 30 ", "$4.5", "estimated")).toEqual({ tokens: 1200, minutes: 30, cost: 4.5, provenance: "estimated" });
+    expect(figureFromInputs("", "", "", "estimated")).toBeNull();
+    expect(figureFromInputs("12", "-3", "", "estimated")).toBe("invalid");
+    expect(figureFromInputs("abc", "", "", "reported")).toBe("invalid");
+  });
+  it("labels ledger totals as reported", () => {
+    const r = (o: object) => ({ item: "x", status: "merged", rawStatus: "", pr: null, prState: null, note: "", ...o }) as never;
+    expect(actualFromLedger([r({})])).toBeNull();
+    expect(actualFromLedger([r({ tokens: 5, cost: 1 }), r({ tokens: 7 })])).toEqual({ tokens: 12, minutes: null, cost: 1, provenance: "reported" });
+  });
+});
+
+describe("price table", () => {
+  it("prices tokens per million and minutes per hour", () => {
+    const t = { version: 1, perMillionTokens: 10, perHour: 60, updated: "d" };
+    expect(computeCost(2_000_000, 30, t)).toBeCloseTo(50);
+    expect(computeCost(null, null, t)).toBe(0);
+  });
+});
+
+describe("budget summary", () => {
+  const r = (o: object) => ({ item: "x", status: "queued", rawStatus: "", pr: null, prState: null, note: "", ...o }) as never;
+  it("works out remaining and cost per merged item from the ledger", () => {
+    const rows = [r({ status: "merged", cost: 2 }), r({ status: "merged", cost: 4 }), r({ status: "building", cost: 6 })];
+    expect(budgetSummary(20, rows, null)).toEqual({ budget: 20, spend: 12, remaining: 8, merged: 2, perMerged: 6 });
+    expect(budgetSummary(10, rows, null).remaining).toBe(-2);
+  });
+  it("falls back to the run's actual cost, and says nothing it does not know", () => {
+    const actual = { tokens: null, minutes: null, cost: 9, provenance: "reported" } as const;
+    expect(budgetSummary(null, [r({})], actual)).toEqual({ budget: null, spend: 9, remaining: null, merged: 0, perMerged: null });
+    expect(budgetSummary(50, [r({})], null)).toEqual({ budget: 50, spend: null, remaining: null, merged: 0, perMerged: null });
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { confirmConsent, exposureWarning, forgetCostData, loadConsent, projectCostOn, setProjectCost } from "./cost";
+import { confirmConsent, exposureWarning, forgetCostData, getBudget, loadConsent, setBudget, projectCostOn, setProjectCost } from "./cost";
 
 class Mem {
   m = new Map<string, string>();
@@ -58,5 +58,21 @@ describe("exposure warning", () => {
     expect(exposureWarning(true, "private")).toBeNull();
     expect(exposureWarning(true, "none")).toBeNull();
     expect(exposureWarning(false, "public")).toBeNull();
+  });
+});
+
+describe("budget", () => {
+  it("is per project, ignores junk, clears on null, and is deleted by forget", () => {
+    expect(getBudget(s, "/a")).toBeNull();
+    expect(setBudget(s, "/a", 250)).toBe(true);
+    expect(getBudget(s, "/a")).toBe(250);
+    expect(getBudget(s, "/b")).toBeNull();
+    expect(setBudget(s, "/a", -5)).toBe(false);
+    expect(setBudget(s, "/a", NaN)).toBe(false);
+    expect(getBudget(s, "/a")).toBe(250);
+    expect(forgetCostData(s).keys).toBe(1);
+    expect(getBudget(s, "/a")).toBeNull();
+    setBudget(s, "/a", 5); setBudget(s, "/a", null);
+    expect(getBudget(s, "/a")).toBeNull();
   });
 });

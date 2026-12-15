@@ -16,12 +16,12 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## Phase 1: cost foundation
 
-- [ ] Add optional Cost, Tokens and Minutes columns to the ledger parser and the Run tab's progress view (design 5.1)
-- [ ] Update the starter lead prompt to record cost, tokens and minutes in the ledger, and to keep them out of public repositories (design 5.1)
-- [ ] First-use notice for cost tracking listing every path cost data can leave the machine, all switches off until confirmed (design 4)
-- [ ] Per-project opt-in for cost tracking, off by default, with a persistent "cost data on" marker on every screen that shows an amount (design 4)
-- [ ] Warn when a project's ledger holds cost columns and its remote is public or unknown (design 3)
-- [ ] Action to delete every cost record the app holds, and report what was deleted (design 4)
+- [x] Add optional Cost, Tokens and Minutes columns to the ledger parser and the Run tab's progress view (design 5.1) (PR #10)
+- [x] Update the starter lead prompt to record cost, tokens and minutes in the ledger, and to keep them out of public repositories (design 5.1) (PR #10)
+- [x] First-use notice for cost tracking listing every path cost data can leave the machine, all switches off until confirmed (design 4) (PR #10)
+- [x] Per-project opt-in for cost tracking, off by default, with a persistent "cost data on" marker on every screen that shows an amount (design 4) (PR #10)
+- [x] Warn when a project's ledger holds cost columns and its remote is public or unknown (design 3) (PR #10)
+- [x] Action to delete every cost record the app holds, and report what was deleted (design 4) (PR #10)
 
 ## Phase 2: planned against actual
 
