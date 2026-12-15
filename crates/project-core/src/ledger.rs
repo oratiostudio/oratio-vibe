@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerRow {
     pub item: String,
@@ -23,9 +23,18 @@ pub struct LedgerRow {
     /// open | draft | merged | closed, from `gh`, when asked for.
     pub pr_state: Option<String>,
     pub note: String,
+    /// Optional `Cost` column, in the ledger's currency (a leading `$` is ignored).
+    #[serde(default)]
+    pub cost: Option<f64>,
+    /// Optional `Tokens` column (`12,345`, `12k` and `1.2M` are read).
+    #[serde(default)]
+    pub tokens: Option<u64>,
+    /// Optional `Minutes` column.
+    #[serde(default)]
+    pub minutes: Option<f64>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ledger {
     pub path: String,
@@ -94,6 +103,21 @@ fn classify(raw: &str) -> &'static str {
     }
 }
 
+/// A number as a ledger writes it: `$1,234.50`, `12k`, `1.2M`, `~45`. Anything else is `None`, never a guess.
+fn parse_amount(cell: &str) -> Option<f64> {
+    let t = cell.trim().trim_start_matches(['~', '$', '£', '€']).replace([',', '_', ' '], "");
+    if t.is_empty() {
+        return None;
+    }
+    let (num, mult) = match t.chars().last()? {
+        'k' | 'K' => (&t[..t.len() - 1], 1e3),
+        'm' | 'M' => (&t[..t.len() - 1], 1e6),
+        _ => (&t[..], 1.0),
+    };
+    let v: f64 = num.parse().ok()?;
+    (v.is_finite() && v >= 0.0).then_some(v * mult)
+}
+
 fn percent_after(text: &str, word: &str) -> Option<u32> {
     let re = Regex::new(&format!(r"(?i){word}[^0-9\n]{{0,30}}(\d{{1,3}})\s*%")).ok()?;
     re.captures(text).and_then(|c| c[1].parse().ok()).filter(|n| *n <= 100)
@@ -134,6 +158,9 @@ pub fn parse_ledger(path: &str, text: &str) -> Ledger {
         let Some(item_col) = item_col else { continue };
         let pr_col = col(&["pr", "pull request", "pull requests"]);
         let note_col = col(&["note", "notes", "comment", "reason"]);
+        let cost_col = col(&["cost", "spend", "spent"]);
+        let tokens_col = col(&["tokens", "token"]);
+        let minutes_col = col(&["minutes", "mins", "min"]);
         for row in &lines[start + 1..i] {
             let cells = split_row(row);
             if is_separator(&cells) {
@@ -152,6 +179,9 @@ pub fn parse_ledger(path: &str, text: &str) -> Ledger {
                 pr,
                 pr_state: None,
                 note: note_col.and_then(|c| cells.get(c)).map(|c| crate::parse::clean(c)).unwrap_or_default(),
+                cost: cost_col.and_then(|c| cells.get(c)).and_then(|c| parse_amount(c)),
+                tokens: tokens_col.and_then(|c| cells.get(c)).and_then(|c| parse_amount(c)).map(|v| v.round() as u64),
+                minutes: minutes_col.and_then(|c| cells.get(c)).and_then(|c| parse_amount(c)),
             });
         }
         parsed = !rows.is_empty();
@@ -241,6 +271,17 @@ mod tests {
         assert_eq!(l.status.as_deref(), Some("in progress"));
         let st: Vec<&str> = l.rows.iter().map(|r| r.status.as_str()).collect();
         assert_eq!(st, vec!["merged", "queued", "building"]);
+    }
+
+    #[test]
+    fn optional_cost_tokens_and_minutes_columns_are_read() {
+        let md = "Status: running\n\n| Item | Status | Cost | Tokens | Minutes |\n|---|---|---|---|---|\n| A | merged | $1,234.50 | 1.2M | 45 |\n| B | building | ~3 | 12,345 | |\n| C | queued | n/a | lots | -5 |\n";
+        let l = parse_ledger("L.md", md);
+        assert_eq!((l.rows[0].cost, l.rows[0].tokens, l.rows[0].minutes), (Some(1234.5), Some(1_200_000), Some(45.0)));
+        assert_eq!((l.rows[1].cost, l.rows[1].tokens, l.rows[1].minutes), (Some(3.0), Some(12_345), None));
+        assert_eq!((l.rows[2].cost, l.rows[2].tokens, l.rows[2].minutes), (None, None, None));
+        let plain = parse_ledger("L.md", SAMPLE);
+        assert!(plain.rows.iter().all(|r| r.cost.is_none() && r.tokens.is_none() && r.minutes.is_none()));
     }
 
     #[test]

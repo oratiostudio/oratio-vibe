@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
-import { buildApproval, changedSince, ledgerBehind, LEDGER_META, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import { buildApproval, changedSince, fmtUsage, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
@@ -214,6 +214,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
 
   const changed = rec ? changedSince(p, rec) : [];
   const prUrl = (n: number) => p.prs.find((x) => x.number === n)?.url ?? (p.remote ? `${p.remote.replace(/\.git$/, "")}/pull/${n}` : null);
+  const totals = ledger ? fmtUsage(ledgerTotals(ledger.rows)) : "";
   const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
 
   return (
@@ -249,6 +250,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
           <p className="small">
             Run status: <Label>{ledger.status ?? "not stated"}</Label>
             {ledger.before !== null && ledger.after !== null && <> · progress {ledger.before}% → {ledger.after}%</>}
+            {totals && <> · recorded: {totals}</>}
           </p>
           <ul className="ledger">
             {ledger.rows.map((r, n) => {
@@ -264,6 +266,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
                       {r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
                       {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
                       {r.prState && <> {r.prState}</>}
+                      {fmtUsage(r) && <> · {fmtUsage(r)}</>}
                       {r.note && <> · {r.note}</>}
                       {behind && <b className="prtag"> · ledger is behind: {behind}</b>}
                     </span>

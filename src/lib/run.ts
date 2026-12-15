@@ -1,4 +1,4 @@
-import type { ApprovedItem, HeldItem, Item, LedgerStatus, Project, RunRecord } from "./types";
+import type { ApprovedItem, HeldItem, Item, LedgerRow, LedgerStatus, Project, RunRecord } from "./types";
 
 /** Items of the project's queue in the owner's order, as full items. */
 export function queueItems(p: Project, order: string[]): Item[] {
@@ -62,4 +62,30 @@ export function ledgerBehind(status: LedgerStatus, prState: string | null): stri
 export function resumePrompt(leadPrompt: string | null, ledgerPath: string): string {
   const lead = leadPrompt ? `Follow the operating prompt \`${leadPrompt}\` in this repository.` : "Work carefully, one item at a time.";
   return `${lead} Resume the run recorded in the ledger \`${ledgerPath}\`: read it, check its branches and pull requests still exist, and continue from where each item stopped. Ask before anything outward-facing.`;
+}
+
+/** Tokens, minutes and cost recorded in a ledger. A field is null when no row states it, so an absent column shows nothing. */
+export function ledgerTotals(rows: LedgerRow[]): { cost: number | null; tokens: number | null; minutes: number | null } {
+  const sum = (f: (r: LedgerRow) => number | null | undefined) => {
+    const v = rows.map(f).filter((n): n is number => typeof n === "number");
+    return v.length ? v.reduce((a, b) => a + b, 0) : null;
+  };
+  return { cost: sum((r) => r.cost), tokens: sum((r) => r.tokens), minutes: sum((r) => r.minutes) };
+}
+
+export function fmtTokens(n: number): string {
+  return n >= 1e6 ? `${+(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);
+}
+
+export function fmtMinutes(m: number): string {
+  return m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${Math.round(m)}m`;
+}
+
+/** Tokens and minutes first, then cost: the dollar figure is approximate. */
+export function fmtUsage(u: { cost?: number | null; tokens?: number | null; minutes?: number | null }): string {
+  const out: string[] = [];
+  if (typeof u.tokens === "number") out.push(`${fmtTokens(u.tokens)} tokens`);
+  if (typeof u.minutes === "number") out.push(fmtMinutes(u.minutes));
+  if (typeof u.cost === "number") out.push(`$${u.cost.toFixed(2)}`);
+  return out.join(" · ");
 }
