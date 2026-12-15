@@ -242,6 +242,36 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](C
 
 [MIT](LICENSE)
 
+## ROADMAP.md format
+
+This repository tracks its own plan in [ROADMAP.md](ROADMAP.md), in the format Project Explorer reads, so any project can
+adopt the same pattern and see its progress here with no setup:
+
+- **One file, one list.** Keep every item of related work in it, including follow-ups, checks and open decisions, so the app's
+  progress ring and queue show everything. Name the file `ROADMAP.md` (or `BACKLOG`, `TODO`, `TASKS`, `PLAN`, `STATE`, `PROGRESS`).
+- **Items are checkboxes.** `- [ ]` not started, `- [~]` in progress, `- [x]` done, `- [-]` withdrawn (ignored). Add the PR when
+  an item merges, for example `(PR #14)`; an open PR cited as `#12` in an unfinished item marks it in flight.
+- **Headings group the items.** A `## Phase 3: name` heading becomes the item's section. A short heading such as `## On hold`,
+  `Blocked` or `Done` gives bare bullets under it that meaning.
+- **Dependencies are plain words.** `depends on <other item>` (naming the other item's text) puts the item after it in the
+  queue, and on hold if that item is on hold. `depends on <project>: <item>` names an unfinished item in another project of the
+  same programme and holds the item until it is done.
+- **Held back items say why.** An item goes on the hold list, and the app never starts it, when it says `blocked by …` or
+  `waiting on …`, sits under a `Blocked` or `On hold` heading, cites an `open question` (or `OQ-3`), names something only a
+  person can do (a certificate, legal sign-off, a manual test), or is already claimed by an open pull request or an agent branch.
+- **Keep an item to one line,** short enough to read as a task. Long prose is ignored.
+- **The queue only offers items in files of the project.** Code TODOs and GitHub issues are listed but never put in a run.
+- Specs and plans folders, and GitHub issues, are read too (see Features above). Items there follow their own rules rather than
+  this format.
+
+```markdown
+## Phase 2: billing
+
+- [x] Invoice PDF export (PR #21)
+- [~] Stripe webhooks, depends on Invoice PDF export
+- [ ] Tax rates per region, blocked by legal sign-off
+```
+
 ## Notes
 
 - Progress = (done + ½ × partly) ÷ all tracked items. Code TODOs are listed apart and not counted.
