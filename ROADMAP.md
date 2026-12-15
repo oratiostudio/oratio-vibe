@@ -59,6 +59,12 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 - [x] Read items from specs and plans folders (Status line, phasing, open questions) and from GitHub issues, shown read-only and kept out of run queues (PR #16)
 
+## Choice of AI tool for Run
+
+- [ ] Choose the AI tool for Run launches per project or globally, with Claude Code CLI as the default and the launcher taking the program and its argument template from a setting
+- [ ] Find out whether Claude Code desktop can be started with a folder and a prompt from outside, then add it as a launch option if it can (owner is researching this), depends on Choose the AI tool for Run launches per project or globally
+- [ ] Make the hand-off prompt and the starter lead prompt tool-neutral, with wording per tool where a tool needs it
+
 ## Related work and follow-ups
 
 - [ ] Check the Run tab's starter prompt panel in the running desktop app and refresh the screenshots in docs/screenshots
