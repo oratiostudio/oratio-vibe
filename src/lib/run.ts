@@ -1,4 +1,4 @@
-import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, RunRecord, UsageTotals } from "./types";
+import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, Queue, RunRecord, UsageTotals } from "./types";
 
 /** Items of the project's queue in the owner's order, as full items. */
 export function queueItems(p: Project, order: string[]): Item[] {
@@ -20,15 +20,28 @@ export function topN(order: string[], n: number): string[] {
   return order.slice(0, Math.max(0, Math.floor(n)));
 }
 
+/**
+ * The scan's queue with the stale-claim marks from a worktree snapshot. The snapshot's queue decides what is ready and what is held
+ * for its own rules; holds the scan alone knows about (cross-project dependencies) are kept.
+ */
+export function mergeQueue(scan: Queue, snap: Queue): Queue {
+  const held = new Set(snap.onHold.map((h) => h.id));
+  const extra = scan.onHold.filter((h) => !held.has(h.id));
+  const extraIds = new Set(extra.map((h) => h.id));
+  return { ready: snap.ready.filter((e) => !extraIds.has(e.id)), onHold: [...snap.onHold, ...extra] };
+}
+
 /** What is sent to the hand-off: the included items in the owner's order, and everything on hold. */
 export function buildApproval(p: Project, order: string[], included: Set<string>): { items: ApprovedItem[]; onHold: HeldItem[] } {
   const items = queueItems(p, order)
     .filter((i) => included.has(i.id))
     .map((i) => ({ id: i.id, text: i.text, hash: i.hash, file: i.file, line: i.line, section: i.section }));
   const by = new Map(p.items.map((i) => [i.id, i]));
+  // a stale claim the owner took back is in `items`, so it is no longer reported as held
+  const taken = new Set(items.map((i) => i.id));
   const onHold = p.queue.onHold.flatMap((h) => {
     const i = by.get(h.id);
-    return i ? [{ id: h.id, text: i.text, reason: h.reason }] : [];
+    return i && !taken.has(h.id) ? [{ id: h.id, text: i.text, reason: h.reason }] : [];
   });
   return { items, onHold };
 }

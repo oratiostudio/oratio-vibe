@@ -28,13 +28,14 @@ export interface WorktreeInfo {
   /** Programs running inside it; null when the live check did not run or could not. */
   live: string[] | null; pr: number | null; prState: string | null; items: string[]; ledgerRow: string | null;
 }
-export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | null }
+export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | null; queue: Queue }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
 export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
 export interface Session { pid: number; cwd: string; name: string; sessionId: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
 
 export interface QueueEntry { id: string; hash: string }
-export interface OnHold { id: string; reason: string }
+/** `stale`: a claim by an agent-named branch that looks abandoned. Still held until the owner takes the item back. */
+export interface OnHold { id: string; reason: string; stale?: boolean }
 export interface Queue { ready: QueueEntry[]; onHold: OnHold[] }
 export interface ApprovedItem { id: string; text: string; hash: string; file: string; line: number; section: string }
 export interface HeldItem { id: string; text: string; reason: string }

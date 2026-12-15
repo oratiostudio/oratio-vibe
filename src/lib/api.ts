@@ -35,7 +35,7 @@ export const api = {
     isDesktop ? invoke<Launched>("open_in_claude", { project, prompt, tool }) : needsDesktop("Open in the AI tool"),
   /** Worktrees of an opened project, linked to its PRs and items. The live check runs only when asked for. */
   worktrees: (project: Project, checkLive: boolean): Promise<WorktreeList> =>
-    isDesktop ? invoke<WorktreeList>("worktrees_cmd", { project, checkLive }) : Promise.resolve({ worktrees: project.worktreeDetail ?? [], liveError: "needs the desktop app" }),
+    isDesktop ? invoke<WorktreeList>("worktrees_cmd", { project, checkLive }) : Promise.resolve({ worktrees: project.worktreeDetail ?? [], liveError: "needs the desktop app", queue: project.queue }),
   openWorktreeInVscode: (project: string, worktree: string): Promise<string> =>
     isDesktop ? invoke<string>("open_worktree_in_vscode", { project, worktree }) : needsDesktop("Open in VS Code"),
   openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string): Promise<Launched> =>

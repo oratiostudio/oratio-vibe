@@ -1,7 +1,7 @@
 //! The work queue: which unfinished items are ready to be handed to a coding session, in what
 //! order, and which are on hold and why. Read-only: it only looks at what the scan already found.
 
-use crate::model::{Item, Kind, Project, State};
+use crate::model::{Branch, Item, Kind, Project, State, WorktreeInfo};
 use crate::parse::{any, has, norm};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,9 @@ pub struct QueueEntry {
 pub struct OnHold {
     pub id: String,
     pub reason: String,
+    /// A claim by an agent-named branch that looks abandoned (see `stale_reason`). Still held by default; the owner may take the item back.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -66,17 +69,49 @@ fn words(s: &str) -> Vec<String> {
     norm(s).split_whitespace().filter(|w| w.len() >= 3).map(|w| w.to_string()).collect()
 }
 
+struct Claim {
+    reason: String,
+    /// The agent-named branch that holds the claim; `None` for a pull request claim.
+    branch: Option<String>,
+}
+
 /// An item is claimed when an open or draft pull request cites it, or an agent-named branch carries
 /// at least two of the item's significant words in its name.
-fn claim(p: &Project, it: &Item) -> Option<String> {
+fn claim_by(p: &Project, it: &Item) -> Option<Claim> {
     if let Some(n) = it.refs.iter().find(|r| p.prs.iter().any(|x| x.number == **r)) {
         let draft = p.prs.iter().find(|x| x.number == *n).map(|x| x.is_draft).unwrap_or(false);
-        return Some(format!("claimed by {}pull request #{n}", if draft { "draft " } else { "open " }));
+        return Some(Claim { reason: format!("claimed by {}pull request #{n}", if draft { "draft " } else { "open " }), branch: None });
     }
     for b in p.branches.iter().filter(|b| !b.is_default && b.status != "merged") {
         if branch_names_item(&b.name, it) {
-            return Some(format!("claimed by branch {}", b.name));
+            return Some(Claim { reason: format!("claimed by branch {}", b.name), branch: Some(b.name.clone()) });
         }
+    }
+    None
+}
+
+/// A branch claim goes stale after this many days without a commit.
+pub const STALE_CLAIM_DAYS: i64 = 14;
+
+/// Why an agent-named branch's claim looks abandoned, or `None` when it does not. The worktree, when there is one, must be ABANDONED
+/// (clean and idle, or its folder missing), or the branch must have had no commit for 14 days. Either way a program running in the
+/// worktree keeps the claim alive, and an unchecked worktree (`live` is `None`) is never read as "nobody there" for the age rule.
+pub fn stale_reason(branch: &Branch, wt: Option<&WorktreeInfo>, now: i64) -> Option<String> {
+    let busy = wt.and_then(|w| w.live.as_ref()).is_some_and(|l| !l.is_empty());
+    if busy {
+        return None;
+    }
+    if let Some(w) = wt {
+        if w.status == "ABANDONED" {
+            return Some(if w.missing { "its worktree folder is missing".into() } else { "its worktree is abandoned".into() });
+        }
+        if w.live.is_none() {
+            return None;
+        }
+    }
+    let days = (now - branch.last_commit_ts) / 86_400;
+    if branch.last_commit_ts > 0 && days >= STALE_CLAIM_DAYS {
+        return Some(format!("no commit for {days} days and nothing running"));
     }
     None
 }
@@ -99,6 +134,17 @@ pub fn build_queue(p: &Project) -> Queue {
 }
 
 pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
+    build_queue_full(p, person_phrases, &[], None)
+}
+
+/// The queue with stale branch claims marked. `wts` and `now` come from an opened project's worktree snapshot; a stale claim stays
+/// on hold (never ticked by default) but is flagged so the owner can take the item back.
+pub fn build_queue_with_worktrees(p: &Project, wts: &[WorktreeInfo], now: i64) -> Queue {
+    build_queue_full(p, NEEDS_PERSON, wts, Some(now))
+}
+
+fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], now: Option<i64>) -> Queue {
+    let mut stale: Vec<bool> = Vec::new();
     let cand: Vec<&Item> = p
         .items
         .iter()
@@ -119,9 +165,18 @@ pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
             if let Some(ph) = person_phrases.iter().find(|ph| has(&n, norm(ph).trim())) {
                 return Some(format!("needs a person or an account ({ph})"));
             }
-            claim(p, it)
+            let c = claim_by(p, it)?;
+            let why = match (&c.branch, now) {
+                (Some(b), Some(now)) => p.branches.iter().find(|x| &x.name == b).and_then(|br| stale_reason(br, wts.iter().find(|w| w.branch.as_deref() == Some(b.as_str())), now)),
+                _ => None,
+            };
+            Some(match why {
+                Some(w) => format!("stale claim: {} but {w}. Tick it in the queue to take it back", c.reason),
+                None => c.reason,
+            })
         })
         .collect();
+    stale.extend(hold.iter().map(|h| h.as_ref().is_some_and(|r| r.starts_with("stale claim: "))));
 
     // 2. dependencies: "depends on X" where X names another unfinished item
     let unfinished: Vec<&Item> = p.items.iter().filter(|i| queueable(i) && i.state != State::Done).collect();
@@ -171,7 +226,7 @@ pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
 
     Queue {
         ready: placed.iter().map(|ix| QueueEntry { id: cand[*ix].id.clone(), hash: item_hash(&cand[*ix].text) }).collect(),
-        on_hold: (0..cand.len()).filter_map(|i| hold[i].clone().map(|r| OnHold { id: cand[i].id.clone(), reason: r })).collect(),
+        on_hold: (0..cand.len()).filter_map(|i| hold[i].clone().map(|r| OnHold { id: cand[i].id.clone(), stale: stale[i], reason: r })).collect(),
     }
 }
 
@@ -193,7 +248,7 @@ pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
         let found: Vec<&Item> = other.items.iter().filter(|o| queueable(o) && norm(&o.text).contains(text)).collect();
         // held while any matching item is unfinished; a target that is only found as done does not hold
         if let Some(t) = found.iter().find(|o| o.state != State::Done) {
-            out.push(OnHold { id: it.id.clone(), reason: format!("depends on {}: {}", other.name, short(&t.text)) });
+            out.push(OnHold { id: it.id.clone(), stale: false, reason: format!("depends on {}: {}", other.name, short(&t.text)) });
         }
     }
     out
@@ -409,5 +464,51 @@ pub(crate) mod tests {
         assert_eq!(find_lead_prompt(t.path()).as_deref(), Some("prompts/dev-lead.md"));
         let e = tempfile::tempdir().unwrap();
         assert_eq!(find_lead_prompt(e.path()), None);
+    }
+
+    fn wt(branch: &str, status: &str, live: Option<Vec<&str>>, missing: bool) -> WorktreeInfo {
+        WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: false, status: status.into(), reasons: vec![], owner: "agent".into(), dirty: 0, ahead: 1, behind: 0, last_commit_ts: 0, missing, ignored_files: vec![], live: live.map(|l| l.into_iter().map(String::from).collect()), pr: None, pr_state: None, items: vec![], ledger_row: None }
+    }
+
+    const NOW: i64 = 100 * 86_400;
+
+    fn aged(name: &str, days: i64) -> Branch {
+        Branch { last_commit_ts: NOW - days * 86_400, ..branch(name) }
+    }
+
+    #[test]
+    fn a_branch_claim_is_stale_when_its_worktree_is_abandoned() {
+        let b = aged("claude/add-pdf-export", 1);
+        assert_eq!(stale_reason(&b, Some(&wt("claude/add-pdf-export", "ABANDONED", Some(vec![]), false)), NOW).as_deref(), Some("its worktree is abandoned"));
+        assert_eq!(stale_reason(&b, Some(&wt("claude/add-pdf-export", "ABANDONED", None, true)), NOW).as_deref(), Some("its worktree folder is missing"));
+        assert!(stale_reason(&b, Some(&wt("claude/add-pdf-export", "ABANDONED", Some(vec!["claude"]), false)), NOW).is_none(), "a program running there keeps the claim");
+    }
+
+    #[test]
+    fn a_branch_claim_is_stale_after_14_days_with_nothing_running() {
+        let old = aged("claude/add-pdf-export", 14);
+        let fresh = aged("claude/add-pdf-export", 13);
+        let quiet = wt("claude/add-pdf-export", "NEEDS PUSH", Some(vec![]), false);
+        assert!(stale_reason(&old, Some(&quiet), NOW).unwrap().starts_with("no commit for 14 days"));
+        assert!(stale_reason(&fresh, Some(&quiet), NOW).is_none());
+        assert!(stale_reason(&old, None, NOW).is_some(), "no worktree means nothing can be running");
+        assert!(stale_reason(&old, Some(&wt("claude/add-pdf-export", "NEEDS PUSH", Some(vec!["zsh"]), false)), NOW).is_none(), "any program in it keeps the claim");
+        assert!(stale_reason(&old, Some(&wt("claude/add-pdf-export", "NEEDS PUSH", None, false)), NOW).is_none(), "an unchecked worktree is not read as nobody there");
+        assert!(stale_reason(&branch("claude/add-pdf-export"), None, NOW).is_none(), "an unknown commit date is not old");
+    }
+
+    #[test]
+    fn a_stale_claim_stays_on_hold_flagged_and_pull_request_claims_never_go_stale() {
+        let mut p = project(vec![item(0, "Add export to PDF", State::Todo, vec![]), item(1, "Export to CSV", State::Todo, vec![13]), item(2, "Add dark mode", State::Todo, vec![])]);
+        p.branches = vec![aged("claude/add-export-pdf", 30)];
+        p.prs = vec![Pr { number: 13, title: "csv".into(), branch: "feature/csv".into(), is_draft: false, url: String::new(), updated_at: String::new(), author: String::new() }];
+        let plain = build_queue(&p);
+        assert!(!plain.on_hold.iter().any(|h| h.stale), "without a worktree snapshot nothing is marked stale");
+        let q = build_queue_with_worktrees(&p, &[], NOW);
+        assert_eq!(ids(&q), vec!["i2"], "a stale claim is still not ready by default");
+        let h = q.on_hold.iter().find(|h| h.id == "i0").unwrap();
+        assert!(h.stale && h.reason.starts_with("stale claim: claimed by branch claude/add-export-pdf but no commit for 30 days"), "{}", h.reason);
+        let pr = q.on_hold.iter().find(|h| h.id == "i1").unwrap();
+        assert!(!pr.stale && pr.reason.contains("pull request #13"), "{}", pr.reason);
     }
 }

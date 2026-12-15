@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
-import { api } from "../lib/api";
+import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
-import { sessionState, buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
-import type { Ledger, Limits, Project, RunRecord, Session } from "../lib/types";
+import { sessionState, buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import type { Ledger, Limits, Project, Queue, RunRecord, Session } from "../lib/types";
 import { ago } from "../lib/format";
 import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
 import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost } from "./CostPanel";
@@ -117,7 +117,16 @@ function numOrNull(v: string): number | null {
   return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
+function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void }) {
+  // Stale branch claims need a worktree snapshot with the live check, so it is read here, in the Run tab, and only on the desktop.
+  const [snap, setSnap] = useState<Queue | null>(null);
+  useEffect(() => {
+    if (!isDesktop || !scanned.git) return;
+    let live = true;
+    api.worktrees(scanned, true).then((r) => live && setSnap(r.queue)).catch(() => live && setSnap(null));
+    return () => { live = false; };
+  }, [scanned]);
+  const p = useMemo(() => (snap ? { ...scanned, queue: mergeQueue(scanned.queue, snap) } : scanned), [scanned, snap]);
   const initial = useMemo(() => p.queue.ready.map((e) => e.id), [p.queue]);
   const tool = useTool(p.path);
   const [order, setOrder] = useState<string[]>(initial);
@@ -179,6 +188,15 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
   if (items.length === 0 && p.queue.onHold.length === 0) {
     return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;
   }
+
+  // A stale claim is never ticked by default; ticking one puts it at the end of the queue, unticking removes it again.
+  const takeBack = (id: string, on: boolean) => {
+    setOrder(on ? [...order.filter((x) => x !== id), id] : order.filter((x) => x !== id));
+    const s = new Set(included);
+    if (on) s.add(id); else s.delete(id);
+    setIncluded(s);
+  };
+  const stale = p.queue.onHold.filter((h) => h.stale).length;
 
   const noLead = !p.leadPrompt;
   const createStarter = async () => {
@@ -276,12 +294,23 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
 
       {p.queue.onHold.length > 0 && (
         <>
-          <h2 className="h2"><button className="linkbtn" onClick={() => setHeld(!held)} aria-expanded={held}>{held ? "▾" : "▸"} On hold · {p.queue.onHold.length}</button></h2>
+          <h2 className="h2"><button className="linkbtn" onClick={() => setHeld(!held)} aria-expanded={held}>{held ? "▾" : "▸"} On hold · {p.queue.onHold.length}{stale > 0 && ` (${stale} stale claim${stale === 1 ? "" : "s"} you can take back)`}</button></h2>
           {held && (
             <ul className="holdlist">
               {p.queue.onHold.map((h) => {
                 const i = p.items.find((x) => x.id === h.id);
-                return i && <li key={h.id}><Tag lane="blocked">■ On hold</Tag><span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span></li>;
+                if (!i) return null;
+                if (h.stale) {
+                  const back = included.has(h.id);
+                  return (
+                    <li key={h.id}>
+                      <Tag lane="next">○ Stale claim</Tag>
+                      <span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span>
+                      <Checkbox aria-label={`Take back into the queue: ${i.text}`} checked={back} onChange={(e) => takeBack(h.id, e.target.checked)} />
+                    </li>
+                  );
+                }
+                return <li key={h.id}><Tag lane="blocked">■ On hold</Tag><span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span></li>;
               })}
             </ul>
           )}
