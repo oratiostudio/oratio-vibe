@@ -119,3 +119,17 @@ export function actualFromLedger(rows: LedgerRow[]): CostFigure | null {
 export function computeCost(tokens: number | null, minutes: number | null, t: PriceTable): number {
   return ((tokens ?? 0) / 1e6) * t.perMillionTokens + ((minutes ?? 0) / 60) * t.perHour;
 }
+
+export interface BudgetSummary { budget: number | null; spend: number | null; remaining: number | null; merged: number; perMerged: number | null }
+
+/** Budget, spend and what is left. Spend is the ledger's recorded cost, or the run's actual cost when the ledger has none.
+ *  Cost per merged item is total spend divided by merged items, so work that did not merge still counts against it. */
+export function budgetSummary(budget: number | null, rows: LedgerRow[], actual: CostFigure | null | undefined): BudgetSummary {
+  const spend = ledgerTotals(rows).cost ?? actual?.cost ?? null;
+  const merged = rows.filter((r) => r.status === "merged" || r.prState === "merged").length;
+  return {
+    budget, spend, merged,
+    remaining: budget !== null && spend !== null ? budget - spend : null,
+    perMerged: spend !== null && merged > 0 ? spend / merged : null,
+  };
+}

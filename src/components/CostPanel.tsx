@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
-import { actualFromLedger, computeCost, figureFromInputs, fmtUsage } from "../lib/run";
+import { actualFromLedger, budgetSummary, computeCost, figureFromInputs, fmtUsage } from "../lib/run";
 import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
-import { confirmConsent, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
+import { confirmConsent, getBudget, setBudget, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
 
@@ -172,6 +172,34 @@ function PriceEditor({ prices, onSaved }: { prices: PriceTable[]; onSaved: (t: P
           <Button size="small" onClick={save}>Save as new version</Button>
         </span>
       )}
+      {err && <> {err}</>}
+    </p>
+  );
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** Budget, spend and remaining for the project, with cost per merged item. Spend is what the ledger or run record reports. */
+export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null }) {
+  const [budget, setB] = useState<number | null>(() => getBudget(localStorage, projectPath));
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const sum = budgetSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual);
+  const save = () => {
+    const raw = text.trim().replace(/[,$\s]/g, "");
+    const v = raw === "" ? null : Number(raw);
+    if (v !== null && (!Number.isFinite(v) || v < 0)) { setErr("The budget must be a number, zero or more."); return; }
+    setBudget(localStorage, projectPath, v); setB(getBudget(localStorage, projectPath)); setEdit(false); setErr(null);
+  };
+  return (
+    <p className="small">
+      Budget: <b>{budget === null ? "not set" : usd(budget)}</b>
+      {" · "}Spend (reported): <b>{sum.spend === null ? "unknown" : usd(sum.spend)}</b>
+      {sum.remaining !== null && <>{" · "}{sum.remaining >= 0 ? <>Remaining: <b>{usd(sum.remaining)}</b></> : <b className="prtag">Over budget by {usd(-sum.remaining)}</b>}</>}
+      {sum.perMerged !== null && <>{" · "}Per merged item: <b>{usd(sum.perMerged)}</b> ({sum.merged} merged)</>}
+      {" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); }}>{edit ? "Cancel" : "Set budget"}</button>
+      {edit && <span className="qtools"><TextInput size="small" aria-label="Budget in dollars" placeholder="$ budget (empty clears)" value={text} onChange={(e) => setText(e.target.value)} /><Button size="small" onClick={save}>Save budget</Button></span>}
       {err && <> {err}</>}
     </p>
   );

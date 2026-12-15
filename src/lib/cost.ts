@@ -81,3 +81,19 @@ export function exposureWarning(hasCostColumns: boolean, visibility: string | nu
     ? "This ledger holds cost figures and the repository is public: anyone can read them once it is pushed."
     : "This ledger holds cost figures and the app cannot confirm the repository is private: treat it as public until you have checked.";
 }
+
+const budgetKey = (path: string) => COST_PREFIX + "budget." + path;
+
+/** A project's budget in dollars, or null when none is set. Only a finite number above zero counts. */
+export function getBudget(s: Store, path: string): number | null {
+  const v = Number(s.getItem(budgetKey(path)));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** Set a project's budget; null or zero clears it. Returns false for a value that is not a usable number. */
+export function setBudget(s: Store, path: string, usd: number | null): boolean {
+  if (usd === null || usd === 0) { s.removeItem(budgetKey(path)); return true; }
+  if (!Number.isFinite(usd) || usd < 0) return false;
+  s.setItem(budgetKey(path), String(usd));
+  return true;
+}

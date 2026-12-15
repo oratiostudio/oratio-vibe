@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actualFromLedger, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
+import { actualFromLedger, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -79,5 +79,19 @@ describe("price table", () => {
     const t = { version: 1, perMillionTokens: 10, perHour: 60, updated: "d" };
     expect(computeCost(2_000_000, 30, t)).toBeCloseTo(50);
     expect(computeCost(null, null, t)).toBe(0);
+  });
+});
+
+describe("budget summary", () => {
+  const r = (o: object) => ({ item: "x", status: "queued", rawStatus: "", pr: null, prState: null, note: "", ...o }) as never;
+  it("works out remaining and cost per merged item from the ledger", () => {
+    const rows = [r({ status: "merged", cost: 2 }), r({ status: "merged", cost: 4 }), r({ status: "building", cost: 6 })];
+    expect(budgetSummary(20, rows, null)).toEqual({ budget: 20, spend: 12, remaining: 8, merged: 2, perMerged: 6 });
+    expect(budgetSummary(10, rows, null).remaining).toBe(-2);
+  });
+  it("falls back to the run's actual cost, and says nothing it does not know", () => {
+    const actual = { tokens: null, minutes: null, cost: 9, provenance: "reported" } as const;
+    expect(budgetSummary(null, [r({})], actual)).toEqual({ budget: null, spend: 9, remaining: null, merged: 0, perMerged: null });
+    expect(budgetSummary(50, [r({})], null)).toEqual({ budget: 50, spend: null, remaining: null, merged: 0, perMerged: null });
   });
 });
