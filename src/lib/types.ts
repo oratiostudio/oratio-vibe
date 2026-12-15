@@ -20,7 +20,15 @@ export interface Project {
   worktrees: number; items: Item[]; counts: Counts; percent: number; codeTodos: Item[]; codeTodoTotal: number;
   sources: string[]; branches: Branch[]; prs: Pr[]; gh: string;
   queue: Queue; leadPrompt: string | null; ledgers: string[];
+  worktreeDetail?: WorktreeInfo[];
 }
+export interface WorktreeInfo {
+  path: string; branch: string | null; isMain: boolean; status: string; reasons: string[]; owner: string;
+  dirty: number; ahead: number; behind: number; lastCommitTs: number; missing: boolean; ignoredFiles: string[];
+  /** Programs running inside it; null when the live check did not run or could not. */
+  live: string[] | null; pr: number | null; prState: string | null; items: string[]; ledgerRow: string | null;
+}
+export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | null }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
 export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
 export interface Session { pid: number; cwd: string; name: string; sessionId: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
@@ -50,6 +58,7 @@ export type Sel =
   | { t: "item"; id: string }
   | { t: "pr"; n: number }
   | { t: "branch"; name: string }
+  | { t: "worktree"; path: string }
   | { t: "lane"; s: State | "git" };
 
 export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number }

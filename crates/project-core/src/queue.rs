@@ -73,15 +73,19 @@ fn claim(p: &Project, it: &Item) -> Option<String> {
         let draft = p.prs.iter().find(|x| x.number == *n).map(|x| x.is_draft).unwrap_or(false);
         return Some(format!("claimed by {}pull request #{n}", if draft { "draft " } else { "open " }));
     }
-    let item_words = words(&it.text);
     for b in p.branches.iter().filter(|b| !b.is_default && b.status != "merged") {
-        let Some(rest) = AGENT_PREFIXES.iter().find_map(|pre| b.name.strip_prefix(pre)) else { continue };
-        let bw = words(rest);
-        if bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w)) {
+        if branch_names_item(&b.name, it) {
             return Some(format!("claimed by branch {}", b.name));
         }
     }
     None
+}
+
+/// An agent-named branch (`claude/…`, `codex/…`) whose name carries at least two significant words of the item and nothing else.
+pub fn branch_names_item(branch: &str, it: &Item) -> bool {
+    let Some(rest) = AGENT_PREFIXES.iter().find_map(|pre| branch.strip_prefix(pre)) else { return false };
+    let (bw, item_words) = (words(rest), words(&it.text));
+    bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
 }
 
 /// Build the queue with the default rules.
@@ -244,7 +248,7 @@ pub(crate) fn walk(root: &Path, dir: &Path, depth: usize, f: &mut dyn FnMut(&str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::{Branch, Counts, Pr};
 
@@ -252,7 +256,7 @@ mod tests {
         Item { id: format!("i{n}"), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: n as u32 + 1, section: String::new(), refs, tag: None, hash: item_hash(text) }
     }
 
-    fn project(items: Vec<Item>) -> Project {
+    pub(crate) fn project(items: Vec<Item>) -> Project {
         Project {
             path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
             default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, worktree_detail: vec![], items, counts: Counts::default(),

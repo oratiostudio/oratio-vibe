@@ -2,18 +2,19 @@ import { useState } from "react";
 import { Button, Flash, IconButton } from "@primer/react";
 import { CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon, XIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
-import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt } from "../lib/format";
-import type { Item, Project, Sel, State } from "../lib/types";
+import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, worktreeLine, wtName } from "../lib/format";
+import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 
-export function Detail({ p, sel, onSelect, onClose }: { p: Project; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void }) {
+export function Detail({ p, wts, sel, onSelect, onClose }: { p: Project; wts: WorktreeInfo[]; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void }) {
   return (
     <aside className="detail" aria-label="Details">
       <IconButton className="close" icon={XIcon} variant="invisible" size="small" onClick={onClose} aria-label="Close details" />
       {sel.t === "item" && <ItemDetail p={p} id={sel.id} onSelect={onSelect} />}
       {sel.t === "pr" && <PrDetail p={p} n={sel.n} onSelect={onSelect} />}
       {sel.t === "branch" && <BranchDetail p={p} name={sel.name} onSelect={onSelect} />}
+      {sel.t === "worktree" && <WorktreeDetail p={p} w={wts.find((x) => x.path === sel.path)} onSelect={onSelect} />}
       {sel.t === "lane" && <LaneDetail p={p} s={sel.s} onSelect={onSelect} />}
     </aside>
   );
@@ -42,6 +43,45 @@ export function Actions({ p, file, line, prompt }: { p: Project; file?: string; 
       })}>Open in {tool.info.short}</Button>
       <Button leadingVisual={CopyIcon} onClick={() => c.copy("prompt", prompt)}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+    </div>
+  );
+}
+
+function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSelect: (s: Sel) => void }) {
+  const a = useAction();
+  const tool = useTool(p.path);
+  if (!w) return <p className="muted">That worktree is gone after the last read.</p>;
+  const items = w.items.map((id) => p.items.find((i) => i.id === id)).filter(Boolean) as Item[];
+  const prompt = items[0] ? taskPrompt(p, items[0]) : projectPrompt(p);
+  return (
+    <div>
+      <Tag lane="now">⑂ Worktree · {w.status.toLowerCase()}</Tag>
+      <h2 className="dtitle">{wtName(w.path)}</h2>
+      <dl className="facts">
+        <dt>Folder</dt><dd><code>{w.path}</code></dd>
+        <dt>Branch</dt><dd>{w.branch ? <code>{w.branch}</code> : "detached"}{w.isMain && " (main checkout)"}</dd>
+        <dt>Owner</dt><dd>{w.owner}</dd>
+        <dt>State</dt><dd>{w.missing ? "folder missing" : `${w.dirty} uncommitted, ahead ${w.ahead}, behind ${w.behind}, last commit ${ago(w.lastCommitTs)}`}</dd>
+        <dt>Programs</dt><dd>{w.live === null ? "not checked (open the Worktrees tab)" : w.live.length ? w.live.join(", ") : "none running"}</dd>
+        {w.ignoredFiles.length > 0 && <><dt>Ignored files</dt><dd>{w.ignoredFiles.length} that removing it would delete</dd></>}
+      </dl>
+      {w.reasons.length > 0 && <><h3 className="h3">Why {w.status.toLowerCase()}</h3><ul className="reasons">{w.reasons.map((r) => <li key={r}>{r}</li>)}</ul></>}
+      {w.pr && <div className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: w.pr! })}>⑂ #{w.pr} ({w.prState})</button></div>}
+      {items.length > 0 && <h3 className="h3">Items it belongs to</h3>}
+      {items.map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></div>)}
+      {w.ledgerRow && <p className="muted small">Run ledger row: {w.ledgerRow}</p>}
+      {!w.pr && !w.isMain && items.length === 0 && <p className="muted small">Unlinked: no pull request or item points here.</p>}
+      {!w.missing && (
+        <div className="actions">
+          <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openWorktreeInVscode(p.path, w.path))}>Open in VS Code</Button>
+          <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
+            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path));
+            return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
+          })}>Open in {tool.info.short}</Button>
+          {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+        </div>
+      )}
+      <p className="muted small">{worktreeLine(w)}</p>
     </div>
   );
 }
