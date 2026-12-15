@@ -190,7 +190,7 @@ src-tauri             Tauri shell: scan commands plus the VS Code / Claude / URL
 src/                  React UI (Home, Board, Flow, Detail)
 ```
 
-`project-core` shells out to `git` and `gh` the same way worktree-explorer's core does. The shared pieces
+`project-core` shells out to `git` and `gh` (and, for the Run tab's Sessions list, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
 (folder walking, worktree discovery) are copied in spirit, not yet extracted into a common crate.
 
 ## Command line

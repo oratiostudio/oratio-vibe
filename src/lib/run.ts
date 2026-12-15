@@ -141,3 +141,13 @@ export function actualFromUsage(u: UsageTotals, price: PriceTable | null): CostF
   if (u.messages === 0) return null;
   return { tokens, minutes: null, cost: price ? computeCost(tokens, null, price) : null, provenance: "measured" };
 }
+
+/** How a session's state reads on screen. A state the app does not know is shown as such, not guessed. */
+export function sessionState(s: { status: string; waitingFor: string | null }): { label: string; tone: "work" | "idle" | "need" | "unknown" } {
+  switch (s.status) {
+    case "busy": return { label: "working", tone: "work" };
+    case "idle": return { label: "idle", tone: "idle" };
+    case "waiting": return { label: s.waitingFor ? `waiting for you: ${s.waitingFor}` : "waiting for you", tone: "need" };
+    default: return { label: "state unknown", tone: "unknown" };
+  }
+}

@@ -18,7 +18,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 - Keep changes focused and describe the behaviour change, not just the diff.
 - **The scanner is read-only.** `crates/project-core` may only run `git` and `gh` query commands and read files. Nothing in it
-  writes to a repository.
+  writes to a repository. The one exception is `claude agents --json` in `crates/project-core/src/sessions.rs` (fixed arguments, a time limit,
+  session state and process ids only, no transcript or output), which feeds the Sessions list on the Run tab.
 - **The only side effects are the launchers** in `src-tauri/src/lib.rs` (open VS Code, open Terminal with `claude`, open a
   `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
 - The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only.

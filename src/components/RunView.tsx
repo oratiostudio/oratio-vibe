@@ -3,8 +3,9 @@ import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } fr
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
-import { buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
-import type { Ledger, Limits, Project, RunRecord } from "../lib/types";
+import { sessionState, buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import type { Ledger, Limits, Project, RunRecord, Session } from "../lib/types";
+import { ago } from "../lib/format";
 import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
 import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
@@ -46,8 +47,46 @@ export function RunView({ p, useGh, onRefresh }: { p: Project; useGh: boolean; o
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
       <ToolPicker path={p.path} />
+      <Sessions path={p.path} />
       <Queue p={p} onRefresh={onRefresh} />
       <Progress p={p} useGh={useGh} />
+    </div>
+  );
+}
+
+/** Live Claude Code sessions in this folder, from `claude agents --json`: state and process id only, nothing from the sessions themselves. */
+function Sessions({ path }: { path: string }) {
+  const [list, setList] = useState<{ installed: boolean; sessions: Session[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.listSessions(path).then((r) => { setList(r); setErr(null); }).catch((e) => setErr(String((e as Error)?.message ?? e)));
+  }, [path]);
+  useEffect(() => {
+    load();
+    const t = setInterval(() => { if (!document.hidden) load(); }, 10000);
+    return () => clearInterval(t);
+  }, [load]);
+  return (
+    <div className="sessions box">
+      <div className="sessionsbar">
+        <b className="small">Sessions in this folder</b>
+        <button className="linkbtn small" onClick={load}>Refresh</button>
+      </div>
+      {err && <p className="muted small">Could not read the sessions: {err}</p>}
+      {list && !list.installed && <p className="muted small">Claude Code was not found on your PATH, so its sessions cannot be listed.</p>}
+      {list?.installed && list.sessions.length === 0 && <p className="muted small">No Claude Code sessions are running in this folder.</p>}
+      {list?.sessions.map((s) => {
+        const st = sessionState(s);
+        return (
+          <div key={s.pid} className={`session ${st.tone}`}>
+            <span className="sdot" aria-hidden="true" />
+            <span className="sname">{s.name || "(unnamed session)"}</span>
+            <span className="sstate">{st.label}</span>
+            <span className="muted small">started {ago(s.startedAtMs / 1000)} · pid {s.pid}</span>
+          </div>
+        );
+      })}
+      <p className="muted small">Only each session's state and process id are read: no output or transcript. Sessions from other tools are not listed yet.</p>
     </div>
   );
 }
@@ -112,7 +151,8 @@ function Queue({ p, onRefresh }: { p: Project; onRefresh: () => void }) {
     try {
       const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path));
       if (start) {
-        if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
+        if (r.pastePrompt) { await navigator.clipboard.writeText(r.prompt); setMsg({ ok: true, text: `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.` }); }
+        else if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
         else setMsg({ ok: true, text: `Approved ${a.length} items and started ${toolInfo(toolFor(p.path)).short} in ${r.terminal ?? "a terminal"}.` });
       } else {
         await navigator.clipboard.writeText(r.prompt);

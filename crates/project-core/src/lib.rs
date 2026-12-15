@@ -1,5 +1,6 @@
 //! Read-only project scanner. Nothing in this crate writes to a repository:
-//! it only runs `git` and `gh` query commands and reads files.
+//! it only runs `git` and `gh` query commands and reads files, plus the one fixed `claude agents --json`
+//! query in `sessions`.
 
 pub mod discover;
 pub mod export;
@@ -14,6 +15,7 @@ pub mod programme;
 pub mod queue;
 pub mod runcost;
 pub mod scan;
+pub mod sessions;
 pub mod starter;
 pub mod usage;
 pub mod visibility;

@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord, Session } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -33,6 +33,9 @@ export const api = {
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
   openInClaude: (project: string, prompt: string, tool: string): Promise<Launched> =>
     isDesktop ? invoke<Launched>("open_in_claude", { project, prompt, tool }) : needsDesktop("Open in the AI tool"),
+  /** Live sessions in the project's folder. State and process ids only. */
+  listSessions: (project: string): Promise<{ installed: boolean; sessions: Session[] }> =>
+    isDesktop ? invoke<{ installed: boolean; sessions: Session[] }>("list_sessions_cmd", { project }) : needsDesktop("The sessions list"),
   approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean, tool: string): Promise<Approved> =>
     isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool }) : needsDesktop("Approving a run"),
   /** Exactly what a session would be given for this approval. Writes and starts nothing. */
