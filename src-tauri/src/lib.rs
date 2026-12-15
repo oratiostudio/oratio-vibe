@@ -101,6 +101,8 @@ struct WorktreeList {
     worktrees: Vec<project_core::model::WorktreeInfo>,
     /// Why the live-program check did not run, when it was asked for and could not.
     live_error: Option<String>,
+    /// The run queue with stale branch claims marked (see `queue::stale_reason`). Still held by default.
+    queue: project_core::queue::Queue,
 }
 
 /// Worktrees of an opened project, linked back to its pull requests, items and newest ledger. Read-only. The live-program check
@@ -113,7 +115,9 @@ async fn worktrees_cmd(project: Project, check_live: bool) -> Result<WorktreeLis
         let rows = project.ledgers.first().and_then(|l| read_ledger(&dir, l, false).ok()).map(|l| l.rows).unwrap_or_default();
         project_core::worktrees::link(&mut list, &project, &rows);
         let live_error = if check_live { project_core::worktrees::check_live(&mut list).err() } else { None };
-        Ok(WorktreeList { worktrees: list, live_error })
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let queue = project_core::queue::build_queue_with_worktrees(&project, &list, now);
+        Ok(WorktreeList { worktrees: list, live_error, queue })
     })
     .await?
 }

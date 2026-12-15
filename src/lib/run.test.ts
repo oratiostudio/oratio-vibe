@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
+import { mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -127,5 +127,23 @@ describe("session state", () => {
     expect(sessionState({ status: "waiting", waitingFor: "approve a command" })).toEqual({ label: "waiting for you: approve a command", tone: "need" });
     expect(sessionState({ status: "waiting", waitingFor: null }).label).toBe("waiting for you");
     expect(sessionState({ status: "unknown", waitingFor: null }).tone).toBe("unknown");
+  });
+});
+
+describe("stale claims", () => {
+  const q = (ready: string[], onHold: { id: string; reason: string; stale?: boolean }[]) => ({ ready: ready.map((id) => ({ id, hash: "h" })), onHold });
+  it("keeps holds only the scan knew about and takes stale marks from the snapshot", () => {
+    const scan = q(["i0"], [{ id: "i1", reason: "claimed by branch claude/a-b" }, { id: "i2", reason: "depends on other: x" }]);
+    const snap = q(["i0", "i2"], [{ id: "i1", reason: "stale claim: …", stale: true }]);
+    const m = mergeQueue(scan, snap);
+    expect(m.ready.map((e) => e.id)).toEqual(["i0"]);
+    expect(m.onHold.map((h) => [h.id, !!h.stale])).toEqual([["i1", true], ["i2", false]]);
+  });
+  it("a stale claim is held and not selected by default, and leaves the held list once taken back", () => {
+    const p = { ...proj, queue: q(["i0"], [{ id: "i2", reason: "stale claim: …", stale: true }]) } as unknown as Project;
+    expect(buildApproval(p, ["i0"], new Set(["i0"])).onHold.map((h) => h.id)).toEqual(["i2"]);
+    const taken = buildApproval(p, ["i0", "i2"], new Set(["i0", "i2"]));
+    expect(taken.items.map((i) => i.id)).toEqual(["i0", "i2"]);
+    expect(taken.onHold).toEqual([]);
   });
 });
