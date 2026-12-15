@@ -50,10 +50,10 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## Phase 6: export and exposure
 
-- [ ] CSV and Markdown export that states the file is unencrypted and names its path (design 5.6), depends on Budget, spend and remaining per project
-- [ ] Keep cost fields out of MCP and CLI output unless enabled per project (design 3), depends on Per-project opt-in for cost tracking
-- [ ] Show exactly what the hand-off contains before a session starts, with budget figures off by default (design 3)
-- [ ] Document the privacy model and the exposure paths in README and SECURITY.md (design 4)
+- [x] CSV and Markdown export that states the file is unencrypted and names its path (design 5.6), depends on Budget, spend and remaining per project (PR #15)
+- [x] Keep cost fields out of MCP and CLI output unless enabled per project (design 3), depends on Per-project opt-in for cost tracking (PR #15)
+- [x] Show exactly what the hand-off contains before a session starts, with budget figures off by default (design 3) (PR #15)
+- [x] Document the privacy model and the exposure paths in README and SECURITY.md (design 4) (PR #15)
 
 ## Tracker sources beyond ROADMAP files
 
