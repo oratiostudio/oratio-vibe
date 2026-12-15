@@ -1,0 +1,73 @@
+# Roadmap
+
+The plan and the work around it for Project Explorer. Project Explorer reads this file, so keep every item of related
+work here, including follow-ups, checks and open decisions, and tick items off as they merge. Use `- [ ]` not started,
+`- [~]` in progress, `- [x]` done. An item that needs another one first says `depends on …` and names it. The design for the
+programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COST_DESIGN.md); section numbers below refer to it.
+
+## Done
+
+- [x] Run tab: work queue, cross-platform launch, hand-off file and ledger view (PR #3)
+- [x] Release workflow with unsigned installers and build-provenance attestations (PR #1)
+- [x] Read a multi-word ledger status and treat "not started" as queued (PR #4)
+- [x] Open in Claude works without a lead prompt, with a tool-neutral starter lead prompt to view, copy or create (PR #6)
+- [x] Release 0.1.2 published (PR #7)
+- [x] Design proposal for programme and cost management (PR #8)
+
+## Phase 1: cost foundation
+
+- [ ] Add optional Cost, Tokens and Minutes columns to the ledger parser and the Run tab's progress view (design 5.1)
+- [ ] Update the starter lead prompt to record cost, tokens and minutes in the ledger, and to keep them out of public repositories (design 5.1)
+- [ ] First-use notice for cost tracking listing every path cost data can leave the machine, all switches off until confirmed (design 4)
+- [ ] Per-project opt-in for cost tracking, off by default, with a persistent "cost data on" marker on every screen that shows an amount (design 4)
+- [ ] Warn when a project's ledger holds cost columns and its remote is public or unknown (design 3)
+- [ ] Action to delete every cost record the app holds, and report what was deleted (design 4)
+
+## Phase 2: planned against actual
+
+- [ ] Extend the run record with planned cost and actual cost, each labelled measured, reported or estimated (design 5.1), depends on Per-project opt-in for cost tracking
+- [ ] Versioned, editable price table for tokens and hours, stored with each record (design 5.1), depends on Extend the run record with planned cost
+- [ ] Budget, spend and remaining per project, with cost per merged item, on the Run tab (design 5.3), depends on Extend the run record with planned cost
+
+## Phase 3: usage-log reader
+
+- [ ] Optional adapter that totals per-session token usage for one AI tool and links it to a run, behind its own opt-in that names the folders it reads (design 5.2), depends on Extend the run record with planned cost
+- [ ] Tests and a threat-model entry in SECURITY.md for reading files outside the project (design 7), depends on Optional adapter that totals per-session token usage
+
+## Phase 4: programme level
+
+- [ ] Programme grouping: a named set of projects in a local config file with an optional shared budget (design 5.4)
+- [ ] Programme roll-up on the home view: spend, remaining, stuck items, open decisions and their age (design 5.4), depends on Programme grouping
+- [ ] Cross-project "depends on" in the queue (design 5.4), depends on Programme grouping
+- [ ] Decision and risk log built from the needs-decision and stuck rows in ledgers (design 5.4), depends on Programme grouping
+
+## Phase 5: forecasts and alerts
+
+- [ ] Forecast for the remaining queue as a range, from historical cost per item (design 5.3), depends on Budget, spend and remaining per project
+- [ ] Items that cost far more than the median, and rework cost (design 5.3), depends on Budget, spend and remaining per project
+- [ ] Soft alerts at a configurable share of budget and when a run's projected cost exceeds its cap (design 5.5), depends on Budget, spend and remaining per project
+- [ ] Hide-amounts toggle for presenting or screen sharing (design 3)
+
+## Phase 6: export and exposure
+
+- [ ] CSV and Markdown export that states the file is unencrypted and names its path (design 5.6), depends on Budget, spend and remaining per project
+- [ ] Keep cost fields out of MCP and CLI output unless enabled per project (design 3), depends on Per-project opt-in for cost tracking
+- [ ] Show exactly what the hand-off contains before a session starts, with budget figures off by default (design 3)
+- [ ] Document the privacy model and the exposure paths in README and SECURITY.md (design 4)
+
+## Related work and follow-ups
+
+- [ ] Check the Run tab's starter prompt panel in the running desktop app and refresh the screenshots in docs/screenshots
+- [ ] Verify the build-provenance attestations on the 0.1.2 release files
+- [ ] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3)
+- [ ] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md
+- [ ] Add this file's own format notes to the README so other projects can adopt the same pattern
+
+## On hold: decisions needed
+
+- [ ] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), blocked until the owner decides
+- [ ] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), blocked until the owner decides
+- [ ] Decide dollars or tokens first in reports (design 9.3), blocked until the owner decides
+- [ ] Decide whether any hard spending cap is in scope, which needs a supervised-session design (design 9.4), blocked until the owner decides
+- [ ] Decide encryption at rest for cost data and who holds the key (design 9.5), blocked until the owner decides
+- [ ] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), blocked until the owner decides
