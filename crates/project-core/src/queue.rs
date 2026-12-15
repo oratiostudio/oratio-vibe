@@ -166,6 +166,30 @@ pub fn build_queue_with(p: &Project, person_phrases: &[&str]) -> Queue {
     }
 }
 
+/// Cross-project dependencies: `depends on <project>: <item text>` names an unfinished item in another project of the same
+/// programme. The item is on hold while that item is not done. Anything that does not name a known project, or finds no
+/// matching item, is left alone (it may be a plain same-project dependency, handled by the queue itself).
+/// Returns holds for items of `p` that are still unfinished; the caller moves them out of `ready`.
+pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
+    let mut out = Vec::new();
+    for it in p.items.iter().filter(|i| i.kind != Kind::CodeTodo && matches!(i.state, State::Todo | State::Partial)) {
+        let Some(c) = depends_on().captures(&it.text) else { continue };
+        let Some((proj, text)) = c[1].split_once(':') else { continue };
+        let (proj, text) = (norm(proj), norm(text));
+        let (proj, text) = (proj.trim(), text.trim());
+        if proj.len() < 2 || text.len() < 3 {
+            continue;
+        }
+        let Some(other) = others.iter().find(|o| o.path != p.path && norm(&o.name).trim() == proj) else { continue };
+        let found: Vec<&Item> = other.items.iter().filter(|o| o.kind != Kind::CodeTodo && norm(&o.text).contains(text)).collect();
+        // held while any matching item is unfinished; a target that is only found as done does not hold
+        if let Some(t) = found.iter().find(|o| o.state != State::Done) {
+            out.push(OnHold { id: it.id.clone(), reason: format!("depends on {}: {}", other.name, short(&t.text)) });
+        }
+    }
+    out
+}
+
 fn short(s: &str) -> String {
     if s.chars().count() > 60 {
         format!("{}…", s.chars().take(59).collect::<String>())
@@ -316,6 +340,36 @@ mod tests {
         assert_eq!(ids(&q), vec!["i1", "i0"]);
         assert!(why(&q, "i2").contains("certificate"));
         assert!(why(&q, "i4").starts_with("depends on a held item"), "{}", why(&q, "i4"));
+    }
+
+    fn named(name: &str, path: &str, items: Vec<Item>) -> Project {
+        let mut p = project(items);
+        p.name = name.into();
+        p.path = path.into();
+        p
+    }
+
+    #[test]
+    fn cross_project_dependencies_hold_until_the_other_item_is_done() {
+        let api = named("api", "/api", vec![item(0, "Ship the v2 endpoint", State::Todo, vec![]), item(1, "Old thing", State::Done, vec![])]);
+        let app = named(
+            "app",
+            "/app",
+            vec![
+                item(0, "Use v2 (depends on api: v2 endpoint)", State::Todo, vec![]),
+                item(1, "Drop legacy (depends on api: old thing)", State::Todo, vec![]),
+                item(2, "Other (depends on nowhere: v2 endpoint)", State::Todo, vec![]),
+                item(3, "Local (depends on use v2)", State::Todo, vec![]),
+                item(4, "Self (depends on app: local)", State::Todo, vec![]),
+            ],
+        );
+        let holds = cross_project_holds(&app, &[api.clone(), app.clone()]);
+        assert_eq!(holds.len(), 1);
+        assert_eq!(holds[0].id, "i0");
+        assert_eq!(holds[0].reason, "depends on api: Ship the v2 endpoint");
+        let mut done = api;
+        done.items[0].state = State::Done;
+        assert!(cross_project_holds(&app, &[done]).is_empty(), "no longer held once the other item is done");
     }
 
     #[test]

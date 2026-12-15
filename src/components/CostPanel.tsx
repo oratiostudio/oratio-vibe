@@ -54,14 +54,15 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
   const confirm = () => { confirmConsent(localStorage, allow); setProjectCost(localStorage, projectPath, true); setStep("idle"); onChange(); };
   const forget = async () => {
     const f = forgetCostData(localStorage);
-    let runs = 0, versions = 0;
+    let runs = 0, versions = 0, budgets = 0;
     let err = "";
-    try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; } catch (e) { err = String((e as Error)?.message ?? e); }
+    try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; budgets = r.programmeBudgets; } catch (e) { err = String((e as Error)?.message ?? e); }
     const lines = [...f.lines];
     if (runs) lines.push(`planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`);
     if (versions) lines.push(`${versions} price-table ${versions === 1 ? "version" : "versions"}`);
+    if (budgets) lines.push(`${budgets} programme ${budgets === 1 ? "budget" : "budgets"}`);
     if (err) lines.push(`NOT deleted: run record costs and prices (${err})`);
-    setGone({ lines, keys: f.keys + runs + versions + (err ? 1 : 0) });
+    setGone({ lines, keys: f.keys + runs + versions + budgets + (err ? 1 : 0) });
     setSure(false); onChange();
   };
 
@@ -93,7 +94,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
       <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, and the price table. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, the price table and programme budgets. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
       </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>

@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BaseStyles, Button, Checkbox, Flash, FormControl, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
 import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, ProjectRoadmapIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
 import { useTheme, type ThemeChoice } from "./lib/theme";
 import { useProjects } from "./lib/useProjects";
+import { useProgrammes } from "./lib/useProgrammes";
+import { applyHolds } from "./lib/programme";
+import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
 import { ProjectView } from "./components/ProjectView";
 
@@ -15,6 +18,21 @@ export default function App() {
   const [open, setOpen] = useState<{ path: string; item?: string } | null>(null);
   const slot = open ? r.slots[open.path] : undefined;
   const [draft, setDraft] = useState<string | null>(null);
+  const programmes = useProgrammes();
+
+  // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
+  const [held, setHeld] = useState<Project | null>(null);
+  const base = slot?.data;
+  useEffect(() => {
+    setHeld(null);
+    if (!base) return;
+    const mates = programmes.list.filter((g) => g.projects.includes(base.path)).flatMap((g) => g.projects);
+    const others = [...new Set(mates)].filter((x) => x !== base.path).flatMap((x) => (r.slots[x]?.data ? [r.slots[x].data!] : []));
+    if (!others.length) return;
+    let live = true;
+    api.crossHolds(base, others).then((h) => live && setHeld(applyHolds(base, h)), () => {});
+    return () => { live = false; };
+  }, [base, programmes.list, r.slots]);
 
   const commitRoot = (v: string) => { setDraft(null); if (!v) return; r.setRoot(v); setOpen(null); r.rescan(v); };
 
@@ -46,9 +64,9 @@ export default function App() {
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
-              <ProjectView key={open.path} p={slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
+              <ProjectView key={open.path} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : (
-              <Home slots={r.slots} scanning={r.scanning} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
           </main>
         </div>

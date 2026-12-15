@@ -4,12 +4,14 @@ import type { Slot } from "../lib/useProjects";
 import type { Project } from "../lib/types";
 import { activityScore, ago, needsAttention } from "../lib/format";
 import { AgentBadge, Bar, Pill, Ring } from "./ui";
+import { Programmes } from "./Programmes";
+import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Agentic"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, scanning, onOpen }: { slots: Record<string, Slot>; scanning: boolean; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, scanning, programmes: prog, onOpen }: { slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
@@ -69,6 +71,8 @@ export function Home({ slots, scanning, onOpen }: { slots: Record<string, Slot>;
           </ul>
         </section>
       )}
+
+      {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
 
       <div className="toolbar">
         <SegmentedControl aria-label="Filter projects" onChange={(i) => setFilter(FILTERS[i][0])}>

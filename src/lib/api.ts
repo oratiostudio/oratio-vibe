@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, PriceTable, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -46,9 +46,14 @@ export const api = {
   priceHistory: (): Promise<PriceTable[]> => (isDesktop ? invoke<PriceTable[]>("price_history_cmd") : Promise.resolve([])),
   addPriceVersion: (perMillionTokens: number, perHour: number): Promise<PriceTable> =>
     isDesktop ? invoke<PriceTable>("add_price_version_cmd", { perMillionTokens, perHour }) : needsDesktop("Saving prices"),
-  /** Delete planned and actual cost from every run record, and the price history. */
-  clearCostRecords: (): Promise<{ records: number; priceVersions: number }> =>
-    isDesktop ? invoke<{ records: number; priceVersions: number }>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0 }),
+  /** Every programme: a named set of projects with an optional shared budget. */
+  programmes: (): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("programmes_cmd") : Promise.resolve([])),
+  saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving programmes")),
+  /** Queue holds from `depends on <project>: <item>` rules. Reads nothing. */
+  crossHolds: (project: Project, others: Project[]): Promise<OnHold[]> => (isDesktop ? invoke<OnHold[]>("cross_holds_cmd", { project, others }) : Promise.resolve([])),
+  /** Delete planned and actual cost, the price history and programme budgets. */
+  clearCostRecords: (): Promise<{ records: number; priceVersions: number; programmeBudgets: number }> =>
+    isDesktop ? invoke<{ records: number; priceVersions: number; programmeBudgets: number }>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0 }),
   // In a plain browser a ledger comes from /mock/ledger.json (made with `project-cli ledger FILE --json`).
   readLedger: (project: string, path: string, useGh: boolean): Promise<Ledger> =>
     isDesktop
