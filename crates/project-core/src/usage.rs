@@ -220,13 +220,18 @@ mod tests {
     }
 
     #[test]
-    fn missing_folder_is_zero_and_symlinks_are_not_followed() {
-        let (t, c, project) = setup();
+    fn a_missing_folder_is_zero() {
+        let (_t, c, _project) = setup();
         assert_eq!(c.read(Path::new("/nowhere"), "2026-01-01T00:00:00").unwrap(), UsageTotals::default());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_not_followed() {
+        let (t, c, project) = setup();
         let dir = &c.folders(&project)[0];
         let outside = t.path().join("outside.jsonl");
         fs::write(&outside, line("2026-12-15T05:00:00Z", "x", 1, "/work/my.app")).unwrap();
-        #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, dir.join("link.jsonl")).unwrap();
         assert_eq!(c.read(&project, "2026-01-01T00:00:00").unwrap().messages, 0);
     }
