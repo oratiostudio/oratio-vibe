@@ -125,6 +125,18 @@ Progress after: <percent>%    (fill in at the end)
 - Put the pull request number in the PR column, for example `#42`.
 - Keep the note short: what stopped it, or what is left.
 
+**Cost, tokens and minutes (optional, off by default).** Add `Cost`, `Tokens` and `Minutes` columns only when the owner
+has asked for cost tracking in the hand-off or in this prompt. **(edit)** Set this to "on" for this project, or leave it off.
+
+- Record what you can measure or read from your tool: `Tokens` as a whole number (`12,345` or `1.2M`), `Minutes` as the
+  time spent, `Cost` as an amount (`$1.50`). Leave a cell empty when you do not know it. Never invent a figure, and mark an
+  estimate with `~` (for example `~$2`).
+- These figures are commercially sensitive. **Do not put them in a ledger that is committed to a public repository, or to
+  one whose visibility you cannot confirm.** Before pushing a ledger that has these columns, check the remote is private
+  (for example with `gh repo view --json isPrivate`); if it is public or unknown, keep the ledger out of the commit (add it
+  to `.gitignore` or keep it outside the repository) and tell the owner.
+- Do not repeat budget or spend figures in pull request bodies, commit messages or issue comments.
+
 Below the table add short sections for **Decisions asked**, **Operational checklist** and **Ready for the next queue**.
 
 ## 7. Ending the run

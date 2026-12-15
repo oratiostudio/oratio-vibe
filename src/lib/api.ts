@@ -40,6 +40,8 @@ export const api = {
     isDesktop
       ? invoke<Ledger>("read_ledger_cmd", { project, path, useGh })
       : fetch("/mock/ledger.json").then((r) => (r.ok ? (r.json() as Promise<Ledger>) : Promise.reject(new Error("no mock ledger")))),
+  /** private | public | unknown | none. A plain browser cannot tell, so it says unknown. */
+  remoteVisibility: (project: string, useGh: boolean): Promise<string> => (isDesktop ? invoke<string>("remote_visibility_cmd", { project, useGh }) : Promise.resolve("unknown")),
   openUrl: (url: string): Promise<void> => (isDesktop ? invoke<void>("open_url", { url }) : (window.open(url, "_blank", "noopener"), Promise.resolve())),
   pickFolder: async (): Promise<string | null> => {
     if (!isDesktop) return null;

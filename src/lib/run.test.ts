@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApproval, changedSince, ledgerBehind, moveId, resumePrompt, topN } from "./run";
+import { buildApproval, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -46,5 +46,16 @@ describe("run helpers", () => {
   it("writes a resume prompt", () => {
     expect(resumePrompt("prompts/dev-lead.md", "build-log/A_RUN.md")).toContain("`prompts/dev-lead.md`");
     expect(resumePrompt(null, "L.md")).toContain("`L.md`");
+  });
+});
+
+describe("ledger usage", () => {
+  const row = (o: object) => ({ item: "x", status: "merged", rawStatus: "merged", pr: null, prState: null, note: "", ...o }) as never;
+  it("totals only what rows state, and shows nothing when no column exists", () => {
+    expect(ledgerTotals([row({}), row({})])).toEqual({ cost: null, tokens: null, minutes: null });
+    expect(fmtUsage(ledgerTotals([row({})]))).toBe("");
+    const t = ledgerTotals([row({ tokens: 1_200_000, minutes: 45, cost: 1.5 }), row({ tokens: 300_000, minutes: 30, cost: null })]);
+    expect(t).toEqual({ cost: 1.5, tokens: 1_500_000, minutes: 75 });
+    expect(fmtUsage(t)).toBe("1.5M tokens · 1h 15m · $1.50");
   });
 });

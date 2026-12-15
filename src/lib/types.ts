@@ -36,7 +36,7 @@ export interface RunRecord {
 }
 export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null }
 export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "parked" | "blocked" | "needsDecision" | "unknown";
-export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string }
+export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string; cost?: number | null; tokens?: number | null; minutes?: number | null }
 export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean }
 
 /** What is selected in the board or the flow diagram. */

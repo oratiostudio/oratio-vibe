@@ -1,0 +1,83 @@
+// Cost tracking is off until the owner confirms the notice, and is then enabled per project (design 3 and 4).
+// Everything the app keeps about cost lives under one key prefix so "delete all cost records" cannot miss any.
+
+export const COST_PREFIX = "pe.cost.";
+const CONSENT_KEY = COST_PREFIX + "consent";
+const PROJECTS_KEY = COST_PREFIX + "projects";
+
+export type SwitchId = "handoff" | "mcpCli" | "exports" | "usageLogs";
+
+/** Every path cost data can leave the machine by (design 3). `switch` is the control the owner gets, when the app has one. */
+export const EXPOSURE_PATHS: { id: string; switch?: SwitchId; title: string; detail: string }[] = [
+  { id: "ledger", title: "The ledger in your repository", detail: "A session keeps its ledger in the repo. With cost columns it holds spend, and it goes anywhere the repo is pushed. A public repository shows it to everyone. The app warns when the remote is public or unknown." },
+  { id: "handoff", switch: "handoff", title: "The hand-off file given to an AI session", detail: "Budget figures would go to the AI tool and its provider. Off: the hand-off carries no budget." },
+  { id: "mcpCli", switch: "mcpCli", title: "The MCP server and the command line", detail: "They return project data to the calling program, and so to its model provider. Off: cost fields are left out." },
+  { id: "exports", switch: "exports", title: "Exported files (CSV, Markdown)", detail: "An export is an unencrypted file wherever you save it. Off: exporting cost is not offered." },
+  { id: "usageLogs", switch: "usageLogs", title: "Usage logs the app can read", detail: "Nothing leaves, but the app would read files outside the project, only the folders you are shown, and only usage fields. Off: never read." },
+  { id: "screens", title: "Screens and screenshots", detail: "Whatever is on screen goes wherever you share it." },
+];
+
+export interface Consent { confirmedAt: string; allow: Record<SwitchId, boolean> }
+
+export const NO_SWITCHES: Record<SwitchId, boolean> = { handoff: false, mcpCli: false, exports: false, usageLogs: false };
+
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+const readJson = <T,>(s: Store, key: string): T | null => { try { const v = s.getItem(key); return v ? (JSON.parse(v) as T) : null; } catch { return null; } };
+
+export function loadConsent(s: Store): Consent | null {
+  const c = readJson<Consent>(s, CONSENT_KEY);
+  if (!c || typeof c.confirmedAt !== "string" || typeof c.allow !== "object" || c.allow === null) return null;
+  // only a literal `true` counts as on
+  return { confirmedAt: c.confirmedAt, allow: { handoff: c.allow.handoff === true, mcpCli: c.allow.mcpCli === true, exports: c.allow.exports === true, usageLogs: c.allow.usageLogs === true } };
+}
+
+/** The owner has read the notice and confirmed. `allow` defaults to every switch off. */
+export function confirmConsent(s: Store, allow: Partial<Record<SwitchId, boolean>> = {}, now = new Date()): Consent {
+  const c: Consent = { confirmedAt: now.toISOString(), allow: { ...NO_SWITCHES, ...Object.fromEntries(Object.entries(allow).map(([k, v]) => [k, v === true])) } };
+  s.setItem(CONSENT_KEY, JSON.stringify(c));
+  return c;
+}
+
+const enabledProjects = (s: Store): string[] => { const v = readJson<unknown>(s, PROJECTS_KEY); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; };
+
+/** On only when the notice was confirmed and the owner enabled this project. */
+export function projectCostOn(s: Store, path: string): boolean {
+  return loadConsent(s) !== null && enabledProjects(s).includes(path);
+}
+
+/** Turn cost tracking on or off for one project. Turning on is refused until the notice is confirmed. */
+export function setProjectCost(s: Store, path: string, on: boolean): boolean {
+  if (on && !loadConsent(s)) return false;
+  const rest = enabledProjects(s).filter((x) => x !== path);
+  if (on || rest.length) s.setItem(PROJECTS_KEY, JSON.stringify(on ? [...rest, path] : rest)); else s.removeItem(PROJECTS_KEY);
+  return true;
+}
+
+/** True when a project has cost tracking on, so anything that shows an amount must carry the "Cost data on" marker. */
+export const showsAmounts = projectCostOn;
+
+export interface Forgotten { lines: string[]; keys: number }
+
+/** Delete every cost record the app holds, in all projects, and say what was deleted. */
+export function forgetCostData(s: Store): Forgotten {
+  const lines: string[] = [];
+  const c = loadConsent(s);
+  const projects = enabledProjects(s);
+  if (c) lines.push(`the confirmed cost notice (${c.confirmedAt.slice(0, 10)}) and its switches`);
+  if (projects.length) lines.push(`cost tracking turned on for ${projects.length} ${projects.length === 1 ? "project" : "projects"}`);
+  const keys: string[] = [];
+  for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && k.startsWith(COST_PREFIX)) keys.push(k); }
+  const other = keys.filter((k) => k !== CONSENT_KEY && k !== PROJECTS_KEY);
+  if (other.length) lines.push(`${other.length} other cost ${other.length === 1 ? "record" : "records"}`);
+  keys.forEach((k) => s.removeItem(k));
+  return { lines, keys: keys.length };
+}
+
+/** Warn when a ledger holds cost columns and its remote is public or cannot be confirmed private. */
+export function exposureWarning(hasCostColumns: boolean, visibility: string | null): string | null {
+  if (!hasCostColumns || visibility === "private" || visibility === "none") return null;
+  return visibility === "public"
+    ? "This ledger holds cost figures and the repository is public: anyone can read them once it is pushed."
+    : "This ledger holds cost figures and the app cannot confirm the repository is private: treat it as public until you have checked.";
+}

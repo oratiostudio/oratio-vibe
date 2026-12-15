@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { confirmConsent, exposureWarning, forgetCostData, loadConsent, projectCostOn, setProjectCost } from "./cost";
+
+class Mem {
+  m = new Map<string, string>();
+  get length() { return this.m.size; }
+  key(i: number) { return [...this.m.keys()][i] ?? null; }
+  getItem(k: string) { return this.m.get(k) ?? null; }
+  setItem(k: string, v: string) { this.m.set(k, v); }
+  removeItem(k: string) { this.m.delete(k); }
+}
+let s: Mem;
+beforeEach(() => { s = new Mem(); });
+
+describe("cost opt-in", () => {
+  it("is off by default and cannot be turned on before the notice is confirmed", () => {
+    expect(projectCostOn(s, "/p")).toBe(false);
+    expect(setProjectCost(s, "/p", true)).toBe(false);
+    expect(projectCostOn(s, "/p")).toBe(false);
+  });
+  it("confirming leaves every switch off, then each project opts in on its own", () => {
+    const c = confirmConsent(s);
+    expect(Object.values(c.allow).every((v) => v === false)).toBe(true);
+    expect(setProjectCost(s, "/a", true)).toBe(true);
+    expect(projectCostOn(s, "/a")).toBe(true);
+    expect(projectCostOn(s, "/b")).toBe(false);
+    setProjectCost(s, "/a", false);
+    expect(projectCostOn(s, "/a")).toBe(false);
+  });
+  it("only a literal true counts as a switch on, even in tampered storage", () => {
+    s.setItem("pe.cost.consent", JSON.stringify({ confirmedAt: "2026-12-15T00:00:00Z", allow: { handoff: "yes", mcpCli: 1, exports: true } }));
+    expect(loadConsent(s)?.allow).toEqual({ handoff: false, mcpCli: false, exports: true, usageLogs: false });
+    s.setItem("pe.cost.consent", "not json");
+    expect(loadConsent(s)).toBeNull();
+  });
+});
+
+describe("forget", () => {
+  it("deletes every cost key, nothing else, and reports what it deleted", () => {
+    s.setItem("pe.theme", "dark");
+    confirmConsent(s, { exports: true });
+    setProjectCost(s, "/a", true); setProjectCost(s, "/b", true);
+    s.setItem("pe.cost.future", "x");
+    const f = forgetCostData(s);
+    expect(f.keys).toBe(3);
+    expect(f.lines.join("|")).toMatch(/confirmed cost notice.*\|cost tracking turned on for 2 projects\|1 other cost record/);
+    expect([...s.m.keys()]).toEqual(["pe.theme"]);
+    expect(projectCostOn(s, "/a")).toBe(false);
+    expect(forgetCostData(s)).toEqual({ lines: [], keys: 0 });
+  });
+});
+
+describe("exposure warning", () => {
+  it("warns for public or unknown remotes only when the ledger holds cost columns", () => {
+    expect(exposureWarning(true, "public")).toMatch(/public/);
+    expect(exposureWarning(true, "unknown")).toMatch(/cannot confirm/);
+    expect(exposureWarning(true, null)).toMatch(/cannot confirm/);
+    expect(exposureWarning(true, "private")).toBeNull();
+    expect(exposureWarning(true, "none")).toBeNull();
+    expect(exposureWarning(false, "public")).toBeNull();
+  });
+});
