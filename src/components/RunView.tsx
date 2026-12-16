@@ -7,7 +7,7 @@ import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigur
 import type { Ledger, Limits, Project, Queue, RunRecord, Session } from "../lib/types";
 import { ago } from "../lib/format";
 import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
-import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage } from "./CostPanel";
+import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
@@ -393,6 +393,8 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
       )}
       {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
       {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
+      {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
+      {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} />}
       {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} />}
       {costOn && ledger?.parsed && loadConsent(localStorage)?.allow.exports && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}

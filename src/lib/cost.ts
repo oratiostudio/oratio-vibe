@@ -108,14 +108,14 @@ export const USAGE_TOOL = "claude-code";
 
 const usageProjects = (s: Store): string[] => { const v = readJson<unknown>(s, USAGE_KEY); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; };
 
-/** The usage-log reader is on only when cost tracking is on for the project and the owner opted in to reading logs for it. */
+/** The usage-log reader is on only when the owner opted in to reading logs for this project. It reads files outside the project, so it has
+ *  its own opt-in and does not need cost tracking: tokens and minutes are usage figures, not money. */
 export function usageLogsOn(s: Store, path: string): boolean {
-  return projectCostOn(s, path) && usageProjects(s).includes(path);
+  return usageProjects(s).includes(path);
 }
 
-/** Opt in or out of reading a tool's usage logs for one project. Opting in needs cost tracking on, and records the notice's switch. */
+/** Opt in or out of reading a tool's usage logs for one project. Needs no cost notice; if one was confirmed, its switch is recorded too. */
 export function setUsageLogs(s: Store, path: string, on: boolean): boolean {
-  if (on && !projectCostOn(s, path)) return false;
   const rest = usageProjects(s).filter((x) => x !== path);
   if (on || rest.length) s.setItem(USAGE_KEY, JSON.stringify(on ? [...rest, path] : rest)); else s.removeItem(USAGE_KEY);
   if (on) { const c = loadConsent(s); if (c) s.setItem(CONSENT_KEY, JSON.stringify({ ...c, allow: { ...c.allow, usageLogs: true } })); }
