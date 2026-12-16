@@ -464,7 +464,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -4267,8 +4267,8 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "worktree-core"
-version = "0.2.0"
-source = "git+https://github.com/oratiostudio/worktree-explorer?tag=v0.2.0#6e5a8852bacf92216f32399e054d995b098530df"
+version = "0.3.0"
+source = "git+https://github.com/oratiostudio/worktree-explorer?tag=v0.3.0#8b5deec66102d4849192f2f89e113cef545acf30"
 dependencies = [
  "serde",
  "serde_json",

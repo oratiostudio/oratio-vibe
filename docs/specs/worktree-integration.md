@@ -47,19 +47,21 @@ allowed is decided by `worktree-core` at the moment it runs.
 | Guarded writes | none, by design | `remove_worktree`, `delete_branch`, `delete_gone_branch`, `prune_worktrees`, each re-verified at run time with an undo command |
 
 `worktree-core` depends only on `serde` and `serde_json`, so adding it costs Project Explorer no new third-party crates.
-It is tagged `v0.2.0` in `oratiostudio/worktree-explorer`.
+It is tagged `v0.3.0` in `oratiostudio/worktree-explorer`.
 
 ## 4. Dependency
 
 `crates/project-core/Cargo.toml`:
 
 ```toml
-worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag = "v0.2.0" }
+worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag = "v0.3.0" }
 ```
 
 - Pinned to a tag, never a branch. `v0.2.0` adds a `compare` module (cross-worktree file compare) that this spec does not use: it
   only adds to the public API, leaves `git`, `proc` and `actions` unchanged, and adds no dependencies, so the pin is safe but the
-  module stays unused unless a later spec needs it. Moving to a newer tag is a reviewed pull request, as with any dependency.
+  module stays unused unless a later spec needs it. `v0.3.0` adds the PR-merge check and `delete_branch_merged_by_pr` behind
+  the `pr-merge-check` feature, which is off by default and not enabled here yet, so the pin adds no code path and no
+  dependency. Moving to a newer tag is a reviewed pull request, as with any dependency.
 - `Cargo.lock` records the exact commit. Dependency review and `cargo audit` cover it like any other crate.
 - From then on, `worktree-core`'s public API (`git::snapshot`, `git::discover`, `proc::*`, `actions::*` and their types) is
   a contract between two repos. worktree-explorer documents that in its README and bumps the tag's minor version for
