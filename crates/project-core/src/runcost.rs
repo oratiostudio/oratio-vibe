@@ -32,7 +32,10 @@ pub fn set_run_cost(runs: &Path, id: &str, planned: Option<CostFigure>, actual: 
     if actual.is_some() {
         r.actual = actual;
     }
-    if (r.planned.is_some() || r.actual.is_some()) && r.price_table.is_none() {
+    // The price table is money configuration: it is kept with a record only once a figure carries an amount that was priced with it.
+    // A figure of tokens or minutes alone (for example measured by the usage reader with cost tracking off) leaves it out.
+    let has_amount = r.planned.iter().chain(r.actual.iter()).any(|f| f.cost.is_some());
+    if has_amount && r.price_table.is_none() {
         r.price_table = prices.cloned();
     }
     write(&path, &r)?;
@@ -133,6 +136,20 @@ mod tests {
         let r = set_run_cost(t.path(), "r1", None, Some(fig(2, Provenance::Reported)), Some(&v2)).unwrap();
         assert_eq!(r.price_table.map(|p| p.version), Some(1), "the record keeps the version its figures were first saved under");
         assert!(set_run_cost(t.path(), "r1", None, None, Some(&v2)).unwrap().price_table.is_some());
+    }
+
+    #[test]
+    fn a_figure_without_an_amount_does_not_stamp_the_price_table_on_the_record() {
+        let t = tempfile::tempdir().unwrap();
+        write(&t.path().join("r1.json"), &rec("r1")).unwrap();
+        let v1 = PriceTable { version: 1, per_million_tokens: 10.0, per_hour: 60.0, updated: "d".into() };
+        let tokens_only = CostFigure { tokens: Some(500), minutes: Some(3.0), cost: None, provenance: Provenance::Measured };
+        let r = set_run_cost(t.path(), "r1", None, Some(tokens_only), Some(&v1)).unwrap();
+        assert!(r.price_table.is_none(), "tokens and minutes are usage; no price table is kept for them");
+        assert_eq!(r.actual.as_ref().and_then(|f| f.tokens), Some(500));
+        // the first figure that does carry an amount stamps it, once
+        let r = set_run_cost(t.path(), "r1", Some(fig(1, Provenance::Estimated)), None, Some(&v1)).unwrap();
+        assert_eq!(r.price_table.map(|p| p.version), Some(1));
     }
 
     #[test]
