@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { typedProvenance, mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, resumePrompt, topN } from "./run";
+import { typedProvenance, mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, resumePrompt, topN, priceForRecord, newerPriceNote } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -210,4 +210,23 @@ describe("provenance of typed and read figures", () => {
     const u = { messages: 1, sessions: 1, input: 10, output: 5, cacheCreation: 0, cacheRead: 0, filesSkipped: 0 } as Parameters<typeof actualFromUsage>[0];
     expect(actualFromUsage(u, null)?.provenance).toBe("measured");
   });
+});
+
+describe("price table for a record", () => {
+  const v1 = { version: 1, perMillionTokens: 10, perHour: 60, updated: "2026-01-01T00:00:00Z" } as never;
+  const v2 = { version: 2, perMillionTokens: 20, perHour: 60, updated: "2026-02-01T00:00:00Z" } as never;
+  it("the saved table wins over the latest", () => { expect(priceForRecord(v1, v2)).toBe(v1); });
+  it("falls back to the latest when the record has none", () => {
+    expect(priceForRecord(null, v2)).toBe(v2);
+    expect(priceForRecord(undefined, v2)).toBe(v2);
+    expect(priceForRecord(null, null)).toBeNull();
+  });
+  it("notes a newer table only when one exists", () => {
+    expect(newerPriceNote(v1, v2, false)).toBe("A newer price table (v2) exists; this run keeps v1.");
+    expect(newerPriceNote(v2, v2, false)).toBeNull();
+    expect(newerPriceNote(v2, v1, false)).toBeNull();
+    expect(newerPriceNote(null, v2, false)).toBeNull();
+    expect(newerPriceNote(v1, null, false)).toBeNull();
+  });
+  it("shows no version while amounts are hidden", () => { expect(newerPriceNote(v1, v2, true)).not.toMatch(/\d/); });
 });
