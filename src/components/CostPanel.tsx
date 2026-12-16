@@ -184,20 +184,27 @@ function PriceEditor({ hidden, prices, onSaved }: { hidden: boolean; prices: Pri
   const cur = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
   const [open, setOpen] = useState(false);
   const [pm, setPm] = useState(""), [ph, setPh] = useState("");
+  const [cl, setCl] = useState<string[]>(["", "", "", ""]);
   const [err, setErr] = useState<string | null>(null);
   const save = async () => {
+    const cn = cl.map((t) => t.trim().replace(/[,$\s]/g, ""));
+    const cv = cn.map((t) => (t === "" ? null : Number(t)));
+    if (cv.some((v) => v !== null && (!Number.isFinite(v) || v < 0))) { setErr("Per-class prices must be numbers, zero or more, or left empty."); return; }
     const a = Number(pm.replace(/[,$\s]/g, "")), b = Number(ph.replace(/[,$\s]/g, ""));
     if (!pm.trim() || !ph.trim() || !Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) { setErr("Both prices must be numbers, zero or more."); return; }
-    try { onSaved(await api.addPriceVersion(a, b)); setOpen(false); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
+    try { onSaved(await api.addPriceVersion(a, b, { perMillionInput: cv[0], perMillionOutput: cv[1], perMillionCacheCreation: cv[2], perMillionCacheRead: cv[3] })); setOpen(false); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
   };
   return (
     <p className="muted small">
       Prices (approximate): {pricesText(cur, hidden)}.{" "}
-      {!hidden && <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>}
+      {!hidden && <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); setCl([cur?.perMillionInput, cur?.perMillionOutput, cur?.perMillionCacheCreation, cur?.perMillionCacheRead].map((v) => (v == null ? "" : String(v)))); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>}
       {open && !hidden && (
         <span className="qtools">
           <TextInput size="small" aria-label="Dollars per million tokens" placeholder="$ per million tokens" value={pm} onChange={(e) => setPm(e.target.value)} />
           <TextInput size="small" aria-label="Dollars per hour" placeholder="$ per hour" value={ph} onChange={(e) => setPh(e.target.value)} />
+          {["input", "output", "cache creation", "cache read"].map((n, i) => (
+            <TextInput key={n} size="small" aria-label={`Dollars per million ${n} tokens (optional)`} placeholder={`$ per million ${n} (optional)`} value={cl[i]} onChange={(e) => setCl(cl.map((x, j) => (j === i ? e.target.value : x)))} />
+          ))}
           <Button size="small" onClick={save}>Save as new version</Button>
         </span>
       )}
