@@ -8,6 +8,24 @@ export const MASK = "••••";
 export const usdText = (n: number, hidden: boolean) => (hidden ? MASK : `$${n.toFixed(2)}`);
 export const usageText = (u: { cost?: number | null; tokens?: number | null; minutes?: number | null }, hidden: boolean) => (hidden ? (fmtUsage(u) ? MASK : "") : fmtUsage(u));
 
+/** The usage reader's result line. While amounts are hidden it carries no counts (tokens, cache reads, messages) at all. */
+export function usageReadText(u: { messages: number; sessions: number; cacheRead: number; filesSkipped: number }, tokens: number | null, hidden: boolean): string {
+  if (hidden) return `Usage read.${u.filesSkipped ? " Some files were skipped (too large or too many)." : ""}`;
+  return `Read ${u.messages} messages in ${u.sessions} ${u.sessions === 1 ? "session" : "sessions"}: ${tokens?.toLocaleString()} tokens, plus ${u.cacheRead.toLocaleString()} cache reads not counted.${u.filesSkipped ? ` ${u.filesSkipped} files skipped (too large or too many).` : ""}`;
+}
+
+/** The price line under a run's cost: no version, date or prices while amounts are hidden. */
+export function priceUsedText(t: { version: number; updated: string } | null | undefined, hidden: boolean): string | null {
+  if (!t) return null;
+  return hidden ? "This run's amounts use a saved price table." : `This run's amounts use price table v${t.version} (${t.updated.slice(0, 10)}).`;
+}
+
+/** The current prices as text, or a mask while hidden. */
+export function pricesText(cur: { version: number; perMillionTokens: number; perHour: number } | null, hidden: boolean): string {
+  if (!cur) return "not set";
+  return hidden ? MASK : `v${cur.version}: $${cur.perMillionTokens} per million tokens, $${cur.perHour} per hour`;
+}
+
 const Ctx = createContext<{ hidden: boolean; setHidden: (v: boolean) => void }>({ hidden: false, setHidden: () => {} });
 
 const initial = (): boolean => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } };

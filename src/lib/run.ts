@@ -119,7 +119,13 @@ export function hasCostColumns(rows: LedgerRow[]): boolean {
   return rows.some((r) => [r.cost, r.tokens, r.minutes].some((v) => typeof v === "number"));
 }
 
-/** A figure from the form's text boxes. Null when nothing usable was typed; a box that is not a number zero or more fails the whole figure. */
+/** A typed figure is never "measured": that label is only for what the usage reader read from logs (design 5.1). */
+export function typedProvenance(p: Provenance): Provenance {
+  return p === "measured" ? "reported" : p;
+}
+
+/** A figure from the form's text boxes. Null when nothing usable was typed; a box that is not a number zero or more fails the whole figure.
+ *  The label is what the owner chose, except that a typed figure can never be "measured". */
 export function figureFromInputs(tokens: string, minutes: string, cost: string, provenance: Provenance): CostFigure | null | "invalid" {
   const num = (t: string): number | null | "bad" => {
     const v = t.trim().replace(/[,$\s]/g, "");
@@ -130,7 +136,7 @@ export function figureFromInputs(tokens: string, minutes: string, cost: string, 
   const [t, m, c] = [num(tokens), num(minutes), num(cost)];
   if (t === "bad" || m === "bad" || c === "bad") return "invalid";
   if (t === null && m === null && c === null) return null;
-  return { tokens: t === null ? null : Math.round(t), minutes: m, cost: c, provenance };
+  return { tokens: t === null ? null : Math.round(t), minutes: m, cost: c, provenance: typedProvenance(provenance) };
 }
 
 /** The ledger's totals as an actual figure. They are what the session wrote down, so they are reported, not measured. */
