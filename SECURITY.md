@@ -54,8 +54,12 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   token-usage logs an AI tool keeps (today Claude Code, under `~/.claude/projects`). Threat model and defences:
   - *Off by default.* It needs cost tracking on for the project and its own opt-in, which shows the exact folder first.
     Turning cost tracking off, or "Delete every cost record", removes the permission.
-  - *The folder is derived, never typed.* It is the tool's root plus the project path with every character that is not a
-    letter or digit replaced by `-`, so a hostile path cannot contain `..` or a separator and cannot leave the root. Tested.
+  - *The folders are derived, never typed.* Each is the tool's root plus a working-folder path with every character that is
+    not a letter or digit replaced by `-`, so a hostile path cannot contain `..` or a separator and cannot leave the root.
+    The working folders are the project and the other git worktrees of its repository, from one fixed read-only
+    `git worktree list --porcelain` with a time limit. At most 20 folders are read; the opt-in screen lists every one and
+    says when some are left out, and the reader opens exactly that list. A message is counted once across folders. A read
+    can be bounded by an end time. Tested.
   - *Read-only and bounded.* Only `.jsonl` files directly in that folder are opened; symbolic links are not followed; files over
     256 MB and more than 2,000 files are skipped and counted. Nothing is written, moved or deleted.
   - *Only numbers leave the reader.* Each line is parsed into a struct holding the usage counts, timestamp, message id and
