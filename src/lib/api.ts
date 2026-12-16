@@ -62,8 +62,8 @@ export const api = {
   /** The folder reports are written to. */
   exportsDir: (): Promise<string> => (isDesktop ? invoke<string>("exports_dir_cmd") : needsDesktop("Exporting")),
   /** Write an unencrypted CSV or Markdown report and resolve to its full path. */
-  exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null): Promise<string> =>
-    isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget }) : needsDesktop("Exporting"),
+  exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null, includeCost: boolean): Promise<string> =>
+    isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget, includeCost }) : needsDesktop("Exporting"),
   createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),
   latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
   /** Set the planned and/or actual cost on a run record. A null leaves that figure as it was. */

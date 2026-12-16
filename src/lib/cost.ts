@@ -48,6 +48,12 @@ export function projectCostOn(s: Store, path: string): boolean {
   return loadConsent(s) !== null && enabledProjects(s).includes(path);
 }
 
+/** Which exports to offer for a parsed ledger. The usage-only report (tokens and minutes) needs neither cost tracking nor the exports switch;
+ *  the full report (cost column, spend, budget) needs both. The Tauri command does not check this; the interface is the gate. */
+export function exportKinds(costOn: boolean, exportsAllowed: boolean): { usage: boolean; full: boolean } {
+  return { usage: true, full: costOn && exportsAllowed };
+}
+
 /** Turn cost tracking on or off for one project. Turning on is refused until the notice is confirmed. */
 export function setProjectCost(s: Store, path: string, on: boolean): boolean {
   if (on && !loadConsent(s)) return false;

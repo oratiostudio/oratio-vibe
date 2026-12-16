@@ -302,27 +302,30 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
   );
 }
 
-/** Write an unencrypted CSV or Markdown report of the ledger. Only offered when the notice allowed exports, and never while amounts are hidden. */
-export function ExportPanel({ projectPath, ledgerPath }: { projectPath: string; ledgerPath: string }) {
+/** Write an unencrypted CSV or Markdown report of the ledger. The usage-only report (tokens and minutes) is always offered; the full report with
+ *  cost only when `full` (cost tracking on and the notice allowed exports). Never while amounts are hidden. */
+export function ExportPanel({ projectPath, ledgerPath, full }: { projectPath: string; ledgerPath: string; full: boolean }) {
   const A = useAmounts();
   const [dir, setDir] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (open) api.exportsDir().then(setDir, (e) => setErr(String((e as Error)?.message ?? e))); }, [open]);
-  const go = async (format: "csv" | "markdown") => {
-    try { setDone(await api.exportReport(projectPath, ledgerPath, format, getBudget(localStorage, projectPath))); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
+  const go = async (format: "csv" | "markdown", includeCost: boolean) => {
+    try { setDone(await api.exportReport(projectPath, ledgerPath, format, includeCost ? getBudget(localStorage, projectPath) : null, includeCost)); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
   };
   if (A.hidden) return <p className="muted small">Exporting is off while amounts are hidden.</p>;
   return (
     <p className="small">
-      <button className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close export" : "Export cost report…"}</button>
+      <button className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close export" : full ? "Export report…" : "Export usage report…"}</button>
       {open && (
         <span className="box costbox" style={{ display: "block" }}>
-          <b>The file is not encrypted.</b> It will be written to <code>{dir ?? "…"}</code>, as a new file named after the project and the time, and the full path is shown here when it is done. Anyone who can read that folder, or who you send the file to, can read the figures. Nothing is exported automatically, and "Delete every cost record" removes these files.
+          <b>The file is not encrypted.</b> It will be written to <code>{dir ?? "…"}</code>, as a new file named after the project and the time, and the full path is shown here when it is done. Anyone who can read that folder, or who you send the file to, can read the figures. {full ? "A usage report has tokens and minutes only; a cost report also has the cost column, the spend and the budget. " : "This report has tokens and minutes only, no cost figures. "}Nothing is exported automatically, and "Delete every cost record" removes these files.
           <span className="actions">
-            <Button size="small" onClick={() => go("csv")}>Export CSV</Button>
-            <Button size="small" onClick={() => go("markdown")}>Export Markdown</Button>
+            <Button size="small" onClick={() => go("csv", false)}>Export usage CSV</Button>
+            <Button size="small" onClick={() => go("markdown", false)}>Export usage Markdown</Button>
+            {full && <Button size="small" onClick={() => go("csv", true)}>Export cost CSV</Button>}
+            {full && <Button size="small" onClick={() => go("markdown", true)}>Export cost Markdown</Button>}
           </span>
           {done && <span style={{ display: "block" }}>Saved: <code>{done}</code></span>}
           {err && <span style={{ display: "block" }}>{err}</span>}
