@@ -107,7 +107,10 @@ the median; rework cost (items that failed review or were retried); a forecast o
 Read-only exports (CSV, Markdown) first, then CLI and MCP endpoints (subject to section 3), and only later push to tools such
 as Jira, Linear or a finance system. Any push to a third party sends sensitive data off the machine by definition, so it is a
 separate, explicitly consented feature and not part of the standalone promise. Decided 2026-12-15: push is not built. The CSV
-and Markdown exports are the integration, made by the owner on request.
+and Markdown exports are the integration, made by the owner on request. Both reports put tokens and minutes before cost. The
+Markdown report adds a "Run totals" section from the latest run record, each figure labelled measured, reported or estimated
+(`~` marks an estimate); the usage-only report never carries a cost or price, and the full one names the price-table version
+only beside an amount. The CSV stays one table of ledger rows.
 
 ## 6. Data and storage
 

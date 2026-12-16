@@ -471,7 +471,7 @@ fn exports_dir_cmd(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 /// Write an unencrypted CSV or Markdown report of a ledger into the exports folder and return its full path. `include_cost` false writes the
-/// usage-only report (tokens and minutes, no cost column, total or budget). Like the other commands it does not check the opt-in; the interface does.
+/// usage-only report (tokens and minutes, no cost column, total or budget). The Markdown report also carries the latest run record's figures. Like the other commands it does not check the opt-in; the interface does.
 #[tauri::command]
 fn export_report_cmd(app: tauri::AppHandle, project: String, path: String, format: String, budget: Option<f64>, include_cost: bool) -> Result<String, String> {
     let dir = project_dir(&project)?;
@@ -482,9 +482,10 @@ fn export_report_cmd(app: tauri::AppHandle, project: String, path: String, forma
     let l = read_ledger(&dir, &path, false)?;
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let run = newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()));
     let body = match fmt {
         Format::Csv => export::render_csv(&l, include_cost),
-        Format::Markdown => export::render_markdown(&name, &l, budget, &iso_utc(secs), include_cost),
+        Format::Markdown => export::render_markdown(&name, &l, run.as_ref(), budget, &iso_utc(secs), include_cost),
     };
     let out = export::write_report(&data_dir(&app)?, &name, fmt, &body, secs)?;
     Ok(launch::strip_verbatim(&out.to_string_lossy()))
