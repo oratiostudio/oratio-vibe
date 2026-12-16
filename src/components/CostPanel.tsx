@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
-import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs } from "../lib/run";
+import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, visibleUsage } from "../lib/run";
 import { useAmounts } from "../lib/amounts";
 import { alerts, forecast, outliers } from "../lib/forecast";
 import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
@@ -118,9 +118,16 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
 }
 
 
-function Fig({ f }: { f: CostFigure | null | undefined }) {
+function Fig({ f, costOn = true }: { f: CostFigure | null | undefined; costOn?: boolean }) {
   const A = useAmounts();
-  return f ? <>{A.usage(f)} <Label variant="secondary">{f.provenance}</Label></> : <span className="muted">not set</span>;
+  const text = f ? A.usage(visibleUsage(f, costOn)) : "";
+  return f && text ? <>{text} <Label variant="secondary">{f.provenance}</Label></> : <span className="muted">not set</span>;
+}
+
+/** The latest run's planned and actual tokens and minutes, read-only. Shown while cost tracking is off: the dollar amount stays hidden and
+ *  nothing here can be edited, because setting figures is part of cost tracking. */
+export function RunUsage({ rec }: { rec: RunRecord }) {
+  return <p className="small">Planned: <Fig f={rec.planned} costOn={false} /> · Actual: <Fig f={rec.actual} costOn={false} /></p>;
 }
 
 /** Planned and actual cost for the latest run, each labelled measured, reported or estimated. Shown only while cost tracking is on. */

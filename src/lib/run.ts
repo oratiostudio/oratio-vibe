@@ -103,6 +103,17 @@ export function fmtUsage(u: { cost?: number | null; tokens?: number | null; minu
   return out.join(" · ");
 }
 
+/** What may be shown for a figure: tokens and minutes always, the dollar amount only while cost tracking is on for the project.
+ *  Tokens and minutes are usage figures; cost is money and stays behind the notice and the per-project opt-in (design 9, decision 6). */
+export function visibleUsage(u: { cost?: number | null; tokens?: number | null; minutes?: number | null }, costOn: boolean): { cost: number | null; tokens: number | null; minutes: number | null } {
+  return { tokens: u.tokens ?? null, minutes: u.minutes ?? null, cost: costOn ? u.cost ?? null : null };
+}
+
+/** The ledger has a Cost column with at least one readable figure. */
+export function hasCostFigures(rows: LedgerRow[]): boolean {
+  return rows.some((r) => typeof r.cost === "number");
+}
+
 /** The ledger has a Cost, Tokens or Minutes column with at least one readable figure. */
 export function hasCostColumns(rows: LedgerRow[]): boolean {
   return rows.some((r) => [r.cost, r.tokens, r.minutes].some((v) => typeof v === "number"));
