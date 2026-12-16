@@ -26,9 +26,11 @@ the app cannot enforce them and records no spend. Reporting must therefore start
 ## 3. What the app can truthfully claim about privacy
 
 As of 0.1.2 the app makes no network requests of its own. The window's content security policy restricts connections to the
-app itself, and the only outbound actions are explicit clicks: opening a `https://github.com/` link in the browser, and
-running the `gh` command (which talks to GitHub about pull requests) when the owner has turned that on. Re-verify this
-statement before each release that touches cost data.
+app itself, and the only outbound actions are explicit clicks (opening a `https://github.com/` link in the browser) and two
+other programs the app runs: the `gh` command (which talks to GitHub about pull requests, issues and whether the repository
+is private) when the owner has turned that on, and, since the Sessions list was added after 0.1.2, `claude agents --json`
+every 10 seconds while the Run tab is open, if Claude Code is installed. The app passes that command no project or cost data;
+any requests it makes are that program's own. Re-verify this statement before each release that touches cost data.
 
 "The data does not go anywhere" is true for the app. It is **not automatically true for the things the app hands data to**.
 These are the real exposure paths, and the user must be told about each:
