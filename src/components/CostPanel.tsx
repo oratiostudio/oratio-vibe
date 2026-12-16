@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
 import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, visibleUsage } from "../lib/run";
-import { useAmounts } from "../lib/amounts";
+import { priceUsedText, pricesText, usageReadText, useAmounts } from "../lib/amounts";
 import { alerts, forecast, outliers } from "../lib/forecast";
 import { getTokenBudget, parseTokenInput, setTokenBudget, tokenAlert, tokenSummary, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
-import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
+import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord, UsageTotals } from "../lib/types";
 import { confirmConsent, getAlertShare, setAlertShare, getBudget, setBudget, setUsageLogs, usageLogsOn, USAGE_TOOL, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
@@ -133,6 +133,7 @@ export function RunUsage({ rec }: { rec: RunRecord }) {
 
 /** Planned and actual cost for the latest run, each labelled measured, reported or estimated. Shown only while cost tracking is on. */
 export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledger | null; onSaved: (r: RunRecord) => void }) {
+  const A = useAmounts();
   const [t, setT] = useState(""), [m, setM] = useState(""), [c, setC] = useState("");
   const [prov, setProv] = useState<Provenance>("estimated");
   const [msg, setMsg] = useState<string | null>(null);
@@ -165,7 +166,6 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
         <Select size="small" aria-label="Where the planned figure comes from" value={prov} onChange={(e) => setProv(e.target.value as Provenance)}>
           <Select.Option value="estimated">estimated</Select.Option>
           <Select.Option value="reported">reported</Select.Option>
-          <Select.Option value="measured">measured</Select.Option>
         </Select>
         <Button size="small" disabled={!price} onClick={priceIt}>Price it</Button>
         <Button size="small" onClick={savePlanned}>Save planned</Button>
@@ -173,14 +173,14 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
       </div>
       {msg && <p className="muted small">{msg}</p>}
       <UsageReader rec={rec} price={price} onSaved={onSaved} />
-      <PriceEditor prices={prices} onSaved={(t) => setPrices([...prices, t])} />
-      {rec.priceTable && <p className="muted small">This run's amounts use price table v{rec.priceTable.version} ({rec.priceTable.updated.slice(0, 10)}).</p>}
+      <PriceEditor hidden={A.hidden} prices={prices} onSaved={(t) => setPrices([...prices, t])} />
+      {rec.priceTable && <p className="muted small">{priceUsedText(rec.priceTable, A.hidden)}</p>}
     </div>
   );
 }
 
 /** Unit prices for tokens and hours. Editing adds a version; earlier versions stay, and each run record keeps the one it was saved under. */
-function PriceEditor({ prices, onSaved }: { prices: PriceTable[]; onSaved: (t: PriceTable) => void }) {
+function PriceEditor({ hidden, prices, onSaved }: { hidden: boolean; prices: PriceTable[]; onSaved: (t: PriceTable) => void }) {
   const cur = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
   const [open, setOpen] = useState(false);
   const [pm, setPm] = useState(""), [ph, setPh] = useState("");
@@ -192,9 +192,9 @@ function PriceEditor({ prices, onSaved }: { prices: PriceTable[]; onSaved: (t: P
   };
   return (
     <p className="muted small">
-      Prices (approximate): {cur ? <>v{cur.version}: ${cur.perMillionTokens} per million tokens, ${cur.perHour} per hour</> : "not set"}.{" "}
-      <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>
-      {open && (
+      Prices (approximate): {pricesText(cur, hidden)}.{" "}
+      {!hidden && <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>}
+      {open && !hidden && (
         <span className="qtools">
           <TextInput size="small" aria-label="Dollars per million tokens" placeholder="$ per million tokens" value={pm} onChange={(e) => setPm(e.target.value)} />
           <TextInput size="small" aria-label="Dollars per hour" placeholder="$ per hour" value={ph} onChange={(e) => setPh(e.target.value)} />
@@ -269,6 +269,8 @@ export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; 
 
 /** Optional: total the tokens Claude Code recorded for this project since the run was approved. Its own opt-in, naming the folder it reads. */
 export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void }) {
+  const A = useAmounts();
+  const [read_, setRead] = useState<{ u: UsageTotals; tokens: number | null } | null>(null);
   const [on, setOn] = useState(() => usageLogsOn(localStorage, rec.project));
   const [folders, setFolders] = useState<string[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -276,14 +278,14 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
     try { setFolders((await api.usageFolders(rec.project, USAGE_TOOL)).folders); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
   };
   const allow = () => { setUsageLogs(localStorage, rec.project, true); setOn(true); setFolders(null); };
-  const off = () => { setUsageLogs(localStorage, rec.project, false); setOn(false); setMsg(null); };
+  const off = () => { setUsageLogs(localStorage, rec.project, false); setOn(false); setMsg(null); setRead(null); };
   const read = async () => {
     try {
       const u = await api.readUsage(rec.project, USAGE_TOOL, rec.created);
       const f = actualFromUsage(u, price);
       if (!f) { setMsg(`No Claude Code usage found for this project since ${rec.created.slice(0, 16).replace("T", " ")} UTC.`); return; }
       onSaved(await api.setRunCost(rec.id, null, f));
-      setMsg(`Read ${u.messages} messages in ${u.sessions} ${u.sessions === 1 ? "session" : "sessions"}: ${f.tokens?.toLocaleString()} tokens, plus ${u.cacheRead.toLocaleString()} cache reads not counted.${u.filesSkipped ? ` ${u.filesSkipped} files skipped (too large or too many).` : ""}`);
+      setMsg(null); setRead({ u, tokens: f.tokens });
     } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
   };
   return (
@@ -299,6 +301,7 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
       )}
       {on && <>Claude Code usage logs: allowed. <Button size="small" onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}
       {msg && <p>{msg}</p>}
+      {!msg && read_ && <p>{usageReadText(read_.u, read_.tokens, A.hidden)}</p>}
     </div>
   );
 }

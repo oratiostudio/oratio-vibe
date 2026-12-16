@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, resumePrompt, topN } from "./run";
+import { typedProvenance, mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -173,5 +173,19 @@ describe("usage figures apart from money (design 9, decision 6)", () => {
     expect(hasCostColumns(usageOnly)).toBe(true);
     expect(hasCostFigures([row({ cost: 0 })])).toBe(true);
     expect(hasCostFigures([row({})])).toBe(false);
+  });
+});
+
+describe("provenance of typed and read figures", () => {
+  it("never labels a typed figure measured", () => {
+    expect(typedProvenance("measured")).toBe("reported");
+    expect(typedProvenance("estimated")).toBe("estimated");
+    expect(typedProvenance("reported")).toBe("reported");
+    expect(figureFromInputs("100", "", "", "measured")).toMatchObject({ provenance: "reported" });
+    expect(figureFromInputs("100", "", "", "estimated")).toMatchObject({ provenance: "estimated" });
+  });
+  it("keeps measured for what the usage reader read", () => {
+    const u = { messages: 1, sessions: 1, input: 10, output: 5, cacheCreation: 0, cacheRead: 0, filesSkipped: 0 } as Parameters<typeof actualFromUsage>[0];
+    expect(actualFromUsage(u, null)?.provenance).toBe("measured");
   });
 });
