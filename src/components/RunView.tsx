@@ -340,15 +340,16 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
   const [visibility, setVisibility] = useState<string | null>(null);
   const c = useCopy();
   const costOn = useMemo(() => projectCostOn(localStorage, p.path), [p.path, costTick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const costCols = ledger?.parsed ? hasCostColumns(ledger.rows) : false;
+  const costCols = ledger?.parsed ? hasCostFigures(ledger.rows) : false;
+  const usageCols = ledger?.parsed ? hasCostColumns(ledger.rows) : false;
 
   useEffect(() => {
-    if (!costCols) { setVisibility(null); return; }
+    if (!usageCols) { setVisibility(null); return; }
     let live = true;
     api.remoteVisibility(p.path, useGh).then((v) => live && setVisibility(v), () => live && setVisibility("unknown"));
     return () => { live = false; };
-  }, [costCols, p.path, useGh]);
-  const warn = exposureWarning(costCols, costCols ? visibility ?? "unknown" : null);
+  }, [usageCols, p.path, useGh]);
+  const warn = exposureWarning(costCols, usageCols ? visibility ?? "unknown" : null, usageCols);
 
   const load = useCallback(async () => {
     setBusy(true); setErr(null);
