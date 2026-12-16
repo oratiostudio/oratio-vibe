@@ -1,6 +1,6 @@
 [package]
 name = "project-explorer"
-version = "0.1.2"
+version = "0.2.0"
 description = "Read-only visual snapshot of the roadmap, in-flight work, backlog and branches across your projects."
 license = "MIT"
 edition = "2021"
