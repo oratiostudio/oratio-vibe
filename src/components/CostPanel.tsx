@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
-import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, visibleUsage } from "../lib/run";
+import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, newerPriceNote, priceForRecord, visibleUsage } from "../lib/run";
 import { priceUsedText, pricesText, usageReadText, useAmounts } from "../lib/amounts";
 import { alerts, forecast, outliers } from "../lib/forecast";
 import { getTokenBudget, parseTokenInput, setTokenBudget, tokenAlert, tokenSummary, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
@@ -148,7 +148,8 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
   };
   const [prices, setPrices] = useState<PriceTable[]>([]);
   useEffect(() => { api.priceHistory().then(setPrices, () => setPrices([])); }, []);
-  const price = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
+  const latest = prices.length ? prices.reduce((a, b) => (b.version > a.version ? b : a)) : null;
+  const price = priceForRecord(rec.priceTable, latest);
   const priceIt = () => {
     if (!price) return;
     const f = figureFromInputs(t, m, "", "estimated");
@@ -174,7 +175,7 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
       {msg && <p className="muted small">{msg}</p>}
       <UsageReader rec={rec} price={price} onSaved={onSaved} />
       <PriceEditor hidden={A.hidden} prices={prices} onSaved={(t) => setPrices([...prices, t])} />
-      {rec.priceTable && <p className="muted small">{priceUsedText(rec.priceTable, A.hidden)}</p>}
+      {rec.priceTable && <p className="muted small">{priceUsedText(rec.priceTable, A.hidden)}{newerPriceNote(rec.priceTable, latest, A.hidden) && <> {newerPriceNote(rec.priceTable, latest, A.hidden)}</>}</p>}
     </div>
   );
 }
