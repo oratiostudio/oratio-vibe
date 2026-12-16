@@ -1,6 +1,6 @@
 [package]
 name = "project-core"
-version = "0.1.2"
+version = "0.2.0"
 description = "Read-only scanner: finds git/.github projects, detects agent use, and extracts roadmap, in-flight, backlog and branch state."
 license = "MIT"
 edition = "2021"

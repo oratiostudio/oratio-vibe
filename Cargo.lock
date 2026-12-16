@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "project-cli"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "project-core",
  "serde_json",
@@ -2380,7 +2380,7 @@ dependencies = [
 
 [[package]]
 name = "project-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -2391,7 +2391,7 @@ dependencies = [
 
 [[package]]
 name = "project-explorer"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "project-core",
  "serde",
