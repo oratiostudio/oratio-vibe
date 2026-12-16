@@ -218,6 +218,8 @@ fn list_sessions_cmd(project: String) -> Result<SessionList, String> {
 }
 
 const MAX_APPROVED: usize = 200;
+/// Largest token limit accepted (ten billion); a limit is a request, so this only guards against typing errors.
+const MAX_TOKEN_LIMIT: u64 = 10_000_000_000;
 
 /// A path inside the project that exists: used for the lead prompt and each approved item's file.
 fn inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
@@ -285,6 +287,11 @@ fn build_record(
     }
     if items.len() > MAX_APPROVED || on_hold.len() > 1000 {
         return Err("the queue is too long".into());
+    }
+    for t in [limits.per_item_tokens, limits.run_tokens].into_iter().flatten() {
+        if t > MAX_TOKEN_LIMIT {
+            return Err(format!("a token limit must be a whole number from 0 to {MAX_TOKEN_LIMIT}"));
+        }
     }
     for i in &items {
         if i.text.chars().count() > 400 || i.file.len() > 400 {
@@ -670,6 +677,21 @@ mod tests {
         long.text = "x".repeat(500);
         assert!(none(vec![long], None).is_err());
         assert!(!runs.exists(), "nothing is written when the approval is refused");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn token_limits_are_checked_and_reach_the_hand_off() {
+        let (proj, runs, base) = fixture("tok");
+        let with = |t: u64| prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits { per_item_tokens: Some(t), run_tokens: Some(t), ..Limits::default() }, None, 5, false);
+        assert!(with(MAX_TOKEN_LIMIT + 1).is_err());
+        assert!(!runs.exists(), "nothing is written when a limit is refused");
+        let r = with(MAX_TOKEN_LIMIT).unwrap();
+        assert!(std::fs::read_to_string(&r.handoff_file).unwrap().contains("- per item: 10000000000 tokens"));
+        assert!(with(0).is_ok());
+        // negative or fractional numbers cannot even be read as a limit
+        assert!(serde_json::from_str::<Limits>(r#"{"runTokens":-1}"#).is_err());
+        assert!(serde_json::from_str::<Limits>(r#"{"runTokens":1.5}"#).is_err());
         std::fs::remove_dir_all(&base).ok();
     }
 
