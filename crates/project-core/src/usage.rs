@@ -261,6 +261,7 @@ mod tests {
     use super::*;
 
     fn line(ts: &str, id: &str, out: u64, cwd: &str) -> String {
+        let cwd = cwd.replace('\\', "\\\\"); // Windows paths hold backslashes, which JSON needs escaped
         format!(r#"{{"type":"assistant","timestamp":"{ts}","cwd":"{cwd}","message":{{"id":"{id}","content":[{{"type":"text","text":"SECRET CONVERSATION"}}],"usage":{{"input_tokens":10,"output_tokens":{out},"cache_creation_input_tokens":100,"cache_read_input_tokens":1000}}}}}}"#)
     }
 
