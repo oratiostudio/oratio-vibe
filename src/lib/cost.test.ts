@@ -78,6 +78,12 @@ describe("budget", () => {
 });
 
 describe("usage-log opt-in", () => {
+  it("an opt-in given before the reader covered git worktree folders no longer counts", () => {
+    s.setItem("pe.cost.usagelogs", JSON.stringify(["/a"]));
+    expect(usageLogsOn(s, "/a")).toBe(false);
+    expect(setUsageLogs(s, "/a", true)).toBe(true);
+    expect(usageLogsOn(s, "/a")).toBe(true);
+  });
   it("works with cost tracking off and no notice, and invents no notice", () => {
     expect(projectCostOn(s, "/a")).toBe(false);
     expect(setUsageLogs(s, "/a", true)).toBe(true);
