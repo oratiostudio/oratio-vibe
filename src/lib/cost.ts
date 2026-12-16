@@ -84,12 +84,21 @@ export function forgetCostData(s: Store): Forgotten {
   return { lines, keys: keys.length };
 }
 
-/** Warn when a ledger holds cost columns and its remote is public or cannot be confirmed private. */
-export function exposureWarning(hasCostColumns: boolean, visibility: string | null): string | null {
-  if (!hasCostColumns || visibility === "private" || visibility === "none") return null;
-  return visibility === "public"
-    ? "This ledger holds cost figures and the repository is public: anyone can read them once it is pushed."
-    : "This ledger holds cost figures and the app cannot confirm the repository is private: treat it as public until you have checked.";
+/** Warn when a public (or unconfirmed) repository holds a ledger with figures. A Cost (dollar) column gets the strong
+ *  warning; a ledger with only tokens and/or minutes gets a shorter, softer note; neither without such columns (design 3, 9.6). */
+export function exposureWarning(hasCostColumns: boolean, visibility: string | null, hasUsageColumns = false): string | null {
+  if (visibility === "private" || visibility === "none") return null;
+  if (hasCostColumns) {
+    return visibility === "public"
+      ? "This ledger holds cost figures and the repository is public: anyone can read them once it is pushed."
+      : "This ledger holds cost figures and the app cannot confirm the repository is private: treat it as public until you have checked.";
+  }
+  if (hasUsageColumns) {
+    return visibility === "public"
+      ? "This ledger holds usage figures (tokens or minutes, not money). The repository is public, so anyone who can read the file can see them."
+      : "This ledger holds usage figures (tokens or minutes, not money). The app cannot confirm the repository is private.";
+  }
+  return null;
 }
 
 const budgetKey = (path: string) => COST_PREFIX + "budget." + path;

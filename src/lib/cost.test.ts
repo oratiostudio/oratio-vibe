@@ -58,6 +58,14 @@ describe("exposure warning", () => {
     expect(exposureWarning(true, "private")).toBeNull();
     expect(exposureWarning(true, "none")).toBeNull();
     expect(exposureWarning(false, "public")).toBeNull();
+    expect(exposureWarning(false, "public", false)).toBeNull();
+    expect(exposureWarning(false, "unknown", false)).toBeNull();
+    // Tokens or minutes alone: a softer note about usage, not money.
+    expect(exposureWarning(false, "public", true)).toMatch(/usage figures/);
+    expect(exposureWarning(false, "public", true)).not.toMatch(/cost figures/);
+    expect(exposureWarning(false, "unknown", true)).toMatch(/cannot confirm/);
+    expect(exposureWarning(false, "private", true)).toBeNull();
+    expect(exposureWarning(true, "public", true)).toMatch(/cost figures/);
   });
 });
 

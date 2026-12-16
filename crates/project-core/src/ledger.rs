@@ -69,11 +69,13 @@ impl Ledger {
 
 pub const AMOUNT_HIDDEN: &str = "[amount hidden]";
 
-/// Replace money amounts (`$40`, `€1,200.50`, `12.5k USD`, `40 dollars`) and token counts (`1.5M tokens`) with a marker.
+/// Replace money amounts (`$40`, `€1,200.50`, `12.5k USD`, `40 dollars`), token counts (`1.5M tokens`) and minute amounts
+/// (`45 minutes`, `1.5 hours`, `30 min`) with a marker. Token and time words match only straight after a number, so
+/// phrases such as "design tokens", "token budget" or "a few minutes later" are left alone.
 pub fn redact_amounts(s: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
-        Regex::new(r"(?i)[$€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?|tokens?)\b").unwrap()
+        Regex::new(r"(?i)[$€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?|tokens)\b|\b\d[\d,]*(?:\.\d+)?\s?(?:minutes?|mins?|hours?|hrs?)\b").unwrap()
     });
     re.replace_all(s, AMOUNT_HIDDEN).into_owned()
 }
@@ -274,6 +276,9 @@ mod tests {
             ("spent €1,200.50 and £3k", "spent [amount hidden] and [amount hidden]"),
             ("about 12.5k USD, 40 dollars", "about [amount hidden], [amount hidden]"),
             ("used 1.5M tokens (900 tokens cached)", "used [amount hidden] ([amount hidden] cached)"),
+            ("12k tokens, 1,200 tokens, 3.5M tokens", "[amount hidden], [amount hidden], [amount hidden]"),
+            ("took 45 minutes, 1.5 hours, 30 min, 2 hrs", "took [amount hidden], [amount hidden], [amount hidden], [amount hidden]"),
+            ("update the design tokens; token budget; a few minutes later; an hour or so", "update the design tokens; token budget; a few minutes later; an hour or so"),
             ("PR #41 took 3 tries, see $HOME and v2.0", "PR #41 took 3 tries, see $HOME and v2.0"),
         ] {
             assert_eq!(redact_amounts(text), want);
