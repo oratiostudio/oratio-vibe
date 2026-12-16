@@ -74,17 +74,37 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 - [x] Phase 4, candidates and guarded cleanup: candidate rules in project-core, read-only; opt-in per-project cleanup through worktree-core's checks (PR #29)
 - [x] Phase 5, squash-merge proof upstream: worktree-explorer v0.3.0 adds the opt-in pr-merge-check (oratiostudio/worktree-explorer#34); pinned here with the feature on, and branches merged by a pull request are offered for cleanup once GitHub confirms their exact tip (docs/specs/worktree-integration.md section 9) (PR #34)
 
+## Phase 9: usage figures apart from money
+
+Decided 2026-12-15 after an independent review (design 9.6): tokens and minutes are usage figures, shown on the owner's own machine
+without the cost notice. Cost, budgets, dollar limits and the price table keep every gate. MCP and CLI output keeps stripping tokens
+and minutes by default. "Hide amounts" keeps masking all of them.
+
+- [ ] Split usage from money in the interface: show a ledger's tokens and minutes, and the run-record usage, without cost tracking being on; keep dollars, budgets and the price table behind the notice and the per-project opt-in (design 3, 9.6)
+- [ ] Let the usage-log reader be switched on with its own opt-in only, without cost tracking, keeping the screen that names the folders it reads (design 5.2, 9.6), depends on Split usage from money in the interface
+- [ ] Let an export carry usage figures without the cost notice's exports switch, keeping the "not encrypted" note and the hidden-amounts rule (design 5.6, 9.6), depends on Split usage from money in the interface
+- [ ] Trigger the public-repository warning on a Cost column only, and soften it for a ledger that holds tokens or minutes alone (design 3, 9.6)
+- [ ] Reword the cost notice, README, SECURITY.md, the starter lead prompt and the design document to say cost and budget figures are sensitive and tokens and minutes are usage figures; keep the MCP and CLI default stated as it is (design 3, 9.6)
+- [ ] Stop free-text redaction from mangling words such as "design tokens", and have it cover minutes if it stays (design 3)
+- [ ] Make exports match "tokens first": carry measured run-record figures as well as the ledger, show tokens before cost, label provenance (keep the `~` estimate mark) and show the price-table version (design 5.6, 9.3)
+- [ ] Show the price table a run record was saved under, or compute with it, so "uses price table v1" is true (design 5.1)
+- [ ] Bound the usage-log reader with an end time and read sessions run in sibling worktrees, so measured tokens neither over- nor under-count (design 5.2)
+- [ ] Make "Hide amounts" cover the usage-read message and the price line (design 3)
+- [ ] Do not let a typed figure be labelled measured (design 5.1)
+- [ ] Add a token budget and a token limit in the hand-off, as a request with soft alerts and no enforcement (design 9.3, 9.4), depends on Split usage from money in the interface
+- [ ] Keep the four token classes (input, output, cache creation, cache reads) in records, the price table and exports, so dollar conversion is honest (design 5.1, 9.3), depends on Split usage from money in the interface
+
 ## Related work and follow-ups
 
 - [x] Check the Run tab's starter prompt panel in the running desktop app and add Run screenshots to docs/screenshots (taken from the 0.1.2 build on main with a demo project, toolbar cropped out)
 - [x] Verify the build-provenance attestations on the 0.1.2 release files (checked the macOS arm64 CLI archive, the universal .dmg and the Windows setup .exe on 2026-12-15; the other 12 files were not checked) (PR #19)
-- [ ] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3)
+- [~] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3). Checked 2026-12-15 on a 0.1.2 build with phases 1 to 8: no code that opens a connection, and no internet sockets while the Run tab, a run approval and a hand-off were used; the export step was not exercised, so redo it before the next cost release
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
 
 ## On hold: decisions needed
 
-- [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public, since the figures live only on each computer
+- [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public; the app keeps its own records only on each computer, though figures a session writes into a ledger sit in that project's repository
 - [x] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), decided by the owner on 2026-12-15: solo owner, with no shared store; figures are shared by the owner making an export
 - [x] Decide dollars or tokens first in reports (design 9.3), decided by the owner on 2026-12-15: tokens and minutes first, dollars beside them as approximate
 - [x] Decide whether any hard spending cap is in scope, which needs a supervised-session design (design 9.4), decided by the owner on 2026-12-15: out of scope; limits stay a request and soft alerts stay

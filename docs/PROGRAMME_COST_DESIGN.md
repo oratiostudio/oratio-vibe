@@ -1,6 +1,6 @@
 # Project and programme management: budget, cost and reporting (design proposal)
 
-Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) and the open decisions in section 9 were answered by the owner on 2026-12-15 (recorded there). Written 2026-12-15 against version 0.1.2.
+Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) and the open decisions in section 9 were answered by the owner on 2026-12-15 (recorded there; Phase 9 of the roadmap follows decision 6). Written 2026-12-15 against version 0.1.2.
 
 ## 1. Goal
 
@@ -115,7 +115,7 @@ and Markdown exports are the integration, made by the owner on request.
   ledger a session keeps and the starter prompt on click.
 - **Format:** plain JSON and Markdown, readable without the app, so the owner can inspect, back up and delete them.
 - **At rest:** stored unencrypted in the owner's user profile, protected by the operating system's file permissions. Say so in
-  the notice. Encrypting at rest is out of scope for version 1 and would need a key-management decision.
+  the notice. Encrypting at rest is not done by the app, by decision (section 9, 5).
 - **History:** append-only records per run so reports are reproducible; price-table version stored with each.
 
 ## 7. Security considerations
@@ -147,12 +147,22 @@ Answered by the owner on 2026-12-15. They were open questions in the first versi
 2. **Audience: a solo owner.** No shared store, so the standalone promise stands. A programme lead gets figures when the owner
    makes a CSV or Markdown export and chooses to send it. A shared store would be a different product (section 10).
 3. **Tokens and minutes first.** They are what can be measured honestly. Dollars are shown beside them, labelled approximate and
-   with the price-table version they were computed under. This is how the app already works.
+   with the price-table version they were computed under. The Run tab's usage line and forecast already work this way; budgets,
+   alerts, exports and hand-off limits still lead with dollars or minutes, and Phase 9 of the roadmap brings them in line.
 4. **No hard enforcement.** The app cannot stop a session it does not run, and a supervised-session design is out of scope. Limits
    stay a request in the hand-off file and the app gives soft alerts; the interface says nothing is enforced.
 5. **No encryption at rest by the app.** The app records how many tokens were spent and what that cost; it never writes those
    figures into a repository, and the files it produces (run records, the price table, exports) are the user's to protect. It
    holds no key. The cost notice and SECURITY.md say the files are not encrypted.
+
+6. **Usage figures are not money (tokens and minutes), decided after an independent review.** A token or minute count is not
+   personal data and is not a secret, so on the owner's own machine it needs no notice or opt-in to show, and the usage-log
+   reader needs only its own opt-in. Cost, budgets, dollar limits and the price table stay sensitive and keep every gate in
+   section 3, because they state what the owner pays or is willing to pay. Two limits on the claim: tokens are a rough proxy for
+   money (anyone who knows the model can estimate dollars), and tokens per item with times and pull request numbers show pace and
+   effort. So MCP and CLI output keeps stripping tokens and minutes unless the project is allowed, "Hide amounts" keeps masking
+   them, and a tokens-only ledger in a public repository is still noted, in softer words. A token budget and limit, and the split
+   of tokens into their classes, are follow-up work. The work is Phase 9 in [ROADMAP.md](../ROADMAP.md).
 
 ## 10. Why not a hosted service
 
