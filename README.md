@@ -122,6 +122,9 @@ branch has had no commit for 14 days and nothing is running; it stays on hold un
 - A worktree or branch is offered only when worktree-core already calls it safe to remove **and** the project's own records say it is
   finished (its items are done, or its run ledger row says merged). Work that is uncommitted, unpushed, unmerged, in conflict, in use by a
   running program, or linked to an open pull request is listed with the reason and never offered.
+- A branch that was squash- or rebase-merged on GitHub is offered when "GitHub PRs" is on and GitHub (through the `gh` command) says a
+  merged pull request into the default branch has the branch's exact latest commit as its head. If the branch moved after the merge,
+  it is not offered. worktree-core asks GitHub again right before deleting, so the evidence is never taken from the screen.
 - Nothing runs until you confirm a dialog that lists the exact git commands and the command that undoes each. The app then checks the
   request against a fresh snapshot, and worktree-core re-proves safety again right before it acts. Refusals are shown word for word.
 - Only projects found by this app's own scan can be written to. Undo commands are kept in the app's data folder (`cleanup-undo.log`), not in

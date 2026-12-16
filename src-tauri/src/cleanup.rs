@@ -1,6 +1,7 @@
 //! The only place Project Explorer writes to a repository: guarded worktree and branch cleanup, desktop app only.
 //!
-//! Every write goes through `worktree_core::actions`, which re-reads the repository and re-proves safety at the moment it runs.
+//! Every write goes through `worktree_core::actions`, which re-reads the repository and re-proves safety at the moment it runs
+//! (for a squash-merged branch that includes asking GitHub, through `gh`, whether a pull request merged exactly this tip).
 //! This module adds three gates in front of that, each failing closed:
 //!   1. the owner turned cleanup on for this project (a per-project setting in the app's data folder);
 //!   2. the project is one the current scan found (Project Explorer's scan is the allow-list, not any other tool's list);
@@ -80,6 +81,8 @@ pub fn execute(repo: &str, c: &Candidate, ack: bool) -> ActionResult {
         "removeWorktree" => actions::remove_worktree(repo, &c.target, c.process_ack && ack),
         "deleteBranch" => actions::delete_branch(repo, &c.target),
         "deleteGoneBranch" => actions::delete_gone_branch(repo, &c.target, ack),
+        // worktree-core asks GitHub itself, now, and refuses unless a merged pull request has this branch's current tip as its head
+        "deleteMergedByPr" => actions::delete_branch_merged_by_pr(repo, &c.target),
         "prune" => actions::prune_worktrees(repo),
         other => ActionResult { ok: false, message: format!("unknown cleanup kind {other}"), undo: None },
     }
@@ -180,6 +183,28 @@ mod tests {
         assert!(select(&plan, &[req("removeWorktree", "/r/a", false), req("removeWorktree", "/r/a", false)]).unwrap_err().contains("twice"));
         // one bad request in a batch runs nothing
         assert!(select(&plan, &[req("removeWorktree", "/r/a", false), req("prune", "", false)]).is_err());
+    }
+
+    #[test]
+    fn a_merged_by_pr_deletion_needs_a_current_candidate_and_worktree_core_proving_it_with_github() {
+        let plan = Plan { candidates: vec![cand("deleteMergedByPr", "claude/squashed")], not_offered: vec![] };
+        assert_eq!(select(&plan, &[req("deleteMergedByPr", "claude/squashed", false)]).unwrap().len(), 1, "no tick box: the proof is the point");
+        assert!(select(&plan, &[req("deleteMergedByPr", "claude/other", false)]).unwrap_err().contains("not a current cleanup candidate"));
+        assert!(select(&plan, &[req("deleteBranch", "claude/squashed", false)]).is_err(), "kind and target must match together");
+
+        // A repository with no GitHub remote cannot prove anything: worktree-core refuses, and the branch is still there.
+        let t = tempfile::tempdir().unwrap();
+        let proj = repo(t.path());
+        git(&proj, &["branch", "claude/squashed"]);
+        let c = cand("deleteMergedByPr", "claude/squashed");
+        let out = run(proj.to_str().unwrap(), &Plan { candidates: vec![c.clone()], not_offered: vec![] }, &[req("deleteMergedByPr", "claude/squashed", true)]).unwrap();
+        assert!(!out[0].ok && out[0].message.starts_with("not deleting"), "{out:?}");
+        assert!(out[0].undo.is_none());
+        let branches = Command::new("git").current_dir(&proj).args(["branch", "--list", "claude/squashed"]).output().unwrap();
+        assert!(String::from_utf8_lossy(&branches.stdout).contains("claude/squashed"), "a refused deletion leaves the branch alone");
+        // the default and current branches are refused whatever a caller passes
+        let main = execute(proj.to_str().unwrap(), &cand("deleteMergedByPr", "main"), true);
+        assert!(!main.ok, "{main:?}");
     }
 
     #[test]
