@@ -84,9 +84,9 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 
 ## On hold: decisions needed
 
-- [ ] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), blocked until the owner decides
-- [ ] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), blocked until the owner decides
-- [ ] Decide dollars or tokens first in reports (design 9.3), blocked until the owner decides
-- [ ] Decide whether any hard spending cap is in scope, which needs a supervised-session design (design 9.4), blocked until the owner decides
-- [ ] Decide encryption at rest for cost data and who holds the key (design 9.5), blocked until the owner decides
-- [ ] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), blocked until the owner decides
+- [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public, since the figures live only on each computer
+- [x] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), decided by the owner on 2026-12-15: solo owner, with no shared store; figures are shared by the owner making an export
+- [x] Decide dollars or tokens first in reports (design 9.3), decided by the owner on 2026-12-15: tokens and minutes first, dollars beside them as approximate
+- [x] Decide whether any hard spending cap is in scope, which needs a supervised-session design (design 9.4), decided by the owner on 2026-12-15: out of scope; limits stay a request and soft alerts stay
+- [x] Decide encryption at rest for cost data and who holds the key (design 9.5), decided by the owner on 2026-12-15: the app does not encrypt; it only reports token and cost figures and never writes them into a repository, and protecting the files it produces is up to the user
+- [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration

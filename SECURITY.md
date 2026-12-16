@@ -87,7 +87,7 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   - *Screens*: "Hide amounts" masks figures but not free text in ledger notes or item names.
   - *Forget*: "Delete every cost record" removes run-record costs, the dollar limits on run records and in their hand-off
     files, the price table, programme budgets, permissions and exported reports, and reports what it removed.
-  - *Residual risk.* Cost data is not encrypted at rest and the app cannot protect what you hand on (a repository, an AI
+  - *Residual risk.* Cost data is not encrypted at rest, by decision (2026-12-15): protecting the files the app produces is up to you. The app cannot protect what you hand on (a repository, an AI
     session, an exported file). The Tauri commands do not themselves check the opt-in, which lives in the webview; the
     interface gates them. Re-verify that the app makes no network requests of its own before each release that touches cost data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
