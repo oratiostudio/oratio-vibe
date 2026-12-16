@@ -96,6 +96,8 @@ and minutes by default. "Hide amounts" keeps masking all of them.
 
 ## Related work and follow-ups
 
+- [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
+- [~] Rescan the tracker when the window regains focus and from the Run tab's Refresh, so the queue and the changed-rows warning do not go stale
 - [x] Check the Run tab's starter prompt panel in the running desktop app and add Run screenshots to docs/screenshots (taken from the 0.1.2 build on main with a demo project, toolbar cropped out)
 - [x] Verify the build-provenance attestations on the 0.1.2 release files (checked the macOS arm64 CLI archive, the universal .dmg and the Windows setup .exe on 2026-12-15; the other 12 files were not checked) (PR #19)
 - [~] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3). Checked 2026-12-15 on a 0.1.2 build with phases 1 to 8: no code that opens a connection, and no internet sockets while the Run tab, a run approval and a hand-off were used; the export step was not exercised, so redo it before the next cost release
