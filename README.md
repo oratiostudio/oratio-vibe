@@ -5,7 +5,7 @@ across all your projects: roadmap, what is in flight, what is blocked, the backl
 pull requests behind it. Built to be digested at a glance: no walls of text, every number has a glyph and a
 word (never colour alone), and detail only opens when you click.
 
-It is a sibling of worktree-explorer, which prunes and cleans up. This one never changes a repository.
+It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
 
 ## Screenshots
 
