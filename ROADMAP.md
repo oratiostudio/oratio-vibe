@@ -80,9 +80,9 @@ Decided 2026-12-15 after an independent review (design 9.6): tokens and minutes 
 without the cost notice. Cost, budgets, dollar limits and the price table keep every gate. MCP and CLI output keeps stripping tokens
 and minutes by default. "Hide amounts" keeps masking all of them.
 
-- [ ] Split usage from money in the interface: show a ledger's tokens and minutes, and the run-record usage, without cost tracking being on; keep dollars, budgets and the price table behind the notice and the per-project opt-in (design 3, 9.6)
-- [ ] Let the usage-log reader be switched on with its own opt-in only, without cost tracking, keeping the screen that names the folders it reads (design 5.2, 9.6), depends on Split usage from money in the interface
-- [ ] Let an export carry usage figures without the cost notice's exports switch, keeping the "not encrypted" note and the hidden-amounts rule (design 5.6, 9.6), depends on Split usage from money in the interface
+- [x] Split usage from money in the interface: show a ledger's tokens and minutes, and the run-record usage, without cost tracking being on; keep dollars, budgets and the price table behind the notice and the per-project opt-in (design 3, 9.6) (PR #36)
+- [x] Let the usage-log reader be switched on with its own opt-in only, without cost tracking, keeping the screen that names the folders it reads (design 5.2, 9.6), depends on Split usage from money in the interface (PR #37)
+- [x] Let an export carry usage figures without the cost notice's exports switch, keeping the "not encrypted" note and the hidden-amounts rule (design 5.6, 9.6), depends on Split usage from money in the interface (PR #38)
 - [ ] Trigger the public-repository warning on a Cost column only, and soften it for a ledger that holds tokens or minutes alone (design 3, 9.6)
 - [ ] Reword the cost notice, README, SECURITY.md, the starter lead prompt and the design document to say cost and budget figures are sensitive and tokens and minutes are usage figures; keep the MCP and CLI default stated as it is (design 3, 9.6)
 - [ ] Stop free-text redaction from mangling words such as "design tokens", and have it cover minutes if it stays (design 3)
@@ -91,7 +91,7 @@ and minutes by default. "Hide amounts" keeps masking all of them.
 - [ ] Bound the usage-log reader with an end time and read sessions run in sibling worktrees, so measured tokens neither over- nor under-count (design 5.2)
 - [ ] Make "Hide amounts" cover the usage-read message and the price line (design 3)
 - [ ] Do not let a typed figure be labelled measured (design 5.1)
-- [ ] Add a token budget and a token limit in the hand-off, as a request with soft alerts and no enforcement (design 9.3, 9.4), depends on Split usage from money in the interface
+- [x] Add a token budget and a token limit in the hand-off, as a request with soft alerts and no enforcement (design 9.3, 9.4), depends on Split usage from money in the interface (PR #39)
 - [ ] Keep the four token classes (input, output, cache creation, cache reads) in records, the price table and exports, so dollar conversion is honest (design 5.1, 9.3), depends on Split usage from money in the interface
 
 ## Related work and follow-ups
