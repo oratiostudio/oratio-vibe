@@ -43,18 +43,17 @@ fn num(v: Option<f64>) -> String {
     v.map(|x| format!("{x}")).unwrap_or_default()
 }
 
-pub fn render_csv(l: &Ledger) -> String {
-    let mut o = String::from("item,status,pr,cost,tokens,minutes,note\n");
+/// `include_cost` false gives the usage-only report: no cost column and no dollar figure, only tokens and minutes.
+pub fn render_csv(l: &Ledger, include_cost: bool) -> String {
+    let mut o = String::from(if include_cost { "item,status,pr,cost,tokens,minutes,note\n" } else { "item,status,pr,tokens,minutes,note\n" });
     for r in &l.rows {
-        let cells = [
-            csv_cell(&r.item),
-            csv_cell(&r.raw_status),
-            r.pr.map(|n| n.to_string()).unwrap_or_default(),
-            num(r.cost),
-            r.tokens.map(|n| n.to_string()).unwrap_or_default(),
-            num(r.minutes),
-            csv_cell(&r.note),
-        ];
+        let mut cells = vec![csv_cell(&r.item), csv_cell(&r.raw_status), r.pr.map(|n| n.to_string()).unwrap_or_default()];
+        if include_cost {
+            cells.push(num(r.cost));
+        }
+        cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
+        cells.push(num(r.minutes));
+        cells.push(csv_cell(&r.note));
         o.push_str(&cells.join(","));
         o.push('\n');
     }
@@ -65,26 +64,48 @@ fn md_cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
 
-pub fn render_markdown(project: &str, l: &Ledger, budget: Option<f64>, generated: &str) -> String {
-    let mut o = format!("# Cost report: {}\n\n> **{UNENCRYPTED}**\n\nLedger: `{}`. Generated {generated}. Figures are as the session wrote them in the ledger (reported), not measured.\n\n", md_cell(project), md_cell(&l.path));
-    o.push_str("| Item | Status | PR | Cost | Tokens | Minutes | Note |\n| --- | --- | --- | --- | --- | --- | --- |\n");
-    for r in &l.rows {
-        o.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} |\n",
-            md_cell(&r.item), md_cell(&r.raw_status), r.pr.map(|n| format!("#{n}")).unwrap_or_default(), r.cost.map(|c| format!("${c:.2}")).unwrap_or_default(),
-            r.tokens.map(|n| n.to_string()).unwrap_or_default(), num(r.minutes), md_cell(&r.note)
-        ));
+pub fn render_markdown(project: &str, l: &Ledger, budget: Option<f64>, generated: &str, include_cost: bool) -> String {
+    let what = if include_cost { "Cost" } else { "Usage" };
+    let mut o = format!("# {what} report: {}\n\n> **{UNENCRYPTED}**\n\nLedger: `{}`. Generated {generated}. Figures are as the session wrote them in the ledger (reported), not measured.\n\n", md_cell(project), md_cell(&l.path));
+    if include_cost {
+        o.push_str("| Item | Status | PR | Cost | Tokens | Minutes | Note |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+    } else {
+        o.push_str("| Item | Status | PR | Tokens | Minutes | Note |\n| --- | --- | --- | --- | --- | --- |\n");
     }
-    let total: f64 = l.rows.iter().filter_map(|r| r.cost).sum();
-    let known = l.rows.iter().any(|r| r.cost.is_some());
+    for r in &l.rows {
+        let mut cells = vec![md_cell(&r.item), md_cell(&r.raw_status), r.pr.map(|n| format!("#{n}")).unwrap_or_default()];
+        if include_cost {
+            cells.push(r.cost.map(|c| format!("${c:.2}")).unwrap_or_default());
+        }
+        cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
+        cells.push(num(r.minutes));
+        cells.push(md_cell(&r.note));
+        o.push_str(&format!("| {} |\n", cells.join(" | ")));
+    }
     o.push_str("\n## Totals\n\n");
-    if known {
-        o.push_str(&format!("- Spend (reported): ${total:.2}\n"));
-        if let Some(b) = budget {
-            o.push_str(&format!("- Budget: ${b:.2}\n- {}: ${:.2}\n", if b >= total { "Remaining" } else { "Over budget by" }, (b - total).abs()));
+    if include_cost {
+        let total: f64 = l.rows.iter().filter_map(|r| r.cost).sum();
+        let known = l.rows.iter().any(|r| r.cost.is_some());
+        if known {
+            o.push_str(&format!("- Spend (reported): ${total:.2}\n"));
+            if let Some(b) = budget {
+                o.push_str(&format!("- Budget: ${b:.2}\n- {}: ${:.2}\n", if b >= total { "Remaining" } else { "Over budget by" }, (b - total).abs()));
+            }
+        } else {
+            o.push_str("- No cost figures are recorded in this ledger.\n");
         }
     } else {
-        o.push_str("- No cost figures are recorded in this ledger.\n");
+        let tokens: Vec<u64> = l.rows.iter().filter_map(|r| r.tokens).collect();
+        let minutes: Vec<f64> = l.rows.iter().filter_map(|r| r.minutes).collect();
+        if !tokens.is_empty() {
+            o.push_str(&format!("- Tokens (reported): {}\n", tokens.iter().sum::<u64>()));
+        }
+        if !minutes.is_empty() {
+            o.push_str(&format!("- Minutes (reported): {}\n", minutes.iter().sum::<f64>()));
+        }
+        if tokens.is_empty() && minutes.is_empty() {
+            o.push_str("- No token or minute figures are recorded in this ledger.\n");
+        }
     }
     o
 }
@@ -138,7 +159,7 @@ mod tests {
 
     #[test]
     fn csv_quotes_and_defuses_formulas() {
-        let c = render_csv(&ledger());
+        let c = render_csv(&ledger(), true);
         let lines: Vec<&str> = c.lines().collect();
         assert_eq!(lines[0], "item,status,pr,cost,tokens,minutes,note");
         assert!(lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","), "{}", lines[1]);
@@ -152,14 +173,44 @@ mod tests {
 
     #[test]
     fn markdown_says_it_is_unencrypted_and_totals_against_the_budget() {
-        let m = render_markdown("my app", &ledger(), Some(10.0), "2026-12-15");
+        let m = render_markdown("my app", &ledger(), Some(10.0), "2026-12-15", true);
         assert!(m.contains(UNENCRYPTED));
         assert!(m.contains("- Spend (reported): $3.50"));
         assert!(m.contains("- Remaining: $6.50"));
         assert_eq!(md_cell("a|b\nc"), "a\\|b c");
-        assert!(render_markdown("p", &ledger(), Some(2.0), "d").contains("- Over budget by: $1.50"));
+        assert!(render_markdown("p", &ledger(), Some(2.0), "d", true).contains("- Over budget by: $1.50"));
         let none = parse_ledger("L.md", "| Item | Status |\n|---|---|\n| A | queued |\n");
-        assert!(render_markdown("p", &none, Some(5.0), "d").contains("No cost figures are recorded"));
+        assert!(render_markdown("p", &none, Some(5.0), "d", true).contains("No cost figures are recorded"));
+    }
+
+    #[test]
+    fn usage_only_csv_has_no_cost_column_or_figure_and_keeps_the_formula_guard() {
+        let c = render_csv(&ledger(), false);
+        let lines: Vec<&str> = c.lines().collect();
+        assert_eq!(lines[0], "item,status,pr,tokens,minutes,note");
+        assert!(lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","), "{}", lines[1]);
+        assert!(lines[1].ends_with(",4,1500,30,\"said \"\"ok\"\", twice\""), "{}", lines[1]);
+        assert_eq!(lines[2], "B,building,,,,");
+        assert!(!c.contains("2.5") && !c.contains('$'), "{c}");
+    }
+
+    #[test]
+    fn usage_only_markdown_has_no_cost_dollar_total_or_budget_but_totals_tokens_and_minutes() {
+        let m = render_markdown("my app", &ledger(), Some(10.0), "2026-12-15", false);
+        assert!(m.contains(UNENCRYPTED));
+        assert!(m.contains("| Item | Status | PR | Tokens | Minutes | Note |"));
+        assert!(!m.contains("Cost") && !m.contains('$') && !m.contains("Budget") && !m.contains("Spend"), "{m}");
+        assert!(m.contains("- Tokens (reported): 1500\n") && m.contains("- Minutes (reported): 30\n"), "{m}");
+        let none = parse_ledger("L.md", "| Item | Status |\n|---|---|\n| A | queued |\n");
+        assert!(render_markdown("p", &none, None, "d", false).contains("No token or minute figures"));
+    }
+
+    #[test]
+    fn full_markdown_keeps_its_cost_column() {
+        let m = render_markdown("my app", &ledger(), None, "d", true);
+        assert!(m.starts_with("# Cost report: my app"));
+        assert!(m.contains("| Item | Status | PR | Cost | Tokens | Minutes | Note |"));
+        assert!(m.contains("| 4 | $2.50 | 1500 | 30 |") || m.contains("| #4 | $2.50 | 1500 | 30 |"), "{m}");
     }
 
     #[test]

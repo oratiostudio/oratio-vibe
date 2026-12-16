@@ -6,7 +6,7 @@ import { useAmounts } from "../lib/amounts";
 import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, Queue, RunRecord, Session } from "../lib/types";
 import { ago } from "../lib/format";
-import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
+import { exportKinds, exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
 import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
@@ -396,7 +396,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
       {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
       {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} />}
       {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} />}
-      {costOn && ledger?.parsed && loadConsent(localStorage)?.allow.exports && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} />}
+      {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
       {ledger && ledger.parsed && (

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { confirmConsent, exposureWarning, forgetCostData, getAlertShare, getBudget, loadConsent, setAlertShare, setBudget, setUsageLogs, usageLogsOn, projectCostOn, setProjectCost } from "./cost";
+import { confirmConsent, exportKinds, exposureWarning, forgetCostData, getAlertShare, getBudget, loadConsent, setAlertShare, setBudget, setUsageLogs, usageLogsOn, projectCostOn, setProjectCost } from "./cost";
 
 class Mem {
   m = new Map<string, string>();
@@ -127,5 +127,14 @@ describe("alert threshold", () => {
     expect(getAlertShare(s)).toBe(60);
     expect(forgetCostData(s).keys).toBe(1);
     expect(getAlertShare(s)).toBe(80);
+  });
+});
+
+describe("exportKinds", () => {
+  it("offers the usage report always and the full report only with cost tracking on and the exports switch on", () => {
+    expect(exportKinds(false, false)).toEqual({ usage: true, full: false });
+    expect(exportKinds(false, true)).toEqual({ usage: true, full: false });
+    expect(exportKinds(true, false)).toEqual({ usage: true, full: false });
+    expect(exportKinds(true, true)).toEqual({ usage: true, full: true });
   });
 });
