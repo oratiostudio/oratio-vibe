@@ -133,8 +133,10 @@ branch has had no commit for 14 days and nothing is running; it stays on hold un
 Cost tracking is optional, off for every project, and about figures that are commercially sensitive. What the app does:
 
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
-  outbound actions are your clicks (opening a `https://github.com/` link) and, if you leave "GitHub PRs" on, the `gh` command
-  asking GitHub about pull requests and, for a ledger with cost columns, whether the repository is private.
+  outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
+  "GitHub PRs" on, the `gh` command asks GitHub about pull requests and issues and, for a ledger with cost columns, whether
+  the repository is private. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
+  if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" on the Run tab
   removes all of them and says what it removed.
