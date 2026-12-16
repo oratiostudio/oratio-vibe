@@ -1,6 +1,6 @@
 //! Planned and actual cost on a stored run record. The records live in the app's own data folder, never in a project.
 
-use crate::handoff::{CostFigure, RunRecord};
+use crate::handoff::{render_handoff, CostFigure, RunRecord};
 use crate::prices::PriceTable;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,7 +39,9 @@ pub fn set_run_cost(runs: &Path, id: &str, planned: Option<CostFigure>, actual: 
     Ok(r)
 }
 
-/// Remove planned and actual cost from every run record. Returns how many records held any. Nothing else changes.
+/// Remove planned and actual cost, and the dollar limits, from every run record. Returns how many records held any.
+/// A record's hand-off file may carry the dollar limits too (when the owner shared them), so it is written again without
+/// them. Time limits and the queue stay as they were.
 pub fn clear_run_costs(runs: &Path) -> Result<u32, String> {
     let Ok(rd) = fs::read_dir(runs) else { return Ok(0) };
     let mut n = 0;
@@ -50,11 +52,21 @@ pub fn clear_run_costs(runs: &Path) -> Result<u32, String> {
         }
         let Ok(text) = fs::read_to_string(&path) else { continue };
         let Ok(mut r) = serde_json::from_str::<RunRecord>(&text) else { continue };
-        if r.planned.is_some() || r.actual.is_some() {
+        let money_limits = r.limits.per_item_usd.is_some() || r.limits.run_usd.is_some();
+        if r.planned.is_some() || r.actual.is_some() || money_limits {
             r.planned = None;
             r.actual = None;
             r.price_table = None;
+            r.limits.per_item_usd = None;
+            r.limits.run_usd = None;
             write(&path, &r)?;
+            if money_limits {
+                // the hand-off sits next to the record under the same name; a link or a missing file is left alone
+                let md = path.with_extension("md");
+                if fs::symlink_metadata(&md).is_ok_and(|m| m.is_file()) {
+                    fs::write(&md, render_handoff(&r, false)).map_err(|e| format!("{}: {e}", md.display()))?;
+                }
+            }
             n += 1;
         }
     }
@@ -136,5 +148,27 @@ mod tests {
         let a: RunRecord = serde_json::from_str(&fs::read_to_string(t.path().join("a.json")).unwrap()).unwrap();
         assert!(a.planned.is_none() && a.actual.is_none());
         assert_eq!(clear_run_costs(&t.path().join("nope")).unwrap(), 0);
+    }
+
+    #[test]
+    fn clearing_removes_dollar_limits_from_the_record_and_its_hand_off_but_keeps_time_limits() {
+        let t = tempfile::tempdir().unwrap();
+        let mut r = rec("a");
+        r.limits = Limits { per_item_minutes: Some(30), per_item_usd: Some(12.5), run_minutes: None, run_usd: Some(99.0) };
+        write(&t.path().join("a.json"), &r).unwrap();
+        fs::write(t.path().join("a.md"), render_handoff(&r, true)).unwrap();
+        assert!(fs::read_to_string(t.path().join("a.md")).unwrap().contains("$99.00"));
+        // a record with no money in it, and its hand-off, are not rewritten
+        write(&t.path().join("b.json"), &rec("b")).unwrap();
+        fs::write(t.path().join("b.md"), "untouched").unwrap();
+
+        assert_eq!(clear_run_costs(t.path()).unwrap(), 1);
+        let a: RunRecord = serde_json::from_str(&fs::read_to_string(t.path().join("a.json")).unwrap()).unwrap();
+        assert_eq!(a.limits, Limits { per_item_minutes: Some(30), per_item_usd: None, run_minutes: None, run_usd: None });
+        let md = fs::read_to_string(t.path().join("a.md")).unwrap();
+        assert!(!md.contains('$') && !md.contains("dollar"), "{md}");
+        assert!(md.contains("30 minutes"));
+        assert_eq!(fs::read_to_string(t.path().join("b.md")).unwrap(), "untouched");
+        assert_eq!(clear_run_costs(t.path()).unwrap(), 0);
     }
 }
