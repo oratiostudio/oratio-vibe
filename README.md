@@ -133,7 +133,7 @@ branch has had no commit for 14 days and nothing is running; it stays on hold un
 
 ## Privacy and cost data
 
-Cost tracking is optional, off for every project, and about figures that are commercially sensitive. What the app does:
+Cost tracking is optional, off for every project, and about figures that are commercially sensitive: cost, budgets, dollar limits and the price table. Tokens and minutes are usage figures, not money: the app shows them without the cost notice (reading another tool's usage logs has its own opt-in), but they travel by the same paths below, so the MCP server and command line still leave them out unless you allow it. What the app does:
 
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
@@ -155,13 +155,13 @@ this computer, and what the app does about each:
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
 | **The hand-off to an AI session** | Your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The session's provider handles it under that tool's terms. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
-| **Exported reports (CSV, Markdown)** | The ledger's figures | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
+| **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, numbers only. See [SECURITY.md](SECURITY.md). |
 | **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
 
-Cost data is not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and
+Cost and usage data are not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and
 disk encryption, not by the app. Figures carry where they came from: measured (read from a usage log), reported (written by a
-session or by you) or estimated; dollar amounts are approximate, and tokens and minutes are the more reliable measures.
+session or by you) or estimated; dollar amounts are approximate and say which price table version they used, and tokens and minutes are the more reliable measures.
 
 ## Install
 
