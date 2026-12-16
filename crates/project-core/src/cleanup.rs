@@ -6,7 +6,10 @@ use crate::ledger::LedgerRow;
 use crate::model::{Project, WorktreeInfo};
 use crate::{queue, worktrees};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 use worktree_core::git;
+use worktree_core::prmerge::{self, MergedPr};
 
 /// What `worktree-core` says about one local branch, mapped so core types stay out of the frontend.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +41,7 @@ pub fn branch_facts(b: &git::Branch) -> BranchFacts {
     }
 }
 
-/// removeWorktree | deleteBranch | deleteGoneBranch | prune
+/// removeWorktree | deleteBranch | deleteGoneBranch | deleteMergedByPr | prune
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
@@ -73,6 +76,63 @@ pub struct Plan {
     pub not_offered: Vec<NotOffered>,
 }
 
+/// The pull request that settles a squash- or rebase-merged branch: merged into the default branch with this branch's current tip
+/// as its head commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergedProof {
+    pub number: u64,
+    pub base: String,
+}
+
+/// Merged-PR proofs for branches, and what could not be checked. Empty when GitHub was not asked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Proofs {
+    pub found: HashMap<String, MergedProof>,
+    pub skipped: Vec<NotOffered>,
+}
+
+/// Looks up the merged pull requests whose head branch is the second argument, in the repository at the first.
+pub type MergedLookup<'a> = dyn Fn(&str, &str) -> Result<Vec<MergedPr>, String> + 'a;
+
+/// How many branches are checked against GitHub for one plan, and how long the checking may take in all. The rest are listed.
+const MAX_LOOKUPS: usize = 15;
+const LOOKUP_BUDGET: Duration = Duration::from_secs(60);
+
+/// Ask who merged what: for each branch git cannot call merged, look up its merged pull requests and keep a proof only when one
+/// into the default branch has this branch's current tip as its head commit. A read-only `gh pr list` per branch, and only when the
+/// project's pull request state is known to be good (`gh` ok). `lookup` is a parameter so tests can stand in for GitHub; the write
+/// itself never takes evidence from here, `worktree-core` asks GitHub again when it deletes.
+pub fn squash_proofs(default_branch: &str, branches: &[BranchFacts], p: &Project, lookup: &MergedLookup<'_>) -> Proofs {
+    let mut out = Proofs::default();
+    if p.gh != "ok" {
+        return out;
+    }
+    let started = Instant::now();
+    let mut asked = 0;
+    for b in branches.iter().filter(|b| !b.is_default && !b.is_current && !b.checked_out && !b.name.starts_with('-')) {
+        if (b.action == "Delete" && b.deletable) || b.status == "merged" || p.prs.iter().any(|x| x.branch == b.name) {
+            continue; // git already settles it, or an open pull request means it is not finished
+        }
+        if asked >= MAX_LOOKUPS || started.elapsed() > LOOKUP_BUDGET {
+            out.skipped.push(NotOffered { label: format!("branch {}", b.name), why: "not checked against GitHub this time (too many branches); refresh to check more".into() });
+            continue;
+        }
+        asked += 1;
+        match lookup(&p.path, &b.name) {
+            Ok(prs) => {
+                if let Some(pr) = prmerge::proves(&prs, &b.sha, default_branch) {
+                    out.found.insert(b.name.clone(), MergedProof { number: pr.number, base: pr.base_ref_name.clone() });
+                }
+            }
+            Err(e) => {
+                out.skipped.push(NotOffered { label: "branches merged by pull request".into(), why: format!("could not ask GitHub: {e}") });
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Quote one word for a POSIX shell, for display. Safe words stay bare.
 pub fn sh_quote(s: &str) -> String {
     if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:@=+,".contains(c)) {
@@ -105,8 +165,13 @@ fn pr_unknown(p: &Project) -> Option<String> {
     (!matches!(p.gh.as_str(), "ok" | "no-remote")).then(|| format!("pull request state unknown (gh: {})", p.gh))
 }
 
-/// Decide the candidates. `wts` must already be linked (`worktrees::link`) and, where the platform allows, live-checked.
+/// Decide the candidates without any merged-pull-request proof (git's own verdicts and intent only).
 pub fn plan(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: &Project, ledger: &[LedgerRow]) -> Plan {
+    plan_with(repo, wts, branches, p, ledger, &Proofs::default())
+}
+
+/// Decide the candidates. `wts` must already be linked (`worktrees::link`) and, where the platform allows, live-checked.
+pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: &Project, ledger: &[LedgerRow], proofs: &Proofs) -> Plan {
     let mut out = Plan::default();
     let item_by_id = |id: &String| p.items.iter().find(|i| &i.id == id);
     let unknown = pr_unknown(p);
@@ -156,6 +221,24 @@ pub fn plan(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: &Proj
     for b in branches.iter().filter(|b| !b.is_default && !b.is_current && !b.checked_out) {
         let label = format!("branch {}", b.name);
         let items: Vec<&crate::model::Item> = p.items.iter().filter(|i| queue::branch_names_item(&b.name, i)).collect();
+        // A squash- or rebase-merged branch: GitHub says a pull request merged exactly this tip. The pull request is the reason, and
+        // it replaces the "remote branch is gone" warning because the commits are provably in the default branch.
+        if let (Some(pr), None) = (proofs.found.get(&b.name), &unknown) {
+            if open_pr_for(&b.name).is_none() {
+                let extra = intent_reason(&items, ledger).map(|r| format!("; {r}")).unwrap_or_default();
+                out.candidates.push(Candidate {
+                    kind: "deleteMergedByPr".into(),
+                    target: b.name.clone(),
+                    label,
+                    reason: format!("pull request #{} merged this branch's latest commit into {}{extra}; GitHub is asked again when you confirm", pr.number, pr.base),
+                    command: format!("git -C {} branch -D -- {}", sh_quote(repo), sh_quote(&b.name)),
+                    undo: Some(format!("git -C {} branch {} {}", sh_quote(repo), sh_quote(&b.name), b.sha)),
+                    warning: None,
+                    process_ack: false,
+                });
+                continue;
+            }
+        }
         let Some(reason) = intent_reason(&items, ledger) else { continue };
         let gone = b.status == "gone" && !(b.action == "Delete" && b.deletable);
         if !(b.action == "Delete" && b.deletable) && !gone {
@@ -208,7 +291,9 @@ pub fn load_plan(repo: &str, p: &Project, ledger: &[LedgerRow]) -> Result<(Vec<W
     worktrees::link(&mut list, p, ledger);
     let live_error = worktrees::check_live(&mut list).err();
     let branches: Vec<BranchFacts> = snap.branches.iter().map(branch_facts).collect();
-    let plan = plan(repo, &list, &branches, p, ledger);
+    let proofs = squash_proofs(&snap.default_branch, &branches, p, &prmerge::lookup_gh);
+    let mut plan = plan_with(repo, &list, &branches, p, ledger, &proofs);
+    plan.not_offered.extend(proofs.skipped);
     Ok((list, plan, live_error))
 }
 
@@ -241,6 +326,108 @@ mod tests {
 
     fn kinds(p: &Plan) -> Vec<(&str, &str)> {
         p.candidates.iter().map(|c| (c.kind.as_str(), c.target.as_str())).collect()
+    }
+
+    fn tip(name: &str) -> String {
+        format!("{:0<40}", format!("{}", name.len()))
+    }
+
+    fn sq(name: &str, status: &str) -> BranchFacts {
+        BranchFacts { sha: tip(name), merged: false, ..br(name, "Review", false, status) }
+    }
+
+    fn merged_pr(n: u64, oid: &str, base: &str) -> MergedPr {
+        MergedPr { number: n, head_ref_oid: oid.into(), base_ref_name: base.into() }
+    }
+
+    #[test]
+    fn a_branch_is_proved_merged_only_by_a_pull_request_with_its_exact_tip_into_the_default_branch() {
+        let p = proj(vec![]);
+        let bs = vec![sq("claude/proved", "ahead"), sq("claude/moved", "ahead"), sq("claude/other-base", "ahead"), sq("claude/none", "ahead")];
+        let lookup = |_: &str, b: &str| -> Result<Vec<MergedPr>, String> {
+            Ok(match b {
+                "claude/proved" => vec![merged_pr(7, &tip(b), "main")],
+                "claude/moved" => vec![merged_pr(8, &"f".repeat(40), "main")],
+                "claude/other-base" => vec![merged_pr(9, &tip(b), "release")],
+                _ => vec![],
+            })
+        };
+        let pr = squash_proofs("main", &bs, &p, &lookup);
+        assert_eq!(pr.found.len(), 1, "{pr:?}");
+        assert_eq!(pr.found["claude/proved"], MergedProof { number: 7, base: "main".into() });
+        assert!(pr.skipped.is_empty());
+    }
+
+    #[test]
+    fn no_one_is_asked_about_branches_git_settles_or_that_are_not_finished_and_nothing_runs_when_gh_is_not_ok() {
+        let mut p = proj(vec![]);
+        p.prs = vec![Pr { number: 3, title: "t".into(), branch: "claude/open".into(), is_draft: false, url: String::new(), updated_at: String::new(), author: String::new() }];
+        let mut cur = sq("claude/current", "ahead");
+        cur.is_current = true;
+        let mut out = sq("claude/checked-out", "ahead");
+        out.checked_out = true;
+        let bs = vec![br("claude/git-merged", "Delete", true, "merged"), sq("claude/open", "ahead"), cur, out, sq("-evil", "ahead"), sq("claude/ok", "ahead")];
+        let asked = std::cell::RefCell::new(Vec::new());
+        let lookup = |_: &str, b: &str| -> Result<Vec<MergedPr>, String> { asked.borrow_mut().push(b.to_string()); Ok(vec![]) };
+        squash_proofs("main", &bs, &p, &lookup);
+        assert_eq!(*asked.borrow(), vec!["claude/ok"]);
+        for gh in ["off", "failed", "no-remote"] {
+            p.gh = gh.into();
+            let never = |_: &str, _: &str| -> Result<Vec<MergedPr>, String> { panic!("GitHub must not be asked when gh is {gh}") };
+            assert_eq!(squash_proofs("main", &bs, &p, &never), Proofs::default());
+        }
+    }
+
+    #[test]
+    fn a_failed_lookup_stops_asking_and_says_so_and_the_number_of_lookups_is_capped() {
+        let p = proj(vec![]);
+        let bs: Vec<BranchFacts> = (0..20).map(|i| sq(&format!("claude/b{i}"), "ahead")).collect();
+        let calls = std::cell::Cell::new(0);
+        let fail = |_: &str, _: &str| -> Result<Vec<MergedPr>, String> { calls.set(calls.get() + 1); Err("gh is not signed in".into()) };
+        let pr = squash_proofs("main", &bs, &p, &fail);
+        assert_eq!(calls.get(), 1);
+        assert!(pr.found.is_empty() && pr.skipped.len() == 1 && pr.skipped[0].why.contains("not signed in"), "{pr:?}");
+        calls.set(0);
+        let none = |_: &str, _: &str| -> Result<Vec<MergedPr>, String> { calls.set(calls.get() + 1); Ok(vec![]) };
+        let pr = squash_proofs("main", &bs, &p, &none);
+        assert_eq!(calls.get(), MAX_LOOKUPS);
+        assert_eq!(pr.skipped.len(), 20 - MAX_LOOKUPS);
+    }
+
+    #[test]
+    fn a_proved_branch_is_offered_without_a_warning_and_replaces_the_gone_branch_offer() {
+        let p = proj(vec![item("i1", "Add export to pdf", State::Done, vec![])]);
+        let gone = BranchFacts { sha: tip("claude/add-export-pdf"), ..br("claude/add-export-pdf", "Review", false, "gone") };
+        let bs = vec![gone, sq("claude/unrelated", "ahead")];
+        let before = plan("/r", &[], &bs, &p, &[]);
+        assert_eq!(kinds(&before), vec![("deleteGoneBranch", "claude/add-export-pdf")]);
+        assert!(before.candidates[0].warning.is_some());
+
+        let mut proofs = Proofs::default();
+        proofs.found.insert("claude/add-export-pdf".into(), MergedProof { number: 12, base: "main".into() });
+        proofs.found.insert("claude/unrelated".into(), MergedProof { number: 13, base: "main".into() });
+        let after = plan_with("/r", &[], &bs, &p, &[], &proofs);
+        assert_eq!(kinds(&after), vec![("deleteMergedByPr", "claude/add-export-pdf"), ("deleteMergedByPr", "claude/unrelated")], "a proof is a reason by itself");
+        let c = &after.candidates[0];
+        assert!(c.warning.is_none() && !c.process_ack);
+        assert!(c.reason.starts_with("pull request #12 merged this branch's latest commit into main; every item it carries is done"), "{}", c.reason);
+        assert_eq!(c.command, "git -C /r branch -D -- claude/add-export-pdf");
+        assert_eq!(c.undo, Some(format!("git -C /r branch claude/add-export-pdf {}", tip("claude/add-export-pdf"))));
+        assert!(!after.candidates[1].reason.contains("; every item"), "no intent reason, only the pull request");
+    }
+
+    #[test]
+    fn a_proof_is_not_offered_when_pull_request_state_is_unknown_or_one_is_open() {
+        let mut p = proj(vec![]);
+        let bs = vec![sq("claude/x", "ahead")];
+        let mut proofs = Proofs::default();
+        proofs.found.insert("claude/x".into(), MergedProof { number: 1, base: "main".into() });
+        assert_eq!(plan_with("/r", &[], &bs, &p, &[], &proofs).candidates.len(), 1);
+        p.gh = "off".into();
+        assert!(plan_with("/r", &[], &bs, &p, &[], &proofs).candidates.is_empty());
+        p.gh = "ok".into();
+        p.prs = vec![Pr { number: 4, title: "t".into(), branch: "claude/x".into(), is_draft: true, url: String::new(), updated_at: String::new(), author: String::new() }];
+        assert!(plan_with("/r", &[], &bs, &p, &[], &proofs).candidates.is_empty(), "a draft or open pull request means it is not finished");
     }
 
     #[test]

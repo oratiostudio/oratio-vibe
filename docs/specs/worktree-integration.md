@@ -222,9 +222,13 @@ Phases 1 to 3 change nothing on disk and can ship without the promise change. Ph
 
 ## 10. Status
 
-- Phases 1 to 4 are built. Phase 4 writes only through `src-tauri/src/cleanup.rs`. Differences from section 7 as built: cleanup results are shown in the app and not
-  copied into the run ledger view (decision below); undo commands are appended to `cleanup-undo.log` in the app's data folder; the squash-merge
-  "Merged by PR #n (verify)" line is not shown yet, so those branches are simply not offered until phase 5.
+- Phases 1 to 5 are built. Phase 4 writes only through `src-tauri/src/cleanup.rs`. Differences from section 7 as built: cleanup results are shown in the app and not
+  copied into the run ledger view (decision below); undo commands are appended to `cleanup-undo.log` in the app's data folder.
+- Phase 5 as built: `worktree-core` v0.3.0 is pinned with its `pr-merge-check` feature on in `project-core` (which asks GitHub, read-only, to
+  decide what to show) and `src-tauri` (which calls `delete_branch_merged_by_pr`). The "Merged by PR #n (verify)" line was never needed:
+  a proved branch becomes a normal candidate (`deleteMergedByPr`) with no warning tick box, and an unproved one is simply not offered.
+  The pull request is itself the reason to show it, so an item or ledger row is not required for this kind. It replaces the "remote branch
+  is gone" warning candidate for the same branch. At most 15 branches are checked per refresh; the rest are listed as not checked.
 
 ## 11. Decisions
 

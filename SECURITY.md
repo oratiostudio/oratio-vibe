@@ -35,6 +35,12 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   safety immediately before acting (no uncommitted, unpushed or unmerged work, no ignored files that removal would delete, no running
   program, never the main checkout, default or current branch) and returns an undo command. The dialog lists every git command
   first; a deleted branch whose remote is gone, and a removal where no process detector exists, each need a separate tick box.
+  A branch merged by a pull request (squash or rebase) is offered only when `gh pr list --state merged` (read-only, asked for up to
+  15 branches per refresh, only while GitHub PRs is on and working) shows a pull request into the default branch whose head commit is the
+  branch's exact tip and no open pull request exists for it. The write is `worktree_core::actions::delete_branch_merged_by_pr`
+  (the `pr-merge-check` feature, enabled in `project-core` and `src-tauri`), which asks GitHub again itself at execution time and takes
+  no evidence from the caller, so a forged request cannot supply its own. A branch that moved after the merge, a remote you do not push
+  to, or `gh` failing means it is refused. Only GitHub pull requests are understood; other hosts get no such offer.
   Branch names, pull request titles and item text are untrusted text: they only add a reason to show a candidate and are
   shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write. Tests cover the switch, the scan
   allow-list, refusal of non-candidates, and `worktree-core` refusing dirty work even when asked.

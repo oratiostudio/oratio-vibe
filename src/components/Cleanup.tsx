@@ -49,7 +49,7 @@ export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; o
       <h2 className="h2">Cleanup</h2>
       <p className="muted small">
         Read-only by default. Turning this on lets this app remove finished worktrees and branches of <b>{p.name}</b>, after you confirm each batch. Every removal is checked again by
-        the worktree-core library right before it runs, and the commands to undo it are kept in this app's data folder. Nothing is ever pushed or fetched.
+        the worktree-core library right before it runs, and the commands to undo it are kept in this app's data folder. Nothing is ever pushed or fetched. A branch that was squash-merged is offered only when GitHub (asked through the <code>gh</code> command, read-only) says a pull request merged exactly its latest commit, and GitHub is asked again just before it is deleted.
       </p>
       <label className="cleanswitch">
         <Checkbox checked={view.enabled} onChange={(e) => api.setCleanupEnabled(p.path, e.target.checked).then(load).catch((x) => setErr(String(x?.message ?? x)))} />
@@ -95,7 +95,7 @@ export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; o
           { buttonType: "default", content: "Cancel", onClick: () => setReview(false) },
           { buttonType: "danger", content: busy ? "Running…" : "Run these commands", disabled: busy || missing.length > 0, onClick: confirm },
         ]}>
-          <p className="small">Exactly these commands will run. Each is checked again first, and refused if anything has changed.</p>
+          <p className="small">Exactly these commands will run. Each is checked again first, and refused if anything has changed.{chosen.some((x) => x.kind === "deleteMergedByPr") && " Branches merged by a pull request are proved with GitHub again first, through gh."}</p>
           {chosen.map((x) => (
             <div key={candidateKey(x)} className="cleanreview">
               <b>{x.label}</b>{x.reason && <span className="muted"> · {x.reason}</span>}

@@ -72,7 +72,7 @@ programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COS
 - [x] Phase 2, Worktrees view and Detail: the tab, the per-worktree VS Code and Claude targets, and the Board line for linked Now items (PR #27)
 - [x] Phase 3, stale claims: queue rule change in project-core::queue with tests; the Run tab shows stale claims and lets them be ticked (PR #28)
 - [x] Phase 4, candidates and guarded cleanup: candidate rules in project-core, read-only; opt-in per-project cleanup through worktree-core's checks (PR #29)
-- [~] Phase 5, squash-merge proof upstream: the worktree-explorer side is merged (oratiostudio/worktree-explorer#34, the opt-in pr-merge-check feature); released as v0.3.0 and pinned here with the feature left off; still to do here is offering squash-merged branches
+- [x] Phase 5, squash-merge proof upstream: worktree-explorer v0.3.0 adds the opt-in pr-merge-check (oratiostudio/worktree-explorer#34); pinned here with the feature on, and branches merged by a pull request are offered for cleanup once GitHub confirms their exact tip (docs/specs/worktree-integration.md section 9) (PR #34)
 
 ## Related work and follow-ups
 

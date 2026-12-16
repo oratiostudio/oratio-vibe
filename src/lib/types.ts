@@ -28,7 +28,7 @@ export interface WorktreeInfo {
   /** Programs running inside it; null when the live check did not run or could not. */
   live: string[] | null; pr: number | null; prState: string | null; items: string[]; ledgerRow: string | null;
 }
-export type CleanupKind = "removeWorktree" | "deleteBranch" | "deleteGoneBranch" | "prune";
+export type CleanupKind = "removeWorktree" | "deleteBranch" | "deleteGoneBranch" | "deleteMergedByPr" | "prune";
 export interface CleanupCandidate { kind: CleanupKind; target: string; label: string; reason: string; command: string; undo: string | null; warning: string | null; processAck: boolean }
 export interface CleanupPlan { candidates: CleanupCandidate[]; notOffered: { label: string; why: string }[] }
 export interface CleanupView { enabled: boolean; plan: CleanupPlan; liveError: string | null }
