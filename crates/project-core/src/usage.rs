@@ -408,8 +408,10 @@ mod tests {
             return;
         }
         let t = tempfile::tempdir().unwrap();
-        let main = fs::canonicalize(t.path()).unwrap().join("repo");
-        let wt = fs::canonicalize(t.path()).unwrap().join("repo-wt");
+        // canonical (macOS reports /private/var), without the \\?\ prefix Windows adds, which git rejects
+        let base = PathBuf::from(fs::canonicalize(t.path()).unwrap().to_string_lossy().trim_start_matches(r"\\?\"));
+        let main = base.join("repo");
+        let wt = base.join("repo-wt");
         fs::create_dir_all(&main).unwrap();
         let g = |args: &[&str]| git::run(&main, args).unwrap();
         g(&["init", "-q"]);
