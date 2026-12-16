@@ -273,15 +273,16 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
   const [read_, setRead] = useState<{ u: UsageTotals; tokens: number | null } | null>(null);
   const [on, setOn] = useState(() => usageLogsOn(localStorage, rec.project));
   const [folders, setFolders] = useState<string[] | null>(null);
+  const [capNote, setCapNote] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const review = async () => {
-    try { setFolders((await api.usageFolders(rec.project, USAGE_TOOL)).folders); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
+    try { const r = await api.usageFolders(rec.project, USAGE_TOOL); setFolders(r.folders); setCapNote(r.capped ? `Only the first ${r.folders.length} of ${r.total} folders are read.` : ""); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
   };
   const allow = () => { setUsageLogs(localStorage, rec.project, true); setOn(true); setFolders(null); };
   const off = () => { setUsageLogs(localStorage, rec.project, false); setOn(false); setMsg(null); setRead(null); };
   const read = async () => {
     try {
-      const u = await api.readUsage(rec.project, USAGE_TOOL, rec.created);
+      const u = await api.readUsage(rec.project, USAGE_TOOL, rec.created, new Date().toISOString());
       const f = actualFromUsage(u, price);
       if (!f) { setMsg(`No Claude Code usage found for this project since ${rec.created.slice(0, 16).replace("T", " ")} UTC.`); return; }
       onSaved(await api.setRunCost(rec.id, null, f));
@@ -293,10 +294,11 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
       {!on && !folders && <>Measured usage: the app can total the tokens Claude Code recorded for this project. <button className="linkbtn" onClick={review}>Review and allow…</button></>}
       {!on && folders && (
         <div className="box costbox">
-          <p>This reads files <b>outside the project</b>, in this folder only:</p>
+          <p>This reads files <b>outside the project</b>, in {folders.length === 1 ? "this folder" : "these folders (this project and its git worktrees)"} only:</p>
           <ul>{folders.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
+          {capNote && <p>{capNote}</p>}
           <p>It reads only the token counts, times and message ids, never your conversations, and it never changes or copies those files. Nothing leaves this computer. You can turn it off again here.</p>
-          <div className="actions"><Button variant="primary" size="small" onClick={allow}>Allow reading this folder</Button><Button size="small" onClick={() => setFolders(null)}>Cancel</Button></div>
+          <div className="actions"><Button variant="primary" size="small" onClick={allow}>Allow reading {folders.length === 1 ? "this folder" : "these folders"}</Button><Button size="small" onClick={() => setFolders(null)}>Cancel</Button></div>
         </div>
       )}
       {on && <>Claude Code usage logs: allowed. <Button size="small" onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}

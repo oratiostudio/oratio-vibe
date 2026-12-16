@@ -71,8 +71,8 @@ export const api = {
     isDesktop ? invoke<RunRecord>("set_run_cost_cmd", { runId, planned, actual }) : needsDesktop("Saving a cost"),
   /** The exact folders a usage-log reader would open for this project. Reads nothing. */
   usageFolders: (project: string, tool: string): Promise<UsageFolders> => (isDesktop ? invoke<UsageFolders>("usage_folders_cmd", { project, tool }) : needsDesktop("Usage logs")),
-  /** Token usage a tool recorded for the project since an ISO time. Only the numbers come back. */
-  readUsage: (project: string, tool: string, since: string): Promise<UsageTotals> => (isDesktop ? invoke<UsageTotals>("read_usage_cmd", { project, tool, since }) : needsDesktop("Usage logs")),
+  /** Token usage a tool recorded for the project from an ISO time to an optional end ISO time. Only the numbers come back. */
+  readUsage: (project: string, tool: string, since: string, until?: string): Promise<UsageTotals> => (isDesktop ? invoke<UsageTotals>("read_usage_cmd", { project, tool, since, until: until ?? null }) : needsDesktop("Usage logs")),
   /** Every price-table version, oldest first. */
   priceHistory: (): Promise<PriceTable[]> => (isDesktop ? invoke<PriceTable[]>("price_history_cmd") : Promise.resolve([])),
   addPriceVersion: (perMillionTokens: number, perHour: number): Promise<PriceTable> =>

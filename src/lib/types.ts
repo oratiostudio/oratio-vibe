@@ -69,7 +69,7 @@ export type Sel =
   | { t: "lane"; s: State | "git" };
 
 export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number }
-export interface UsageFolders { tool: string; folders: string[] }
+export interface UsageFolders { tool: string; folders: string[]; total?: number; capped?: boolean }
 
 /** A named set of projects with an optional shared budget (dollars). The budget is cost data. */
 export interface Programme { name: string; projects: string[]; budgetUsd?: number | null }

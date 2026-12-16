@@ -540,6 +540,9 @@ async fn remote_visibility_cmd(project: String, use_gh: bool) -> Result<String, 
 struct UsageFolders {
     tool: String,
     folders: Vec<String>,
+    /// How many folders were found, and whether some were left out because of the cap.
+    total: usize,
+    capped: bool,
 }
 
 /// The exact folders a usage-log reader would open for this project. Reads nothing.
@@ -547,15 +550,16 @@ struct UsageFolders {
 fn usage_folders_cmd(project: String, tool: String) -> Result<UsageFolders, String> {
     let dir = project_dir(&project)?;
     let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
-    Ok(UsageFolders { tool: src.name().to_string(), folders: src.folders(&dir).iter().map(|p| launch::strip_verbatim(&p.to_string_lossy())).collect() })
+    let list = src.folders(&dir);
+    Ok(UsageFolders { tool: src.name().to_string(), folders: list.paths.iter().map(|p| launch::strip_verbatim(&p.to_string_lossy())).collect(), total: list.total, capped: list.capped })
 }
 
-/// Total a tool's recorded token usage for the project since `since` (read-only; only usage numbers are returned).
+/// Total a tool's recorded token usage for the project from `since` to `until` (or to now when none; read-only; only usage numbers are returned).
 #[tauri::command]
-async fn read_usage_cmd(project: String, tool: String, since: String) -> Result<project_core::usage::UsageTotals, String> {
+async fn read_usage_cmd(project: String, tool: String, since: String, until: Option<String>) -> Result<project_core::usage::UsageTotals, String> {
     let dir = project_dir(&project)?;
     let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
-    blocking(move || src.read(&dir, &since)).await?
+    blocking(move || src.read(&dir, &since, until.as_deref())).await?
 }
 
 /// Open a GitHub pull request page in the default browser. Only github.com https links are accepted.
