@@ -98,9 +98,10 @@ The Run tab turns "what is left" into one decision. It is off for every project 
    its live state from `gh`, and flags a ledger that is behind (its pull request already merged) and approved rows that
    changed since approval. A ledger it cannot read is shown as a link, never guessed at.
 
-The app starts nothing unattended and changes a project only when you click *Create prompts/dev-lead.md*. The session runs under your own login and approval
-prompts. Cleaning up merged branches and worktrees is [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s
-job, not this app's. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
+The app starts nothing unattended and changes a project only when you click *Create prompts/dev-lead.md*, or when you switch on guarded
+worktree cleanup for that project and confirm a removal. The session runs under your own login and approval prompts. Cleanup goes through
+[worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
+[worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
 
 ## Safety model
 
