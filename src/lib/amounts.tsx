@@ -9,9 +9,11 @@ export const usdText = (n: number, hidden: boolean) => (hidden ? MASK : `$${n.to
 export const usageText = (u: { cost?: number | null; tokens?: number | null; minutes?: number | null }, hidden: boolean) => (hidden ? (fmtUsage(u) ? MASK : "") : fmtUsage(u));
 
 /** The usage reader's result line. While amounts are hidden it carries no counts (tokens, cache reads, messages) at all. */
-export function usageReadText(u: { messages: number; sessions: number; cacheRead: number; filesSkipped: number }, tokens: number | null, hidden: boolean): string {
+export function usageReadText(u: { messages: number; sessions: number; cacheRead: number; filesSkipped: number; input?: number; output?: number; cacheCreation?: number }, tokens: number | null, hidden: boolean): string {
   if (hidden) return `Usage read.${u.filesSkipped ? " Some files were skipped (too large or too many)." : ""}`;
-  return `Read ${u.messages} messages in ${u.sessions} ${u.sessions === 1 ? "session" : "sessions"}: ${tokens?.toLocaleString()} tokens, plus ${u.cacheRead.toLocaleString()} cache reads not counted.${u.filesSkipped ? ` ${u.filesSkipped} files skipped (too large or too many).` : ""}`;
+  const n = (v: number) => v.toLocaleString();
+  const split = u.input !== undefined && u.output !== undefined && u.cacheCreation !== undefined ? ` (input ${n(u.input)}, output ${n(u.output)}, cache creation ${n(u.cacheCreation)})` : "";
+  return `Read ${u.messages} messages in ${u.sessions} ${u.sessions === 1 ? "session" : "sessions"}: ${tokens?.toLocaleString()} tokens${split}, plus ${u.cacheRead.toLocaleString()} cache reads not counted.${u.filesSkipped ? ` ${u.filesSkipped} files skipped (too large or too many).` : ""}`;
 }
 
 /** The price line under a run's cost: no version, date or prices while amounts are hidden. */

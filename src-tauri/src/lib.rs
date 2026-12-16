@@ -516,9 +516,9 @@ fn price_history_cmd(app: tauri::AppHandle) -> Result<Vec<PriceTable>, String> {
 
 /// Add a new price-table version (old versions are kept).
 #[tauri::command]
-fn add_price_version_cmd(app: tauri::AppHandle, per_million_tokens: f64, per_hour: f64) -> Result<PriceTable, String> {
+fn add_price_version_cmd(app: tauri::AppHandle, per_million_tokens: f64, per_hour: f64, per_million_input: Option<f64>, per_million_output: Option<f64>, per_million_cache_creation: Option<f64>, per_million_cache_read: Option<f64>) -> Result<PriceTable, String> {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    prices::add_version(&data_dir(&app)?, per_million_tokens, per_hour, &iso_utc(secs))
+    prices::add_version(&data_dir(&app)?, per_million_tokens, per_hour, &iso_utc(secs), prices::ClassPrices { input: per_million_input, output: per_million_output, cache_creation: per_million_cache_creation, cache_read: per_million_cache_read })
 }
 
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.

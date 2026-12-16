@@ -75,8 +75,8 @@ export const api = {
   readUsage: (project: string, tool: string, since: string, until?: string): Promise<UsageTotals> => (isDesktop ? invoke<UsageTotals>("read_usage_cmd", { project, tool, since, until: until ?? null }) : needsDesktop("Usage logs")),
   /** Every price-table version, oldest first. */
   priceHistory: (): Promise<PriceTable[]> => (isDesktop ? invoke<PriceTable[]>("price_history_cmd") : Promise.resolve([])),
-  addPriceVersion: (perMillionTokens: number, perHour: number): Promise<PriceTable> =>
-    isDesktop ? invoke<PriceTable>("add_price_version_cmd", { perMillionTokens, perHour }) : needsDesktop("Saving prices"),
+  addPriceVersion: (perMillionTokens: number, perHour: number, classes: { perMillionInput?: number | null; perMillionOutput?: number | null; perMillionCacheCreation?: number | null; perMillionCacheRead?: number | null } = {}): Promise<PriceTable> =>
+    isDesktop ? invoke<PriceTable>("add_price_version_cmd", { perMillionTokens, perHour, ...classes }) : needsDesktop("Saving prices"),
   /** Every programme: a named set of projects with an optional shared budget. */
   programmes: (): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("programmes_cmd") : Promise.resolve([])),
   saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving programmes")),

@@ -85,7 +85,7 @@ mod tests {
         RunRecord { id: id.into(), project: "/p".into(), project_name: "p".into(), created: "t".into(), items: vec![], on_hold: vec![], limits: Limits::default(), lead_prompt: None, handoff_file: "/h.md".into(), planned: None, actual: None, price_table: None }
     }
     fn fig(tokens: u64, p: Provenance) -> CostFigure {
-        CostFigure { tokens: Some(tokens), minutes: None, cost: Some(1.5), provenance: p }
+        CostFigure { tokens: Some(tokens), minutes: None, cost: Some(1.5), provenance: p, input: None, output: None, cache_creation: None, cache_read: None }
     }
 
     #[test]
@@ -114,9 +114,9 @@ mod tests {
     fn bad_figures_and_ids_are_refused_and_nothing_is_written() {
         let t = tempfile::tempdir().unwrap();
         write(&t.path().join("r1.json"), &rec("r1")).unwrap();
-        let empty = CostFigure { tokens: None, minutes: None, cost: None, provenance: Provenance::Reported };
-        let neg = CostFigure { tokens: None, minutes: Some(-1.0), cost: None, provenance: Provenance::Reported };
-        let nan = CostFigure { tokens: None, minutes: None, cost: Some(f64::NAN), provenance: Provenance::Reported };
+        let empty = CostFigure { tokens: None, minutes: None, cost: None, provenance: Provenance::Reported, input: None, output: None, cache_creation: None, cache_read: None };
+        let neg = CostFigure { tokens: None, minutes: Some(-1.0), cost: None, provenance: Provenance::Reported, input: None, output: None, cache_creation: None, cache_read: None };
+        let nan = CostFigure { tokens: None, minutes: None, cost: Some(f64::NAN), provenance: Provenance::Reported, input: None, output: None, cache_creation: None, cache_read: None };
         for bad in [empty, neg, nan] {
             assert!(set_run_cost(t.path(), "r1", Some(bad), None, None).is_err());
         }
@@ -129,7 +129,7 @@ mod tests {
     fn the_price_table_is_stored_with_the_record_once_and_not_replaced() {
         let t = tempfile::tempdir().unwrap();
         write(&t.path().join("r1.json"), &rec("r1")).unwrap();
-        let v1 = PriceTable { version: 1, per_million_tokens: 10.0, per_hour: 60.0, updated: "d".into() };
+        let v1 = PriceTable { version: 1, per_million_tokens: 10.0, per_hour: 60.0, updated: "d".into(), ..Default::default() };
         let v2 = PriceTable { version: 2, ..v1.clone() };
         let r = set_run_cost(t.path(), "r1", Some(fig(1, Provenance::Estimated)), None, Some(&v1)).unwrap();
         assert_eq!(r.price_table.as_ref().map(|p| p.version), Some(1));
@@ -142,8 +142,8 @@ mod tests {
     fn a_figure_without_an_amount_does_not_stamp_the_price_table_on_the_record() {
         let t = tempfile::tempdir().unwrap();
         write(&t.path().join("r1.json"), &rec("r1")).unwrap();
-        let v1 = PriceTable { version: 1, per_million_tokens: 10.0, per_hour: 60.0, updated: "d".into() };
-        let tokens_only = CostFigure { tokens: Some(500), minutes: Some(3.0), cost: None, provenance: Provenance::Measured };
+        let v1 = PriceTable { version: 1, per_million_tokens: 10.0, per_hour: 60.0, updated: "d".into(), ..Default::default() };
+        let tokens_only = CostFigure { tokens: Some(500), minutes: Some(3.0), cost: None, provenance: Provenance::Measured, input: None, output: None, cache_creation: None, cache_read: None };
         let r = set_run_cost(t.path(), "r1", None, Some(tokens_only), Some(&v1)).unwrap();
         assert!(r.price_table.is_none(), "tokens and minutes are usage; no price table is kept for them");
         assert_eq!(r.actual.as_ref().and_then(|f| f.tokens), Some(500));
@@ -187,5 +187,28 @@ mod tests {
         assert!(md.contains("30 minutes"));
         assert_eq!(fs::read_to_string(t.path().join("b.md")).unwrap(), "untouched");
         assert_eq!(clear_run_costs(t.path()).unwrap(), 0);
+    }
+
+    #[test]
+    fn token_classes_round_trip_old_figures_load_and_clearing_drops_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = fig(900, Provenance::Measured);
+        f.input = Some(100);
+        f.output = Some(200);
+        f.cache_creation = Some(600);
+        f.cache_read = Some(5000);
+        let back: CostFigure = serde_json::from_str(&serde_json::to_string(&f).unwrap()).unwrap();
+        assert_eq!(back, f);
+        // a figure saved before the classes existed has none of the keys, and a figure without them writes none
+        let old: CostFigure = serde_json::from_str(r#"{"tokens":5,"minutes":null,"cost":null,"provenance":"reported"}"#).unwrap();
+        assert_eq!((old.input, old.output, old.cache_creation, old.cache_read), (None, None, None, None));
+        assert!(!serde_json::to_string(&old).unwrap().contains("cacheRead"));
+        // stored on a record, then cleared with the rest of the cost figures
+        fs::write(dir.path().join("r1.json"), serde_json::to_string(&rec("r1")).unwrap()).unwrap();
+        let r = set_run_cost(dir.path(), "r1", None, Some(f), None).unwrap();
+        assert_eq!(r.actual.as_ref().and_then(|a| a.cache_read), Some(5000));
+        assert_eq!(clear_run_costs(dir.path()).unwrap(), 1);
+        let text = fs::read_to_string(dir.path().join("r1.json")).unwrap();
+        assert!(!text.contains("cacheRead") && !text.contains("cacheCreation"));
     }
 }
