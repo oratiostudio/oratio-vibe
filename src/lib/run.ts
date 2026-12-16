@@ -193,3 +193,14 @@ export function sessionState(s: { status: string; waitingFor: string | null }): 
     default: return { label: "state unknown", tone: "unknown" };
   }
 }
+
+/** The table an amount for this record is computed with: the one saved on the record when it has one (so "uses price table vN" stays true), else the latest. */
+export function priceForRecord(saved: PriceTable | null | undefined, latest: PriceTable | null): PriceTable | null {
+  return saved ?? latest;
+}
+
+/** One line when a newer table exists than the one the record keeps; null otherwise, and no versions while amounts are hidden. */
+export function newerPriceNote(saved: { version: number } | null | undefined, latest: { version: number } | null, hidden: boolean): string | null {
+  if (!saved || !latest || latest.version <= saved.version) return null;
+  return hidden ? "A newer price table exists; this run keeps its saved one." : `A newer price table (v${latest.version}) exists; this run keeps v${saved.version}.`;
+}
