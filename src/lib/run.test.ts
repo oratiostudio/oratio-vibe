@@ -99,9 +99,31 @@ describe("budget summary", () => {
 describe("usage log figure", () => {
   const u = { input: 10, output: 70, cacheCreation: 200, cacheRead: 2000, messages: 2, sessions: 1, filesSkipped: 0 };
   it("is measured, leaves out cache reads, and prices only when a table exists", () => {
-    expect(actualFromUsage(u, null)).toEqual({ tokens: 280, minutes: null, cost: null, provenance: "measured" });
+    expect(actualFromUsage(u, null)).toEqual({ tokens: 280, minutes: null, cost: null, provenance: "measured", input: 10, output: 70, cacheCreation: 200, cacheRead: 2000 });
     const f = actualFromUsage(u, { version: 1, perMillionTokens: 1_000_000, perHour: 0, updated: "d" });
     expect(f?.cost).toBeCloseTo(280);
+  });
+  it("keeps the four classes beside the sum, and a typed figure has none", () => {
+    const f = actualFromUsage(u, null);
+    expect(f?.tokens).toBe((f?.input ?? 0) + (f?.output ?? 0) + (f?.cacheCreation ?? 0));
+    expect(f?.cacheRead).toBe(2000);
+    const typed = figureFromInputs("280", "", "", "measured");
+    expect(typed).toMatchObject({ tokens: 280, provenance: "reported" });
+    expect(typed).not.toHaveProperty("input");
+    expect(typed).not.toHaveProperty("cacheRead");
+  });
+  it("prices each class at its own price when all counts and prices exist, else the blended price", () => {
+    const blended = { version: 1, perMillionTokens: 1_000_000, perHour: 0, updated: "d" };
+    const perClass = { ...blended, perMillionInput: 1e6, perMillionOutput: 2e6, perMillionCacheCreation: 3e6, perMillionCacheRead: 0.5e6 };
+    // 10*1 + 70*2 + 200*3 + 2000*0.5 = 1750 (cache reads included at their own price)
+    expect(actualFromUsage(u, perClass)?.cost).toBeCloseTo(1750);
+    // no per-class prices: blended on tokens (280), as before
+    expect(actualFromUsage(u, blended)?.cost).toBeCloseTo(280);
+    // a missing class price falls back instead of pricing that class at nothing
+    expect(actualFromUsage(u, { ...perClass, perMillionCacheRead: null })?.cost).toBeCloseTo(280);
+    // counts without the classes (a typed figure) use the blended price
+    expect(computeCost(280, null, perClass)).toBeCloseTo(280);
+    expect(computeCost(280, 60, { ...perClass, perHour: 5 }, { input: 10, output: 70, cacheCreation: 200, cacheRead: 2000 })).toBeCloseTo(1755);
   });
   it("is nothing when the log holds no messages in the window", () => {
     expect(actualFromUsage({ ...u, messages: 0 }, null)).toBeNull();

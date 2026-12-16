@@ -54,10 +54,21 @@ pub enum Provenance {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CostFigure {
+    /// Input + output + cache creation. Cache reads are not in it. Every screen, budget and limit reads this number.
     pub tokens: Option<u64>,
     pub minutes: Option<f64>,
     pub cost: Option<f64>,
     pub provenance: Provenance,
+    /// The four token classes, set only by the usage reader. Usage figures, not money: they follow the rules `tokens` does.
+    /// A typed figure leaves them empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_creation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<u64>,
 }
 
 impl CostFigure {

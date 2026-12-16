@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PriceTable {
     /// 1, 2, 3, ...: a new version is added on every edit, old ones are kept.
@@ -13,6 +13,25 @@ pub struct PriceTable {
     pub per_million_tokens: f64,
     pub per_hour: f64,
     pub updated: String,
+    /// Optional prices per million tokens of each class. Used only when a figure carries per-class counts and all four are set;
+    /// otherwise the blended `per_million_tokens` applies to `tokens`, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_million_input: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_million_output: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_million_cache_creation: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_million_cache_read: Option<f64>,
+}
+
+/// The optional per-class prices for a new version.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClassPrices {
+    pub input: Option<f64>,
+    pub output: Option<f64>,
+    pub cache_creation: Option<f64>,
+    pub cache_read: Option<f64>,
 }
 
 pub fn prices_file(data_dir: &Path) -> PathBuf {
@@ -29,12 +48,14 @@ pub fn current(history: &[PriceTable]) -> Option<&PriceTable> {
 }
 
 /// Append a new version. Both prices must be finite and zero or more.
-pub fn add_version(data_dir: &Path, per_million_tokens: f64, per_hour: f64, updated: &str) -> Result<PriceTable, String> {
-    if ![per_million_tokens, per_hour].iter().all(|v| v.is_finite() && *v >= 0.0) {
+pub fn add_version(data_dir: &Path, per_million_tokens: f64, per_hour: f64, updated: &str, classes: ClassPrices) -> Result<PriceTable, String> {
+    let all = [Some(per_million_tokens), Some(per_hour), classes.input, classes.output, classes.cache_creation, classes.cache_read];
+    if !all.iter().flatten().all(|v| v.is_finite() && *v >= 0.0) {
         return Err("prices must be zero or more".into());
     }
     let mut h = load_history(data_dir);
-    let t = PriceTable { version: current(&h).map_or(1, |c| c.version + 1), per_million_tokens, per_hour, updated: updated.to_string() };
+    let t = PriceTable { version: current(&h).map_or(1, |c| c.version + 1), per_million_tokens, per_hour, updated: updated.to_string(),
+        per_million_input: classes.input, per_million_output: classes.output, per_million_cache_creation: classes.cache_creation, per_million_cache_read: classes.cache_read };
     h.push(t.clone());
     fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_string_pretty(&h).map_err(|e| e.to_string())?;
@@ -62,8 +83,8 @@ mod tests {
     fn versions_append_and_old_ones_are_kept() {
         let t = tempfile::tempdir().unwrap();
         assert!(current(&load_history(t.path())).is_none());
-        let a = add_version(t.path(), 10.0, 60.0, "2026-12-15").unwrap();
-        let b = add_version(t.path(), 12.0, 60.0, "2026-12-20").unwrap();
+        let a = add_version(t.path(), 10.0, 60.0, "2026-12-15", ClassPrices::default()).unwrap();
+        let b = add_version(t.path(), 12.0, 60.0, "2026-12-20", ClassPrices::default()).unwrap();
         assert_eq!((a.version, b.version), (1, 2));
         let h = load_history(t.path());
         assert_eq!(h.len(), 2);
@@ -72,18 +93,37 @@ mod tests {
     }
 
     #[test]
+    fn class_prices_round_trip_and_old_tables_still_load() {
+        let t = tempfile::tempdir().unwrap();
+        let c = ClassPrices { input: Some(3.0), output: Some(15.0), cache_creation: Some(3.75), cache_read: Some(0.3) };
+        let v = add_version(t.path(), 10.0, 60.0, "d", c).unwrap();
+        assert_eq!(load_history(t.path())[0], v);
+        assert_eq!(v.per_million_cache_read, Some(0.3));
+        // a table written before the classes existed has none of the new keys
+        std::fs::write(prices_file(t.path()), r#"[{"version":1,"perMillionTokens":10.0,"perHour":60.0,"updated":"d"}]"#).unwrap();
+        let old = load_history(t.path());
+        assert_eq!(old.len(), 1);
+        assert_eq!((old[0].per_million_input, old[0].per_million_cache_read), (None, None));
+        // and an unset class is not written out
+        let w = add_version(t.path(), 1.0, 1.0, "d", ClassPrices::default()).unwrap();
+        assert!(!serde_json::to_string(&w).unwrap().contains("perMillionInput"));
+        // a bad class price is refused
+        assert!(add_version(t.path(), 1.0, 1.0, "d", ClassPrices { cache_read: Some(-1.0), ..Default::default() }).is_err());
+    }
+
+    #[test]
     fn bad_prices_are_refused_and_nothing_is_written() {
         let t = tempfile::tempdir().unwrap();
-        assert!(add_version(t.path(), -1.0, 0.0, "x").is_err());
-        assert!(add_version(t.path(), f64::NAN, 0.0, "x").is_err());
-        assert!(add_version(t.path(), 1.0, f64::INFINITY, "x").is_err());
+        assert!(add_version(t.path(), -1.0, 0.0, "x", ClassPrices::default()).is_err());
+        assert!(add_version(t.path(), f64::NAN, 0.0, "x", ClassPrices::default()).is_err());
+        assert!(add_version(t.path(), 1.0, f64::INFINITY, "x", ClassPrices::default()).is_err());
         assert!(!prices_file(t.path()).exists());
     }
 
     #[test]
     fn cost_is_tokens_and_hours_at_the_table_prices_and_clear_reports_versions() {
         let t = tempfile::tempdir().unwrap();
-        let p = add_version(t.path(), 10.0, 60.0, "d").unwrap();
+        let p = add_version(t.path(), 10.0, 60.0, "d", ClassPrices::default()).unwrap();
         assert!((compute_cost(Some(2_000_000), Some(30.0), &p) - 50.0).abs() < 1e-9);
         assert_eq!(compute_cost(None, None, &p), 0.0);
         assert_eq!(clear(t.path()), 1);

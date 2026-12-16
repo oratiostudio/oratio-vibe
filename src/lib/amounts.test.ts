@@ -23,6 +23,9 @@ describe("hide amounts: usage-read message and price line", () => {
     expect(hidden).toMatch(/^Usage read\./);
     expect(hidden).not.toMatch(/\d/);
     expect(usageReadText({ ...u, filesSkipped: 0 }, 1, true)).toBe("Usage read.");
+    const split = { ...u, input: 111, output: 222, cacheCreation: 333 };
+    expect(usageReadText(split, 666, false)).toContain("input 111, output 222, cache creation 333");
+    expect(usageReadText(split, 666, true)).toBe("Usage read. Some files were skipped (too large or too many).");
   });
   it("masks the price table line and the prices", () => {
     const t = { version: 3, updated: "2026-12-01T00:00:00Z", perMillionTokens: 15, perHour: 40 };

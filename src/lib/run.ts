@@ -146,9 +146,20 @@ export function actualFromLedger(rows: LedgerRow[]): CostFigure | null {
 }
 
 /** Approximate amount at a price table's prices (same rule as the Rust side). */
-export function computeCost(tokens: number | null, minutes: number | null, t: PriceTable): number {
-  return ((tokens ?? 0) / 1e6) * t.perMillionTokens + ((minutes ?? 0) / 60) * t.perHour;
+export function computeCost(tokens: number | null, minutes: number | null, t: PriceTable, classes?: TokenClasses | null): number {
+  const time = ((minutes ?? 0) / 60) * t.perHour;
+  const c = classes ?? null;
+  const p = [t.perMillionInput, t.perMillionOutput, t.perMillionCacheCreation, t.perMillionCacheRead];
+  // Per class only when every class has both a count and a price, so no class is silently priced at nothing; else the blended price on `tokens`.
+  if (c && c.input != null && c.output != null && c.cacheCreation != null && c.cacheRead != null && p.every((v) => typeof v === "number")) {
+    const n = [c.input, c.output, c.cacheCreation, c.cacheRead];
+    return n.reduce((sum, k, i) => sum + (k / 1e6) * (p[i] as number), 0) + time;
+  }
+  return ((tokens ?? 0) / 1e6) * t.perMillionTokens + time;
 }
+
+/** The four token classes a usage log reports. */
+export interface TokenClasses { input?: number | null; output?: number | null; cacheCreation?: number | null; cacheRead?: number | null }
 
 export interface BudgetSummary { budget: number | null; spend: number | null; remaining: number | null; merged: number; perMerged: number | null }
 
@@ -164,12 +175,13 @@ export function budgetSummary(budget: number | null, rows: LedgerRow[], actual: 
   };
 }
 
-/** A run's actual figure from a tool's usage log. Tokens are measured and exclude cache reads (shown separately). The amount, when a
+/** A run's actual figure from a tool's usage log. Tokens are measured and exclude cache reads (kept separately, with the other classes). The amount, when a
  *  price table exists, is tokens at those prices: approximate, but derived from measured tokens only. */
 export function actualFromUsage(u: UsageTotals, price: PriceTable | null): CostFigure | null {
   const tokens = u.input + u.output + u.cacheCreation;
   if (u.messages === 0) return null;
-  return { tokens, minutes: null, cost: price ? computeCost(tokens, null, price) : null, provenance: "measured" };
+  const classes = { input: u.input, output: u.output, cacheCreation: u.cacheCreation, cacheRead: u.cacheRead };
+  return { tokens, minutes: null, cost: price ? computeCost(tokens, null, price, classes) : null, provenance: "measured", ...classes };
 }
 
 /** How a session's state reads on screen. A state the app does not know is shown as such, not guessed. */
