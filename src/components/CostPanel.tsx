@@ -267,7 +267,7 @@ export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; 
 }
 
 /** Optional: total the tokens Claude Code recorded for this project since the run was approved. Its own opt-in, naming the folder it reads. */
-function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void }) {
+export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void }) {
   const [on, setOn] = useState(() => usageLogsOn(localStorage, rec.project));
   const [folders, setFolders] = useState<string[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);

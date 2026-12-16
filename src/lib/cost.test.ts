@@ -78,10 +78,28 @@ describe("budget", () => {
 });
 
 describe("usage-log opt-in", () => {
-  it("needs cost tracking on first, is per project, and records the notice switch", () => {
-    expect(setUsageLogs(s, "/a", true)).toBe(false);
+  it("works with cost tracking off and no notice, and invents no notice", () => {
+    expect(projectCostOn(s, "/a")).toBe(false);
+    expect(setUsageLogs(s, "/a", true)).toBe(true);
+    expect(usageLogsOn(s, "/a")).toBe(true);
+    expect(usageLogsOn(s, "/b")).toBe(false);
+    expect(loadConsent(s)).toBeNull();
+    expect(projectCostOn(s, "/a")).toBe(false);
+    expect(setUsageLogs(s, "/a", false)).toBe(true);
+    expect(usageLogsOn(s, "/a")).toBe(false);
+    expect(s.length).toBe(0);
+  });
+  it("with cost tracking off, forget removes the opt-in and counts it", () => {
+    setUsageLogs(s, "/a", true);
+    const f = forgetCostData(s);
+    expect(f.lines.join("|")).toMatch(/permission to read usage logs for 1 project/);
+    expect(usageLogsOn(s, "/a")).toBe(false);
+    expect(s.length).toBe(0);
+  });
+  it("is per project, records the notice switch when a notice exists, and survives cost tracking being turned off", () => {
     confirmConsent(s);
-    expect(setUsageLogs(s, "/a", true)).toBe(false);
+    expect(setUsageLogs(s, "/a", true)).toBe(true);
+    setUsageLogs(s, "/a", false);
     setProjectCost(s, "/a", true);
     expect(usageLogsOn(s, "/a")).toBe(false);
     expect(setUsageLogs(s, "/a", true)).toBe(true);
@@ -89,7 +107,7 @@ describe("usage-log opt-in", () => {
     expect(usageLogsOn(s, "/b")).toBe(false);
     expect(loadConsent(s)?.allow.usageLogs).toBe(true);
     setProjectCost(s, "/a", false);
-    expect(usageLogsOn(s, "/a")).toBe(false);
+    expect(usageLogsOn(s, "/a")).toBe(true);
   });
   it("is reported and removed by forget", () => {
     confirmConsent(s); setProjectCost(s, "/a", true); setUsageLogs(s, "/a", true);
