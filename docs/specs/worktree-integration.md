@@ -1,8 +1,7 @@
 # Spec: worktree insight and guarded cleanup from worktree-core
 
-Status: proposed, not started. It changes two promises made elsewhere: the README line "This one never changes a repository"
-and the "No cleanup" non-goal in `docs/RUNNER_DESIGN.md` section 2. Both are updated in the phase that ships cleanup, not
-before.
+Status: shipped in phases 1 to 5 (section 9). It changed two promises made elsewhere, the README line that Project Explorer never
+changes a repository and the "No cleanup" non-goal in `docs/RUNNER_DESIGN.md` section 2; both were updated with phase 4.
 
 ## 1. Goal
 

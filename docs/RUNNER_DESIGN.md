@@ -1,6 +1,6 @@
 # Run queue: approve in the app, hand off to the project's lead prompt (design proposal)
 
-Status: built on the `run-queue` branch (queue rules, cross-platform launch, approval and hand-off, ledger view), not yet merged.
+Status: built and merged (queue rules, cross-platform launch, approval and hand-off, ledger view).
 Rewritten 2026-12-14 (the first draft was a headless runner that started sessions itself; see section 10 for why that was
 dropped for version 1).
 
@@ -138,13 +138,14 @@ owner can see at once what a resumed session will find.
 
 ## 9. Build order (all four steps are built)
 
-1. **Queue rules.** Classify items (code, needs a person, on hold, claimed) and order them in `project-core`, read-only,
+- [x] **Queue rules.** Classify items (code, needs a person, on hold, claimed) and order them in `project-core`, read-only,
    with tests. Shown in the existing Board as a preview.
-2. **Cross-platform launch.** Terminal launchers for Windows and Linux for *Open in Claude*, with quoting tests per OS (a
+- [x] **Cross-platform launch.** Terminal launchers for Windows and Linux for *Open in Claude*, with quoting tests per OS (a
    prerequisite for the hand-off to be one click everywhere).
-3. **Approval and hand-off.** The settings switch, approve, the hand-off file with hashes, the launcher and *Copy prompt*.
-4. **Ledger view.** The parser for the ledger, the Run tab, the live PR state beside each row.
-5. **Optional:** the same queue exposed read-only through the MCP server; a `runner.toml` editor; the worktree-explorer link.
+- [x] **Approval and hand-off.** The settings switch, approve, the hand-off file with hashes, the launcher and *Copy prompt*.
+- [x] **Ledger view.** The parser for the ledger, the Run tab, the live PR state beside each row.
+- [x] **Optional, built:** the same queue exposed read-only through the MCP server (`get_queue`).
+- [-] **Optional, not built:** a `runner.toml` editor. The queue rules are fixed in code.
 
 Each step is its own pull request and keeps the read-only crates read-only.
 

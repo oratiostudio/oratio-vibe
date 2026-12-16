@@ -1,6 +1,6 @@
 # Project and programme management: budget, cost and reporting (design proposal)
 
-Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) and the open decisions in section 9 were answered by the owner on 2026-12-15 (recorded there; Phase 9 of the roadmap follows decision 6). Written 2026-12-15 against version 0.1.2.
+Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) and the open decisions in section 9 were answered by the owner on 2026-12-15 (recorded there; Phase 9 of the roadmap, which follows decision 6, is shipped). Written 2026-12-15 against version 0.1.2.
 
 ## 1. Goal
 
@@ -133,13 +133,13 @@ only beside an amount. The CSV stays one table of ledger rows.
 
 ## 8. Phases
 
-1. Ledger cost columns, starter-prompt update, first-use notice and per-project opt-in (section 4).
-2. Planned versus actual cost on the Run tab; price table; provenance labels.
-3. Optional usage-log adapter for one tool, behind its own opt-in.
-4. Programme grouping and roll-up; cross-project dependencies.
-5. Forecasts, soft alerts, "hide amounts".
-6. Exports, then CLI and MCP exposure with the section 3 controls.
-7. Third-party push: decided 2026-12-15 not to build it (section 5.6).
+- [x] Phase 1: Ledger cost columns, starter-prompt update, first-use notice and per-project opt-in (section 4).
+- [x] Phase 2: Planned versus actual cost on the Run tab; price table; provenance labels.
+- [x] Phase 3: Optional usage-log adapter for one tool, behind its own opt-in.
+- [x] Phase 4: Programme grouping and roll-up; cross-project dependencies.
+- [x] Phase 5: Forecasts, soft alerts, "hide amounts".
+- [x] Phase 6: Exports, then CLI and MCP exposure with the section 3 controls.
+- [-] Phase 7: Third-party push: decided 2026-12-15 not to build it (section 5.6).
 
 ## 9. Decisions
 
