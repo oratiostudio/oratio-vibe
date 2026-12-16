@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, ledgerBehind, ledgerTotals, moveId, resumePrompt, topN } from "./run";
+import { mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, resumePrompt, topN } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -145,5 +145,33 @@ describe("stale claims", () => {
     const taken = buildApproval(p, ["i0", "i2"], new Set(["i0", "i2"]));
     expect(taken.items.map((i) => i.id)).toEqual(["i0", "i2"]);
     expect(taken.onHold).toEqual([]);
+  });
+});
+
+describe("usage figures apart from money (design 9, decision 6)", () => {
+  const fig = { tokens: 1_200_000, minutes: 75, cost: 1.5 };
+  const row = (o: object) => ({ item: "x", status: "merged", rawStatus: "merged", pr: null, prState: null, note: "", ...o }) as never;
+
+  it("shows tokens and minutes with cost tracking off, and the dollar amount only with it on", () => {
+    expect(fmtUsage(visibleUsage(fig, false))).toBe("1.2M tokens · 1h 15m");
+    expect(fmtUsage(visibleUsage(fig, true))).toBe("1.2M tokens · 1h 15m · $1.50");
+    expect(fmtUsage(visibleUsage(fig, false))).not.toContain("$");
+  });
+
+  it("never lets a dollar amount through while cost tracking is off, whatever the shape of the figure", () => {
+    expect(visibleUsage({ cost: 9 }, false)).toEqual({ tokens: null, minutes: null, cost: null });
+    expect(fmtUsage(visibleUsage({ cost: 9 }, false))).toBe("");
+    expect(visibleUsage({ tokens: 5, cost: undefined }, false)).toEqual({ tokens: 5, minutes: null, cost: null });
+    expect(fmtUsage(visibleUsage({}, true))).toBe("");
+    // a ledger's totals and a row take the same path
+    expect(fmtUsage(visibleUsage(ledgerTotals([row({ tokens: 2000, minutes: 10, cost: 3 })]), false))).toBe("2k tokens · 10m");
+  });
+
+  it("tells a ledger with dollar figures from one with tokens or minutes alone", () => {
+    const usageOnly = [row({ tokens: 1500 }), row({ minutes: 5 })];
+    expect(hasCostFigures(usageOnly)).toBe(false);
+    expect(hasCostColumns(usageOnly)).toBe(true);
+    expect(hasCostFigures([row({ cost: 0 })])).toBe(true);
+    expect(hasCostFigures([row({})])).toBe(false);
   });
 });

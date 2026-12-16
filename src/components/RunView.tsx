@@ -3,11 +3,11 @@ import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } fr
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
-import { sessionState, buildApproval, changedSince, hasCostColumns, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
 import type { Ledger, Limits, Project, Queue, RunRecord, Session } from "../lib/types";
 import { ago } from "../lib/format";
 import { exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
-import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost } from "./CostPanel";
+import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
@@ -359,7 +359,8 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
   const changed = rec ? changedSince(p, rec) : [];
   const prUrl = (n: number) => p.prs.find((x) => x.number === n)?.url ?? (p.remote ? `${p.remote.replace(/\.git$/, "")}/pull/${n}` : null);
   const A = useAmounts();
-  const totals = ledger && costOn ? A.usage(ledgerTotals(ledger.rows)) : "";
+  // tokens and minutes show without cost tracking; the dollar amount only with it
+  const totals = ledger ? A.usage(visibleUsage(ledgerTotals(ledger.rows), costOn)) : "";
   const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
 
   return (
@@ -391,13 +392,14 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
         <p>No queue table was found in <code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
       )}
       {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
+      {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
       {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} />}
       {costOn && ledger?.parsed && loadConsent(localStorage)?.allow.exports && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
       {ledger && ledger.parsed && (
         <>
-          {!costOn && costCols && <p className="muted small">This ledger records cost figures. They stay hidden while cost tracking is off.</p>}
+          {!costOn && hasCostFigures(ledger.rows) && <p className="muted small">This ledger records cost (dollar) figures. They stay hidden while cost tracking is off. Tokens and minutes are shown.</p>}
           <p className="small">
             Run status: <Label>{ledger.status ?? "not stated"}</Label>
             {ledger.before !== null && ledger.after !== null && <> · progress {ledger.before}% → {ledger.after}%</>}
@@ -417,7 +419,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
                       {r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
                       {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
                       {r.prState && <> {r.prState}</>}
-                      {costOn && A.usage(r) && <> · {A.usage(r)}</>}
+                      {A.usage(visibleUsage(r, costOn)) && <> · {A.usage(visibleUsage(r, costOn))}</>}
                       {r.note && <> · {r.note}</>}
                       {behind && <b className="prtag"> · ledger is behind: {behind}</b>}
                     </span>
