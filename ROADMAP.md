@@ -92,7 +92,7 @@ and minutes by default. "Hide amounts" keeps masking all of them.
 - [x] Make "Hide amounts" cover the usage-read message and the price line (design 3) (PR #42)
 - [x] Do not let a typed figure be labelled measured (design 5.1) (PR #42)
 - [x] Add a token budget and a token limit in the hand-off, as a request with soft alerts and no enforcement (design 9.3, 9.4), depends on Split usage from money in the interface (PR #39)
-- [ ] Keep the four token classes (input, output, cache creation, cache reads) in records, the price table and exports, so dollar conversion is honest (design 5.1, 9.3), depends on Split usage from money in the interface
+- [x] Keep the four token classes (input, output, cache creation, cache reads) in records, the price table and exports, so dollar conversion is honest (design 5.1, 9.3), depends on Split usage from money in the interface (PR #45)
 
 ## Related work and follow-ups
 
