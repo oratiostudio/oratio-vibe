@@ -205,18 +205,18 @@ Branch names, PR titles, item text and ledger notes are attacker-controlled text
 
 ## 9. Phasing
 
-- Phase 1, dependency and model: add `worktree-core` at `v0.2.0`, add `WorktreeInfo` and the mapping, with tests on a
-  throwaway repo (SAFE, dirty, unpushed, abandoned, missing folder). No UI.
-- Phase 2, Worktrees view and Detail: the tab, the per-worktree VS Code and Claude targets, and the Board line for linked
-  Now items. Live checks on view only.
-- Phase 3, stale claims: queue rule change in `project-core::queue` with tests; Run tab shows stale claims and lets them be
-  ticked.
-- Phase 4, candidates and guarded cleanup: candidate rules (section 6.2) in `project-core`, read-only, with tests; Tauri
+- [x] Phase 1, dependency and model: add `worktree-core` at `v0.2.0`, add `WorktreeInfo` and the mapping, with tests on a
+  throwaway repo (SAFE, dirty, unpushed, abandoned, missing folder). No UI. (PR #26)
+- [x] Phase 2, Worktrees view and Detail: the tab, the per-worktree VS Code and Claude targets, and the Board line for linked
+  Now items. Live checks on view only. (PR #27)
+- [x] Phase 3, stale claims: queue rule change in `project-core::queue` with tests; Run tab shows stale claims and lets them be
+  ticked. (PR #28)
+- [x] Phase 4, candidates and guarded cleanup: candidate rules (section 6.2) in `project-core`, read-only, with tests; Tauri
   commands, per-project switch and confirmation dialog; README, RUNNER_DESIGN and SECURITY updated for the new promise
-  ("read-only by default; cleanup is opt-in, desktop-only, and goes through worktree-core's checks").
-- Phase 5, squash-merge proof upstream: a worktree-explorer pull request adding a PR-merge check to `worktree-core` and a
+  ("read-only by default; cleanup is opt-in, desktop-only, and goes through worktree-core's checks"). (PR #29)
+- [x] Phase 5, squash-merge proof upstream: a worktree-explorer pull request adding a PR-merge check to `worktree-core` and a
   `delete_branch_merged_by_pr` action that runs it again at execution time; then a tag bump here. worktree-explorer's GUI, VS
-  Code extension and Claude pane get it too.
+  Code extension and Claude pane get it too. (PR #34)
 
 Phases 1 to 3 change nothing on disk and can ship without the promise change. Phase 4 is the decision point.
 
