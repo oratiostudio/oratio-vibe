@@ -50,7 +50,7 @@ export function RunView({ p, useGh, onRefresh }: { p: Project; useGh: boolean; o
       <ToolPicker path={p.path} />
       <Sessions path={p.path} />
       <Queue p={p} onRefresh={onRefresh} />
-      <Progress p={p} useGh={useGh} />
+      <Progress p={p} useGh={useGh} onRefresh={onRefresh} />
     </div>
   );
 }
@@ -330,7 +330,7 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
   );
 }
 
-function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
+function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefresh: () => void }) {
   const [rec, setRec] = useState<RunRecord | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -384,7 +384,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
             onChange={(e) => { setPath(e.target.value); localStorage.setItem(LEDGER_KEY + p.path, e.target.value); }} />
         </label>
         <datalist id="ledger-files">{p.ledgers.map((l) => <option key={l} value={l} />)}</datalist>
-        <Button size="small" leadingVisual={SyncIcon} onClick={load} disabled={busy}>{busy ? "Reading…" : "Refresh"}</Button>
+        <Button size="small" leadingVisual={SyncIcon} onClick={() => { load(); onRefresh(); }} disabled={busy}>{busy ? "Reading…" : "Refresh"}</Button>
       </div>
       {rec && (
         <p className="muted small">

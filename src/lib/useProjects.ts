@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Found, Project } from "./types";
+import { shouldRescan } from "./rescan";
 
 export interface Slot { data?: Project; loading: boolean; error?: string }
 
@@ -16,6 +17,12 @@ export function useProjects() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useRef(0);
+  const lastScan = useRef(0);
+  const busy = useRef(false);
+  const foundRef = useRef<Found[]>([]);
+  foundRef.current = found;
+  const ghRef = useRef(useGh);
+  ghRef.current = useGh;
 
   const scanOne = useCallback(async (path: string, gh: boolean) => {
     setSlots((s) => ({ ...s, [path]: { ...s[path], loading: true } }));
@@ -29,7 +36,7 @@ export function useProjects() {
 
   const scan = useCallback(async (rootDir: string, gh: boolean) => {
     const id = ++run.current;
-    setScanning(true); setError(null);
+    setScanning(true); setError(null); busy.current = true;
     try {
       const list = await api.discover(rootDir);
       if (id !== run.current) return;
@@ -43,8 +50,25 @@ export function useProjects() {
     } catch (e) {
       if (id === run.current) setError(String((e as Error)?.message ?? e));
     } finally {
-      if (id === run.current) setScanning(false);
+      if (id === run.current) { setScanning(false); busy.current = false; lastScan.current = Date.now(); }
     }
+  }, [scanOne]);
+
+  // Re-read every known project in place (no discovery, no blanking of cards) when the window comes back, at most every 30 s.
+  useEffect(() => {
+    const onBack = () => {
+      if (!shouldRescan(lastScan.current, Date.now(), busy.current, document.hidden)) return;
+      const list = [...foundRef.current];
+      if (!list.length) return;
+      busy.current = true; lastScan.current = Date.now();
+      Promise.all(Array.from({ length: 4 }, async () => {
+        for (let f = list.shift(); f; f = list.shift()) await scanOne(f.path, ghRef.current);
+      })).finally(() => { busy.current = false; lastScan.current = Date.now(); });
+    };
+    const onVis = () => { if (!document.hidden) onBack(); };
+    window.addEventListener("focus", onBack);
+    document.addEventListener("visibilitychange", onVis);
+    return () => { window.removeEventListener("focus", onBack); document.removeEventListener("visibilitychange", onVis); };
   }, [scanOne]);
 
   useEffect(() => {
