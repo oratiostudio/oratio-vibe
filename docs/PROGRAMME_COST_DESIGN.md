@@ -1,6 +1,6 @@
 # Project and programme management: budget, cost and reporting (design proposal)
 
-Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) except the open decisions in section 9 (hard caps, encryption at rest, third-party push). Written 2026-12-15 against version 0.1.2.
+Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROADMAP.md) and the open decisions in section 9 were answered by the owner on 2026-12-15 (recorded there; Phase 9 of the roadmap follows decision 6). Written 2026-12-15 against version 0.1.2.
 
 ## 1. Goal
 
@@ -106,7 +106,8 @@ the median; rework cost (items that failed review or were retried); a forecast o
 
 Read-only exports (CSV, Markdown) first, then CLI and MCP endpoints (subject to section 3), and only later push to tools such
 as Jira, Linear or a finance system. Any push to a third party sends sensitive data off the machine by definition, so it is a
-separate, explicitly consented feature and not part of the standalone promise.
+separate, explicitly consented feature and not part of the standalone promise. Decided 2026-12-15: push is not built. The CSV
+and Markdown exports are the integration, made by the owner on request.
 
 ## 6. Data and storage
 
@@ -114,7 +115,7 @@ separate, explicitly consented feature and not part of the standalone promise.
   ledger a session keeps and the starter prompt on click.
 - **Format:** plain JSON and Markdown, readable without the app, so the owner can inspect, back up and delete them.
 - **At rest:** stored unencrypted in the owner's user profile, protected by the operating system's file permissions. Say so in
-  the notice. Encrypting at rest is out of scope for version 1 and would need a key-management decision.
+  the notice. Encrypting at rest is not done by the app, by decision (section 9, 5).
 - **History:** append-only records per run so reports are reproducible; price-table version stored with each.
 
 ## 7. Security considerations
@@ -134,22 +135,34 @@ separate, explicitly consented feature and not part of the standalone promise.
 4. Programme grouping and roll-up; cross-project dependencies.
 5. Forecasts, soft alerts, "hide amounts".
 6. Exports, then CLI and MCP exposure with the section 3 controls.
-7. Third-party push, only if wanted, as a separate consented feature.
+7. Third-party push: decided 2026-12-15 not to build it (section 5.6).
 
-## 9. Open decisions
+## 9. Decisions
 
-1. **Repository visibility and where the cost code lives.** The repository is currently public under the MIT licence, and a
-   public repository cannot also be a private codebase. If the programme and cost features are meant to stay private, the
-   options are: (a) keep everything public, as the data is local and the code reveals no one's figures; (b) put the cost and
-   programme features in a separate private crate or repository that the public app loads as an optional extension; (c) make the whole
-   repository private, which ends public downloads and the build-provenance story. This decision is the owner's, and it is
-   not changed by this document. Note that code visibility is independent of data privacy: public code does not expose
-   anyone's budget, the data paths in section 3 do.
-2. **Audience.** A solo owner needs a spend view; a programme lead needs history, roll-ups and audit trails, which pushes
-   toward a shared store that would break the standalone promise.
-3. **Dollars or tokens first.** Dollars are what sponsors ask for, tokens are what can be measured honestly.
-4. **Whether any hard enforcement is in scope**, given it needs a supervised-session design.
-5. **Encryption at rest** for cost data, and who holds the key.
+Answered by the owner on 2026-12-15. They were open questions in the first version of this document.
+
+1. **Repository visibility and where the cost code lives: everything stays public.** The repository is public under the MIT
+   licence. Code visibility is independent of data privacy: public code does not expose anyone's budget, the data paths in
+   section 3 do. Public downloads and the build-provenance attestations stay as they are.
+2. **Audience: a solo owner.** No shared store, so the standalone promise stands. A programme lead gets figures when the owner
+   makes a CSV or Markdown export and chooses to send it. A shared store would be a different product (section 10).
+3. **Tokens and minutes first.** They are what can be measured honestly. Dollars are shown beside them, labelled approximate and
+   with the price-table version they were computed under. The Run tab's usage line and forecast already work this way; budgets,
+   alerts, exports and hand-off limits still lead with dollars or minutes, and Phase 9 of the roadmap brings them in line.
+4. **No hard enforcement.** The app cannot stop a session it does not run, and a supervised-session design is out of scope. Limits
+   stay a request in the hand-off file and the app gives soft alerts; the interface says nothing is enforced.
+5. **No encryption at rest by the app.** The app records how many tokens were spent and what that cost; it never writes those
+   figures into a repository, and the files it produces (run records, the price table, exports) are the user's to protect. It
+   holds no key. The cost notice and SECURITY.md say the files are not encrypted.
+
+6. **Usage figures are not money (tokens and minutes), decided after an independent review.** A token or minute count is not
+   personal data and is not a secret, so on the owner's own machine it needs no notice or opt-in to show, and the usage-log
+   reader needs only its own opt-in. Cost, budgets, dollar limits and the price table stay sensitive and keep every gate in
+   section 3, because they state what the owner pays or is willing to pay. Two limits on the claim: tokens are a rough proxy for
+   money (anyone who knows the model can estimate dollars), and tokens per item with times and pull request numbers show pace and
+   effort. So MCP and CLI output keeps stripping tokens and minutes unless the project is allowed, "Hide amounts" keeps masking
+   them, and a tokens-only ledger in a public repository is still noted, in softer words. A token budget and limit, and the split
+   of tokens into their classes, are follow-up work. The work is Phase 9 in [ROADMAP.md](../ROADMAP.md).
 
 ## 10. Why not a hosted service
 
