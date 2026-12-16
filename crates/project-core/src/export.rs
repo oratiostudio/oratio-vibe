@@ -1,6 +1,7 @@
 //! Read-only report files (CSV and Markdown) of a ledger's figures. Written only to the app's own data folder, only when the
 //! owner asks, and removed by "delete every cost record". The files are not encrypted, and the app says so before it writes one.
 
+use crate::handoff::{CostFigure, Provenance, RunRecord};
 use crate::ledger::Ledger;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,15 +45,16 @@ fn num(v: Option<f64>) -> String {
 }
 
 /// `include_cost` false gives the usage-only report: no cost column and no dollar figure, only tokens and minutes.
+/// The CSV stays one table of the ledger's rows; run-record figures are carried by the Markdown report only.
 pub fn render_csv(l: &Ledger, include_cost: bool) -> String {
-    let mut o = String::from(if include_cost { "item,status,pr,cost,tokens,minutes,note\n" } else { "item,status,pr,tokens,minutes,note\n" });
+    let mut o = String::from(if include_cost { "item,status,pr,tokens,minutes,cost,note\n" } else { "item,status,pr,tokens,minutes,note\n" });
     for r in &l.rows {
         let mut cells = vec![csv_cell(&r.item), csv_cell(&r.raw_status), r.pr.map(|n| n.to_string()).unwrap_or_default()];
+        cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
+        cells.push(num(r.minutes));
         if include_cost {
             cells.push(num(r.cost));
         }
-        cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
-        cells.push(num(r.minutes));
         cells.push(csv_cell(&r.note));
         o.push_str(&cells.join(","));
         o.push('\n');
@@ -64,21 +66,75 @@ fn md_cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
 
-pub fn render_markdown(project: &str, l: &Ledger, budget: Option<f64>, generated: &str, include_cost: bool) -> String {
-    let what = if include_cost { "Cost" } else { "Usage" };
-    let mut o = format!("# {what} report: {}\n\n> **{UNENCRYPTED}**\n\nLedger: `{}`. Generated {generated}. Figures are as the session wrote them in the ledger (reported), not measured.\n\n", md_cell(project), md_cell(&l.path));
+fn label(p: Provenance) -> &'static str {
+    match p {
+        Provenance::Measured => "measured",
+        Provenance::Reported => "reported",
+        Provenance::Estimated => "estimated",
+    }
+}
+
+/// One run-record figure as lines: tokens first, then the four classes, then minutes, then (full report only) cost.
+fn figure_lines(title: &str, f: &CostFigure, include_cost: bool) -> Vec<String> {
+    let lab = label(f.provenance);
+    let mark = if f.provenance == Provenance::Estimated { "~" } else { "" };
+    let mut v = Vec::new();
+    let mut count = |name: &str, n: Option<u64>| {
+        if let Some(n) = n {
+            v.push(format!("- {title} {name} ({lab}): {mark}{n}"));
+        }
+    };
+    count("tokens", f.tokens);
+    count("input tokens", f.input);
+    count("output tokens", f.output);
+    count("cache creation tokens", f.cache_creation);
+    count("cache read tokens", f.cache_read);
+    if let Some(m) = f.minutes {
+        v.push(format!("- {title} minutes ({lab}): {mark}{m}"));
+    }
     if include_cost {
-        o.push_str("| Item | Status | PR | Cost | Tokens | Minutes | Note |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+        if let Some(c) = f.cost {
+            v.push(format!("- {title} cost ({lab}): {mark}${c:.2}"));
+        }
+    }
+    v
+}
+
+/// The latest run record's figures, with their provenance. The usage-only report never carries a cost or a price.
+fn run_totals(run: &RunRecord, include_cost: bool) -> String {
+    let mut lines = Vec::new();
+    if let Some(a) = &run.actual {
+        lines.extend(figure_lines("Actual", a, include_cost));
+    }
+    if let Some(p) = &run.planned {
+        lines.extend(figure_lines("Planned", p, include_cost));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut o = format!("\n## Run totals\n\nLatest run record, {}. Each figure carries its own label; `~` marks an estimate.\n\n{}\n", md_cell(&run.created), lines.join("\n"));
+    let has_amount = run.actual.iter().chain(run.planned.iter()).any(|f| f.cost.is_some());
+    if let (true, true, Some(t)) = (include_cost, has_amount, &run.price_table) {
+        o.push_str(&format!("\nAmounts use price table v{}, {}.\n", t.version, md_cell(&t.updated)));
+    }
+    o
+}
+
+pub fn render_markdown(project: &str, l: &Ledger, run: Option<&RunRecord>, budget: Option<f64>, generated: &str, include_cost: bool) -> String {
+    let what = if include_cost { "Cost" } else { "Usage" };
+    let mut o = format!("# {what} report: {}\n\n> **{UNENCRYPTED}**\n\nLedger: `{}`. Generated {generated}. Ledger figures are as the session wrote them (reported).\n\n", md_cell(project), md_cell(&l.path));
+    if include_cost {
+        o.push_str("| Item | Status | PR | Tokens | Minutes | Cost | Note |\n| --- | --- | --- | --- | --- | --- | --- |\n");
     } else {
         o.push_str("| Item | Status | PR | Tokens | Minutes | Note |\n| --- | --- | --- | --- | --- | --- |\n");
     }
     for r in &l.rows {
         let mut cells = vec![md_cell(&r.item), md_cell(&r.raw_status), r.pr.map(|n| format!("#{n}")).unwrap_or_default()];
+        cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
+        cells.push(num(r.minutes));
         if include_cost {
             cells.push(r.cost.map(|c| format!("${c:.2}")).unwrap_or_default());
         }
-        cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
-        cells.push(num(r.minutes));
         cells.push(md_cell(&r.note));
         o.push_str(&format!("| {} |\n", cells.join(" | ")));
     }
@@ -106,6 +162,9 @@ pub fn render_markdown(project: &str, l: &Ledger, budget: Option<f64>, generated
         if tokens.is_empty() && minutes.is_empty() {
             o.push_str("- No token or minute figures are recorded in this ledger.\n");
         }
+    }
+    if let Some(r) = run {
+        o.push_str(&run_totals(r, include_cost));
     }
     o
 }
@@ -161,9 +220,9 @@ mod tests {
     fn csv_quotes_and_defuses_formulas() {
         let c = render_csv(&ledger(), true);
         let lines: Vec<&str> = c.lines().collect();
-        assert_eq!(lines[0], "item,status,pr,cost,tokens,minutes,note");
+        assert_eq!(lines[0], "item,status,pr,tokens,minutes,cost,note");
         assert!(lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","), "{}", lines[1]);
-        assert!(lines[1].contains(",4,2.5,1500,30,\"said \"\"ok\"\", twice\""), "{}", lines[1]);
+        assert!(lines[1].contains(",4,1500,30,2.5,\"said \"\"ok\"\", twice\""), "{}", lines[1]);
         assert_eq!(csv_cell("plain"), "plain");
         assert_eq!(csv_cell("a,b"), "\"a,b\"");
         for bad in ["=1+1", "+1", "-1", "@x", "\tx"] {
@@ -173,14 +232,14 @@ mod tests {
 
     #[test]
     fn markdown_says_it_is_unencrypted_and_totals_against_the_budget() {
-        let m = render_markdown("my app", &ledger(), Some(10.0), "2026-12-15", true);
+        let m = render_markdown("my app", &ledger(), None, Some(10.0), "2026-12-15", true);
         assert!(m.contains(UNENCRYPTED));
         assert!(m.contains("- Spend (reported): $3.50"));
         assert!(m.contains("- Remaining: $6.50"));
         assert_eq!(md_cell("a|b\nc"), "a\\|b c");
-        assert!(render_markdown("p", &ledger(), Some(2.0), "d", true).contains("- Over budget by: $1.50"));
+        assert!(render_markdown("p", &ledger(), None, Some(2.0), "d", true).contains("- Over budget by: $1.50"));
         let none = parse_ledger("L.md", "| Item | Status |\n|---|---|\n| A | queued |\n");
-        assert!(render_markdown("p", &none, Some(5.0), "d", true).contains("No cost figures are recorded"));
+        assert!(render_markdown("p", &none, None, Some(5.0), "d", true).contains("No cost figures are recorded"));
     }
 
     #[test]
@@ -196,21 +255,81 @@ mod tests {
 
     #[test]
     fn usage_only_markdown_has_no_cost_dollar_total_or_budget_but_totals_tokens_and_minutes() {
-        let m = render_markdown("my app", &ledger(), Some(10.0), "2026-12-15", false);
+        let m = render_markdown("my app", &ledger(), None, Some(10.0), "2026-12-15", false);
         assert!(m.contains(UNENCRYPTED));
         assert!(m.contains("| Item | Status | PR | Tokens | Minutes | Note |"));
         assert!(!m.contains("Cost") && !m.contains('$') && !m.contains("Budget") && !m.contains("Spend"), "{m}");
         assert!(m.contains("- Tokens (reported): 1500\n") && m.contains("- Minutes (reported): 30\n"), "{m}");
         let none = parse_ledger("L.md", "| Item | Status |\n|---|---|\n| A | queued |\n");
-        assert!(render_markdown("p", &none, None, "d", false).contains("No token or minute figures"));
+        assert!(render_markdown("p", &none, None, None, "d", false).contains("No token or minute figures"));
     }
 
     #[test]
     fn full_markdown_keeps_its_cost_column() {
-        let m = render_markdown("my app", &ledger(), None, "d", true);
+        let m = render_markdown("my app", &ledger(), None, None, "d", true);
         assert!(m.starts_with("# Cost report: my app"));
-        assert!(m.contains("| Item | Status | PR | Cost | Tokens | Minutes | Note |"));
-        assert!(m.contains("| 4 | $2.50 | 1500 | 30 |") || m.contains("| #4 | $2.50 | 1500 | 30 |"), "{m}");
+        assert!(m.contains("| Item | Status | PR | Tokens | Minutes | Cost | Note |"));
+        assert!(m.contains("| #4 | 1500 | 30 | $2.50 |"), "{m}");
+    }
+
+    fn fig(tokens: u64, cost: Option<f64>, provenance: Provenance) -> CostFigure {
+        CostFigure { tokens: Some(tokens), minutes: Some(12.0), cost, provenance, input: None, output: None, cache_creation: None, cache_read: None }
+    }
+
+    fn record(actual: Option<CostFigure>, planned: Option<CostFigure>, table: bool) -> RunRecord {
+        let mut r: RunRecord = serde_json::from_value(serde_json::json!({
+            "id": "r1", "project": "/p", "projectName": "p", "created": "2026-12-15T10:00:00Z", "items": [], "onHold": [],
+            "limits": {}, "leadPrompt": null, "handoffFile": "h.md"
+        }))
+        .unwrap();
+        r.actual = actual;
+        r.planned = planned;
+        if table {
+            r.price_table = Some(crate::prices::PriceTable { version: 3, per_million_tokens: 5.0, per_hour: 40.0, updated: "2026-12-01".into(), per_million_input: None, per_million_output: None, per_million_cache_creation: None, per_million_cache_read: None });
+        }
+        r
+    }
+
+    #[test]
+    fn run_totals_carry_labels_tokens_first_and_the_estimate_mark() {
+        let mut a = fig(1500, Some(2.0), Provenance::Measured);
+        a.input = Some(1000);
+        a.output = Some(500);
+        let r = record(Some(a), Some(fig(2000, Some(3.0), Provenance::Estimated)), true);
+        let m = render_markdown("p", &ledger(), Some(&r), None, "d", true);
+        assert!(m.contains("## Run totals"), "{m}");
+        let at = m.find("Actual tokens (measured): 1500").expect("actual tokens");
+        let ai = m.find("Actual input tokens (measured): 1000").expect("input");
+        let am = m.find("Actual minutes (measured): 12").expect("minutes");
+        let ac = m.find("Actual cost (measured): $2.00").expect("cost");
+        assert!(at < ai && ai < am && am < ac, "{m}");
+        assert!(m.contains("Planned tokens (estimated): ~2000") && m.contains("Planned cost (estimated): ~$3.00"), "{m}");
+        assert!(m.contains("Amounts use price table v3, 2026-12-01."), "{m}");
+        assert!(m.contains("(reported)."), "ledger line stays reported");
+        assert!(!m.contains("not measured"));
+    }
+
+    #[test]
+    fn usage_only_run_totals_never_carry_a_cost_or_price() {
+        let r = record(Some(fig(1500, Some(2.0), Provenance::Measured)), None, true);
+        let m = render_markdown("p", &ledger(), Some(&r), Some(10.0), "d", false);
+        assert!(m.contains("Actual tokens (measured): 1500") && m.contains("Actual minutes (measured): 12"), "{m}");
+        assert!(!m.contains('$') && !m.contains("price table") && !m.contains("cost"), "{m}");
+    }
+
+    #[test]
+    fn the_price_version_needs_an_amount_and_a_stored_table() {
+        let tokens_only = record(Some(fig(1500, None, Provenance::Measured)), None, true);
+        assert!(!render_markdown("p", &ledger(), Some(&tokens_only), None, "d", true).contains("price table"));
+        let no_table = record(Some(fig(1500, Some(2.0), Provenance::Reported)), None, false);
+        let m = render_markdown("p", &ledger(), Some(&no_table), None, "d", true);
+        assert!(m.contains("Actual cost (reported): $2.00") && !m.contains("price table"), "{m}");
+    }
+
+    #[test]
+    fn no_run_record_or_an_empty_one_means_no_section() {
+        assert!(!render_markdown("p", &ledger(), None, None, "d", true).contains("Run totals"));
+        assert!(!render_markdown("p", &ledger(), Some(&record(None, None, true)), None, "d", true).contains("Run totals"));
     }
 
     #[test]
