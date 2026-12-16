@@ -52,8 +52,8 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   no unattended session and has no write tool in its MCP server.
 - **Reading files outside the project (usage logs).** One optional feature reads files that are not in the project: the
   token-usage logs an AI tool keeps (today Claude Code, under `~/.claude/projects`). Threat model and defences:
-  - *Off by default.* It needs cost tracking on for the project and its own opt-in, which shows the exact folder first.
-    Turning cost tracking off, or "Delete every cost record", removes the permission.
+  - *Off by default.* It has its own opt-in per project, which shows the exact folders first; it does not need cost tracking
+    (tokens and minutes are usage figures, not money). "Delete every cost record" removes the permission.
   - *The folders are derived, never typed.* Each is the tool's root plus a working-folder path with every character that is
     not a letter or digit replaced by `-`, so a hostile path cannot contain `..` or a separator and cannot leave the root.
     The working folders are the project and the other git worktrees of its repository, from one fixed read-only
@@ -70,8 +70,9 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   - *Residual risk.* A log written by an attacker could inflate a total (it is a self-contained file on your own disk), and the
     app cannot verify the tool's numbers. The reader trusts the files in your home folder as much as you do.
   - To add another tool, implement `UsageSource` in `crates/project-core/src/usage.rs` with the same rules and tests.
-- **Cost data and the paths it can leave by.** The app keeps cost, token, minute and budget figures only in its own storage and
-  data folder and sends nothing anywhere. Defences, each off until the owner turns it on and each covered by tests:
+- **Cost data and the paths it can leave by.** Cost, budget, dollar-limit and price-table figures are sensitive and keep every
+  gate below. Token and minute counts are usage figures: not secret, so they need no notice to display, but they follow the same
+  paths and the MCP and CLI default. The app keeps all of them only in its own storage and data folder and sends nothing anywhere. Defences, each off until the owner turns it on and each covered by tests:
   - *Notice and opt-in.* A notice listing every path below, with all switches off, must be confirmed before cost tracking can
     be turned on, and it is turned on per project. A missing or malformed setting reads as off.
   - *The hand-off file* carries time limits but not dollar limits unless that path is allowed and ticked; the exact prompt and
@@ -91,7 +92,7 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   - *Screens*: "Hide amounts" masks figures but not free text in ledger notes or item names.
   - *Forget*: "Delete every cost record" removes run-record costs, the dollar limits on run records and in their hand-off
     files, the price table, programme budgets, permissions and exported reports, and reports what it removed.
-  - *Residual risk.* Cost data is not encrypted at rest, by decision (2026-12-15): protecting the files the app produces is up to you. The app cannot protect what you hand on (a repository, an AI
+  - *Residual risk.* Cost and usage data are not encrypted at rest, by decision (2026-12-15): protecting the files the app produces is up to you. The app cannot protect what you hand on (a repository, an AI
     session, an exported file). The Tauri commands do not themselves check the opt-in, which lives in the webview; the
     interface gates them. Re-verify that the app makes no network requests of its own before each release that touches cost data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.

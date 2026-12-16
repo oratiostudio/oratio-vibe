@@ -84,7 +84,7 @@ and minutes by default. "Hide amounts" keeps masking all of them.
 - [x] Let the usage-log reader be switched on with its own opt-in only, without cost tracking, keeping the screen that names the folders it reads (design 5.2, 9.6), depends on Split usage from money in the interface (PR #37)
 - [x] Let an export carry usage figures without the cost notice's exports switch, keeping the "not encrypted" note and the hidden-amounts rule (design 5.6, 9.6), depends on Split usage from money in the interface (PR #38)
 - [x] Trigger the public-repository warning on a Cost column only, and soften it for a ledger that holds tokens or minutes alone (design 3, 9.6) (PR #41)
-- [ ] Reword the cost notice, README, SECURITY.md, the starter lead prompt and the design document to say cost and budget figures are sensitive and tokens and minutes are usage figures; keep the MCP and CLI default stated as it is (design 3, 9.6)
+- [x] Reword the cost notice, README, SECURITY.md, the starter lead prompt and the design document to say cost and budget figures are sensitive and tokens and minutes are usage figures; keep the MCP and CLI default stated as it is (design 3, 9.6) (PR #52)
 - [x] Stop free-text redaction from mangling words such as "design tokens", and have it cover minutes if it stays (design 3) (PR #41)
 - [x] Make exports match "tokens first": carry measured run-record figures as well as the ledger, show tokens before cost, label provenance (keep the `~` estimate mark) and show the price-table version (design 5.6, 9.3) (PR #51)
 - [x] Show the price table a run record was saved under, or compute with it, so "uses price table v1" is true (design 5.1) (PR #50)

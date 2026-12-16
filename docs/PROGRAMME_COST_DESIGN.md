@@ -49,7 +49,8 @@ These are the real exposure paths, and the user must be told about each:
 Cost features must not appear silently. The following are part of the feature, not polish:
 
 1. **First-use notice**, shown before cost tracking can be enabled, in plain language: *"Cost tracking records and displays
-   budget and spend figures. These are sensitive. This app keeps them on this computer only and sends them nowhere. They can
+   cost, budget and dollar-limit figures. These are sensitive. Token and minute counts are usage figures: they are shown without
+   this notice, but they travel by the same paths below. This app keeps all of them on this computer only and sends them nowhere. They can
    still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP
    server, or export a file. Choose below what is allowed."* It lists the paths in section 3 as switches, all off, and
    requires an explicit confirm.
@@ -150,8 +151,7 @@ Answered by the owner on 2026-12-15. They were open questions in the first versi
 2. **Audience: a solo owner.** No shared store, so the standalone promise stands. A programme lead gets figures when the owner
    makes a CSV or Markdown export and chooses to send it. A shared store would be a different product (section 10).
 3. **Tokens and minutes first.** They are what can be measured honestly. Dollars are shown beside them, labelled approximate and
-   with the price-table version they were computed under. The Run tab's usage line and forecast already work this way; budgets,
-   alerts, exports and hand-off limits still lead with dollars or minutes, and Phase 9 of the roadmap brings them in line.
+   with the price-table version they were computed under. The Run tab, token budgets and limits, and exports now work this way (Phase 9 of the roadmap).
 4. **No hard enforcement.** The app cannot stop a session it does not run, and a supervised-session design is out of scope. Limits
    stay a request in the hand-off file and the app gives soft alerts; the interface says nothing is enforced.
 5. **No encryption at rest by the app.** The app records how many tokens were spent and what that cost; it never writes those
