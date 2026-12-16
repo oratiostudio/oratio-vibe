@@ -171,7 +171,7 @@ mod tests {
     fn clearing_removes_dollar_limits_from_the_record_and_its_hand_off_but_keeps_time_limits() {
         let t = tempfile::tempdir().unwrap();
         let mut r = rec("a");
-        r.limits = Limits { per_item_minutes: Some(30), per_item_usd: Some(12.5), run_minutes: None, run_usd: Some(99.0) };
+        r.limits = Limits { per_item_minutes: Some(30), per_item_usd: Some(12.5), run_minutes: None, run_usd: Some(99.0), ..Limits::default() };
         write(&t.path().join("a.json"), &r).unwrap();
         fs::write(t.path().join("a.md"), render_handoff(&r, true)).unwrap();
         assert!(fs::read_to_string(t.path().join("a.md")).unwrap().contains("$99.00"));
@@ -181,7 +181,7 @@ mod tests {
 
         assert_eq!(clear_run_costs(t.path()).unwrap(), 1);
         let a: RunRecord = serde_json::from_str(&fs::read_to_string(t.path().join("a.json")).unwrap()).unwrap();
-        assert_eq!(a.limits, Limits { per_item_minutes: Some(30), per_item_usd: None, run_minutes: None, run_usd: None });
+        assert_eq!(a.limits, Limits { per_item_minutes: Some(30), per_item_usd: None, run_minutes: None, run_usd: None, ..Limits::default() });
         let md = fs::read_to_string(t.path().join("a.md")).unwrap();
         assert!(!md.contains('$') && !md.contains("dollar"), "{md}");
         assert!(md.contains("30 minutes"));

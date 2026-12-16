@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, visibleUsage } from "../lib/run";
 import { useAmounts } from "../lib/amounts";
 import { alerts, forecast, outliers } from "../lib/forecast";
+import { getTokenBudget, parseTokenInput, setTokenBudget, tokenAlert, tokenSummary, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
 import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord } from "../lib/types";
 import { confirmConsent, getAlertShare, setAlertShare, getBudget, setBudget, setUsageLogs, usageLogsOn, USAGE_TOOL, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
@@ -332,5 +333,43 @@ export function ExportPanel({ projectPath, ledgerPath, full }: { projectPath: st
         </span>
       )}
     </p>
+  );
+}
+
+/** Token budget for the project. Tokens are usage, not money, so this shows with cost tracking off. A request with a soft alert: nothing is enforced. */
+export function TokenBudgetLine({ projectPath, ledger, rec }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null }) {
+  const A = useAmounts();
+  const [budget, setB] = useState<number | null>(() => getTokenBudget(localStorage, projectPath));
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null); }, [projectPath]);
+  const sum = tokenSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual);
+  const warn = tokenAlert(budget, sum.spent, getAlertShare(localStorage));
+  const save = () => {
+    const v = parseTokenInput(text);
+    if (v === "bad" || !setTokenBudget(localStorage, projectPath, v)) { setErr(TOKEN_LIMIT_ERROR.replace("limit", "budget")); return; }
+    setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null);
+  };
+  if (budget === null && sum.spent === null && !edit) {
+    return <p className="small">Token budget: <b>not set</b>{!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(true); setText(""); }}>Set token budget</button></>}</p>;
+  }
+  return (
+    <>
+      {warn && <Flash variant="warning" className="topflash">{A.hidden ? "A token alert is active (amounts hidden)." : warn} This is a soft alert: nothing is enforced and the app cannot stop a session you run yourself.</Flash>}
+      <p className="small">
+        Token budget: <b>{budget === null ? "not set" : A.usage({ tokens: budget })}</b>
+        {" · "}Tokens used: <b>{sum.spent === null ? "unknown" : A.usage({ tokens: sum.spent })}</b>
+        {sum.remaining !== null && <>{" · "}{sum.remaining >= 0 ? <>Remaining: <b>{A.usage({ tokens: sum.remaining })}</b></> : <b className="prtag">Over by {A.usage({ tokens: -sum.remaining })}</b>}</>}
+        {!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); }}>{edit ? "Cancel" : "Set token budget"}</button></>}
+        {edit && !A.hidden && (
+          <span className="qtools">
+            <TextInput size="small" aria-label="Token budget" placeholder="tokens (empty clears)" value={text} onChange={(e) => setText(e.target.value)} />
+            <Button size="small" onClick={save}>Save</Button>
+          </span>
+        )}
+        {err && <> {err}</>}
+      </p>
+    </>
   );
 }

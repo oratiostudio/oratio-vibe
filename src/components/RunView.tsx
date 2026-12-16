@@ -7,7 +7,8 @@ import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigur
 import type { Ledger, Limits, Project, Queue, RunRecord, Session } from "../lib/types";
 import { ago } from "../lib/format";
 import { exportKinds, exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
-import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
+import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
+import { BudgetLine, TokenBudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
@@ -117,6 +118,11 @@ function numOrNull(v: string): number | null {
   return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
+function tokenLimit(v: string): number | null {
+  const n = parseTokenInput(v);
+  return typeof n === "number" && n > 0 ? n : null;
+}
+
 function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in the Run tab, and only on the desktop.
   const [snap, setSnap] = useState<Queue | null>(null);
@@ -134,7 +140,7 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
   const [topInput, setTopInput] = useState("5");
   const [all, setAll] = useState(false);
   const [held, setHeld] = useState(false);
-  const [lim, setLim] = useState({ perItemMinutes: "", perItemUsd: "", runMinutes: "", runUsd: "" });
+  const [lim, setLim] = useState({ perItemMinutes: "", perItemUsd: "", runMinutes: "", runUsd: "", perItemTokens: "", runTokens: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [shareMoney, setShareMoney] = useState(false);
@@ -152,10 +158,12 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
   const mayShareMoney = !!loadConsent(localStorage)?.allow.handoff;
   // dollar limits go to the session only when the owner allowed that path in the cost notice and ticked the box here
   const sendMoney = shareMoney && mayShareMoney && moneySet;
-  const limits = (): Limits => ({ perItemMinutes: numOrNull(lim.perItemMinutes), perItemUsd: numOrNull(lim.perItemUsd), runMinutes: numOrNull(lim.runMinutes), runUsd: numOrNull(lim.runUsd) });
+  const limits = (): Limits => ({ perItemMinutes: numOrNull(lim.perItemMinutes), perItemUsd: numOrNull(lim.perItemUsd), runMinutes: numOrNull(lim.runMinutes), runUsd: numOrNull(lim.runUsd), perItemTokens: tokenLimit(lim.perItemTokens), runTokens: tokenLimit(lim.runTokens) });
+  const tokenBad = parseTokenInput(lim.perItemTokens) === "bad" || parseTokenInput(lim.runTokens) === "bad";
 
   const approve = async (start: boolean) => {
     const { items: a, onHold } = buildApproval(p, order, included);
+    if (tokenBad) { setMsg({ ok: false, text: TOKEN_LIMIT_ERROR }); return; }
     setBusy(true); setMsg(null);
     try {
       const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path));
@@ -264,8 +272,10 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
         <FormControl><FormControl.Label>Dollars per item</FormControl.Label><TextInput type="number" min={1} value={lim.perItemUsd} onChange={(e) => setLim({ ...lim, perItemUsd: e.target.value })} /></FormControl>
         <FormControl><FormControl.Label>Minutes for the run</FormControl.Label><TextInput type="number" min={1} value={lim.runMinutes} onChange={(e) => setLim({ ...lim, runMinutes: e.target.value })} /></FormControl>
         <FormControl><FormControl.Label>Dollars for the run</FormControl.Label><TextInput type="number" min={1} value={lim.runUsd} onChange={(e) => setLim({ ...lim, runUsd: e.target.value })} /></FormControl>
+        <FormControl><FormControl.Label>Tokens per item</FormControl.Label><TextInput type="number" min={1} step={1} value={lim.perItemTokens} onChange={(e) => setLim({ ...lim, perItemTokens: e.target.value })} /></FormControl>
+        <FormControl><FormControl.Label>Tokens for the run</FormControl.Label><TextInput type="number" min={1} step={1} value={lim.runTokens} onChange={(e) => setLim({ ...lim, runTokens: e.target.value })} /></FormControl>
       </div>
-      <p className="muted small">These go into the hand-off as a request. This app cannot enforce them on a session you run yourself.</p>
+      <p className="muted small">These go into the hand-off as a request. This app cannot enforce them on a session you run yourself. Token limits are usage figures, not money, so they always go in the hand-off.{tokenBad && <> <b>{TOKEN_LIMIT_ERROR}</b></>}</p>
       {moneySet && (
         <FormControl disabled={!mayShareMoney}>
           <Checkbox checked={sendMoney} disabled={!mayShareMoney} onChange={(e) => setShareMoney(e.target.checked)} />
@@ -396,6 +406,7 @@ function Progress({ p, useGh }: { p: Project; useGh: boolean }) {
       {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
       {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} />}
       {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} />}
+      <TokenBudgetLine projectPath={p.path} ledger={ledger} rec={rec} />
       {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
