@@ -69,13 +69,18 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   - *The MCP server and CLI* strip cost, token and minute figures from ledger output unless the project is on the allow list
     in the app's data folder. The list is read fail-closed (no file, bad JSON, wrong shape, a folder that cannot be resolved,
     or a ledger outside any git project all mean "not allowed"). Turning cost off for a project also removes it from the list.
+    Money and token amounts written in an item, status or note are replaced with `[amount hidden]` as well; that is a
+    pattern match and best effort, so an amount written in an unusual way can get through. The list is a default for
+    well-behaved callers, not a barrier: a program that can read your files can read the ledger itself, and one that controls
+    its own environment (for example `HOME`) can point the tools at a different data folder. Released binaries ignore the
+    `PROJECT_EXPLORER_DATA` override that the tests use.
   - *Exports* (CSV, Markdown) are written only on request, only to the app's data folder, never over an existing file, with
     spreadsheet-formula cells defused. The unencrypted file and its path are shown first.
   - *The ledger in a repository* can be pushed public: the app warns when a ledger has cost columns and the remote is public
     or unknown, but cannot stop a push.
   - *Screens*: "Hide amounts" masks figures but not free text in ledger notes or item names.
-  - *Forget*: "Delete every cost record" removes run-record costs, the price table, programme budgets, permissions and exported
-    reports, and reports what it removed.
+  - *Forget*: "Delete every cost record" removes run-record costs, the dollar limits on run records and in their hand-off
+    files, the price table, programme budgets, permissions and exported reports, and reports what it removed.
   - *Residual risk.* Cost data is not encrypted at rest and the app cannot protect what you hand on (a repository, an AI
     session, an exported file). The Tauri commands do not themselves check the opt-in, which lives in the webview; the
     interface gates them. Re-verify that the app makes no network requests of its own before each release that touches cost data.

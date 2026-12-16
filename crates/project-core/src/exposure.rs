@@ -7,18 +7,28 @@ use std::path::{Path, PathBuf};
 
 pub const APP_IDENTIFIER: &str = "dev.project-explorer.app";
 
-/// The app's data folder, the same one the desktop app writes to. `PROJECT_EXPLORER_DATA` overrides it (used by tests).
+/// The app's data folder, the same one the desktop app writes to. In debug builds only, `PROJECT_EXPLORER_DATA` overrides it
+/// so the tests can use a throwaway folder; a released binary ignores the variable, so a caller cannot use it to point the
+/// allow lists somewhere else. The folder is still found through the usual home variables, so the lists are a default for
+/// well-behaved callers, not a barrier against a program that controls its own environment or can read the files itself.
 pub fn data_dir() -> Option<PathBuf> {
-    if let Ok(d) = std::env::var("PROJECT_EXPLORER_DATA") {
-        return (!d.is_empty()).then(|| PathBuf::from(d));
+    data_dir_from(cfg!(debug_assertions), &|k| std::env::var(k).ok())
+}
+
+fn data_dir_from(allow_override: bool, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let var = |k: &str| env(k).filter(|v| !v.is_empty());
+    if allow_override {
+        if let Some(d) = env("PROJECT_EXPLORER_DATA") {
+            return (!d.is_empty()).then(|| PathBuf::from(d));
+        }
     }
-    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    let home = var("HOME");
     if cfg!(target_os = "macos") {
         home.map(|h| Path::new(&h).join("Library/Application Support").join(APP_IDENTIFIER))
     } else if cfg!(windows) {
-        std::env::var("APPDATA").ok().filter(|h| !h.is_empty()).map(|a| Path::new(&a).join(APP_IDENTIFIER))
+        var("APPDATA").map(|a| Path::new(&a).join(APP_IDENTIFIER))
     } else {
-        std::env::var("XDG_DATA_HOME").ok().filter(|h| !h.is_empty()).map(PathBuf::from).or_else(|| home.map(|h| Path::new(&h).join(".local/share"))).map(|d| d.join(APP_IDENTIFIER))
+        var("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.map(|h| Path::new(&h).join(".local/share"))).map(|d| d.join(APP_IDENTIFIER))
     }
 }
 
@@ -109,6 +119,23 @@ pub fn clear(data_dir: &Path) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_data_folder_override_is_ignored_unless_allowed() {
+        let env = |k: &str| match k {
+            "PROJECT_EXPLORER_DATA" => Some("/tmp/fake".to_string()),
+            "HOME" => Some("/home/u".to_string()),
+            "APPDATA" => Some("C:/Users/u/AppData/Roaming".to_string()),
+            _ => None,
+        };
+        assert_eq!(data_dir_from(true, &env), Some(PathBuf::from("/tmp/fake")));
+        let real = data_dir_from(false, &env).unwrap();
+        assert!(real.ends_with(APP_IDENTIFIER) && !real.starts_with("/tmp/fake"), "{}", real.display());
+        // an empty override still means "no folder" where it is allowed, and is ignored where it is not
+        let empty = |k: &str| if k == "PROJECT_EXPLORER_DATA" { Some(String::new()) } else { env(k) };
+        assert_eq!(data_dir_from(true, &empty), None);
+        assert_eq!(data_dir_from(false, &empty), Some(real));
+    }
 
     fn project(t: &Path, name: &str) -> PathBuf {
         let p = t.join(name);

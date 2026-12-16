@@ -52,14 +52,30 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    /// Remove the cost, token and minute figures from every row. Used wherever the owner has not allowed them to leave the app.
+    /// Remove the cost, token and minute figures from every row, and hide money and token amounts written in the free text
+    /// (item, status and note). Used wherever the owner has not allowed them to leave the app. The free-text pass is a
+    /// pattern match, so it is best effort: an amount written in an unusual way can get through.
     pub fn strip_cost(&mut self) {
         for r in self.rows.iter_mut() {
             r.cost = None;
             r.tokens = None;
             r.minutes = None;
+            r.item = redact_amounts(&r.item);
+            r.raw_status = redact_amounts(&r.raw_status);
+            r.note = redact_amounts(&r.note);
         }
     }
+}
+
+pub const AMOUNT_HIDDEN: &str = "[amount hidden]";
+
+/// Replace money amounts (`$40`, `€1,200.50`, `12.5k USD`, `40 dollars`) and token counts (`1.5M tokens`) with a marker.
+pub fn redact_amounts(s: &str) -> String {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?i)[$€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?|tokens?)\b").unwrap()
+    });
+    re.replace_all(s, AMOUNT_HIDDEN).into_owned()
 }
 
 /// File-name patterns for a ledger (`*` is a wildcard, case-insensitive).
@@ -250,6 +266,27 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "# Run ledger: export work\n\nStatus: running. Started 2026-12-14.\n\n## Queue\n\n| Item | Status | PR | Note |\n|---|---|---|---|\n| Add CSV export | merged | #41 | docs updated |\n| Add PDF export | in review | PR 42 | CI pending |\n| Sync engine | building | | |\n| Billing | needs decision | | pick a provider |\n| Old idea | parked (two failed fixes) | | |\n| Search | queued | | |\n| Odd | ¯\\_(ツ)_/¯ | | |\n\n## Later\n\n| Item | Status |\n|---|---|\n| Repeat | merged |\n\nProgress before: 12% after: 19%\n";
+
+    #[test]
+    fn stripping_cost_also_hides_amounts_written_in_free_text() {
+        for (text, want) in [
+            ("cost $40 so far.", "cost [amount hidden] so far."),
+            ("spent €1,200.50 and £3k", "spent [amount hidden] and [amount hidden]"),
+            ("about 12.5k USD, 40 dollars", "about [amount hidden], [amount hidden]"),
+            ("used 1.5M tokens (900 tokens cached)", "used [amount hidden] ([amount hidden] cached)"),
+            ("PR #41 took 3 tries, see $HOME and v2.0", "PR #41 took 3 tries, see $HOME and v2.0"),
+        ] {
+            assert_eq!(redact_amounts(text), want);
+        }
+        let mut l = parse_ledger("A_RUN.md", "Status: running\n\n| Item | Status | Cost | Tokens | Minutes | Note |\n|---|---|---|---|---|---|\n| Ship the $5 plan | merged ($2 over) | $2.50 | 1.5k | 30 | cost $2.50, 1.5k tokens |\n");
+        l.strip_cost();
+        let r = &l.rows[0];
+        assert_eq!((r.cost, r.tokens, r.minutes), (None, None, None));
+        assert_eq!(r.item, "Ship the [amount hidden] plan");
+        assert_eq!(r.raw_status, "merged ([amount hidden] over)");
+        assert_eq!(r.note, "cost [amount hidden], [amount hidden]");
+        assert_eq!(r.status, "merged");
+    }
 
     #[test]
     fn parses_the_queue_table_and_status_line() {

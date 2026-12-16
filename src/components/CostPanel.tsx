@@ -72,7 +72,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
     let err = "";
     try { const r = await api.clearCostRecords(); runs = r.records; versions = r.priceVersions; budgets = r.programmeBudgets; exposed = r.exposureProjects; exported = r.exports; } catch (e) { err = String((e as Error)?.message ?? e); }
     const lines = [...f.lines];
-    if (runs) lines.push(`planned and actual cost on ${runs} run ${runs === 1 ? "record" : "records"}`);
+    if (runs) lines.push(`planned and actual cost, and dollar limits, on ${runs} run ${runs === 1 ? "record" : "records"}`);
     if (versions) lines.push(`${versions} price-table ${versions === 1 ? "version" : "versions"}`);
     if (budgets) lines.push(`${budgets} programme ${budgets === 1 ? "budget" : "budgets"}`);
     if (exposed) lines.push(`permission to show cost in MCP and CLI output for ${exposed} ${exposed === 1 ? "project" : "projects"}`);
@@ -110,7 +110,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
       <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost on run records, the price table, programme budgets, MCP and CLI permissions and exported reports. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost and dollar limits on run records and their hand-off files, the price table, programme budgets, MCP and CLI permissions and exported reports. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
       </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>
