@@ -129,11 +129,18 @@ fn spec_heading_state(title: &str, spec_done: bool) -> Option<State> {
 }
 
 /// Map a table status cell to a state. A blank cell in a status column means not started.
+///
+/// A cell that starts with a withdrawal word (dropped, withdrawn, cancelled, abandoned, retired) is skipped
+/// like a `[-]` checkbox, even when its note later says "done" or "merged" about something else.
+/// A "done" cell that also says it is not wired, untested or needs a re-check counts as partial.
 pub fn status_state(s: &str) -> Option<State> {
     let n = norm(s);
     let raw = s.trim();
     if raw.is_empty() || raw == "-" || raw == "—" {
         return Some(State::Todo);
+    }
+    if ["dropped", "withdrawn", "cancelled", "canceled", "abandoned", "retired", "wontfix"].iter().any(|w| n.starts_with(&format!(" {w} "))) {
+        return None;
     }
     if any(&n, &["blocked", "waiting", "on hold", "parked", "stalled"]) || raw.contains('⛔') {
         return Some(State::Blocked);
@@ -149,6 +156,9 @@ pub fn status_state(s: &str) -> Option<State> {
         return Some(State::Partial);
     }
     if any(&n, &["done", "merged", "complete", "completed", "shipped", "built", "released", "closed", "landed", "finished", "yes"]) || raw.contains('✅') {
+        if any(&n, &["not wired", "not wired yet", "untested", "not tested", "re check", "recheck", "still open"]) {
+            return Some(State::Partial);
+        }
         return Some(State::Done);
     }
     None
@@ -221,7 +231,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut heads: Vec<(usize, String)> = Vec::new();
     let mut in_code = false;
     // table state: (status column, header row line) for the current table block
-    let mut table: Option<(Option<usize>, usize)> = None;
+    // (status column, header line, header cell count)
+    let mut table: Option<(Option<usize>, usize, usize)> = None;
 
     let lines: Vec<&str> = text.lines().collect();
     for (i, raw) in lines.iter().enumerate() {
@@ -272,26 +283,29 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         let n = norm(c);
                         any(&n, &["status", "state", "done", "progress"])
                     });
-                    table = Some((status_col, ln));
+                    table = Some((status_col, ln, cells.len()));
                 }
-                Some((status_col, hdr)) => {
+                Some((status_col, hdr, width)) => {
                     if ln == hdr + 1 && is_separator(&cells) {
                         continue;
                     }
                     if is_separator(&cells) {
                         continue;
                     }
-                    let state = match status_col {
+                    // an unescaped `|` in a cell adds cells; when Status is the last column, read it from the end
+                    let ix = status_col.map(|ix| if cells.len() > width && ix + 1 == width { cells.len() - 1 } else { ix });
+                    let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),
                         None => None,
                     };
+                    let ix_status = ix;
                     let state = if role.all_in_flight { state.or(Some(State::Partial)) } else { state };
                     if let Some(mut st) = state {
                         let parts: Vec<&str> = cells
                             .iter()
                             .enumerate()
-                            .filter(|(ix, c)| Some(*ix) != status_col && !c.trim().is_empty() && c.trim() != "—" && c.trim() != "-")
+                            .filter(|(ix, c)| Some(*ix) != ix_status && !c.trim().is_empty() && c.trim() != "—" && c.trim() != "-")
                             .map(|(_, c)| c.as_str())
                             .take(2)
                             .collect();
@@ -410,6 +424,30 @@ mod tests {
         assert_eq!(st, vec![State::Done, State::Partial, State::Todo, State::Blocked]);
         assert_eq!(it[0].text, "1 — Core");
         assert_eq!(it[0].refs, Vec::<u32>::new());
+    }
+
+    #[test]
+    fn withdrawn_status_cells_are_skipped_even_when_the_note_says_done() {
+        assert_eq!(status_state("dropped (HD-078)"), None);
+        assert_eq!(status_state("Dropped for now (2026-11-24): replaced by the done PX-38"), None);
+        assert_eq!(status_state("withdrawn, merged elsewhere"), None);
+        // a leading "done" followed by a note that mentions dropping something is still done
+        assert_eq!(status_state("done (#88). Presenter cues dropped (HD-078)"), Some(State::Done));
+    }
+
+    #[test]
+    fn caveated_done_cells_count_as_partial() {
+        assert_eq!(status_state("done (#81, 2026-11-24; not wired yet)"), Some(State::Partial));
+        assert_eq!(status_state("done (#75) (status set against the earlier wording of this row, so re-check it)"), Some(State::Partial));
+        assert_eq!(status_state("done (#97)"), Some(State::Done));
+    }
+
+    #[test]
+    fn a_stray_pipe_does_not_shift_the_status_column() {
+        let md = "| ID | Task | Status |\n|---|---|---|\n| PX-1 | uses a | b pipe | done (#1) |\n| PX-2 | plain | todo |\n";
+        let it = parse_markdown("PLAN.md", md, &role());
+        let st: Vec<State> = it.iter().map(|i| i.state).collect();
+        assert_eq!(st, vec![State::Done, State::Todo]);
     }
 
     #[test]
