@@ -148,7 +148,7 @@ fn spec_heading_state(title: &str, spec_done: bool) -> Option<State> {
 /// like a `[-]` checkbox, even when its note later says "done" or "merged" about something else.
 /// A "done" cell that also says it is not wired, untested or needs a re-check counts as partial.
 const LEADS_DONE: [&str; 9] = ["done", "merged", "complete", "completed", "shipped", "built", "released", "landed", "finished"];
-const WITHDRAWN: [&str; 7] = ["dropped", "withdrawn", "cancelled", "canceled", "abandoned", "retired", "wontfix"];
+const WITHDRAWN: [&str; 12] = ["dropped", "withdrawn", "cancelled", "canceled", "abandoned", "retired", "wontfix", "won t do", "won t fix", "superseded", "obsolete", "n a"];
 
 fn is_withdrawn(s: &str) -> bool {
     let n = norm(s);
@@ -156,12 +156,18 @@ fn is_withdrawn(s: &str) -> bool {
 }
 
 pub fn status_state(s: &str) -> Option<State> {
+    classify_status(s, true)
+}
+
+/// `strict` applies the withdrawal and caveat rules. A spec's own Status line is classified without them,
+/// so "shipped, untested" still marks the spec's phasing done.
+fn classify_status(s: &str, strict: bool) -> Option<State> {
     let n = norm(s);
     let raw = s.trim();
     if raw.is_empty() || raw == "-" || raw == "—" {
         return Some(State::Todo);
     }
-    if is_withdrawn(s) {
+    if strict && is_withdrawn(s) {
         return None;
     }
     if any(&n, &["blocked", "waiting", "on hold", "parked", "stalled"]) || raw.contains('⛔') {
@@ -169,7 +175,8 @@ pub fn status_state(s: &str) -> Option<State> {
     }
     // a cell that leads with a done word but admits it is not wired, untested or still open is partial work;
     // this runs before the todo words below, which would otherwise read "open" or "not yet" as not started
-    if LEADS_DONE.iter().any(|w| n.starts_with(&format!(" {w} ")))
+    if strict
+        && LEADS_DONE.iter().any(|w| n.starts_with(&format!(" {w} ")))
         && any(&n, &["not wired", "not yet", "untested", "not tested", "re check", "recheck", "still open"])
     {
         return Some(State::Partial);
@@ -280,7 +287,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             if let Some(c) = status_re.captures(line) {
                 spec_status_seen = true;
                 let status = clean(&c[1]);
-                if let Some(st) = status_state(&status) {
+                if let Some(st) = classify_status(&status, false) {
                     spec_done = st == State::Done;
                     let title = heads.iter().find(|h| h.0 == 1).map(|h| h.1.clone()).unwrap_or_else(|| rel_path.rsplit('/').next().unwrap_or(rel_path).trim_end_matches(".md").to_string());
                     if let Some(it) = make(rel_path, ln, &section(), &format!("{title}: {status}"), st, Kind::Spec) {
@@ -318,8 +325,20 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     if is_separator(&cells) {
                         continue;
                     }
-                    // an unescaped `|` in a cell adds cells; when Status is the last column, read it from the end
-                    let ix = status_col.map(|ix| if cells.len() > width && ix + 1 == width { cells.len() - 1 } else { ix });
+                    // an unescaped `|` in a cell adds cells: read a last-column Status from the end, else look for the shifted cell
+                    // a short row has lost cells, so its Status cell cannot be found
+                    if status_col.is_some() && cells.len() < width {
+                        continue;
+                    }
+                    let ix = status_col.map(|ix| {
+                        let extra = cells.len().saturating_sub(width);
+                        if extra > 0 && ix + 1 == width {
+                            cells.len() - 1
+                        } else {
+                            // a stray pipe before the Status column shifts it right by up to `extra` cells
+                            (ix..=ix + extra).find(|&j| status_state(&cells[j]).is_some()).unwrap_or(ix)
+                        }
+                    });
                     let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),
@@ -505,6 +524,29 @@ mod tests {
         assert_eq!(heading_state("3. Later, platform and institution (not scheduled)"), Some(State::Todo));
         assert_eq!(heading_state("Future work and ideas for the importer"), Some(State::Todo));
         assert_eq!(heading_state("How the importer handles later schema versions"), None);
+    }
+
+    #[test]
+    fn a_stray_pipe_before_a_middle_status_column_is_recovered() {
+        let md = "| ID | Status | Notes |\n|---|---|---|\n| PX | 1 | done | a |\n| PX-2 | todo | b |\n| PX-3 | lost |\n";
+        let it = parse_markdown("PLAN.md", md, &role());
+        let st: Vec<State> = it.iter().map(|i| i.state).collect();
+        assert_eq!(st, vec![State::Done, State::Todo]);
+    }
+
+    #[test]
+    fn more_withdrawal_words_are_skipped() {
+        for c in ["won't do: out of scope", "Won't fix", "superseded by PX-4, done", "obsolete", "n/a"] {
+            assert_eq!(status_state(c), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn a_caveated_spec_status_still_marks_phasing_done() {
+        let md = "# Spec\n\nStatus: shipped in phases 1 to 5 (not wired yet)\n\n## 9. Phasing\n\n- [x] Phase 1\n";
+        let r = FileRole { default_state: None, all_in_flight: false, spec: true };
+        let it = parse_markdown("docs/specs/x.md", md, &r);
+        assert_eq!(it[0].state, State::Done);
     }
 
     #[test]
