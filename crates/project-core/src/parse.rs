@@ -93,13 +93,25 @@ fn is_field_label(body: &str) -> bool {
     LABELS.contains(&label.as_str())
 }
 
+/// "Later (not scheduled)" is long but plain: a heading whose first words, after an optional ID such as
+/// "PX-10." or "3.", name a deferral is a label whatever follows it. The word elsewhere in a sentence is not.
+fn leads_with_deferral(n: &str) -> bool {
+    let mut t: Vec<&str> = n.split_whitespace().collect();
+    let digits = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
+    if t.first().is_some_and(|w| digits(w)) {
+        t.remove(0);
+    } else if t.len() > 1 && digits(t[1]) && t[0].chars().all(|c| c.is_ascii_alphabetic()) && t[0].len() <= 3 {
+        t.drain(..2);
+    }
+    matches!(t.as_slice(), ["later", ..] | ["future", "work", ..] | ["someday", ..])
+}
+
 /// A heading only sets a meaning when it is short and plain ("Backlog", "In progress"), so a prose
 /// heading such as "How the gates work now" does not turn its bullets into tasks.
 fn heading_state(title: &str) -> Option<State> {
     let n = norm(title);
-    // "Later (not part of this delivery)" is long but plain: a deferral label is clear whatever follows it
-    let deferred = any(&n, &["later", "future work", "not part of this delivery"]);
-    if n.split_whitespace().count() > 4 && !(deferred && n.split_whitespace().count() <= 10) {
+    let words = n.split_whitespace().count();
+    if words > 4 && !(words <= 10 && leads_with_deferral(&n)) {
         return None;
     }
     if any(&n, &["blocked", "waiting", "on hold", "parked"]) {
@@ -135,17 +147,32 @@ fn spec_heading_state(title: &str, spec_done: bool) -> Option<State> {
 /// A cell that starts with a withdrawal word (dropped, withdrawn, cancelled, abandoned, retired) is skipped
 /// like a `[-]` checkbox, even when its note later says "done" or "merged" about something else.
 /// A "done" cell that also says it is not wired, untested or needs a re-check counts as partial.
+const LEADS_DONE: [&str; 9] = ["done", "merged", "complete", "completed", "shipped", "built", "released", "landed", "finished"];
+const WITHDRAWN: [&str; 7] = ["dropped", "withdrawn", "cancelled", "canceled", "abandoned", "retired", "wontfix"];
+
+fn is_withdrawn(s: &str) -> bool {
+    let n = norm(s);
+    WITHDRAWN.iter().any(|w| n.starts_with(&format!(" {w} ")))
+}
+
 pub fn status_state(s: &str) -> Option<State> {
     let n = norm(s);
     let raw = s.trim();
     if raw.is_empty() || raw == "-" || raw == "—" {
         return Some(State::Todo);
     }
-    if ["dropped", "withdrawn", "cancelled", "canceled", "abandoned", "retired", "wontfix"].iter().any(|w| n.starts_with(&format!(" {w} "))) {
+    if is_withdrawn(s) {
         return None;
     }
     if any(&n, &["blocked", "waiting", "on hold", "parked", "stalled"]) || raw.contains('⛔') {
         return Some(State::Blocked);
+    }
+    // a cell that leads with a done word but admits it is not wired, untested or still open is partial work;
+    // this runs before the todo words below, which would otherwise read "open" or "not yet" as not started
+    if LEADS_DONE.iter().any(|w| n.starts_with(&format!(" {w} ")))
+        && any(&n, &["not wired", "not yet", "untested", "not tested", "re check", "recheck", "still open"])
+    {
+        return Some(State::Partial);
     }
     if any(&n, &["not started", "not executed", "not built", "nothing built", "proposal", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
         && !any(&n, &["in progress"])
@@ -158,9 +185,6 @@ pub fn status_state(s: &str) -> Option<State> {
         return Some(State::Partial);
     }
     if any(&n, &["done", "merged", "complete", "completed", "shipped", "built", "released", "closed", "landed", "finished", "yes"]) || raw.contains('✅') {
-        if any(&n, &["not wired", "not wired yet", "untested", "not tested", "re check", "recheck", "still open"]) {
-            return Some(State::Partial);
-        }
         return Some(State::Done);
     }
     None
@@ -232,9 +256,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut items = Vec::new();
     let mut heads: Vec<(usize, String)> = Vec::new();
     let mut in_code = false;
-    // table state: (status column, header row line) for the current table block
-    // (status column, header line, header cell count)
-    let mut table: Option<(Option<usize>, usize, usize)> = None;
+    // (status column, header line, header cell count, header names a task column)
+    let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
 
     let lines: Vec<&str> = text.lines().collect();
     for (i, raw) in lines.iter().enumerate() {
@@ -285,9 +308,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         let n = norm(c);
                         any(&n, &["status", "state", "done", "progress"])
                     });
-                    table = Some((status_col, ln, cells.len()));
+                    let taskish = cells.iter().any(|c| any(&norm(c), &["id", "task", "tasks", "item", "feature", "story", "ticket", "work"]));
+                    table = Some((status_col, ln, cells.len(), taskish));
                 }
-                Some((status_col, hdr, width)) => {
+                Some((status_col, hdr, width, taskish)) => {
                     if ln == hdr + 1 && is_separator(&cells) {
                         continue;
                     }
@@ -299,11 +323,14 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),
-                        // a table with no Status column under a backlog-style heading lists work not yet started
-                        None => cur_heading_state.filter(|s| *s == State::Todo),
+                        // a task table (an ID, Task or Item column) with no Status column under a backlog-style heading lists work not yet started
+                        None if taskish => cur_heading_state.filter(|s| *s == State::Todo),
+                        None => None,
                     };
                     let ix_status = ix;
-                    let state = if role.all_in_flight { state.or(Some(State::Partial)) } else { state };
+                    // a withdrawn row stays skipped even in an in-flight file
+                    let withdrawn = ix.and_then(|i| cells.get(i)).is_some_and(|c| is_withdrawn(c));
+                    let state = if role.all_in_flight && !withdrawn { state.or(Some(State::Partial)) } else { state };
                     if let Some(mut st) = state {
                         let parts: Vec<&str> = cells
                             .iter()
@@ -444,6 +471,40 @@ mod tests {
         let it = parse_markdown("PLAN.md", md, &role());
         let st: Vec<State> = it.iter().map(|i| i.state).collect();
         assert_eq!(st, vec![State::Todo, State::Todo]);
+    }
+
+    #[test]
+    fn caveats_beat_the_todo_words_in_a_done_cell() {
+        assert_eq!(status_state("done (#5), still open on Windows"), Some(State::Partial));
+        assert_eq!(status_state("done (#81; not yet wired)"), Some(State::Partial));
+        // a cell that does not lead with a done word keeps its plain meaning
+        assert_eq!(status_state("not yet done"), Some(State::Todo));
+        assert_eq!(status_state("open"), Some(State::Todo));
+    }
+
+    #[test]
+    fn withdrawn_rows_stay_skipped_in_in_flight_files() {
+        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false };
+        let md = "| ID | Task | Status |\n|---|---|---|\n| 1 | kept | doing |\n| 2 | gone | dropped (superseded) |\n| 3 | odd | whatever |\n";
+        let it = parse_markdown("IN_FLIGHT.md", md, &r);
+        let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(t, vec!["1 — kept", "3 — odd"]);
+    }
+
+    #[test]
+    fn a_reference_table_under_a_next_heading_is_not_a_task_list() {
+        let md = "## Next\n\n| Command | Description |\n|---|---|\n| run | starts it |\n\n| ID | Task |\n|---|---|\n| 7 | real work |\n";
+        let it = parse_markdown("PLAN.md", md, &role());
+        assert_eq!(it.len(), 1);
+        assert_eq!(it[0].text, "7 — real work");
+    }
+
+    #[test]
+    fn later_only_labels_a_heading_when_it_leads() {
+        assert_eq!(heading_state("PX-10. Later (not part of this delivery)"), Some(State::Todo));
+        assert_eq!(heading_state("3. Later, platform and institution (not scheduled)"), Some(State::Todo));
+        assert_eq!(heading_state("Future work and ideas for the importer"), Some(State::Todo));
+        assert_eq!(heading_state("How the importer handles later schema versions"), None);
     }
 
     #[test]
