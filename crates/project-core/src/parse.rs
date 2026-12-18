@@ -97,7 +97,9 @@ fn is_field_label(body: &str) -> bool {
 /// heading such as "How the gates work now" does not turn its bullets into tasks.
 fn heading_state(title: &str) -> Option<State> {
     let n = norm(title);
-    if n.split_whitespace().count() > 4 {
+    // "Later (not part of this delivery)" is long but plain: a deferral label is clear whatever follows it
+    let deferred = any(&n, &["later", "future work", "not part of this delivery"]);
+    if n.split_whitespace().count() > 4 && !(deferred && n.split_whitespace().count() <= 10) {
         return None;
     }
     if any(&n, &["blocked", "waiting", "on hold", "parked"]) {
@@ -145,7 +147,7 @@ pub fn status_state(s: &str) -> Option<State> {
     if any(&n, &["blocked", "waiting", "on hold", "parked", "stalled"]) || raw.contains('⛔') {
         return Some(State::Blocked);
     }
-    if any(&n, &["not started", "not built", "nothing built", "proposal", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
+    if any(&n, &["not started", "not executed", "not built", "nothing built", "proposal", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
         && !any(&n, &["in progress"])
     {
         return Some(State::Todo);
@@ -297,7 +299,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),
-                        None => None,
+                        // a table with no Status column under a backlog-style heading lists work not yet started
+                        None => cur_heading_state.filter(|s| *s == State::Todo),
                     };
                     let ix_status = ix;
                     let state = if role.all_in_flight { state.or(Some(State::Partial)) } else { state };
@@ -433,6 +436,19 @@ mod tests {
         assert_eq!(status_state("withdrawn, merged elsewhere"), None);
         // a leading "done" followed by a note that mentions dropping something is still done
         assert_eq!(status_state("done (#88). Presenter cues dropped (HD-078)"), Some(State::Done));
+    }
+
+    #[test]
+    fn tables_without_status_under_a_later_heading_are_todo() {
+        let md = "## PX-10. Later (not part of this delivery)\n\n| ID | Task |\n|---|---|\n| PX-47 | AMD encoders |\n| PX-48 | AV1 output |\n\n## Notes\n\n| Name | Notes |\n|---|---|\n| a | b |\n";
+        let it = parse_markdown("PLAN.md", md, &role());
+        let st: Vec<State> = it.iter().map(|i| i.state).collect();
+        assert_eq!(st, vec![State::Todo, State::Todo]);
+    }
+
+    #[test]
+    fn a_decision_not_yet_executed_is_todo() {
+        assert_eq!(status_state("decided 2026-11-24: retire. Not executed: the old app stays read-only"), Some(State::Todo));
     }
 
     #[test]
