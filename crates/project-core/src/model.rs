@@ -42,6 +42,9 @@ pub struct Item {
     /// Change-detection hash of `text`. It does not depend on the id, which shifts between scans.
     #[serde(default)]
     pub hash: String,
+    /// A stable id at the start of the row (`Q54`, `HD-131`), kept as the item's reference.
+    #[serde(default)]
+    pub row_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -134,6 +137,23 @@ pub struct Project {
     /// Per-worktree detail from `worktree-core`. Empty until a project is opened (see `worktrees`).
     #[serde(default)]
     pub worktree_detail: Vec<WorktreeInfo>,
+    /// `.agentic/project.toml`: absent, valid or invalid (see `manifest`).
+    #[serde(default)]
+    pub manifest: crate::manifest::ManifestState,
+    /// Rows from trackers of kind owner, decisions, in-flight or procedure. They are not in `items`, so they
+    /// never count toward progress or the queue.
+    #[serde(default)]
+    pub tracked: Vec<TrackedItem>,
+    /// No roadmap tracker was found, so progress is unknown rather than 0%.
+    #[serde(default)]
+    pub no_tracker: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedItem {
+    pub kind: crate::manifest::TrackerKind,
+    pub item: Item,
 }
 
 /// One worktree as Project Explorer shows it. Mapped from `worktree_core::git::Worktree` so core types never reach the frontend.

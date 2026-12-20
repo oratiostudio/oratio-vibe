@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn links_worktrees_to_pull_requests_items_and_ledger_rows() {
         use crate::model::{Item, Kind, Pr, State};
-        let item = |id: &str, text: &str, refs: Vec<u32>| Item { id: id.into(), text: text.into(), state: State::Todo, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: 1, section: String::new(), refs, tag: None, hash: String::new() };
+        let item = |id: &str, text: &str, refs: Vec<u32>| Item { id: id.into(), text: text.into(), state: State::Todo, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: 1, section: String::new(), refs, tag: None, hash: String::new(), row_id: None };
         let mut p = crate::queue::tests::project(vec![item("i1", "Add CSV export", vec![7]), item("i2", "Build the pdf export page", vec![]), item("i3", "Unrelated", vec![])]);
         p.prs = vec![Pr { number: 7, title: "CSV".into(), branch: "feature/csv".into(), is_draft: true, url: String::new(), updated_at: String::new(), author: String::new() }];
         let row = |pr| LedgerRow { item: "Add CSV export".into(), status: "inReview".into(), raw_status: String::new(), pr, pr_state: None, note: String::new(), cost: None, tokens: None, minutes: None };

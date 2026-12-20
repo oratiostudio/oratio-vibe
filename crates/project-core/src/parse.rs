@@ -42,6 +42,8 @@ pub struct FileRole {
     pub all_in_flight: bool,
     /// A file in a specs or plans folder: its Status line, its phasing section and its open questions count.
     pub spec: bool,
+    /// A table row with no Status column counts as in flight only under an "Active" heading (tracker kind `in-flight`).
+    pub active_only: bool,
 }
 
 const SPEC_DIRS: &[&str] = &["specs", "spec", "plans", "plan"];
@@ -62,21 +64,34 @@ pub fn role_for(rel: &str) -> Option<FileRole> {
     }
     Some(match by_name {
         Some(r) => FileRole { spec: true, ..r },
-        None => FileRole { default_state: None, all_in_flight: false, spec: true },
+        None => FileRole { default_state: None, all_in_flight: false, spec: true, active_only: false },
     })
+}
+
+/// How to read a file the manifest lists with a tracker kind. A roadmap file keeps the name-based role when it has one.
+pub fn role_for_kind(rel: &str, kind: crate::manifest::TrackerKind) -> FileRole {
+    use crate::manifest::TrackerKind as K;
+    let base = FileRole { default_state: None, all_in_flight: false, spec: false, active_only: false };
+    match kind {
+        K::Roadmap => role_for(rel).unwrap_or(base),
+        // open rows are things a person must do or decide: a bare bullet is open
+        K::Owner | K::Decisions => FileRole { default_state: Some(State::Todo), ..base },
+        K::InFlight => FileRole { active_only: true, ..base },
+        K::Procedure => base,
+    }
 }
 
 pub fn file_role(file_name: &str) -> Option<FileRole> {
     let stem = file_name.rsplit_once('.').map(|x| x.0).unwrap_or(file_name);
     let n = norm(stem);
     if any(&n, &["in flight", "inflight"]) {
-        return Some(FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false });
+        return Some(FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false, active_only: false });
     }
     if any(&n, &["backlog", "todo", "tasks", "task list"]) {
-        return Some(FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false });
+        return Some(FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false, active_only: false });
     }
     if any(&n, &["roadmap", "state", "plan", "progress", "milestones", "checklist", "kanban"]) {
-        return Some(FileRole { default_state: None, all_in_flight: false, spec: false });
+        return Some(FileRole { default_state: None, all_in_flight: false, spec: false, active_only: false });
     }
     None
 }
@@ -237,6 +252,15 @@ pub(crate) fn is_separator(cells: &[String]) -> bool {
     })
 }
 
+/// A stable id at the start of a row: `Q54`, `HD-131`, `OQ-3`. Priorities (`P0` to `P3`) are not ids.
+pub fn row_id(text: &str) -> Option<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(&R, r"^(?:[A-Z]{1,5}-\d{1,5}|[A-Z]{1,3}\d{1,5})\b");
+    let m = r.find(text.trim_start_matches(|c: char| c == '[' || c.is_whitespace()))?.as_str();
+    let is_priority = m.len() == 2 && m.starts_with('P') && matches!(m.as_bytes()[1], b'0'..=b'3');
+    if is_priority { None } else { Some(m.to_string()) }
+}
+
 fn make(file: &str, line: usize, section: &str, text: &str, state: State, kind: Kind) -> Option<Item> {
     let text = clean(text);
     // a parenthetical fragment is a wrapped continuation line, not a task
@@ -245,7 +269,8 @@ fn make(file: &str, line: usize, section: &str, text: &str, state: State, kind: 
     }
     let refs = pr_refs(&text);
     let hash = crate::queue::item_hash(&text);
-    Some(Item { id: String::new(), text, state, kind, file: file.to_string(), line: line as u32, section: section.to_string(), refs, tag: None, hash })
+    let row_id = row_id(&text);
+    Some(Item { id: String::new(), text, state, kind, file: file.to_string(), line: line as u32, section: section.to_string(), refs, tag: None, hash, row_id })
 }
 
 pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> {
@@ -342,6 +367,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),
+                        None if role.active_only => heads.last().filter(|h| has(&norm(&h.1), "active")).map(|_| State::Partial),
                         // a task table (an ID, Task or Item column) with no Status column under a backlog-style heading lists work not yet started
                         None if taskish => cur_heading_state.filter(|s| *s == State::Todo),
                         None => None,
@@ -419,7 +445,7 @@ mod tests {
     use super::*;
 
     fn role() -> FileRole {
-        FileRole { default_state: None, all_in_flight: false, spec: false }
+        FileRole { default_state: None, all_in_flight: false, spec: false, active_only: false }
     }
 
     #[test]
@@ -439,7 +465,7 @@ mod tests {
     #[test]
     fn specs_use_their_status_line_phasing_and_open_questions() {
         let md = "# Core split\n\nStatus: proposal, nothing built.\n\n## Phasing\n\n1. Extract the crate\n2. Publish the mod\n- not a long one but fine\n\n## Notes\n\n- prose bullet\n\n## Open questions\n\n- Which license?\n";
-        let spec = FileRole { default_state: None, all_in_flight: false, spec: true };
+        let spec = FileRole { default_state: None, all_in_flight: false, spec: true, active_only: false };
         let it = parse_markdown("docs/specs/a.md", md, &spec);
         let got: Vec<(Kind, State, &str)> = it.iter().map(|i| (i.kind, i.state, i.text.as_str())).collect();
         assert_eq!(got[0], (Kind::Spec, State::Todo, "Core split: proposal, nothing built."));
@@ -503,7 +529,7 @@ mod tests {
 
     #[test]
     fn withdrawn_rows_stay_skipped_in_in_flight_files() {
-        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false };
+        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false, active_only: false };
         let md = "| ID | Task | Status |\n|---|---|---|\n| 1 | kept | doing |\n| 2 | gone | dropped (superseded) |\n| 3 | odd | whatever |\n";
         let it = parse_markdown("IN_FLIGHT.md", md, &r);
         let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
@@ -544,7 +570,7 @@ mod tests {
     #[test]
     fn a_caveated_spec_status_still_marks_phasing_done() {
         let md = "# Spec\n\nStatus: shipped in phases 1 to 5 (not wired yet)\n\n## 9. Phasing\n\n- [x] Phase 1\n";
-        let r = FileRole { default_state: None, all_in_flight: false, spec: true };
+        let r = FileRole { default_state: None, all_in_flight: false, spec: true, active_only: false };
         let it = parse_markdown("docs/specs/x.md", md, &r);
         assert_eq!(it[0].state, State::Done);
     }
@@ -573,7 +599,7 @@ mod tests {
     fn tables_without_status_are_skipped_unless_in_flight() {
         let md = "| Name | Notes |\n|---|---|\n| a | b |\n";
         assert!(parse_markdown("README.md", md, &role()).is_empty());
-        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false };
+        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false, active_only: false };
         let it = parse_markdown("IN_FLIGHT.md", md, &r);
         assert_eq!(it.len(), 1);
         assert_eq!(it[0].state, State::Partial);
@@ -585,7 +611,7 @@ mod tests {
         let it = parse_markdown("NOTES.md", md, &role());
         let st: Vec<State> = it.iter().map(|i| i.state).collect();
         assert_eq!(st, vec![State::Todo, State::Blocked, State::Done]);
-        let r = FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false };
+        let r = FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false, active_only: false };
         assert_eq!(parse_markdown("TODO.md", "- one thing\n", &r).len(), 1);
     }
 
@@ -600,7 +626,7 @@ mod tests {
     #[test]
     fn ticket_fields_are_not_tasks() {
         let md = "## Backlog\n### B0-00 Doc check\n- **Acceptance:** lints all files\n- **Tests:** run it\n- Review: RV-DOC.\n- Fix: the login bug\n- add dark mode\n";
-        let it = parse_markdown("BACKLOG.md", md, &FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false });
+        let it = parse_markdown("BACKLOG.md", md, &FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false, active_only: false });
         let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
         assert_eq!(t, vec!["Fix: the login bug", "add dark mode"]);
     }
@@ -626,5 +652,35 @@ mod tests {
     fn refs_and_clean() {
         assert_eq!(pr_refs("see PR 265 and demo-app PR #46, issue #7"), vec![7, 46, 265]);
         assert_eq!(clean("**Do** [the thing](http://x) `now`"), "Do the thing now");
+    }
+
+    #[test]
+    fn row_ids_are_kept_and_priorities_are_not_ids() {
+        assert_eq!(row_id("Q54 Decide pricing").as_deref(), Some("Q54"));
+        assert_eq!(row_id("HD-131 — Pick a licence").as_deref(), Some("HD-131"));
+        assert_eq!(row_id("OQ-3: which store?").as_deref(), Some("OQ-3"));
+        assert_eq!(row_id("P1 fix the crash"), None);
+        assert_eq!(row_id("Phase 2 launch"), None);
+        assert_eq!(row_id("Add export Q54"), None);
+        let md = "| ID | Question | Status |\n|---|---|---|\n| Q54 | Pricing | Open |\n| HD-9 | Licence | Done |\n";
+        let it = parse_markdown("OWNER_ACTIONS.md", md, &role());
+        assert_eq!(it[0].row_id.as_deref(), Some("Q54"));
+        assert_eq!(it[1].row_id.as_deref(), Some("HD-9"));
+        let cb = parse_markdown("ROADMAP.md", "- [ ] OQ-3 Choose a name\n- [ ] No id here\n", &role());
+        assert_eq!(cb[0].row_id.as_deref(), Some("OQ-3"));
+        assert_eq!(cb[1].row_id, None);
+    }
+
+    #[test]
+    fn in_flight_kind_reads_tables_under_active_only() {
+        let md = "# Claims\n\n## Active\n\n| Branch | Surface |\n|---|---|\n| queue/a | parse.rs |\n\n## Released\n\n| Branch | Surface |\n|---|---|\n| queue/old | scan.rs |\n";
+        let r = role_for_kind("CLAIMS.md", crate::manifest::TrackerKind::InFlight);
+        let it = parse_markdown("CLAIMS.md", md, &r);
+        assert_eq!(it.len(), 1);
+        assert_eq!(it[0].state, State::Partial);
+        assert!(it[0].text.contains("queue/a"));
+        // with a Status column the cell decides, under any heading
+        let md2 = "## Active\n| Branch | Status |\n|---|---|\n| branch-1 | Building |\n";
+        assert_eq!(parse_markdown("C.md", md2, &r)[0].state, State::Partial);
     }
 }

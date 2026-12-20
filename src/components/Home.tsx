@@ -112,7 +112,7 @@ function Card({ p, onOpen }: { p: Project; onOpen: () => void }) {
         </div>
       </div>
       {none ? (
-        <p className="muted small">No roadmap, backlog or in-flight file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
+        <p className="muted small">{p.noTracker ? <><b>No tracker.</b> </> : null}No roadmap, backlog or in-flight file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
       ) : (
         <>
           <Bar counts={p.counts} />
@@ -122,6 +122,7 @@ function Card({ p, onOpen }: { p: Project; onOpen: () => void }) {
           </div>
         </>
       )}
+      {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
       <div className="foot">
         {p.git ? <span title="Current branch">⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
         {p.dirty > 0 && <span className="warn" title="Uncommitted changes">● {p.dirty} changed</span>}
