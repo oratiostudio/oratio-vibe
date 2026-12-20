@@ -129,7 +129,7 @@ fn short(s: &str) -> String {
 pub fn parse(text: &str) -> ManifestState {
     let m: Manifest = match toml::from_str(text) {
         Ok(m) => m,
-        Err(e) => return ManifestState::Invalid(short(&e.message().to_string())),
+        Err(e) => return ManifestState::Invalid(short(e.message())),
     };
     match validate(&m) {
         Ok(()) => ManifestState::Valid(m),
