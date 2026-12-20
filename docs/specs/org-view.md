@@ -216,7 +216,7 @@ separate, later phase, and needs a worktree-explorer release first.
 ## 12. Phasing
 
 - [x] Phase 1, manifest and tracker kinds: read `.agentic/project.toml`, the five tracker kinds, row ids, the "No tracker" state and procedures kept out of progress, with parser tests (PR #57)
-- [ ] Phase 2, org view: orgs from manifest or remote owner, the four bands of section 5, and the Hide private toggle
+- [x] Phase 2, org view: orgs from manifest or remote owner, the four bands of section 5, and the Hide private toggle (PR #58)
 - [ ] Phase 3, links and the cross-repo map: declared and inferred links, the direction rule and its warning, the Mermaid map with drill-down
 - [ ] Phase 4, MCP and command line: the five new tools, server instructions, annotations, stable references, paging, and withholding private text by default
 - [ ] Phase 5, agent instruction files: `AGENTS.md` here, the adopter snippet and the manifest starter
