@@ -80,3 +80,11 @@ export interface UsageFolders { tool: string; folders: string[]; total?: number;
 
 /** A named set of projects with an optional shared budget (dollars). The budget is cost data. */
 export interface Programme { name: string; projects: string[]; budgetUsd?: number | null }
+
+export interface LinkEvidence { project: string; file: string; line: number; note: string }
+export interface RepoLink {
+  from: string; to: string; fromPath: string | null; toPath: string | null;
+  type: "depends-on" | "informs" | "shares" | null; what: string; inferred: boolean; evidence: LinkEvidence[];
+}
+export interface LinkWarning { project: string; kind: "privateTarget" | "docsOutside"; message: string }
+export interface LinkReport { links: RepoLink[]; warnings: LinkWarning[] }

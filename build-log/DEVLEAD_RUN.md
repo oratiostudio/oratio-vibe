@@ -10,8 +10,8 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | Item | Status | PR | Note |
 | --- | --- | --- | --- |
 | [i52] Read a committed project manifest (spec 4) | merged | #57 | also ticked i81 |
-| [i53] Org view across repositories (spec 5) | in review | #58 | branch queue/org-view; auto-merge and auto-fix on (owner asked); also ticks i82. Age on Needs you rows not built (no date source): follow-up |
-| [i54] Cross-repo links (spec 4.3) | queued | | |
+| [i53] Org view across repositories (spec 5) | merged | #58 | branch queue/org-view; auto-merge and auto-fix on (owner asked); also ticks i82. Age on Needs you rows not built (no date source): follow-up |
+| [i54] Cross-repo links (spec 4.3) | in review | #59 | branch queue/cross-repo-links; auto-merge and auto-fix on; i83 part-ticked [~] until the map (i55) lands |
 | [i55] Cross-repo Mermaid map (spec 7) | queued | | |
 | [i56] Org-level MCP tools and CLI (spec 8.1) | queued | | |
 | [i57] MCP instructions, annotations, refs, paging (spec 8.2) | queued | | |

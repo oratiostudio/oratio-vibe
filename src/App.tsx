@@ -12,6 +12,7 @@ import { Home } from "./components/Home";
 import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
 import { useHidePrivate } from "./lib/hidePrivate";
+import { useLinks, warningsFor } from "./lib/useLinks";
 
 const THEMES: ThemeChoice[] = ["system", "light", "dark"];
 
@@ -24,6 +25,7 @@ export default function App() {
   const programmes = useProgrammes();
   const amounts = useAmounts();
   const hidePrivate = useHidePrivate();
+  const links = useLinks(r.slots);
   const [view, setView] = useState<"projects" | "org">("projects");
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
@@ -78,14 +80,14 @@ export default function App() {
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
-              <ProjectView key={open.path} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
+              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : view === "org" ? (
               <>
                 <ViewSwitch view={view} setView={setView} />
-                <OrgView slots={r.slots} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
+                <OrgView slots={r.slots} links={links} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
               </>
             ) : (
-              <><ViewSwitch view={view} setView={setView} /><Home hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
+              <><ViewSwitch view={view} setView={setView} /><Home links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
             )}
           </main>
         </div>
