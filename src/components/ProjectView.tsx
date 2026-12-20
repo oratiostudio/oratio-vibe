@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, WT_STATUS, worktreeLine, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
-import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
+import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
 import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
@@ -15,8 +15,8 @@ import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
 type Tab = "board" | "flow" | "git" | "worktrees" | "code" | "run";
 
-export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, loading, useGh }: {
-  p: Project; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean;
+export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh }: {
+  p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("board");
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
@@ -62,6 +62,7 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
         </header>
         {msg && <Flash className="topflash">{msg}</Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</div>}
+        {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
         {none && <div className="empty">{p.noTracker ? <b>No tracker. </b> : null}No roadmap, backlog or in-flight files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
         <UnderlineNav aria-label="Project views" className="tabs">

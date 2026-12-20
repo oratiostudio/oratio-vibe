@@ -173,3 +173,4 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .band .h3 { font-size: 13px; margin: 12px 0 6px; }
 .band .flight { margin: 8px 0 6px; }
 .band .flight button { gap: 2px; }
+.links { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }

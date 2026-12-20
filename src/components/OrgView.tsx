@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
-import type { Project } from "../lib/types";
-import { blocked, groupByOrg, inFlight, needsYou, nextUp, shown, type OrgRow } from "../lib/org";
+import type { LinkReport, Project } from "../lib/types";
+import { blocked, groupByOrg, inFlight, linksFor, linkText, needsYou, nextUp, shown, type OrgRow } from "../lib/org";
 
-interface Props { slots: Record<string, Slot>; hidePrivate: boolean; onOpen: (path: string, itemId?: string) => void }
+interface Props { slots: Record<string, Slot>; links: LinkReport; hidePrivate: boolean; onOpen: (path: string, itemId?: string) => void }
 
 function RowButton({ r, hide, onOpen, note }: { r: OrgRow; hide: boolean; onOpen: Props["onOpen"]; note?: string }) {
   const text = shown(r, hide);
@@ -31,7 +31,7 @@ function Band({ glyph, word, count, children }: { glyph: string; word: string; c
   );
 }
 
-export function OrgView({ slots, hidePrivate, onOpen }: Props) {
+export function OrgView({ slots, links, hidePrivate, onOpen }: Props) {
   const loaded = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])), [slots]);
   const orgs = useMemo(() => groupByOrg(loaded), [loaded]);
   const [name, setName] = useState<string | null>(null);
@@ -42,6 +42,8 @@ export function OrgView({ slots, hidePrivate, onOpen }: Props) {
   const held = useMemo(() => blocked(projects), [projects]);
   const flight = useMemo(() => inFlight(projects), [projects]);
   const next = useMemo(() => nextUp(projects), [projects]);
+  const orgLinks = useMemo(() => linksFor(links, projects), [links, projects]);
+  const orgWarnings = links.warnings.filter((w) => projects.some((p) => p.path === w.project));
 
   if (!current) return <div className="empty">No projects scanned yet.</div>;
   const blockedCount = held.reduce((n, g) => n + g.rows.length, 0);
@@ -75,6 +77,22 @@ export function OrgView({ slots, hidePrivate, onOpen }: Props) {
           {flight.map((r, i) => (
             <RowButton key={i} r={r} hide={hidePrivate} onOpen={onOpen}
               note={r.clash ? `⚠ same surface as ${r.clash.join(", ")}` : r.kind === "claim" ? "claim" : r.kind === "pr" ? "pull request" : "partly done"} />
+          ))}
+        </ul>
+      </Band>
+
+      {orgWarnings.length > 0 && (
+        <div role="alert">{orgWarnings.map((w, i) => <p key={i} className="small">⚠ <b>{projects.find((p) => p.path === w.project)?.name}</b>: {w.message}</p>)}</div>
+      )}
+
+      <Band glyph="🔗" word="links between repositories" count={orgLinks.length}>
+        <ul className="links">
+          {orgLinks.map((l, i) => (
+            <li key={i}>
+              <span>{linkText(l)}</span>
+              {!l.toPath && <span className="muted small"> · not scanned</span>}
+              <span className="muted small"> · {l.evidence.length} {l.evidence.length === 1 ? "reference" : "references"}</span>
+            </li>
           ))}
         </ul>
       </Band>

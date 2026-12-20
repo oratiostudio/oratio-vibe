@@ -9,6 +9,7 @@ pub mod exposure;
 pub mod git;
 pub mod handoff;
 pub mod ledger;
+pub mod links;
 pub mod manifest;
 pub mod model;
 pub mod parse;

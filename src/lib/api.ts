@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, LinkReport, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -82,6 +82,8 @@ export const api = {
   saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving programmes")),
   /** Queue holds from `depends on <project>: <item>` rules. Reads nothing. */
   crossHolds: (project: Project, others: Project[]): Promise<OnHold[]> => (isDesktop ? invoke<OnHold[]>("cross_holds_cmd", { project, others }) : Promise.resolve([])),
+  /** Declared and inferred links between the given projects, with the link-rule warnings. Reads nothing in a plain browser. */
+  orgLinks: (projects: Project[]): Promise<LinkReport> => (isDesktop ? invoke<LinkReport>("org_links_cmd", { projects }) : Promise.resolve({ links: [], warnings: [] })),
   /** Delete planned and actual cost, the price history and programme budgets. */
   clearCostRecords: (): Promise<ClearedCosts> =>
     isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),

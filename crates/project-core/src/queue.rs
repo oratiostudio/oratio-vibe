@@ -58,7 +58,7 @@ fn open_question() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"(?i)\bopen question\b|\bOQ[- ]?\d+\b").unwrap())
 }
 
-fn depends_on() -> &'static Regex {
+pub(crate) fn depends_on() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"(?i)\bdepend(?:s|ent)\s+(?:on|upon)\s+([^.;,()]+)").unwrap())
 }

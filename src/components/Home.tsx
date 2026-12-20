@@ -6,13 +6,15 @@ import { activityScore, ago, needsAttention } from "../lib/format";
 import { AgentBadge, Bar, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
 import { isPrivate, shown as maskText } from "../lib/org";
+import { warningsFor } from "../lib/useLinks";
+import type { LinkReport } from "../lib/types";
 import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Agentic"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, scanning, programmes: prog, hidePrivate = false, onOpen }: { hidePrivate?: boolean; slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
@@ -88,7 +90,7 @@ export function Home({ slots, scanning, programmes: prog, hidePrivate = false, o
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found under this root.</div>}
 
       <div className="grid">
-        {shown.map((p) => <Card key={p.path} p={p} onOpen={() => onOpen(p.path)} />)}
+        {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}
         {all.filter(([, s]) => !s.data).map(([path, s]) => (
           <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
         ))}
@@ -101,7 +103,7 @@ function Stat({ n, label, tone }: { n: number; label: string; tone?: string }) {
   return <div className={`stat ${tone ?? ""}`}><b>{n}</b><span>{label}</span></div>;
 }
 
-function Card({ p, onOpen }: { p: Project; onOpen: () => void }) {
+function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; onOpen: () => void }) {
   const none = p.items.length === 0;
   return (
     <button className="card" onClick={onOpen} aria-label={`Open ${p.name}`}>
@@ -124,6 +126,7 @@ function Card({ p, onOpen }: { p: Project; onOpen: () => void }) {
         </>
       )}
       {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
+      {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}
       <div className="foot">
         {p.git ? <span title="Current branch">⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
         {p.dirty > 0 && <span className="warn" title="Uncommitted changes">● {p.dirty} changed</span>}

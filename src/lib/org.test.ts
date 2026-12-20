@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Project, State, TrackedItem, TrackerKind } from "./types";
-import { blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown } from "./org";
+import { linkText, linksFor, blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown } from "./org";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
   ({ id, text, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: id, rowId });
@@ -95,4 +95,16 @@ describe("hide private", () => {
     expect(shown({ ...r, private: false }, true)).toBe("Secret plan");
   });
   it("finds a priority", () => { expect(priorityOf("P2 fix")).toBe("P2"); expect(priorityOf("UP20")).toBeUndefined(); });
+});
+
+describe("links", () => {
+  const link = (o: Partial<import("./types").RepoLink>): import("./types").RepoLink => ({ from: "acme/decisions", to: "acme/api", fromPath: "/r/decisions", toPath: "/r/api", type: "informs", what: "decisions", inferred: false, evidence: [], ...o });
+  it("says inferred in words and lists declared links first", () => {
+    expect(linkText(link({}))).toBe("acme/decisions informs acme/api (decisions)");
+    expect(linkText(link({ type: null, what: "", inferred: true }))).toBe("acme/decisions refers to acme/api — inferred");
+    const a = proj("decisions");
+    const report = { links: [link({ inferred: true, type: null }), link({}), link({ fromPath: "/r/elsewhere" })], warnings: [] };
+    const got = linksFor(report, [a]);
+    expect(got.map((l) => l.inferred)).toEqual([false, true]);
+  });
 });

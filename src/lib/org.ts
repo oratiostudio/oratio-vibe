@@ -1,4 +1,4 @@
-import type { Item, Project } from "./types";
+import type { Item, LinkReport, Project, RepoLink } from "./types";
 
 /** Visibility from the manifest; "unknown" when there is no valid manifest. */
 export function visibilityOf(p: Project): "public" | "private" | "unknown" {
@@ -142,4 +142,17 @@ export const HIDDEN_TEXT = "Private item";
 export function shown(r: { text: string; private: boolean; rowId?: string | null }, hidePrivate: boolean): string {
   if (!(hidePrivate && r.private)) return r.text;
   return r.rowId ? `${r.rowId} — ${HIDDEN_TEXT}` : HIDDEN_TEXT;
+}
+
+/** Links that start in one of these projects, declared ones first. */
+export function linksFor(report: LinkReport, projects: Project[]): RepoLink[] {
+  const paths = new Set(projects.map((p) => p.path));
+  return report.links.filter((l) => l.fromPath && paths.has(l.fromPath)).sort((a, b) => Number(a.inferred) - Number(b.inferred));
+}
+
+const TYPE_WORD = { "depends-on": "depends on", informs: "informs", shares: "shares with" } as const;
+/** A link as a sentence, never colour alone: "inferred" is spelled out. */
+export function linkText(l: RepoLink): string {
+  const verb = l.type ? TYPE_WORD[l.type] : "refers to";
+  return `${l.from} ${verb} ${l.to}${l.what ? ` (${l.what})` : ""}${l.inferred ? " — inferred" : ""}`;
 }
