@@ -94,6 +94,25 @@ and minutes by default. "Hide amounts" keeps masking all of them.
 - [x] Add a token budget and a token limit in the hand-off, as a request with soft alerts and no enforcement (design 9.3, 9.4), depends on Split usage from money in the interface (PR #39)
 - [x] Keep the four token classes (input, output, cache creation, cache reads) in records, the price table and exports, so dollar conversion is honest (design 5.1, 9.3), depends on Split usage from money in the interface (PR #45)
 
+## Phase 10: org view, cross-repo map and agent experience
+
+Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below refer to it.
+
+- [ ] Read a committed project manifest with tracker kinds (roadmap, owner, decisions, in-flight, procedure), row ids, a "No tracker" state and procedures kept out of progress, with parser tests (spec 4)
+- [ ] Org view across repositories: what needs a person, what is held up and by what, in flight and next up, with a Hide private toggle (spec 5), depends on Read a committed project manifest
+- [ ] Cross-repo links, declared and inferred, with the rule that a public manifest never names a private repository and a warning when one does (spec 4.3), depends on Read a committed project manifest
+- [ ] Cross-repo Mermaid map at repository level with drill-down to documents and items (spec 7), depends on Cross-repo links
+- [ ] Org-level MCP tools and command-line commands: get_org, whats_needed_from_owner, get_dependencies, next_item (spec 8.1), depends on Org view across repositories
+- [ ] MCP server instructions, read-only annotations, stable item references, paging and freshness (spec 8.2)
+- [ ] Withhold private repositories' item text from MCP, command line and exports unless turned on per repository, with tests (spec 8.3), depends on Read a committed project manifest
+- [ ] Add a tool-neutral AGENTS.md, with CLAUDE.md pointing to it (spec 10)
+- [ ] Adopter snippet and manifest starter offered on the project card (spec 10), depends on Read a committed project manifest
+- [ ] Move the worktree-core pin and show evidence verdicts and reasons in the Worktrees tab and org view (spec 9.1)
+- [ ] get_cleanup_candidates MCP tool that hands cleanup to worktree-explorer's MCP server, with no write tool here (spec 9.2), depends on Move the worktree-core pin
+- [ ] Opt-in read of manifests and trackers through gh for repositories that are not checked out (spec 6), depends on Cross-repo links
+- [ ] Move the shared folder-walking and worktree discovery code into worktree-core, depends on worktree-explorer: a release that exports it (spec 9.3)
+- [ ] Update README, SECURITY.md and CONTRIBUTING.md for the manifest, private-repository handling and remote reads (spec 11), depends on Withhold private repositories' item text
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
