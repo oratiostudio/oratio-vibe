@@ -174,3 +174,6 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .band .flight { margin: 8px 0 6px; }
 .band .flight button { gap: 2px; }
 .links { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+.linkbtn { background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; color: var(--fgColor-accent); }
+.linkbtn[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.drill { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--borderColor-default); border-radius: 8px; }

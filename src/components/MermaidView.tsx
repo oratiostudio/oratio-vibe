@@ -7,7 +7,7 @@ import { readPalette, renderMermaid, type Palette } from "../lib/mermaid";
  * Mermaid stays in `strict` mode: the SVG nodes are `g.node` elements whose id ends in `flowchart-<id>-<n>`,
  * so one delegated listener maps a click back to our own node id.
  */
-export function MermaidView({ build, themeTick, onNode }: { build: (p: Palette) => string; themeTick: number; onNode: (nodeId: string) => void }) {
+export function MermaidView({ build, themeTick, onNode, onEdgeLabel }: { build: (p: Palette) => string; themeTick: number; onNode: (nodeId: string) => void; onEdgeLabel?: (text: string) => void }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -36,7 +36,15 @@ export function MermaidView({ build, themeTick, onNode }: { build: (p: Palette) 
       g.setAttribute("role", "button");
       g.setAttribute("aria-label", g.textContent?.trim() ?? "node");
     });
-  }, [svg]);
+    if (onEdgeLabel) {
+      box.current?.querySelectorAll("g.edgeLabel").forEach((g) => {
+        if (!g.textContent?.trim()) return;
+        g.setAttribute("tabindex", "0");
+        g.setAttribute("role", "button");
+        g.setAttribute("aria-label", `Link ${g.textContent.trim()}`);
+      });
+    }
+  }, [svg, onEdgeLabel]);
 
   if (err) return <div><Flash variant="danger">Could not draw the diagram: {err}</Flash><pre className="cmds">{code}</pre></div>;
   if (!svg) return <div className="empty">Drawing…</div>;
@@ -44,9 +52,21 @@ export function MermaidView({ build, themeTick, onNode }: { build: (p: Palette) 
     <div
       ref={box}
       className="diagram"
-      onClick={(e) => { const id = nodeIdOf(e.target as Element); if (id) onNode(id); }}
+      onClick={(e) => {
+        const t = e.target as Element;
+        const id = nodeIdOf(t);
+        if (id) { onNode(id); return; }
+        const edge = onEdgeLabel ? t.closest("g.edgeLabel") : null;
+        if (edge?.textContent) onEdgeLabel?.(edge.textContent);
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") { const id = nodeIdOf(e.target as Element); if (id) { e.preventDefault(); onNode(id); } }
+        if (e.key === "Enter" || e.key === " ") {
+          const t = e.target as Element;
+          const id = nodeIdOf(t);
+          if (id) { e.preventDefault(); onNode(id); return; }
+          const edge = onEdgeLabel ? t.closest("g.edgeLabel") : null;
+          if (edge?.textContent) { e.preventDefault(); onEdgeLabel?.(edge.textContent); }
+        }
       }}
       dangerouslySetInnerHTML={{ __html: svg }}
     />

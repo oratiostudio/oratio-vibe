@@ -84,7 +84,7 @@ export default function App() {
             ) : view === "org" ? (
               <>
                 <ViewSwitch view={view} setView={setView} />
-                <OrgView slots={r.slots} links={links} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
+                <OrgView slots={r.slots} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
               </>
             ) : (
               <><ViewSwitch view={view} setView={setView} /><Home links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
