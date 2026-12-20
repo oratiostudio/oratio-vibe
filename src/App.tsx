@@ -10,6 +10,8 @@ import { useAmounts } from "./lib/amounts";
 import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
 import { ProjectView } from "./components/ProjectView";
+import { OrgView } from "./components/OrgView";
+import { useHidePrivate } from "./lib/hidePrivate";
 
 const THEMES: ThemeChoice[] = ["system", "light", "dark"];
 
@@ -21,6 +23,8 @@ export default function App() {
   const [draft, setDraft] = useState<string | null>(null);
   const programmes = useProgrammes();
   const amounts = useAmounts();
+  const hidePrivate = useHidePrivate();
+  const [view, setView] = useState<"projects" | "org">("projects");
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
   const [held, setHeld] = useState<Project | null>(null);
@@ -60,6 +64,10 @@ export default function App() {
               <Checkbox checked={amounts.hidden} onChange={(e) => amounts.setHidden(e.target.checked)} />
               <FormControl.Label>Hide amounts</FormControl.Label>
             </FormControl>
+            <FormControl layout="horizontal">
+              <Checkbox checked={hidePrivate.hidden} onChange={(e) => hidePrivate.setHidden(e.target.checked)} />
+              <FormControl.Label>Hide private</FormControl.Label>
+            </FormControl>
             <span className="spacer" />
             <SegmentedControl aria-label="Color theme" onChange={(i) => setChoice(THEMES[i])}>
               <SegmentedControl.Button selected={choice === "system"} leadingVisual={DeviceDesktopIcon}>System</SegmentedControl.Button>
@@ -71,12 +79,26 @@ export default function App() {
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
               <ProjectView key={open.path} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
+            ) : view === "org" ? (
+              <>
+                <ViewSwitch view={view} setView={setView} />
+                <OrgView slots={r.slots} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
+              </>
             ) : (
-              <Home slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <><ViewSwitch view={view} setView={setView} /><Home hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
             )}
           </main>
         </div>
       </BaseStyles>
     </ThemeProvider>
+  );
+}
+
+function ViewSwitch({ view, setView }: { view: "projects" | "org"; setView: (v: "projects" | "org") => void }) {
+  return (
+    <SegmentedControl aria-label="View" onChange={(i) => setView(i === 0 ? "projects" : "org")}>
+      <SegmentedControl.Button selected={view === "projects"}>Projects</SegmentedControl.Button>
+      <SegmentedControl.Button selected={view === "org"}>Org view</SegmentedControl.Button>
+    </SegmentedControl>
   );
 }

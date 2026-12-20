@@ -5,13 +5,14 @@ import type { Project } from "../lib/types";
 import { activityScore, ago, needsAttention } from "../lib/format";
 import { AgentBadge, Bar, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
+import { isPrivate, shown as maskText } from "../lib/org";
 import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Agentic"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, scanning, programmes: prog, onOpen }: { slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, scanning, programmes: prog, hidePrivate = false, onOpen }: { hidePrivate?: boolean; slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
@@ -64,7 +65,7 @@ export function Home({ slots, scanning, programmes: prog, onOpen }: { slots: Rec
               <li key={i}>
                 <button onClick={() => onOpen(r.p.path, r.id)}>
                   <span className="proj">{r.p.name}</span>
-                  <span className="txt">{r.kind === "pr" ? "⑂ " : ""}{r.text}</span>
+                  <span className="txt">{r.kind === "pr" ? "⑂ " : ""}{maskText({ text: r.text, private: isPrivate(r.p), rowId: null }, hidePrivate)}</span>
                 </button>
               </li>
             ))}
