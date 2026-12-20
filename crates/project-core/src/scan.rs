@@ -22,6 +22,7 @@ const MAX_ITEMS: usize = 3000;
 const MAX_CODE_TODOS: usize = 80;
 const MAX_BRANCHES: usize = 60;
 const MAX_TRACKER_FILES: usize = 60;
+const MAX_TRACKED: usize = 1000;
 const SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "archive", "archived", "venv", "__pycache__", "Pods"];
 
 fn now() -> i64 {
@@ -64,17 +65,29 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         queue: Default::default(),
         lead_prompt: None,
         ledgers: vec![],
+        manifest: Default::default(),
+        tracked: vec![],
+        no_tracker: false,
     };
 
     if is_git {
         read_git(&root, &mut p, &mut signals);
     }
 
-    // trackers
+    // trackers: files found by name, plus the ones the manifest lists. A path in the manifest wins over the name rule.
+    p.manifest = crate::manifest::read(&root);
+    let declared: Vec<crate::manifest::ManifestTracker> = match &p.manifest {
+        crate::manifest::ManifestState::Valid(m) => m.trackers.clone(),
+        _ => vec![],
+    };
+    let norm_path = |s: &str| s.trim_start_matches("./").to_string();
+    let declared_paths: Vec<String> = declared.iter().map(|t| norm_path(&t.path)).collect();
     let mut files = Vec::new();
     collect_trackers(&root, &root, 0, &mut files);
+    files.retain(|f| !declared_paths.contains(f));
     files.sort();
     files.truncate(MAX_TRACKER_FILES);
+    let mut roadmap_found = false;
     for rel in files {
         let full = root.join(&rel);
         let Ok(meta) = fs::metadata(&full) else { continue };
@@ -85,6 +98,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         let Some(role) = parse::role_for(&rel) else { continue };
         let found = parse::parse_markdown(&rel, &text, &role);
         if !found.is_empty() {
+            roadmap_found = true;
             p.sources.push(rel);
             p.items.extend(found);
         }
@@ -92,6 +106,40 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
             p.items.truncate(MAX_ITEMS);
             break;
         }
+    }
+    let mut seen_declared: Vec<String> = Vec::new();
+    for t in &declared {
+        let rel = norm_path(&t.path);
+        if seen_declared.contains(&rel) {
+            continue;
+        }
+        seen_declared.push(rel.clone());
+        let Some(full) = crate::manifest::resolve_inside(&root, &rel) else { continue };
+        let Ok(meta) = fs::metadata(&full) else { continue };
+        if meta.len() > 600_000 {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&full) else { continue };
+        let role = parse::role_for_kind(&rel, t.kind);
+        let found = parse::parse_markdown(&rel, &text, &role);
+        if found.is_empty() {
+            continue;
+        }
+        p.sources.push(rel);
+        if t.kind == crate::manifest::TrackerKind::Roadmap {
+            roadmap_found = true;
+            p.items.extend(found);
+            p.items.truncate(MAX_ITEMS);
+        } else {
+            for item in found {
+                if p.tracked.len() < MAX_TRACKED {
+                    p.tracked.push(TrackedItem { kind: t.kind, item });
+                }
+            }
+        }
+    }
+    for (n, t) in p.tracked.iter_mut().enumerate() {
+        t.item.id = format!("t{n}");
     }
 
     if is_git {
@@ -124,6 +172,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         }
     }
     p.percent = p.counts.percent();
+    p.no_tracker = !roadmap_found && !p.items.iter().any(|i| i.kind == Kind::Issue);
     p.queue = crate::queue::build_queue(&p);
     p.lead_prompt = crate::queue::find_lead_prompt(&root);
     p.ledgers = crate::ledger::find_ledgers(&root, crate::ledger::DEFAULT_PATTERNS);
@@ -274,6 +323,7 @@ fn read_code_todos(root: &Path, p: &mut Project) {
             section: String::new(),
             refs: vec![],
             tag: t,
+            row_id: None,
         });
     }
 }
@@ -354,7 +404,7 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
         };
         let text = parse::clean(title);
         let hash = crate::queue::item_hash(&text);
-        out.push(Item { id: String::new(), text, state, kind: Kind::Issue, file: format!("GitHub issue #{n}"), line: 0, section: "GitHub issues".into(), refs: vec![], tag: None, hash });
+        out.push(Item { id: String::new(), text, state, kind: Kind::Issue, file: format!("GitHub issue #{n}"), line: 0, section: "GitHub issues".into(), refs: vec![], tag: None, hash, row_id: None });
     }
     out
 }
@@ -485,5 +535,52 @@ mod tests {
         let p = scan_project(t.path().to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
         assert!(!p.git && p.github_dir && !p.agentic);
         assert_eq!(p.counts.todo, 1);
+    }
+
+    #[test]
+    fn manifest_kinds_keep_owner_and_procedure_rows_out_of_progress() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        git(r, &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(r.join(".agentic")).unwrap();
+        fs::create_dir_all(r.join("docs")).unwrap();
+        fs::write(
+            r.join(".agentic/project.toml"),
+            "schema = 1\norg = \"acme\"\n[[trackers]]\npath = \"OWNER_ACTIONS.md\"\nkind = \"owner\"\n[[trackers]]\npath = \"docs/RELEASE_CHECKLIST.md\"\nkind = \"procedure\"\n[[trackers]]\npath = \"CLAIMS.md\"\nkind = \"in-flight\"\n[[trackers]]\npath = \"../outside.md\"\nkind = \"owner\"\n",
+        )
+        .unwrap();
+        // the escaping path makes the whole manifest invalid, so first check that nothing is read from it
+        fs::write(r.join("OWNER_ACTIONS.md"), "- [ ] Q54 Decide pricing\n- [x] Q50 Sign the lease\n").unwrap();
+        let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        assert!(matches!(p.manifest, crate::manifest::ManifestState::Invalid(_)));
+        assert!(p.tracked.is_empty());
+
+        fs::write(
+            r.join(".agentic/project.toml"),
+            "schema = 1\norg = \"acme\"\n[[trackers]]\npath = \"OWNER_ACTIONS.md\"\nkind = \"owner\"\n[[trackers]]\npath = \"docs/RELEASE_CHECKLIST.md\"\nkind = \"procedure\"\n[[trackers]]\npath = \"CLAIMS.md\"\nkind = \"in-flight\"\n",
+        )
+        .unwrap();
+        fs::write(r.join("docs/RELEASE_CHECKLIST.md"), "- [ ] Tag the release\n- [ ] Publish notes\n").unwrap();
+        fs::write(r.join("CLAIMS.md"), "## Active\n| Branch | Surface |\n|---|---|\n| queue/a | parse.rs |\n").unwrap();
+        // no roadmap anywhere: No tracker, not 0%
+        let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        assert!(matches!(p.manifest, crate::manifest::ManifestState::Valid(_)));
+        assert!(p.items.is_empty() && p.no_tracker);
+        let kinds: Vec<_> = p.tracked.iter().map(|t| t.kind).collect();
+        use crate::manifest::TrackerKind as K;
+        assert_eq!(kinds, vec![K::Owner, K::Owner, K::Procedure, K::Procedure, K::InFlight]);
+        assert_eq!(p.tracked[0].item.row_id.as_deref(), Some("Q54"));
+        assert_eq!(p.tracked[4].item.state, State::Partial);
+        assert_eq!(p.percent, 0);
+
+        // a roadmap alongside: only it counts toward progress; the checklist's open rows stay out of the queue
+        fs::write(r.join("ROADMAP.md"), "- [x] Build it\n- [ ] Ship it\n").unwrap();
+        let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        assert!(!p.no_tracker);
+        assert_eq!(p.counts.total(), 2);
+        assert_eq!(p.percent, 50);
+        assert!(p.queue.ready.iter().all(|q| p.items.iter().find(|i| i.id == q.id).is_some_and(|i| !i.text.contains("Tag the release"))));
+        // the manifest wins over the name rule: a checklist file is not also read as a roadmap
+        assert!(!p.items.iter().any(|i| i.file == "docs/RELEASE_CHECKLIST.md"));
     }
 }

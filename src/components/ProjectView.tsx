@@ -61,7 +61,8 @@ export function ProjectView({ p, themeTick, initialItem, onBack, onRefresh, load
           </div>
         </header>
         {msg && <Flash className="topflash">{msg}</Flash>}
-        {none && <div className="empty">No roadmap, backlog or in-flight files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
+        {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</div>}
+        {none && <div className="empty">{p.noTracker ? <b>No tracker. </b> : null}No roadmap, backlog or in-flight files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
         <UnderlineNav aria-label="Project views" className="tabs">
           {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}

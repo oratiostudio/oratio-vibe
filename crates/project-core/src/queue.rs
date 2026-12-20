@@ -306,7 +306,7 @@ pub(crate) mod tests {
     use crate::model::{Branch, Counts, Pr};
 
     fn item(n: usize, text: &str, state: State, refs: Vec<u32>) -> Item {
-        Item { id: format!("i{n}"), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: n as u32 + 1, section: String::new(), refs, tag: None, hash: item_hash(text) }
+        Item { id: format!("i{n}"), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: n as u32 + 1, section: String::new(), refs, tag: None, hash: item_hash(text), row_id: None }
     }
 
     pub(crate) fn project(items: Vec<Item>) -> Project {
@@ -314,7 +314,7 @@ pub(crate) mod tests {
             path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
             default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, worktree_detail: vec![], items, counts: Counts::default(),
             percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], gh: "off".into(),
-            queue: Queue::default(), lead_prompt: None, ledgers: vec![],
+            queue: Queue::default(), lead_prompt: None, ledgers: vec![], manifest: Default::default(), tracked: vec![], no_tracker: false,
         }
     }
 

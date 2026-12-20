@@ -303,7 +303,7 @@ mod tests {
     use crate::model::{Item, Kind, Pr, State};
 
     fn item(id: &str, text: &str, state: State, refs: Vec<u32>) -> Item {
-        Item { id: id.into(), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: 1, section: String::new(), refs, tag: None, hash: String::new() }
+        Item { id: id.into(), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: 1, section: String::new(), refs, tag: None, hash: String::new(), row_id: None }
     }
 
     fn wt(branch: &str, status: &str, items: &[&str]) -> WorktreeInfo {

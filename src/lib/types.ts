@@ -3,8 +3,14 @@ export type Kind = "checkbox" | "table" | "bullet" | "codeTodo" | "issue" | "spe
 
 export interface Item {
   id: string; text: string; state: State; kind: Kind; file: string; line: number;
-  section: string; refs: number[]; tag: string | null; hash: string;
+  section: string; refs: number[]; tag: string | null; hash: string; rowId?: string | null;
 }
+export type TrackerKind = "roadmap" | "owner" | "decisions" | "in-flight" | "procedure";
+export interface TrackedItem { kind: TrackerKind; item: Item }
+export type ManifestState =
+  | { state: "absent" }
+  | { state: "valid"; value: { schema: number; org?: string | null; role?: string | null; visibility: "public" | "private" | "unknown"; trackers: { path: string; kind: TrackerKind }[]; links: { to: string; type: string; what: string; docs: string[] }[] } }
+  | { state: "invalid"; value: string };
 export interface Branch {
   name: string; isDefault: boolean; current: boolean; ahead: number; behind: number;
   lastCommitTs: number; lastSubject: string; status: "default" | "merged" | "active" | "idle" | "stale";
@@ -21,6 +27,7 @@ export interface Project {
   sources: string[]; branches: Branch[]; prs: Pr[]; gh: string;
   queue: Queue; leadPrompt: string | null; ledgers: string[];
   worktreeDetail?: WorktreeInfo[];
+  manifest?: ManifestState; tracked?: TrackedItem[]; noTracker?: boolean;
 }
 export interface WorktreeInfo {
   path: string; branch: string | null; isMain: boolean; status: string; reasons: string[]; owner: string;

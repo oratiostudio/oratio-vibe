@@ -1,0 +1,38 @@
+# Run ledger
+
+Status: running
+Started: 2026-12-20
+Progress before: n/a
+Progress after: n/a
+
+Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/runs/project-explorer-1797795022.md (22 items; items 15-22 are the spec phases covering the same work as items 1-14, ticked in the same PRs).
+
+| Item | Status | PR | Note |
+| --- | --- | --- | --- |
+| [i52] Read a committed project manifest (spec 4) | in review | #57 | branch queue/project-manifest; also ticks i81 |
+| [i53] Org view across repositories (spec 5) | queued | | |
+| [i54] Cross-repo links (spec 4.3) | queued | | |
+| [i55] Cross-repo Mermaid map (spec 7) | queued | | |
+| [i56] Org-level MCP tools and CLI (spec 8.1) | queued | | |
+| [i57] MCP instructions, annotations, refs, paging (spec 8.2) | queued | | |
+| [i58] Withhold private item text (spec 8.3) | queued | | |
+| [i59] AGENTS.md (spec 10) | queued | | |
+| [i60] Adopter snippet and manifest starter (spec 10) | queued | | |
+| [i61] Move worktree-core pin, show evidence (spec 9.1) | queued | | |
+| [i62] get_cleanup_candidates (spec 9.2) | queued | | |
+| [i63] Opt-in gh read for remote repositories (spec 6) | queued | | |
+| [i64] Shared discovery code into worktree-core (spec 9.3) | queued | | needs a worktree-explorer release first |
+| [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | queued | | |
+| [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
+
+## Decisions asked
+
+None yet.
+
+## Operational checklist
+
+None yet.
+
+## Ready for the next queue
+
+None yet.
