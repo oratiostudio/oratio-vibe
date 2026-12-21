@@ -18,7 +18,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i58] Withhold private item text (spec 8.3) | queued | | |
 | [i59] AGENTS.md (spec 10) | queued | | |
 | [i60] Adopter snippet and manifest starter (spec 10) | queued | | |
-| [i61] Move worktree-core pin, show evidence (spec 9.1) | queued | | |
+| [i61] Move worktree-core pin, show evidence (spec 9.1) | in review | #72 | branch queue/evidence-verdicts; pin already v0.3.1 (has evidence API), no bump; verdicts in Worktrees tab, detail and org view; advice only |
 | [i62] get_cleanup_candidates (spec 9.2) | queued | | |
 | [i63] Opt-in gh read for remote repositories (spec 6) | queued | | |
 | [i64] Shared discovery code into worktree-core (spec 9.3) | queued | | needs a worktree-explorer release first |
