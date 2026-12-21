@@ -226,7 +226,7 @@ separate, later phase, and needs a worktree-explorer release first.
 - [x] Phase 4, MCP and command line (PR #68 has the four org tools and the `org` and `deps` commands; PR #69 has the instructions, annotations, stable references, paging and freshness; PR #74 has the per-repository switch and withholding in every tool, the command line and the export): the five new tools, server instructions, annotations, stable references, paging, and withholding private text by default
 - [x] Phase 5, agent instruction files (PR #70 has `AGENTS.md` with CLAUDE.md pointing to it; PR #71 has the adopter snippet and the manifest starter): `AGENTS.md` here, the adopter snippet and the manifest starter
 - [x] Phase 6, worktree-core evidence: move the pin, show verdicts and reasons, and the hand-off in `get_cleanup_candidates` (PR #72: verdicts and reasons shown, pin stays at v0.3.1; PR #75: the get_cleanup_candidates hand-off)
-- [ ] Phase 7, repositories not checked out: opt-in read of manifests and trackers through `gh`, with limits and tests
+- [x] Phase 7, repositories not checked out: opt-in read of manifests and trackers through `gh`, with limits and tests
 - [ ] Phase 8, shared discovery code moved into `worktree-core`, after a worktree-explorer release
 
 ## 13. Decisions

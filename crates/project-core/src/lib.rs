@@ -19,6 +19,7 @@ pub mod parse;
 pub mod prices;
 pub mod programme;
 pub mod queue;
+pub mod remote;
 pub mod runcost;
 pub mod scan;
 pub mod sessions;

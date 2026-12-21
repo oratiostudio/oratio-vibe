@@ -28,7 +28,10 @@ export interface Project {
   queue: Queue; leadPrompt: string | null; ledgers: string[];
   worktreeDetail?: WorktreeInfo[];
   manifest?: ManifestState; tracked?: TrackedItem[]; noTracker?: boolean;
+  /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
+  remoteOnly?: boolean; remoteVisibility?: "public" | "private" | "unknown";
 }
+export interface RemoteRead { projects: Project[]; skipped: string[]; unreadable: string[] }
 export interface WorktreeInfo {
   path: string; branch: string | null; isMain: boolean; status: string; reasons: string[]; owner: string;
   dirty: number; ahead: number; behind: number; lastCommitTs: number; missing: boolean; ignoredFiles: string[];

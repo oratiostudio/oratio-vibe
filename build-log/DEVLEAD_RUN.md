@@ -20,7 +20,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i60] Adopter snippet and manifest starter (spec 10) | in review | #71 | branch queue/adopter-snippet; Adopter kit on the project card: snippet copy/append to AGENTS.md, draft manifest copy; write in project-core documented as exception |
 | [i61] Move worktree-core pin, show evidence (spec 9.1) | in review | #72 | branch queue/evidence-verdicts; pin already v0.3.1 (has evidence API), no bump; verdicts in Worktrees tab, detail and org view; advice only |
 | [i62] get_cleanup_candidates (spec 9.2) | in review | #75 | branch queue/cleanup-candidates; read-only hand-off to worktree-explorer remove_worktree or delete_branch; one 20 s GitHub budget per call; gone-branch and prune get no call |
-| [i63] Opt-in gh read for remote repositories (spec 6) | queued | | |
+| [i63] Opt-in gh read for remote repositories (spec 6) | in review | PR #73 | app only; CLI and MCP do not read remote repos yet |
 | [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | queued | | |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |

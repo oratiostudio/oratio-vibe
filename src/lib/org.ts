@@ -1,7 +1,11 @@
 import type { EvidenceInfo, Item, LinkReport, Project, RepoLink, WorktreeEvidenceRow } from "./types";
 
-/** Visibility from the manifest; "unknown" when there is no valid manifest. */
+/** A repository read through gh, not checked out. Its `path` is not a folder. */
+export const isRemote = (p: { path: string }) => p.path.startsWith("remote:");
+
+/** Visibility from the manifest; "unknown" when there is no valid manifest. A repository read through gh is as visible as gh says. */
 export function visibilityOf(p: Project): "public" | "private" | "unknown" {
+  if (p.remoteOnly) return p.remoteVisibility === "public" ? "public" : "private";
   return p.manifest?.state === "valid" ? p.manifest.value.visibility : "unknown";
 }
 /** Unknown counts as private, so nothing leaks while a screen is shared. */
