@@ -9,12 +9,9 @@ See the README for prerequisites. Then:
 ```bash
 npm install
 npm run tauri dev          # run the desktop app
-npm run build              # typecheck + production frontend build
-npm test                   # UI tests + cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Before you finish a change, run the same checks [AGENTS.md](AGENTS.md) lists (CI runs them too):
+Before you finish a change, run the checks [AGENTS.md](AGENTS.md) lists (CI runs them too):
 
 ```bash
 cargo fmt --all -- --check

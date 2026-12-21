@@ -161,10 +161,9 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
 
 Cross-project `depends on <project>: <item>` works within an org as well as within a programme.
 
-**Not merged yet.** Three related pieces are still open pull requests in this series and are not in a released build: reading repositories
-that are not checked out through `gh`, opt-in per org (#73); `get_cleanup_candidates`, the read-only MCP hand-off to worktree-explorer (#75);
-and the adopter snippet and manifest starter on the project card (#71). Until they merge, a repository named in a link but not on disk
-is a placeholder box with no items.
+**Not merged yet.** Two related pieces are still open pull requests in this series and are not in a released build: reading repositories
+that are not checked out through `gh`, opt-in per org (#73); and the adopter snippet and manifest starter on the project card (#71). Until they merge,
+a repository named in a link but not on disk is a placeholder box with no items.
 
 ## Safety model
 
@@ -323,6 +322,7 @@ Tools, all read-only (each carries `readOnlyHint`):
 | `get_dependencies` | Links between repositories, declared and inferred, with the files and lines behind each |
 | `next_item` | The first ready item of a project, or of each project in an org, with `file:line`, hash and why it is ready |
 | `get_item` | One row by its hash or row id (for example `Q54`) |
+| `get_cleanup_candidates` | Finished worktrees and branches with worktree-core's evidence and the exact worktree-explorer call to make (`remove_worktree` or `delete_branch`); it removes nothing itself, and worktree-explorer re-checks and may refuse |
 
 How an answer behaves:
 
@@ -339,7 +339,7 @@ Any MCP client that starts a stdio server works. In a client's JSON config (adju
 { "mcpServers": { "project-explorer": { "command": "/path/to/project-cli", "args": ["mcp", "/path/to/GitHub"] } } }
 ```
 
-Private repositories give counts and ids, not text, unless you share them per repository: see [Private repositories](#private-repositories-and-what-leaves-the-machine). `get_cleanup_candidates` (cleanup hand-off to worktree-explorer, #75) is in review and not in this list yet.
+Private repositories give counts and ids, not text, unless you share them per repository: see [Private repositories](#private-repositories-and-what-leaves-the-machine).
 
 ## Integrations
 
