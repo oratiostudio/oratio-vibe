@@ -389,11 +389,95 @@ fn a_partial_read_is_unknown_and_reports_no_green() {
     assert!(r.events.is_empty() && !r.complete, "{r:?}");
     assert_eq!(s.branch().checks, CheckState::Unknown);
 
+    // the incomplete answer's ETag was not kept: the next poll asks again and still says so
+    let n = f.calls().len();
+    let r = f.poll(&mut s);
+    assert!(!r.complete, "{r:?}");
+    assert_eq!(s.branch().checks, CheckState::Unknown);
+    let runs = format!("{}/check-runs", sha(10));
+    assert!(f.calls()[n..]
+        .iter()
+        .any(|c| c.contains(&runs) && !c.contains("If-None-Match")));
+
     f.passed(10);
     assert_eq!(
         f.poll(&mut s).events,
         vec![Event::BranchGreen { head: sha(10) }]
     );
+}
+
+#[test]
+fn a_pr_created_during_a_poll_is_reported_opened_exactly_once() {
+    // in the open list, then closed before the closed list was read
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    f.poll(&mut s);
+    f.ok(OPEN, json!([pr(2, 2, "2026-02-01T00:00:00Z")]));
+    f.ok(CLOSED, json!([closed(2, 2, "2026-02-01T00:00:01Z", true)]));
+    let events = f.poll(&mut s).events;
+    assert!(
+        matches!(
+            events[..],
+            [
+                Event::PrOpened { number: 2, .. },
+                Event::PrMerged { number: 2, .. }
+            ]
+        ),
+        "{events:?}"
+    );
+
+    // #3 appears after the open list was read; #4 is created and closed before the closed list is
+    f.ok(OPEN, json!([]));
+    f.ok(CLOSED, json!([closed(4, 4, "2026-03-01T00:00:00Z", false)]));
+    assert_eq!(f.poll(&mut s).events.len(), 2);
+    f.ok(OPEN, json!([pr(3, 3, "2026-03-01T00:00:00Z")]));
+    f.checks(3, &[("queued", "")], None);
+    assert_eq!(
+        f.poll(&mut s).events,
+        vec![Event::PrOpened {
+            number: 3,
+            head: sha(3)
+        }]
+    );
+
+    // #6 is opened and closed between polls, then reopened: not opened a second time
+    f.ok(CLOSED, json!([closed(6, 6, "2026-04-01T00:00:00Z", false)]));
+    assert_eq!(f.poll(&mut s).events.len(), 2);
+    f.ok(OPEN, json!([pr(6, 6, "2026-05-01T00:00:00Z")]));
+    f.checks(6, &[("queued", "")], None);
+    assert!(f.poll(&mut s).events.is_empty());
+}
+
+#[test]
+fn checks_are_not_finished_while_one_runs_or_a_source_cannot_be_read() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    f.poll(&mut s);
+    let failed = vec![Event::ChecksFinished {
+        number: 1,
+        head: sha(1),
+        outcome: CheckState::Failed,
+    }];
+    let running = [("completed", "failure"), ("in_progress", "")];
+    let done = [("completed", "failure")];
+    let unreadable = || f.fail(&status_ep(1), "500 Server Error", "", "{}");
+
+    f.checks(1, &running, None);
+    unreadable();
+    assert!(f.poll(&mut s).events.is_empty());
+    // all runs done, statuses still unreadable
+    f.checks(1, &done, None);
+    unreadable();
+    assert!(f.poll(&mut s).events.is_empty());
+    f.checks(1, &done, None);
+    assert_eq!(f.poll(&mut s).events, failed);
+
+    // a rerun seen while statuses are unreadable: the second failure is reported
+    f.checks(1, &[("in_progress", "")], None);
+    unreadable();
+    assert!(f.poll(&mut s).events.is_empty());
+    f.checks(1, &done, None);
+    assert_eq!(f.poll(&mut s).events, failed);
 }
 
 #[test]

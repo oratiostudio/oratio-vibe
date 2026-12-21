@@ -9,6 +9,8 @@
 //! - The first successful read of each thing is a baseline: it is remembered and reports nothing.
 //! - A read that fails or is incomplete never counts as green. It is [`CheckState::Unknown`] unless a failure was
 //!   already seen, and its ETag is not remembered, so the next poll asks again.
+//! - A PR's checks are reported finished only when check runs and commit statuses were both read completely and nothing
+//!   is pending. Only the default branch turns red on the first failure.
 //! - Green means every check GitHub lists for that commit at that moment finished and at least one succeeded. A check
 //!   that has not been registered yet cannot be seen, so this is no substitute for required checks in branch protection.
 //! - Events carry numbers and commit ids only, never titles or other repository text.
@@ -106,8 +108,9 @@ pub enum Event {
         head: String,
         outcome: CheckState,
     },
-    /// The default branch has a new head. `count` is the commits above the old one; `more` means the old head was not
-    /// among those listed (many commits, or rewritten history), so `count` is only what was listed.
+    /// The default branch has a new head. `count` is the old head's position in the commit list, so it is approximate: a
+    /// merge can bring in commits dated before the old head, which are listed below it and not counted. `more` means the
+    /// old head was not among those listed (many commits, or rewritten history), so `count` is only what was listed.
     NewCommits {
         head: String,
         count: usize,
@@ -197,6 +200,7 @@ struct Pulls {
     closed: BTreeSet<u64>,
     /// Newest `updated_at` in the closed list; a PR closed before this is history.
     watermark: String,
+    /// Highest number in the open list (and, at the baseline, the closed one); a higher one is new.
     max_number: u64,
 }
 
@@ -481,6 +485,7 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
     };
     let before = p.max_number;
     let mut highest = before;
+    let mut opened = BTreeSet::new();
 
     if let Some(open) = open {
         let listed: BTreeSet<u64> = open.rows.iter().map(|r| r.number).collect();
@@ -489,7 +494,8 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
         rows.sort_by_key(|r| r.number);
         for r in rows {
             highest = highest.max(r.number);
-            p.closed.remove(&r.number);
+            // already reported if it was opened and closed between two earlier polls, then reopened
+            let was_closed = p.closed.remove(&r.number);
             match p.open.get_mut(&r.number) {
                 Some(known) => {
                     if known.head != r.head {
@@ -501,8 +507,9 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
                     known.updated = r.updated;
                 }
                 None => {
-                    let new = baselined && r.number > before;
+                    let new = baselined && r.number > before && !was_closed;
                     if new {
+                        opened.insert(r.number);
                         events.push(Event::PrOpened {
                             number: r.number,
                             head: r.head.clone(),
@@ -536,7 +543,11 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
         let mut rows = closed.rows;
         rows.sort_by(|a, b| (&a.closed_at, a.number).cmp(&(&b.closed_at, b.number)));
         for r in rows {
-            highest = highest.max(r.number);
+            // The closed list is read after the open one, so after the baseline it must not raise the mark: a PR
+            // created between the two reads, numbered below one seen here, would then never be reported as opened.
+            if !baselined {
+                highest = highest.max(r.number);
+            }
             if r.updated > p.watermark {
                 p.watermark = r.updated.clone();
             }
@@ -545,8 +556,8 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
             if !p.closed.insert(r.number) || !fresh {
                 continue;
             }
-            // opened and closed between two polls
-            if r.number > before {
+            // opened and closed between two polls, unless the open list of this poll already said so
+            if r.number > before && !opened.contains(&r.number) {
                 events.push(Event::PrOpened {
                     number: r.number,
                     head: r.head.clone(),
@@ -661,21 +672,27 @@ fn read_source(
         }
     }
     *source = Source {
-        etag: first_etag,
+        // a 304 would pass an incomplete read off as a whole one
+        etag: first_etag.filter(|_| !t.incomplete),
         tally: Some(t),
     };
     Some(t)
 }
 
-/// The state of a commit, and whether any failure was seen (true even while other checks still run).
-fn commit_checks(
-    c: &mut Client,
-    slug: &str,
-    sha: &str,
-    s: &mut CommitChecks,
-) -> (CheckState, bool) {
+/// The checks of a commit, as far as this poll could read them.
+struct Checked {
+    state: CheckState,
+    /// A failure was seen, even while other checks still run.
+    failed: bool,
+    /// Something was seen still running.
+    pending: bool,
+    /// Both sources were read completely and nothing is running.
+    finished: bool,
+}
+
+fn commit_checks(c: &mut Client, slug: &str, sha: &str, s: &mut CommitChecks) -> Checked {
     if !valid_sha(sha) {
-        return (CheckState::Unknown, false);
+        return combine(None, None);
     }
     let base = format!("repos/{slug}/commits/{sha}");
     let runs = read_source(
@@ -695,21 +712,28 @@ fn commit_checks(
     combine(runs, statuses)
 }
 
-fn combine(a: Option<Tally>, b: Option<Tally>) -> (CheckState, bool) {
+fn combine(a: Option<Tally>, b: Option<Tally>) -> Checked {
     let failed = a.is_some_and(|t| t.failed) || b.is_some_and(|t| t.failed);
+    let pending = a.is_some_and(|t| t.pending) || b.is_some_and(|t| t.pending);
     let (Some(a), Some(b)) = (a, b) else {
-        let s = if failed {
+        let state = if failed {
             CheckState::Failed
         } else {
             CheckState::Unknown
         };
-        return (s, failed);
+        return Checked {
+            state,
+            failed,
+            pending,
+            finished: false,
+        };
     };
-    let state = if a.pending || b.pending {
+    let incomplete = a.incomplete || b.incomplete;
+    let state = if pending {
         CheckState::Pending
     } else if failed {
         CheckState::Failed
-    } else if a.incomplete || b.incomplete {
+    } else if incomplete {
         CheckState::Unknown
     } else if a.passed || b.passed {
         CheckState::Passed
@@ -718,7 +742,12 @@ fn combine(a: Option<Tally>, b: Option<Tally>) -> (CheckState, bool) {
     } else {
         CheckState::NoChecks
     };
-    (state, failed)
+    Checked {
+        state,
+        failed,
+        pending,
+        finished: !pending && !incomplete,
+    }
 }
 
 fn poll_pr_checks(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>) {
@@ -739,24 +768,22 @@ fn poll_pr_checks(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Ev
         let Some(pr) = p.open.get_mut(&number) else {
             continue;
         };
-        let (state, _) = commit_checks(c, slug, &pr.head, &mut pr.checks);
-        match state {
-            CheckState::Unknown => {}
-            CheckState::Pending | CheckState::NoChecks => {
-                pr.silent = false;
-                pr.reported = None;
+        let checked = commit_checks(c, slug, &pr.head, &mut pr.checks);
+        // a run seen still going starts over, even if the other source could not be read
+        if checked.pending || checked.state == CheckState::NoChecks {
+            pr.silent = false;
+            pr.reported = None;
+        } else if checked.finished {
+            let outcome = checked.state;
+            if !pr.silent && pr.reported != Some(outcome) {
+                events.push(Event::ChecksFinished {
+                    number,
+                    head: pr.head.clone(),
+                    outcome,
+                });
             }
-            outcome => {
-                if !pr.silent && pr.reported != Some(outcome) {
-                    events.push(Event::ChecksFinished {
-                        number,
-                        head: pr.head.clone(),
-                        outcome,
-                    });
-                }
-                pr.silent = false;
-                pr.reported = Some(outcome);
-            }
+            pr.silent = false;
+            pr.reported = Some(outcome);
         }
     }
 }
@@ -800,9 +827,13 @@ fn poll_branch(c: &mut Client, slug: &str, b: &mut Branch, events: &mut Vec<Even
     let Some(head) = b.head.clone() else {
         return;
     };
-    let (state, failed) = commit_checks(c, slug, &head, &mut b.checks);
+    let checked = commit_checks(c, slug, &head, &mut b.checks);
     // one failure is enough for red, even while other checks still run; green needs them all
-    b.current = if failed { CheckState::Failed } else { state };
+    b.current = if checked.failed {
+        CheckState::Failed
+    } else {
+        checked.state
+    };
     let colour = match b.current {
         CheckState::Unknown => return,
         CheckState::Passed => Some(true),
