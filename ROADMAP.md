@@ -113,6 +113,10 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] Move the shared folder-walking and worktree discovery code into worktree-core, depends on worktree-explorer: a release that exports it (spec 9.3)
 - [ ] Update README, SECURITY.md and CONTRIBUTING.md for the manifest, private-repository handling and remote reads (spec 11), depends on Withhold private repositories' item text
 
+## Project runner (docs/specs/lead-runner.md)
+
+- [ ] A1 Spec docs/specs/lead-runner.md
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)

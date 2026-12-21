@@ -24,6 +24,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | queued | | |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
+| A1 Spec docs/specs/lead-runner.md | building | | branch queue/runner-spec; project runner queue approved 2026-12-21 |
 
 ## Decisions asked
 
