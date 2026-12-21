@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Flash } from "@primer/react";
-import { readPalette, renderMermaid, type Palette } from "../lib/mermaid";
+import { nodeIdOf as idOfNode, readPalette, renderMermaid, type Palette } from "../lib/mermaid";
 
 /**
  * Renders Mermaid code and makes every node clickable and keyboard-focusable.
- * Mermaid stays in `strict` mode: the SVG nodes are `g.node` elements whose id ends in `flowchart-<id>-<n>`,
+ * Mermaid stays in `strict` mode: the SVG nodes are `g.node` elements that carry our id (`data-id`, or an element id ending in `flowchart-<id>-<n>`),
  * so one delegated listener maps a click back to our own node id.
  */
 export function MermaidView({ build, themeTick, onNode, onEdgeLabel }: { build: (p: Palette) => string; themeTick: number; onNode: (nodeId: string) => void; onEdgeLabel?: (text: string) => void }) {
@@ -25,9 +25,7 @@ export function MermaidView({ build, themeTick, onNode, onEdgeLabel }: { build: 
   }, [build, themeTick]);
 
   const nodeIdOf = (el: Element | null): string | null => {
-    const g = el?.closest("g.node");
-    const m = g?.id.match(/flowchart-(.+)-\d+$/);
-    return m ? m[1] : null;
+    return idOfNode(el?.closest("g.node"));
   };
 
   useEffect(() => {
