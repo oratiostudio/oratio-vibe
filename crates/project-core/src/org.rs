@@ -48,7 +48,8 @@ fn priority_of(text: &str) -> Option<String> {
     R.get_or_init(|| Regex::new(r"\bP[0-3]\b").unwrap()).find(text).map(|m| m.as_str().to_string())
 }
 
-fn row(p: &Project, it: &Item) -> Row {
+/// One tracker row as the org tools return it: item text only when the repository is public.
+pub fn row(p: &Project, it: &Item) -> Row {
     let public = is_public(p);
     Row {
         project: p.name.clone(),
