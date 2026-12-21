@@ -12,6 +12,7 @@ pub mod ledger;
 pub mod links;
 pub mod manifest;
 pub mod model;
+pub mod org;
 pub mod parse;
 pub mod prices;
 pub mod programme;

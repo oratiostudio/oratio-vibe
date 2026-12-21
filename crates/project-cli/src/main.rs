@@ -40,6 +40,8 @@ USAGE
   project-cli scan [ROOT] [--json] [--no-gh]   print a snapshot of every project under ROOT
   project-cli queue [ROOT] [--json] [--no-gh]  the work queue of every project: ready items in order, and on hold
   project-cli ledger FILE [--json] [--no-gh]   read a run ledger (status and one row per item)
+  project-cli org [NAME] [--root ROOT] [--json] [--no-gh]   the org view: what needs the owner, blocked, in flight, next up
+  project-cli deps [NAME] [--root ROOT] [--json] [--no-gh]  links between repositories, declared and inferred
   project-cli mcp  [ROOT] [--no-gh]            run an MCP server on stdio (for Claude)
 
 ROOT defaults to $PROJECT_EXPLORER_ROOT, then ~/GitHub, then $HOME."
@@ -108,6 +110,27 @@ fn main() {
                         println!("  {:<14} {}{}{}", r.status, r.item, r.pr.map(|n| format!("  #{n}")).unwrap_or_default(), r.pr_state.as_ref().map(|s| format!(" ({s})")).unwrap_or_default());
                     }
                 }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some(cmd @ ("org" | "deps")) => {
+            // `org [NAME]`: the optional name comes first, and ROOT is given with --root so the two never mix.
+            let at = args.iter().position(|a| a == "--root");
+            let root = at.and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(default_root);
+            // the first word that is not a flag or the value of --root, wherever it stands
+            let name = args.iter().enumerate().skip(1).find(|(i, a)| !a.starts_with("--") && at.is_none_or(|r| *i != r + 1)).map(|(_, a)| a.clone());
+            match scan_all(&root, !flag("--no-gh")) {
+                Ok(ps) => match mcp::org_report(cmd, name.as_deref(), &ps) {
+                    Ok(v) if flag("--json") => println!("{}", serde_json::to_string_pretty(&v).unwrap()),
+                    Ok(v) => println!("{}", mcp::org_text(cmd, &v)),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        std::process::exit(1);
+                    }
+                },
                 Err(e) => {
                     eprintln!("error: {e}");
                     std::process::exit(1);
