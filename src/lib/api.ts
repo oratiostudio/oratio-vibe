@@ -59,6 +59,9 @@ export const api = {
   /** Projects whose cost figures may appear in MCP and CLI output. */
   costExposure: (): Promise<string[]> => (isDesktop ? invoke<string[]>("cost_exposure_cmd") : Promise.resolve([])),
   setCostExposure: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_cost_exposure_cmd", { project, on }) : needsDesktop("This setting")),
+  /** Projects whose private item text may appear in MCP, command-line and export output. */
+  sharePrivate: (): Promise<string[]> => (isDesktop ? invoke<string[]>("share_private_cmd") : Promise.resolve([])),
+  setSharePrivate: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_share_private_cmd", { project, on }) : needsDesktop("This setting")),
   /** The folder reports are written to. */
   exportsDir: (): Promise<string> => (isDesktop ? invoke<string>("exports_dir_cmd") : needsDesktop("Exporting")),
   /** Write an unencrypted CSV or Markdown report and resolve to its full path. */

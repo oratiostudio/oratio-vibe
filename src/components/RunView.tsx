@@ -11,6 +11,8 @@ import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
 import { BudgetLine, TokenBudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
+import { SharePrivateSwitch } from "./SharePrivate";
+import { visibilityOf } from "../lib/org";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
 const ON_KEY = "pe.run.on";
@@ -402,6 +404,7 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
       {ledger && !ledger.parsed && (
         <p>No queue table was found in <code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
       )}
+      <SharePrivateSwitch projectPath={p.path} visibility={visibilityOf(p)} />
       {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
       {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
       {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}

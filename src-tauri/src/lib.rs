@@ -464,6 +464,23 @@ fn set_cost_exposure_cmd(app: tauri::AppHandle, project: String, on: bool) -> Re
     exposure::set(&data_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()), on)
 }
 
+/// Projects whose private item text may appear in MCP, command-line and export output ("share private items", spec 8.3).
+#[tauri::command]
+fn share_private_cmd(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    Ok(exposure::load_share(&data_dir(&app)?))
+}
+
+/// Allow or stop sharing the item text of one private or unknown-visibility project. Off for every project until turned on here.
+#[tauri::command]
+fn set_share_private_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    exposure::set_share(
+        &data_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+        on,
+    )
+}
+
 /// The folder reports are written to.
 #[tauri::command]
 fn exports_dir_cmd(app: tauri::AppHandle) -> Result<String, String> {
@@ -483,10 +500,10 @@ fn export_report_cmd(app: tauri::AppHandle, project: String, path: String, forma
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let run = newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()));
-    let body = match fmt {
-        Format::Csv => export::render_csv(&l, include_cost),
-        Format::Markdown => export::render_markdown(&name, &l, run.as_ref(), budget, &iso_utc(secs), include_cost),
-    };
+    // Item names and notes are the repository's text. A report of a private or unknown-visibility repository leaves them out unless
+    // the owner turned on "share private items" for it (spec 8.3). Checked here, not only in the interface, and it fails closed.
+    let open = project_core::share::root_text_open(&dir, Some(&data_dir(&app)?));
+    let body = export::render(fmt, &name, &l, run.as_ref(), budget, &iso_utc(secs), include_cost, open);
     let out = export::write_report(&data_dir(&app)?, &name, fmt, &body, secs)?;
     Ok(launch::strip_verbatim(&out.to_string_lossy()))
 }
@@ -596,7 +613,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, share_private_cmd, set_share_private_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
