@@ -42,6 +42,18 @@ export function projectPrompt(p: Project): string {
 /** The folder name of a worktree path. */
 export const wtName = (path: string): string => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 
+/** How an evidence verdict reads. Advice only: it never decides what cleanup offers. Always a glyph and words, never colour alone. */
+export const VERDICT: Record<string, { glyph: string; tone: "ok" | "warn" | "bad" | "idle"; text: string }> = {
+  superseded: { glyph: "≡", tone: "ok", text: "already on the default branch" },
+  "superseded-but-dirty": { glyph: "≡●", tone: "warn", text: "already on the default branch, but uncommitted edits remain" },
+  "partly-on-default": { glyph: "◐", tone: "warn", text: "partly on the default branch" },
+  "unique-work": { glyph: "★", tone: "bad", text: "holds work found nowhere else" },
+  unknown: { glyph: "?", tone: "idle", text: "could not be decided" },
+};
+/** The words for a verdict; an unrecognised one reads as undecided so a newer core never shows as "fine". */
+export const verdictText = (v: string): string => (VERDICT[v] ?? VERDICT.unknown).text;
+export const verdictOf = (v: string) => VERDICT[v] ?? VERDICT.unknown;
+
 /** Words for the glyph of a worktree status. */
 export const WT_STATUS: Record<string, { glyph: string; tone: "ok" | "warn" | "bad" | "idle" }> = {
   SAFE: { glyph: "✓", tone: "ok" },

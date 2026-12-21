@@ -2,7 +2,8 @@
 //! Core types are mapped into `model::WorktreeInfo` here so a change in the core breaks one function, not the frontend.
 
 use crate::ledger::LedgerRow;
-use crate::model::{Project, WorktreeInfo};
+use crate::model::{EvidenceInfo, Project, WorktreeEvidenceRow, WorktreeInfo};
+use worktree_core::evidence::{self, WorktreeEvidence, WorktreeVerdict};
 use std::path::{Path, PathBuf};
 use worktree_core::git::{self, Worktree};
 
@@ -26,6 +27,7 @@ pub fn map(w: &Worktree) -> WorktreeInfo {
         pr_state: None,
         items: vec![],
         ledger_row: None,
+        evidence: None,
     }
 }
 
@@ -35,6 +37,51 @@ pub fn load(path: &str) -> Result<Vec<WorktreeInfo>, String> {
     let mut list: Vec<WorktreeInfo> = snap.worktrees.iter().map(map).collect();
     list.sort_by_key(|w| !w.is_main);
     Ok(list)
+}
+
+/// The verdict as a stable lowercase word for the frontend.
+fn verdict_word(v: WorktreeVerdict) -> &'static str {
+    match v {
+        WorktreeVerdict::Superseded => "superseded",
+        WorktreeVerdict::SupersededButDirty => "superseded-but-dirty",
+        WorktreeVerdict::PartlyOnDefault => "partly-on-default",
+        WorktreeVerdict::UniqueWork => "unique-work",
+        WorktreeVerdict::Unknown => "unknown",
+    }
+}
+
+/// Map worktree-core's evidence to what is shown. A reason that starts with `CHANGES_UNREADABLE` is cut to that prefix, because the rest
+/// is git's own message and can name files in the worktree folder (worktree-core documents this for front ends).
+pub fn map_evidence(e: &WorktreeEvidence) -> EvidenceInfo {
+    // The proof that settles a branch ("content-identical: ...") is in the branch evidence's reasons, the worktree's own reasons
+    // add dirt, locks and missing folders; show both, the worktree's first.
+    let mut reasons: Vec<String> = Vec::new();
+    for r in e.reasons.iter().chain(e.branch_evidence.iter().flat_map(|b| b.reasons.iter())) {
+        let r = if r.starts_with(evidence::CHANGES_UNREADABLE) { evidence::CHANGES_UNREADABLE.to_string() } else { r.clone() };
+        if !reasons.contains(&r) {
+            reasons.push(r);
+        }
+    }
+    EvidenceInfo { verdict: verdict_word(e.verdict).into(), reasons }
+}
+
+/// Fill `evidence` for each non-main worktree of the repository at `repo`. Read-only and offline (git only, no pull-request lookup).
+/// Display only: nothing here or in the cleanup rules lets a verdict widen what cleanup offers. A worktree whose evidence cannot be
+/// read gets verdict `unknown` with the error as its reason, so a failure is never shown as "nothing to see".
+pub fn attach_evidence(repo: &str, list: &mut [WorktreeInfo]) {
+    for w in list.iter_mut().filter(|w| !w.is_main) {
+        w.evidence = Some(match evidence::worktree_evidence(repo, &w.path) {
+            Ok(e) => map_evidence(&e),
+            Err(e) => EvidenceInfo { verdict: "unknown".into(), reasons: vec![e] },
+        });
+    }
+}
+
+/// Evidence for every non-main worktree of the repository at `repo`, as rows. Read-only and offline; display only.
+pub fn evidence_rows(repo: &str) -> Result<Vec<WorktreeEvidenceRow>, String> {
+    let mut list = load(repo)?;
+    attach_evidence(repo, &mut list);
+    Ok(list.into_iter().filter_map(|w| w.evidence.map(|evidence| WorktreeEvidenceRow { path: w.path, branch: w.branch, evidence })).collect())
 }
 
 /// Link each non-main worktree back to intent, in this order: branch to open pull request, pull request to items, pull request
@@ -173,6 +220,71 @@ mod tests {
     }
 
     #[test]
+    fn evidence_gives_verdicts_and_reasons_for_each_linked_worktree() {
+        let (t, main) = repo();
+        let wt = |name: &str| t.path().join(name);
+        // unique work: a commit nowhere else.
+        git(&main, &["worktree", "add", "-q", "-b", "unique", wt("unique").to_str().unwrap()]);
+        commit(&wt("unique"), "u.txt", "unique work", 1);
+        // squash-merged: same file content lands on main through a different commit.
+        git(&main, &["worktree", "add", "-q", "-b", "squashed", wt("squashed").to_str().unwrap()]);
+        commit(&wt("squashed"), "s.txt", "same", 1);
+        commit(&wt("squashed"), "s2.txt", "more", 1);
+        std::fs::write(main.join("s.txt"), "same").unwrap();
+        std::fs::write(main.join("s2.txt"), "more").unwrap();
+        git(&main, &["add", "s.txt", "s2.txt"]);
+        commit(&main, "s3.txt", "squash of squashed", 0);
+        git(&main, &["push", "-q", "origin", "main"]);
+        // nothing new, clean.
+        git(&main, &["worktree", "add", "-q", "-b", "idle", wt("idle").to_str().unwrap()]);
+        git(&main, &["worktree", "add", "-q", "-b", "dirty-idle", wt("dirty-idle").to_str().unwrap()]);
+        std::fs::write(wt("dirty-idle").join("x.txt"), "x").unwrap();
+
+        let mut list = load(main.to_str().unwrap()).unwrap();
+        assert!(list.iter().all(|w| w.evidence.is_none()), "load alone reads no evidence");
+        attach_evidence(main.to_str().unwrap(), &mut list);
+        assert!(list[0].is_main && list[0].evidence.is_none(), "the main checkout gets no verdict");
+
+        let e = |b: &str| find(&list, b).evidence.clone().unwrap_or_else(|| panic!("no evidence for {b}"));
+        assert_eq!(e("unique").verdict, "unique-work", "{:?}", e("unique"));
+        assert_eq!(e("squashed").verdict, "superseded", "{:?}", e("squashed"));
+        assert!(e("squashed").reasons.iter().any(|r| r.starts_with("content-identical")), "{:?}", e("squashed"));
+        assert_eq!(e("idle").verdict, "superseded", "{:?}", e("idle"));
+        assert_eq!(e("dirty-idle").verdict, "superseded-but-dirty", "{:?}", e("dirty-idle"));
+    }
+
+    #[test]
+    fn evidence_rows_cover_only_the_linked_worktrees() {
+        let (t, main) = repo();
+        git(&main, &["worktree", "add", "-q", "-b", "idle", t.path().join("idle").to_str().unwrap()]);
+        let rows = evidence_rows(main.to_str().unwrap()).unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!((rows[0].branch.as_deref(), rows[0].evidence.verdict.as_str()), (Some("idle"), "superseded"));
+        assert!(evidence_rows(t.path().join("nope").to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn evidence_that_cannot_be_read_is_unknown_with_the_error() {
+        let t = tempfile::tempdir().unwrap();
+        let mut l = vec![WorktreeInfo { path: "/nowhere/wt".into(), branch: Some("x".into()), is_main: false, status: "SAFE".into(), reasons: vec![], owner: "unknown".into(), dirty: 0, ahead: 0, behind: 0, last_commit_ts: 0, missing: false, ignored_files: vec![], live: None, pr: None, pr_state: None, items: vec![], ledger_row: None, evidence: None }];
+        attach_evidence(t.path().to_str().unwrap(), &mut l);
+        let e = l[0].evidence.clone().unwrap();
+        assert_eq!(e.verdict, "unknown");
+        assert!(!e.reasons.is_empty());
+    }
+
+    #[test]
+    fn unreadable_changes_reason_is_cut_to_its_prefix() {
+        let ev = WorktreeEvidence {
+            path: "/r/wt".into(), is_main: false, branch: Some("b".into()), detached: false, head: String::new(), locked: None, prunable: None, missing: false,
+            branch_evidence: None, changes: None, verdict: WorktreeVerdict::Unknown,
+            reasons: vec![format!("{}: secret-file.txt is bad", evidence::CHANGES_UNREADABLE), "fine".into()],
+        };
+        let m = map_evidence(&ev);
+        assert_eq!(m.reasons, vec![evidence::CHANGES_UNREADABLE.to_string(), "fine".to_string()]);
+    }
+
+    #[test]
     fn a_path_that_is_not_a_repository_is_an_error() {
         let t = tempfile::tempdir().unwrap();
         assert!(load(t.path().to_str().unwrap()).is_err());
@@ -185,7 +297,7 @@ mod tests {
         let mut p = crate::queue::tests::project(vec![item("i1", "Add CSV export", vec![7]), item("i2", "Build the pdf export page", vec![]), item("i3", "Unrelated", vec![])]);
         p.prs = vec![Pr { number: 7, title: "CSV".into(), branch: "feature/csv".into(), is_draft: true, url: String::new(), updated_at: String::new(), author: String::new() }];
         let row = |pr| LedgerRow { item: "Add CSV export".into(), status: "inReview".into(), raw_status: String::new(), pr, pr_state: None, note: String::new(), cost: None, tokens: None, minutes: None };
-        let wt = |branch: &str, main: bool| WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: main, status: "SAFE".into(), reasons: vec![], owner: "unknown".into(), dirty: 0, ahead: 0, behind: 0, last_commit_ts: 0, missing: false, ignored_files: vec![], live: None, pr: None, pr_state: None, items: vec![], ledger_row: None };
+        let wt = |branch: &str, main: bool| WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: main, status: "SAFE".into(), reasons: vec![], owner: "unknown".into(), dirty: 0, ahead: 0, behind: 0, last_commit_ts: 0, missing: false, ignored_files: vec![], live: None, pr: None, pr_state: None, items: vec![], ledger_row: None, evidence: None };
         let mut l = vec![wt("main", true), wt("feature/csv", false), wt("claude/build-pdf-export-page", false), wt("feature/other", false)];
         link(&mut l, &p, &[row(Some(7))]);
         assert!(l[0].pr.is_none() && l[0].items.is_empty(), "the main checkout is never linked");

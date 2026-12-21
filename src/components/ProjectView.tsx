@@ -3,7 +3,7 @@ import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
-import { ago, itemsIn, LANES, projectPrompt, STATE_META, WT_STATUS, worktreeLine, wtName } from "../lib/format";
+import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, worktreeLine, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
@@ -150,6 +150,17 @@ function Git({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) =
   );
 }
 
+/** Verdict and reasons from worktree-core, on their own line under a worktree. Advice only: it does not change what cleanup offers. */
+function EvidenceLine({ e }: { e: NonNullable<WorktreeInfo["evidence"]> }) {
+  const v = verdictOf(e.verdict);
+  return (
+    <span className="small verdict" data-tone={v.tone} style={{ flexBasis: "100%" }}>
+      <span aria-hidden="true">{v.glyph}</span> Evidence: {v.text}
+      {e.reasons.length > 0 && <span className="muted"> · {e.reasons.join("; ")}</span>}
+    </span>
+  );
+}
+
 function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; liveError: string | null; live: boolean } | null; err: string | null; sel: Sel | null; onSel: (s: Sel) => void }) {
   if (err) return <Flash variant="danger">{err}</Flash>;
   if (!wts) return <p className="muted">Reading worktrees…</p>;
@@ -164,7 +175,7 @@ function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; live
         {list.map((w) => {
           const m = WT_STATUS[w.status] ?? { glyph: "?", tone: "idle" as const };
           return (
-            <button key={w.path} className={`row${sel?.t === "worktree" && sel.path === w.path ? " on" : ""}`} onClick={() => onSel({ t: "worktree", path: w.path })}>
+            <button key={w.path} className={`row${w.evidence ? " withev" : ""}${sel?.t === "worktree" && sel.path === w.path ? " on" : ""}`} onClick={() => onSel({ t: "worktree", path: w.path })}>
               <span className={`wtglyph ${m.tone}`} aria-hidden>{m.glyph}</span>
               <span className="grow">{wtName(w.path)}{w.branch ? <span className="muted"> · {w.branch}</span> : <span className="muted"> · detached</span>}{w.isMain && <span className="muted"> · main checkout</span>}</span>
               <Label>{w.status.toLowerCase()}</Label>
@@ -173,6 +184,7 @@ function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; live
               <span className="muted">{w.dirty > 0 ? `● ${w.dirty} ` : ""}↑{w.ahead} ↓{w.behind}</span>
               <span className="muted">{w.pr ? `⑂ #${w.pr}` : w.isMain ? "" : "unlinked"}</span>
               <span className="muted">{w.missing ? "missing" : ago(w.lastCommitTs)}</span>
+              {w.evidence && <EvidenceLine e={w.evidence} />}
             </button>
           );
         })}
