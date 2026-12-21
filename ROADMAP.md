@@ -115,7 +115,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Project runner (docs/specs/lead-runner.md)
 
-- [ ] B3 Read-only GitHub event feed with ETag polling
+- [x] B3 Read-only GitHub event feed with ETag polling (PR #78)
 
 ## Related work and follow-ups
 
