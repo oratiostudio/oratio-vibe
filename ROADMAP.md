@@ -115,7 +115,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Project runner (docs/specs/lead-runner.md)
 
-- [ ] A1 Spec docs/specs/lead-runner.md
+- [x] A1 Spec docs/specs/lead-runner.md (PR #77)
 
 ## Related work and follow-ups
 
