@@ -59,6 +59,9 @@ pub struct Candidate {
     pub warning: Option<String>,
     /// The live-program check is unavailable here, so removal needs the owner's separate acknowledgement.
     pub process_ack: bool,
+    /// The pull request that GitHub says merged this branch's exact tip (`deleteMergedByPr` only). Shown as the proof; never an input to a write.
+    #[serde(default)]
+    pub merged_pr: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -215,6 +218,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
             undo: Some(format!("git -C {} worktree add {} {}", sh_quote(repo), sh_quote(&w.path), sh_quote(branch))),
             warning: None,
             process_ack: w.live.is_none(),
+            merged_pr: None,
         });
     }
 
@@ -235,6 +239,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
                     undo: Some(format!("git -C {} branch {} {}", sh_quote(repo), sh_quote(&b.name), b.sha)),
                     warning: None,
                     process_ack: false,
+                    merged_pr: Some(pr.number),
                 });
                 continue;
             }
@@ -262,6 +267,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
             undo: Some(format!("git -C {} branch {} {}", sh_quote(repo), sh_quote(&b.name), b.sha)),
             warning: gone.then(|| "Its remote branch is gone and git cannot prove it was merged. This deletes commits that may exist nowhere else.".to_string()),
             process_ack: false,
+            merged_pr: None,
         });
     }
 
@@ -276,6 +282,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
             undo: None,
             warning: None,
             process_ack: false,
+            merged_pr: None,
         });
     }
     out
