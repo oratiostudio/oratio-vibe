@@ -65,14 +65,17 @@ pub fn map_evidence(e: &WorktreeEvidence) -> EvidenceInfo {
     EvidenceInfo { verdict: verdict_word(e.verdict).into(), reasons }
 }
 
+/// Shown when evidence cannot be read; the underlying error is not shown because it can carry paths or git output.
+pub const EVIDENCE_UNREADABLE: &str = "evidence could not be read";
+
 /// Fill `evidence` for each non-main worktree of the repository at `repo`. Read-only and offline (git only, no pull-request lookup).
 /// Display only: nothing here or in the cleanup rules lets a verdict widen what cleanup offers. A worktree whose evidence cannot be
-/// read gets verdict `unknown` with the error as its reason, so a failure is never shown as "nothing to see".
+/// read gets verdict `unknown` with a fixed reason (git's own message can name paths), so a failure is never shown as "nothing to see".
 pub fn attach_evidence(repo: &str, list: &mut [WorktreeInfo]) {
     for w in list.iter_mut().filter(|w| !w.is_main) {
         w.evidence = Some(match evidence::worktree_evidence(repo, &w.path) {
             Ok(e) => map_evidence(&e),
-            Err(e) => EvidenceInfo { verdict: "unknown".into(), reasons: vec![e] },
+            Err(_) => EvidenceInfo { verdict: "unknown".into(), reasons: vec![EVIDENCE_UNREADABLE.into()] },
         });
     }
 }
@@ -270,7 +273,7 @@ mod tests {
         attach_evidence(t.path().to_str().unwrap(), &mut l);
         let e = l[0].evidence.clone().unwrap();
         assert_eq!(e.verdict, "unknown");
-        assert!(!e.reasons.is_empty());
+        assert_eq!(e.reasons, vec![EVIDENCE_UNREADABLE.to_string()]);
     }
 
     #[test]
