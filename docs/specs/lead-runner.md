@@ -81,7 +81,11 @@ commits and new pull requests.
 - **What counts:** a job's pull request is the one whose number the runner recorded, whose head branch is in the same
   repository (never a fork) and whose base is the default branch.
 - **Green** means every required check concluded successfully on the current head of the default branch. No result, a
-  pending check and a cancelled check all mean "not yet".
+  pending check and a cancelled check all mean "not yet". **Red** means a required check failed there.
+- **An empty or unreadable required list is never green.** The runner does not launch in such a repository.
+- **A required check that runs only on pull requests** never appears on the default branch. The owner lists such checks
+  when enabling the repository, and they are judged on the merged pull request's last head instead. At least one required
+  check must run on the default branch, or the runner does not launch.
 
 **GitHub Actions mode (documented alternative, private repositories only).** A workflow on `pull_request` closed and merged
 runs the next item in CI with the Claude Code GitHub Action. It needs an API key as a repository secret and keeps queue
@@ -97,17 +101,21 @@ existing queue rules and hand-off remain the source of approved items; the ledge
 | `queued` | Approved, waiting | `launching`, `blocked`, `parked` | `queued` |
 | `launching` | Worktree, branch and agent process being set up | `building`, `failed` | `building` |
 | `building` | The agent is working | `PR open`, `needs decision`, `failed` | `building` |
-| `PR open` | Pull request created | `checks running`, `in review` | `in review` |
-| `checks running` | Required checks not finished | `in review`, `building` (fix), `failed` | `in review` |
+| `PR open` | Pull request created | `checks running`, `in review`, `merged`, `needs decision` (closed unmerged) | `in review` |
+| `checks running` | Required checks not finished | `in review`, `building` (fix), `failed`, `merged`, `needs decision` (closed unmerged) | `in review` |
 | `in review` | Waiting for a merge (the owner, or GitHub auto-merge) | `merged`, `building` (review comments), `needs decision` (closed unmerged) | `in review` |
 | `merged` | Merged into the default branch | `done`, `needs decision` (default branch red) | `merged` |
 | `done` | Default branch green, totals recorded | final | `merged` |
 | `parked` | Set aside by the owner, or stopped | `queued` | `parked` |
 | `blocked` | A dependency is not done | `queued` | `blocked` |
-| `needs decision` | Only the owner can continue (the reason is recorded) | `queued`, `parked` | `needs decision` |
+| `needs decision` | Only the owner can continue (the reason is recorded) | `queued`, `parked`, `done` (already merged and the default branch is green again) | `needs decision` |
 | `failed` | An attempt ended without a usable result | `queued` (second attempt), `needs decision` | `blocked` |
 
-Any unfinished state can also go to `parked` (the owner stops the job) or `needs decision` (a limit is hit).
+Any state before `merged` can also go to `parked` (the owner stops the job) or `needs decision` (a limit is hit).
+
+A job with a recorded pull request follows that pull request in every state except `done`, including a fix turn in
+`building`, `parked`, `failed` and `needs decision`: an observed merge moves it to `merged`, and closing it unmerged
+moves it to `needs decision`. A running agent turn is stopped first.
 
 Transitions are a pure function of state and event, tested without processes or a network. The intent is written before the
 side effect it causes, so a restart can tell what may have happened and check it instead of repeating it.
@@ -130,8 +138,9 @@ A new crate and binary, `project-runner`, off by default and enabled per reposit
 - **Watching.** It follows the pull request until merge. A failing check or a review comment from the owner starts a further
   agent turn inside the same job and its limits.
 - **Auto-merge (phase C7).** Off by default per repository. The runner may turn on GitHub's native auto-merge only after it
-  reads from GitHub that protection with required checks is active on the default branch. If that cannot be read, or the
-  required list is empty, it does not. Code review and security review report as check runs.
+  reads from GitHub that protection with required checks is active on the default branch and that those checks include an
+  independent code and security review (section 7.1). If any of that cannot be read, or the required list is empty, it does
+  not. Nor does it for a pull request that edits build or check scripts or removes or skips a test.
 - **Cleanup.** After a merge, worktrees and branches go through `worktree_core::actions`, never a raw delete. AGENTS.md
   today allows cleanup writes only in `src-tauri/src/cleanup.rs`; phase C3 must change that rule in the same pull request
   that adds runner cleanup, keeping the switch, the allow-list and a test.
@@ -227,7 +236,8 @@ laptop catches up.
 
 An unattended agent running with the owner's access is the main new risk. Every control here belongs to the first runner
 release, not a later hardening pass. These meet the list in RUNNER_DESIGN.md section 10. **No real job may be launched
-before phases C5 (limits) and C6 (credentials and protection check) are in**, whatever the dependency table allows.
+before phases C5 (limits) and C6 (credentials and protection check) and the containment controls of 7.2 (C2 and C3) are
+in**, whatever the dependency table allows.
 
 ### 7.1 Risks from the approved design
 
@@ -236,6 +246,7 @@ before phases C5 (limits) and C6 (credentials and protection check) are in**, wh
 | Runner or agent uses a broad token | A fine-grained token or GitHub App limited to the enabled repositories: contents and pull requests write, checks read, no admin, no workflow permission. The agent's own CLI login is separate. Tokens in the OS keychain, never in data files or a repository |
 | Agent weakens the checks that gate it | No workflow permission; CODEOWNERS and a ruleset require the owner's review for `.github/`, `AGENTS.md`, `CLAUDE.md` and `prompts/`; required checks are set in branch protection, not in files the agent edits |
 | Bad code merges on its own | No merge call. Native auto-merge only after protection with required checks is confirmed; off by default per repository |
+| No second reviewer: the agent that wrote a change is the only one to judge it | By default the owner reviews and merges. Auto-merge also needs a required code and security review check from a reviewer other than the authoring session, bound to its own app and set up by the owner. The runner cannot write that check, and no item in section 9 builds the reviewer, so auto-merge stays unavailable on a repository until one exists |
 | Prompt injection from tracker rows, issues, comments or web pages | Item text goes in as delimited data; comment commands accepted only from the owner's account; the tracker row hash re-checked before launch |
 | Agent reaches secrets or the network | Own worktree per job, tool allowlist, no secrets in its environment, the CLI's sandbox or a dev container where available, no `.env` copied into worktrees |
 | Runaway spend or a stuck job | Enforced limits per job (tokens, estimated dollars, turns, wall time), a run lock per repository, a global stop, automatic pause when the default branch is red or two attempts fail |
@@ -246,7 +257,8 @@ before phases C5 (limits) and C6 (credentials and protection check) are in**, wh
 
 | Risk | Control |
 |---|---|
-| **The review control above is not in place by default.** This repository's committed ruleset (`.github/rulesets/protect-main.json`) requires no approving review and no code-owner review, and lets an admin bypass it through a pull request. CODEOWNERS alone blocks nothing | Before auto-merge, and before calling a path protected, the runner reads the live rules and checks that code-owner review is required for the paths in 7.1. Otherwise auto-merge stays off and the app says why. The runner's identity is in no bypass list |
+| **The review control above is not in place by default.** This repository's committed ruleset (`.github/rulesets/protect-main.json`) requires no approving review and no code-owner review, and lets an admin bypass it through a pull request. CODEOWNERS alone blocks nothing | Before auto-merge, and before calling a path protected, the runner reads the live rules and checks that code-owner review is required for the paths in 7.1. Otherwise auto-merge stays off and the app says why. The runner's identity is in no bypass list. C6 must confirm what a non-admin identity can read: GitHub may hide classic protection settings and ruleset bypass lists from it. Anything unreadable, the bypass list included, keeps auto-merge off unless checking it becomes an owner step |
+| **CI runs the agent's code before any review.** The runner pushes to a same-repository branch, so `push` and `pull_request` workflows run agent-edited build scripts and tests with whatever secrets and token permissions those jobs have, with no edit to `.github/` | When a repository is enabled, and again before each launch, read the workflows that the push or pull request would trigger. A secret, a write permission, a self-hosted runner, or anything that cannot be read (including an unstated default token permission) means refuse, unless the owner acknowledges the named jobs or puts them behind a protected environment or a required approval. This repository's `ci.yml` and `codeql.yml` have jobs with write permissions, so they would be listed |
 | **Contents and pull request write is enough to merge** through the API, and an agent running as the owner may reach the owner's `gh` and git logins even with a clean environment | The agent gets no GitHub credential and an isolated `gh` and git configuration with no credential helper; the sandbox denies the keychain and config folders. Where that cannot be enforced, the app says the job is **not contained**, and protection with required review is the only barrier |
 | **A token tied to an admin inherits that person's bypass** | Prefer a GitHub App identity. It also tells the runner's comments apart from the owner's; with a personal token, comment commands stay off |
 | **A worktree shares `.git` with the owner's checkout.** An agent that writes hooks or config (`core.hooksPath`, `core.fsmonitor`, aliases) gets code run later by the owner's or the app's own git commands | Job worktrees hang off a clone the runner owns, not the owner's checkout. The runner records that clone's config and hooks, and fails the job without running further git commands there if they changed |
@@ -287,19 +299,19 @@ Phases A and B are read-only. Suggested first batch: A1, A2 and B3.
 | B2 | Agents view in the app and the `get_agents` MCP tool | B1 |
 | B3 | Read-only GitHub event feed in core, with ETag polling and limits | none |
 | B4 | Product timeline: progress over time, lead time and agent per item | B1 |
-| C1 | `project-runner` crate and binary, off by default: SQLite store, job state machine, run lock, audit log, no launching | A1 |
-| C2 | Adapter trait, fake adapter and Claude Code headless adapter: events, session id, usage, estimated cost, duration | C1 |
-| C3 | Job worktree and branch, clean-start checks, cleanup through `worktree-core` after merge | C1 |
-| C4 | Merge loop: start the next job on merge and green; pause on red, needs decision or two failures | B3, C2, C3 |
+| C1 | `project-runner` crate and binary, off by default: SQLite store, job state machine, approval record (SHA-256), run lock, audit log, no launching | A1 |
+| C2 | Adapter trait, fake adapter and Claude Code headless adapter: events, session id, usage, estimated cost, duration; agent containment (no GitHub credential, isolated `gh` and git configuration, sandbox, project hooks and MCP off, "not contained" warning) | C1 |
+| C3 | Runner-owned clone with its hooks and config check, job worktree and branch, `queue/` claims in `queue.rs`, clean-start checks, cleanup through `worktree-core` after merge (with the AGENTS.md rule change) | C1 |
+| C4 | Merge loop: push the branch and open the pull request, further agent turns on failing checks and owner review comments, start the next job on merge and green; pause on red, needs decision or two failures | B3, C2, C3 |
 | C5 | Enforced limits per job, global stop, settings screen | C2 |
-| C6 | Credentials in the keychain, repository allow-list, branch protection check before any job | C1 |
-| C7 | Optional GitHub auto-merge, off per repository by default | C4, C6 |
+| C6 | Credentials in the keychain, repository allow-list and its acknowledgements, branch protection, review path and CI exposure checks before any job | C1 |
+| C7 | Optional GitHub auto-merge, off per repository by default; requires the independent review check | C4, C6 |
 | C8 | Codex adapter | C2 |
 | C9 | Generic ACP adapter | C2 |
 | D1 | App to runner link over a local socket | C1 |
-| D2 | Live tab | D1, C2 |
+| D2 | Live tab, including flags for edited check scripts and removed or skipped tests | D1, C2 |
 | D3 | Start, pause, stop and approve-queue controls, with the audit log on screen | D1, C5 |
-| D4 | Runner usage in the cost, forecast and programme views; ledger written as an export | C2 |
+| D4 | Runner usage in the cost, forecast and programme views; ledger written as an export; job read tools in MCP and CLI | C2 |
 | E1 | Docs and an example workflow for the GitHub Actions mode on private repositories | C4 |
 | E2 | README, SECURITY.md and CONTRIBUTING.md for the runner and agent tracking | C7, D3 |
 
@@ -311,6 +323,9 @@ release ships a launching runner without that text.
 - Create the GitHub App or fine-grained token and store it in the keychain (needed by C6).
 - Change branch protection or rulesets: require code-owner review for the paths in 7.1, extend CODEOWNERS if needed, bind
   required checks to their app, and check who can bypass (needed for the 7.1 review control and by C7).
+- Set up an independent code and security review check and make it required (needed by C7).
+- For each enabled repository, remove secrets and write permissions from pull request jobs, protect them, or acknowledge
+  them (needed by C6).
 - Add the API key secret and protected environment for the Actions mode (needed by E1).
 - Releases and signing of the new binary.
 
