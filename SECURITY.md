@@ -18,6 +18,9 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - anything that lets repository content run code or reach the app's IPC commands (e.g. via the webview or a Mermaid label);
 - ways to make the MCP server write, or to act on a folder other than the one it was started with, including through
   prompt injection in roadmap text, branch names or commit messages;
+- a manifest (`.agentic/project.toml`) that is read from outside its repository, a path in it that escapes the repository, or text in it that reaches a command or the webview;
+- item text, headings, pull request titles or ledger item names of a private or unknown-visibility repository reaching an MCP answer, the command line or an exported report without the owner's per-repository switch;
+- a Mermaid label (repository name, link label, item text) that runs code or breaks out of the diagram;
 - weaknesses in the build/release pipeline.
 
 ## How the project defends itself
@@ -25,7 +28,7 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - The scanner only runs `git` and `gh` query commands and reads files. The one exception is the Run tab's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
-- The one write into a project is the *Create prompts/dev-lead.md* button: it writes the bundled starter prompt with
+- Besides cleanup (below), two buttons write into a project, each only on your click. *Append to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests.
 - **Guarded cleanup is the only other write into a repository** (Worktrees tab, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The
@@ -95,6 +98,31 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   - *Residual risk.* Cost and usage data are not encrypted at rest, by decision (2026-12-15): protecting the files the app produces is up to you. The app cannot protect what you hand on (a repository, an AI
     session, an exported file). The Tauri commands do not themselves check the opt-in, which lives in the webview; the
     interface gates them. Re-verify that the app makes no network requests of its own before each release that touches cost data.
+- **The manifest is untrusted input** (spec: [docs/specs/org-view.md](docs/specs/org-view.md), section 11). `crates/project-core/src/manifest.rs`
+  reads `.agentic/project.toml` only as a regular file (a symlinked file or `.agentic` folder is refused) of at most 64 KiB, parses it
+  strictly, caps trackers (40), links (100) and docs per link (20), requires tracker paths to be relative `.md` paths with no `..`, no
+  backslash and no root, requires a link's `to` to look like `owner/name` and checks its label for length and control characters. A tracker
+  path is resolved again after symlinks are followed and must still be inside the repository. A file that fails any check is reported on
+  the project card and treated as absent. Tests cover each rule.
+- **Leaks through a manifest, MCP, the command line and exports.** A committed manifest is as public as its repository, so a manifest that
+  names a private repository, or a `docs` path outside its repository, is flagged on the project card (a warning: the app cannot stop a
+  commit). For MCP, the command line and exports, `crates/project-core/src/share.rs` withholds item text, headings, pull request titles,
+  ledger item names and notes, and the free-text label of a declared link for every repository whose manifest does not say `public`
+  (unknown counts as private), unless the owner turned on the per-repository "share private items" switch in the app. The switch list is
+  read fail-closed (a missing, unreadable or malformed file means off) and applied on every answer, so turning it off takes effect on the
+  next call. Counts, row ids, hashes, priority and `file:line` still go out. `get_dependencies` never names a private repository in an answer
+  about a public one unless it is shared. Tests in `crates/project-cli/src/mcp.rs` use a private and a public fixture repository and
+  check that no tool returns a private row's text. As with cost data, this is a default for well-behaved callers, not a barrier: a program
+  that can read your files can read the trackers itself. The app's own screens show private repositories in full; "Hide private" only masks them on screen.
+- **Remote reads (opt-in).** Repositories that are not checked out are read only for
+  an org you turned it on for, only while "GitHub PRs" is on, and only through the `gh` you already have signed in, with fixed `gh api --method GET`
+  arguments passed as an argument list (no shell), a validated `owner/name`, a fixed list of tracker names or manifest-named `.md` paths that pass the
+  same checks, caps on repositories, file size and time, and nothing written to any repository.
+- **Mermaid injection.** Repository names, link labels and item text are escaped before they reach a diagram, and diagrams use the `strict` level
+  (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
+- **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
+  never an instruction, the run hand-off puts item text in delimited data blocks, and the server has no write tool, so an injected row can at
+  worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency
   review on pull requests. Dependabot keeps npm, Cargo and GitHub Actions dependencies current.
