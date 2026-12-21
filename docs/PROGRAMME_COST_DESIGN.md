@@ -154,6 +154,10 @@ Answered by the owner on 2026-12-15. They were open questions in the first versi
    with the price-table version they were computed under. The Run tab, token budgets and limits, and exports now work this way (Phase 9 of the roadmap).
 4. **No hard enforcement.** The app cannot stop a session it does not run, and a supervised-session design is out of scope. Limits
    stay a request in the hand-off file and the app gives soft alerts; the interface says nothing is enforced.
+
+   *Amendment, 2026-12-21:* the owner's approved queue of this date adds a separate runner that owns the process of the jobs
+   it launches, and decides that per-job limits are enforced there. See [specs/lead-runner.md](specs/lead-runner.md). Nothing
+   is built yet. For sessions the owner starts, the decision above and section 5.5 stand unchanged.
 5. **No encryption at rest by the app.** The app records how many tokens were spent and what that cost; it never writes those
    figures into a repository, and the files it produces (run records, the price table, exports) are the user's to protect. It
    holds no key. The cost notice and SECURITY.md say the files are not encrypted.

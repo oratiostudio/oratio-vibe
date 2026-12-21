@@ -1,0 +1,327 @@
+# Spec: lead runner and agent tracking
+
+Status: draft, not started. The decisions in section 8 come from the queue the owner approved on 2026-12-21. Code claims
+were checked against commit `e15beb3`.
+
+This spec reverses, for a separate binary only, the version 1 choice in [RUNNER_DESIGN.md](../RUNNER_DESIGN.md) section 10
+(no unattended runner) and, for jobs that binary runs, decision 4 in
+[PROGRAMME_COST_DESIGN.md](../PROGRAMME_COST_DESIGN.md) section 9 (no hard enforcement).
+
+## 1. Goal
+
+Project Explorer shows what is done, in flight, blocked and next, and can hand an approved queue to a session the owner
+watches. Nothing acts on its own and nothing shows work as it happens: a person has to notice a merge and start the next
+item. This spec adds:
+
+1. **A runner.** A management layer that starts the next approved item when the previous pull request has merged and the
+   default branch is green, within limits it enforces.
+2. **Live job telemetry.** State, time, tokens, estimated cost and a step feed per job.
+3. **Agent tracking.** Which agent (started by the runner or not) worked on which pull request, commit and branch, with a
+   confidence level.
+4. **A product view.** Progress over time, lead time per item and the agent behind each item.
+
+The work ships in two layers. The observe layer (phases A and B) stays read-only and is useful on its own. The act layer
+(phase C onward) is the runner.
+
+The control layer is a thin, deterministic state machine in Rust in this workspace. Starting the next item on a merge is a
+reaction to GitHub events, not a conversation between models, so CrewAI, LangChain, AutoGen and OpenBot are not adopted.
+Coding agents are driven through their own headless modes.
+
+## 2. Non-goals
+
+- **The app and the MCP server do not start acting.** `crates/project-core` stays read-only, the MCP server gets no write
+  tool, and the runner is a separate binary that does nothing until the owner turns it on.
+- **The runner never merges.** It has no merge call. At most it turns on GitHub's own auto-merge (section 4.3).
+- **No hosted service, inbound port, webhook server or tunnel.**
+- **No LLM in the control loop.** Planning and review happen inside a job, in the coding agent.
+- **No control of agents the runner did not start.** They are observed only.
+- **No reading of vendor admin consoles** for other agents' spend. That would be a later, separate opt-in if their APIs
+  allow it.
+- **No attribution from writing style.**
+- **No automatic repository cloning across an org.** Which repositories are enabled is the owner's explicit list.
+
+## 3. What exists today
+
+Paths are in `crates/project-core/src` unless they say otherwise.
+
+| Part | What it does | Where |
+|---|---|---|
+| Scanner | Finds projects, reads trackers generically, git state, open pull requests through `gh pr list`, code TODOs | `scan.rs`, `parse.rs`, `git.rs` |
+| Agent detection | Marks a project agentic from instruction files, `Co-Authored-By` trailers in the last 100 commits, and `claude/`, `codex/`, `copilot/`, `cursor/`, `agent/` branches. No per-commit or per-pull-request attribution | `scan.rs` |
+| Run queue | Orders unfinished items, holds blocked or claimed ones with a reason, hashes item text | `queue.rs` |
+| Hand-off and run record | Delimited item data, per-item and per-run limits as a request, planned and actual figures | `handoff.rs`, `runcost.rs` |
+| Launch | Opens Claude Code or Codex in a terminal the owner watches | `src-tauri/src/launch.rs`, `src-tauri/src/lib.rs` |
+| Ledger | Reads `*_RUN.md`, resolves each row's pull request state | `ledger.rs` |
+| Live sessions | `claude agents --json`, every 10 s while the Run tab is open (busy, idle, waiting) | `sessions.rs` |
+| Usage and cost | Token usage from Claude Code's local logs, price table, budgets, forecasts, exports | `usage.rs`, `prices.rs` |
+| Remote reads | `gh api --method GET` for repositories that are not checked out, opt-in | `remote.rs` |
+| Cross-repo | Manifest, orgs, programmes, links | `manifest.rs`, `org.rs`, `programme.rs`, `links.rs` |
+| Privacy | Private repositories' item text withheld from MCP, CLI and exports | `share.rs`, `visibility.rs` |
+| Worktrees and cleanup | State and evidence; guarded removal through `worktree-core` | `worktrees.rs`, `cleanup.rs`, `src-tauri/src/cleanup.rs` |
+
+The gaps: no event source, job state or runner; no headless launch, so no event stream or session id tied to a job; usage
+is linked to a run after the fact; no timeline of which agent touched what; limits cannot be enforced.
+
+## 4. Architecture
+
+Three layers: the Tauri app is the interface, the runner daemon manages jobs, and the agents sit below it, either launched
+by the runner or only observed on GitHub.
+
+### 4.1 Event source
+
+Watches each enabled repository for: pull request merged or closed, check runs finished, default branch green or red, new
+commits and new pull requests.
+
+- **Default:** the local daemon polls GitHub through `gh api` with conditional requests (ETag) every 60 s. The read half
+  lives in `project-core` (queries only). Any `git fetch` belongs to the runner crate, because it writes to the repository.
+- `git::run_timeout` returns only the first line of stderr when a command fails, and `gh` is expected to report "304 Not
+  Modified" as a failure. Phase B3 must check this and treat 304 as "unchanged", not as an error.
+- **Back-off:** respect rate-limit and `Retry-After` answers, cap requests per cycle, and treat an unreadable repository as
+  unknown. Unknown never counts as merged or green.
+- **What counts:** a job's pull request is the one whose number the runner recorded, whose head branch is in the same
+  repository (never a fork) and whose base is the default branch.
+- **Green** means every required check concluded successfully on the current head of the default branch. No result, a
+  pending check and a cancelled check all mean "not yet".
+
+**GitHub Actions mode (documented alternative, private repositories only).** A workflow on `pull_request` closed and merged
+runs the next item in CI with the Claude Code GitHub Action. It needs an API key as a repository secret and keeps queue
+state in the repository. Phase E1 documents it with an example. It is not for public repositories.
+
+### 4.2 Queue and state store
+
+SQLite in the app's data folder: `jobs`, `job_events`, `runs`, `usage` and `audit`. A job is one approved queue item. The
+existing queue rules and hand-off remain the source of approved items; the ledger file becomes an export of this state.
+
+| State | Meaning | Next | Ledger word |
+|---|---|---|---|
+| `queued` | Approved, waiting | `launching`, `blocked`, `parked` | `queued` |
+| `launching` | Worktree, branch and agent process being set up | `building`, `failed` | `building` |
+| `building` | The agent is working | `PR open`, `needs decision`, `failed` | `building` |
+| `PR open` | Pull request created | `checks running`, `in review` | `in review` |
+| `checks running` | Required checks not finished | `in review`, `building` (fix), `failed` | `in review` |
+| `in review` | Waiting for a merge (the owner, or GitHub auto-merge) | `merged`, `building` (review comments), `needs decision` (closed unmerged) | `in review` |
+| `merged` | Merged into the default branch | `done`, `needs decision` (default branch red) | `merged` |
+| `done` | Default branch green, totals recorded | final | `merged` |
+| `parked` | Set aside by the owner, or stopped | `queued` | `parked` |
+| `blocked` | A dependency is not done | `queued` | `blocked` |
+| `needs decision` | Only the owner can continue (the reason is recorded) | `queued`, `parked` | `needs decision` |
+| `failed` | An attempt ended without a usable result | `queued` (second attempt), `needs decision` | `blocked` |
+
+Any unfinished state can also go to `parked` (the owner stops the job) or `needs decision` (a limit is hit).
+
+Transitions are a pure function of state and event, tested without processes or a network. The intent is written before the
+side effect it causes, so a restart can tell what may have happened and check it instead of repeating it.
+
+### 4.3 Runner
+
+A new crate and binary, `project-runner`, off by default and enabled per repository.
+
+- **Scheduling.** It takes the next queued job when its dependencies are merged and `done` and the default branch is green.
+  One job per repository at a time (a run lock), at most three across repositories.
+- **Set-up.** A clean-start check, then a fresh worktree and a `queue/<item>` branch. The slug is generated from a limited
+  character set with a length cap, never copied raw from item text.
+- **Claims.** `queue.rs` treats only agent-prefixed branches as claims and `queue/` is not one of them, so phase C3 must add
+  it, or an attended session could pick up an item a job is building.
+- **Launch.** The agent starts headless with the dev-lead prompt and one item as delimited data, with arguments passed
+  directly, not through a shell. The launcher rules in [AGENTS.md](../../AGENTS.md) apply: validate, quote and test.
+- **Publishing.** The agent commits in its worktree. The runner pushes the branch and opens the pull request with its own
+  credential, so the agent needs no GitHub credential and every outward action is in the audit log. (This is a choice made
+  by this spec; see section 11.)
+- **Watching.** It follows the pull request until merge. A failing check or a review comment from the owner starts a further
+  agent turn inside the same job and its limits.
+- **Auto-merge (phase C7).** Off by default per repository. The runner may turn on GitHub's native auto-merge only after it
+  reads from GitHub that protection with required checks is active on the default branch. If that cannot be read, or the
+  required list is empty, it does not. Code review and security review report as check runs.
+- **Cleanup.** After a merge, worktrees and branches go through `worktree_core::actions`, never a raw delete. AGENTS.md
+  today allows cleanup writes only in `src-tauri/src/cleanup.rs`; phase C3 must change that rule in the same pull request
+  that adds runner cleanup, keeping the switch, the allow-list and a test.
+- **Pause.** The runner stops launching when the default branch is red, a job needs a decision in that repository, two
+  attempts at a job have failed, or the owner presses stop. The reason is stored and shown.
+
+### 4.4 Agent adapters
+
+One trait: start a job, stream events, stop, report usage and session id.
+
+| Adapter | How | Phase |
+|---|---|---|
+| Fake | Scripted events, for tests | C2 |
+| Claude Code | `claude -p` with streamed JSON. The Claude Agent SDK is the alternative, but it has no Rust library, so it would add a helper process | C2 |
+| Codex | Its non-interactive `exec` mode | C8 |
+| Generic | Agent Client Protocol, for other CLIs | C9 |
+
+Each adapter declares what it can report and restrict (usage, turns, tool allowlist, sandbox). The runner refuses a job
+whose limits or restrictions the adapter cannot honour; it never records them as enforced when they are not. Flags and
+event formats are confirmed against the installed tool's version when the adapter is built, not assumed from this spec.
+
+### 4.5 Telemetry
+
+Per job: wall time per state from job events; tokens in the four classes (input, output, cache creation, cache read) and
+estimated dollars from the agent's result messages; tool calls as a step feed of tool names and file paths, **never file
+contents, command output or message text**. The token figure that budgets and limits read is the existing one
+(`CostFigure.tokens`: input plus output plus cache creation). Tokens come first; dollars are marked as estimates and
+computed with the versioned price table. The existing usage-log reader stays as the measured cross-check, and a large
+difference is shown.
+
+Cost figures keep every gate in the cost design: off until turned on per project, stripped from MCP and CLI by default,
+kept out of public ledgers and pull request text. Token and minute figures follow the same paths.
+
+### 4.6 Agent activity detector
+
+`project-core::agents`, read-only: classifies pull requests, commits and branches by agent from a fixed signal table
+(section 6), tested on anonymised fixtures.
+
+### 4.7 Interface
+
+In the Tauri app:
+
+- **Live tab:** one lane per job with state, elapsed time, token meter, pull request and check badges, step feed, and stop
+  and pause buttons.
+- **Agents view:** which agent works where, per repository and org, with pull requests opened, merged and abandoned,
+  commits, files touched, lead time from first commit to merge, CI minutes and roadmap items delivered. Token and dollar
+  figures appear only for jobs the runner launched or logs the usage reader reads.
+- **Product timeline:** roadmap progress over time from the tracker's git history, with the agent and lead time per item.
+
+The existing rules hold: every state has a glyph and a word, never colour alone; "Hide amounts" and "Hide private" apply.
+
+### 4.8 Interfaces
+
+- **App to runner:** a local socket (a named pipe on Windows) owned by the user, not a network port. Status reads and a
+  fixed set of control messages: approve, start, pause, stop. Messages are size-capped and parsed strictly.
+- **MCP and CLI:** stay read-only and gain job and agent read tools, including `get_agents`. They follow the same
+  private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app.
+- **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
+
+## 5. How a merge starts the next job
+
+1. The event source sees pull request 12 merged into the default branch and matches it to job 12.
+2. The job becomes `merged`. The runner waits for the required checks on the default branch.
+3. When green, the job becomes `done` and its totals are recorded.
+4. The runner picks the next approved job whose dependencies are `done`, re-reads the tracker row from the updated default
+   branch, and checks that it matches the approved hash and is not already finished or claimed.
+5. It checks the repository is still enabled, protection is still in place and no limit or pause applies, then launches.
+6. If the default branch is red, the row changed, or a job needs a decision, it does not launch, and the app shows why.
+
+A missed event costs only time: every poll compares current GitHub state with stored job state, so a restart or a sleeping
+laptop catches up.
+
+## 6. Agent tracking signals and confidence
+
+| Signal | Example | Confidence |
+|---|---|---|
+| Pull request or commit made by a GitHub App or bot account | The account type is `Bot`, or it was performed through an app | High |
+| Agent session link | Coding-agent commits that trace to session logs; a session id recorded by our own runner | High |
+| Local session | `claude agents --json` today; Codex session files and processes later | High, for local work |
+| Commit trailer | `Co-Authored-By:` naming an agent | High when present |
+| Head branch prefix | `copilot/`, `cursor/`, `codex/`, `claude/`, `devin/` | Medium: people can name branches this way |
+| Checks and reviews by an agent app | An agent's review or workflow run on the pull request | Medium: involvement, not authorship |
+
+- No signal means "unknown", never "a person".
+- Several agents on one item are all shown, with their signals.
+- **The table is a hypothesis until phase A2 proves it** on real metadata, because vendors change how they sign work. For
+  example, the pull request author alone may not identify a coding agent that opens work on a user's behalf.
+- Fixtures are anonymised: no repository, person or organisation names, titles, bodies or addresses.
+- Trailers and branch names can be typed by anyone. Attribution is reporting only and **never grants trust**: no security or
+  scheduling decision reads it.
+
+## 7. Threat model additions
+
+An unattended agent running with the owner's access is the main new risk. Every control here belongs to the first runner
+release, not a later hardening pass. These meet the list in RUNNER_DESIGN.md section 10. **No real job may be launched
+before phases C5 (limits) and C6 (credentials and protection check) are in**, whatever the dependency table allows.
+
+### 7.1 Risks from the approved design
+
+| Risk | Control |
+|---|---|
+| Runner or agent uses a broad token | A fine-grained token or GitHub App limited to the enabled repositories: contents and pull requests write, checks read, no admin, no workflow permission. The agent's own CLI login is separate. Tokens in the OS keychain, never in data files or a repository |
+| Agent weakens the checks that gate it | No workflow permission; CODEOWNERS and a ruleset require the owner's review for `.github/`, `AGENTS.md`, `CLAUDE.md` and `prompts/`; required checks are set in branch protection, not in files the agent edits |
+| Bad code merges on its own | No merge call. Native auto-merge only after protection with required checks is confirmed; off by default per repository |
+| Prompt injection from tracker rows, issues, comments or web pages | Item text goes in as delimited data; comment commands accepted only from the owner's account; the tracker row hash re-checked before launch |
+| Agent reaches secrets or the network | Own worktree per job, tool allowlist, no secrets in its environment, the CLI's sandbox or a dev container where available, no `.env` copied into worktrees |
+| Runaway spend or a stuck job | Enforced limits per job (tokens, estimated dollars, turns, wall time), a run lock per repository, a global stop, automatic pause when the default branch is red or two attempts fail |
+| Cost data leaks through public repositories | No cost columns in public ledgers, MCP and CLI strip figures by default, run records stay in the app's data folder |
+| Nobody can say what happened | An append-only audit log of every launch, push, pull request, label and auto-merge request, shown in the app |
+
+### 7.2 Found by reading the code and repository
+
+| Risk | Control |
+|---|---|
+| **The review control above is not in place by default.** This repository's committed ruleset (`.github/rulesets/protect-main.json`) requires no approving review and no code-owner review, and lets an admin bypass it through a pull request. CODEOWNERS alone blocks nothing | Before auto-merge, and before calling a path protected, the runner reads the live rules and checks that code-owner review is required for the paths in 7.1. Otherwise auto-merge stays off and the app says why. The runner's identity is in no bypass list |
+| **Contents and pull request write is enough to merge** through the API, and an agent running as the owner may reach the owner's `gh` and git logins even with a clean environment | The agent gets no GitHub credential and an isolated `gh` and git configuration with no credential helper; the sandbox denies the keychain and config folders. Where that cannot be enforced, the app says the job is **not contained**, and protection with required review is the only barrier |
+| **A token tied to an admin inherits that person's bypass** | Prefer a GitHub App identity. It also tells the runner's comments apart from the owner's; with a personal token, comment commands stay off |
+| **A worktree shares `.git` with the owner's checkout.** An agent that writes hooks or config (`core.hooksPath`, `core.fsmonitor`, aliases) gets code run later by the owner's or the app's own git commands | Job worktrees hang off a clone the runner owns, not the owner's checkout. The runner records that clone's config and hooks, and fails the job without running further git commands there if they changed |
+| **Repository files configure the agent itself** (`.claude/`, `.mcp.json`, `.codex/`, `.cursor/`, instruction imports, the dev-lead prompt): a merged change can add hooks or servers to the next job | Include them in the owner-review paths. Run jobs with project hooks and MCP servers off unless the owner allows them. Record the dev-lead prompt's hash at approval and stop if it changed |
+| **Building and testing run the repository's code** (`build.rs`, `package.json` scripts, test files) on the owner's machine. A worktree is not a sandbox | Sandbox or container for unattended jobs; otherwise the "not contained" warning and an explicit per-repository acknowledgement |
+| **Required checks run files the agent can edit** (tests, `package.json` scripts, build scripts), so green does not prove the change is good | Owner review stays the default. The pull request view flags edits to check scripts and removed or skipped tests |
+| **A check can be satisfied by another source.** The committed ruleset names checks without an integration id | The protection check asks for required checks bound to the app that runs them; the runner's token has no checks or statuses write |
+| **The agent can drive the runner.** It runs as the same user, so it could write to the control socket, the SQLite store, the limits or the audit log | The sandbox denies the runner's data folder and socket; the socket needs a per-start secret held outside job processes. On a machine where the agent is not contained, the audit log is evidence, not tamper-proof |
+| **The queue hash is not a security hash.** `queue::item_hash` is FNV-1a over the item text only | The runner stores a SHA-256 of the text, file and dev-lead prompt at approval and checks that |
+| **A look-alike pull request** from a fork or with a matching branch name advances the queue on a public repository | Match on recorded number, same-repository head and default base (section 4.1) |
+| **A project's lead prompt may tell the session to merge** | A prompt is not a control. The missing credential and branch protection are |
+| **Limits overshoot.** Usage arrives per turn, child processes outlive their parent, and a restart can lose counters | Kill the whole process group; persist counters after each turn; cap turns and wall time as backstops; on restart, stop orphans before launching; show the overshoot |
+| **Text from agents and GitHub reaches the interface and logs** (step feed, titles, paths, errors) | Strip control characters, cap sizes, render as text, keep credentials and contents out of logs and the audit table |
+| **The Actions mode puts an API key where repository code runs** | Private repositories only, refused otherwise; run only after a merge to the default branch, never on unmerged pull request code; a protected environment for the secret |
+
+## 8. Decisions
+
+Taken from the queue the owner approved on 2026-12-21.
+
+- **The runner is built**, as a separate binary, off by default.
+- **It runs as a local daemon polling GitHub.** A GitHub Actions mode for private repositories is documented as the
+  alternative.
+- **The runner never merges.** It may turn on GitHub auto-merge only behind confirmed branch protection.
+- **Per-job limits are enforced** for jobs the runner launches. Sessions the owner starts themselves keep limits as a
+  request.
+- The build order is the 21 items in section 9.
+
+## 9. Phasing
+
+One branch and one pull request per item. At most three build at once, and only items with no dependency between them.
+Phases A and B are read-only. Suggested first batch: A1, A2 and B3.
+
+| # | Item | Depends on |
+|---|---|---|
+| A1 | This spec, with dated amendments to RUNNER_DESIGN.md section 10 and cost design section 9 (decision 4) | none |
+| A2 | Agent fingerprint survey: anonymised fixtures of each agent's pull request, commit and branch signals, read through `gh` | none |
+| B1 | `project-core::agents`: classify by agent with confidence, tested on the A2 fixtures | A2 |
+| B2 | Agents view in the app and the `get_agents` MCP tool | B1 |
+| B3 | Read-only GitHub event feed in core, with ETag polling and limits | none |
+| B4 | Product timeline: progress over time, lead time and agent per item | B1 |
+| C1 | `project-runner` crate and binary, off by default: SQLite store, job state machine, run lock, audit log, no launching | A1 |
+| C2 | Adapter trait, fake adapter and Claude Code headless adapter: events, session id, usage, estimated cost, duration | C1 |
+| C3 | Job worktree and branch, clean-start checks, cleanup through `worktree-core` after merge | C1 |
+| C4 | Merge loop: start the next job on merge and green; pause on red, needs decision or two failures | B3, C2, C3 |
+| C5 | Enforced limits per job, global stop, settings screen | C2 |
+| C6 | Credentials in the keychain, repository allow-list, branch protection check before any job | C1 |
+| C7 | Optional GitHub auto-merge, off per repository by default | C4, C6 |
+| C8 | Codex adapter | C2 |
+| C9 | Generic ACP adapter | C2 |
+| D1 | App to runner link over a local socket | C1 |
+| D2 | Live tab | D1, C2 |
+| D3 | Start, pause, stop and approve-queue controls, with the audit log on screen | D1, C5 |
+| D4 | Runner usage in the cost, forecast and programme views; ledger written as an export | C2 |
+| E1 | Docs and an example workflow for the GitHub Actions mode on private repositories | C4 |
+| E2 | README, SECURITY.md and CONTRIBUTING.md for the runner and agent tracking | C7, D3 |
+
+SECURITY.md says today that the app starts no unattended session. That stays true of the app. E2 adds the runner, and no
+release ships a launching runner without that text.
+
+## 10. Work only the owner can do
+
+- Create the GitHub App or fine-grained token and store it in the keychain (needed by C6).
+- Change branch protection or rulesets: require code-owner review for the paths in 7.1, extend CODEOWNERS if needed, bind
+  required checks to their app, and check who can bypass (needed for the 7.1 review control and by C7).
+- Add the API key secret and protected environment for the Actions mode (needed by E1).
+- Releases and signing of the new binary.
+
+## 11. Open questions
+
+- Should the runner push and open the pull request (as drafted), or the agent with its own narrow credential?
+- Is a runner-owned clone acceptable for job worktrees (as drafted), at the cost of disk and a separate fetch?
+- What is the minimum containment for unattended jobs: is the "not contained" acknowledgement enough, or is a sandbox or
+  container required on every platform?
+- Where do credentials live on a headless Linux box with no keychain service?
+- Should a job stopped by a limit keep its branch and draft pull request for a second attempt, or start clean?
+- The dev-lead prompt keeps one ledger and ticks the tracker for a whole queue. In runner mode, does it need a one-item
+  variant?
+- Which of the signals in section 6 survive the A2 survey.
