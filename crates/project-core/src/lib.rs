@@ -1,6 +1,7 @@
 //! Read-only project scanner. Nothing in this crate writes to a repository:
 //! it only runs `git` and `gh` query commands and reads files, plus the one fixed `claude agents --json`
-//! query in `sessions`.
+//! query in `sessions`. The only writes are the click-gated, guarded starter-prompt and adopter-snippet
+//! files in `starter` and `adopter`.
 
 pub mod adopter;
 pub mod cleanup;

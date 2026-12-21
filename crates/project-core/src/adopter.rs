@@ -161,7 +161,12 @@ mod tests {
     }
 
     fn proj(remote: Option<&str>, sources: &[&str]) -> Project {
-        Project { name: "demo".into(), remote: remote.map(String::from), sources: sources.iter().map(|s| s.to_string()).collect(), ..Default::default() }
+        Project {
+            name: "demo".into(),
+            remote: remote.map(String::from),
+            sources: sources.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
     }
 
     fn valid(text: &str) -> Manifest {
