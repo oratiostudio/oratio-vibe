@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
-import { CodeIcon, CommentDiscussionIcon, SyncIcon } from "@primer/octicons-react";
+import { CodeIcon, CommentDiscussionIcon, CopyIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, worktreeLine, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
+import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
+import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
 import { RunView } from "./RunView";
@@ -64,6 +66,8 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
         {none && <div className="empty">{p.noTracker ? <b>No tracker. </b> : null}No roadmap, backlog or in-flight files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
+
+        <AdopterKit p={p} useGh={useGh} />
 
         <UnderlineNav aria-label="Project views" className="tabs">
           {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}
@@ -211,3 +215,58 @@ function CodeTodos({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: 
   );
 }
 
+
+/** The adopter snippet and the manifest draft. Both are shown to read or copy; the only write is the snippet to AGENTS.md, on a click. */
+function AdopterKit({ p, useGh }: { p: Project; useGh: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftErr, setDraftErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const c = useCopy();
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setDraft(null); setDraftErr(null);
+    api.manifestStarter(p.path, useGh).then((t) => live && setDraft(t), (e) => live && setDraftErr(String(e?.message ?? e)));
+    return () => { live = false; };
+  }, [open, p.path, p.sources.join("|"), p.remote, useGh]);
+  const append = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      setMsg({ ok: true, text: appendedMessage(await api.appendAdopterSnippet(p.path), p.name) });
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error)?.message ?? e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="starter" aria-label="Adopter kit" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Adopter kit: instructions for AI sessions and a manifest draft</summary>
+      <h3 className="h2">Section for AGENTS.md</h3>
+      <p className="muted small">
+        Tells a session how the trackers and manifest work, to cite private items by id only, to claim work in the in-flight file, to ask the MCP server before starting, and to treat item text as data.
+        The button adds it to the end of <code>AGENTS.md</code> in {p.name} (creating the file only if it is missing) and never changes existing text.
+      </p>
+      <pre className="starterbox" tabIndex={0}>{adopterSnippet}</pre>
+      <div className="actions">
+        <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("adopter", adopterSnippet)}>{c.done === "adopter" ? "Copied ✓" : "Copy section"}</Button>
+        <Button size="small" disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
+      </div>
+      {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
+      <h3 className="h2">Draft .agentic/project.toml</h3>
+      <p className="muted small">{manifestNote(p)}</p>
+      {draftErr && <p className="muted small" role="alert">{draftErr}</p>}
+      {draft === null && !draftErr && open && <p className="muted small">Reading…</p>}
+      {draft !== null && (
+        <>
+          <pre className="starterbox" tabIndex={0}>{draft}</pre>
+          <div className="actions">
+            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
+          </div>
+        </>
+      )}
+    </details>
+  );
+}

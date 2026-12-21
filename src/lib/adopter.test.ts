@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import snippet from "../../crates/project-core/src/adopter_snippet.md?raw";
+import { appendedMessage, manifestNote } from "./adopter";
+
+describe("adopter kit card", () => {
+  it("shows the same snippet text the core module writes", () => {
+    expect(snippet).toContain("## Working with Project Explorer");
+    for (const w of ["next_item", "whats_needed_from_owner", "id only", ".agentic/project.toml", "data"]) expect(snippet).toContain(w);
+  });
+  it("says what the draft is for, by manifest state", () => {
+    expect(manifestNote({ manifest: { state: "absent" } })).toMatch(/no manifest/);
+    expect(manifestNote({})).toMatch(/no manifest/);
+    expect(manifestNote({ manifest: { state: "invalid", value: "bad toml" } })).toMatch(/bad toml/);
+    expect(manifestNote({ manifest: { state: "valid", value: { schema: 1, visibility: "unknown", trackers: [], links: [] } } })).toMatch(/already has a valid manifest/);
+  });
+  it("says the app does not write the manifest in every state", () => {
+    for (const m of [{ state: "absent" as const }, { state: "invalid" as const, value: "x" }, { state: "valid" as const, value: { schema: 1, visibility: "unknown" as const, trackers: [], links: [] } }]) {
+      expect(manifestNote({ manifest: m })).toMatch(/yourself|does not change/);
+    }
+  });
+  it("names the file and project after an append", () => {
+    expect(appendedMessage("AGENTS.md", "demo")).toBe("Added the section to AGENTS.md in demo. Read it, then commit it.");
+  });
+});
