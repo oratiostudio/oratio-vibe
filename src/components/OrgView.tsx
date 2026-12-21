@@ -2,15 +2,28 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Checkbox, FormControl, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Remote } from "../lib/useRemote";
-import type { LinkReport, Project } from "../lib/types";
+import type { EvidenceInfo, LinkReport, Project, WorktreeEvidenceRow } from "../lib/types";
+import { api } from "../lib/api";
+import { verdictOf } from "../lib/format";
 import { MermaidView } from "./MermaidView";
 import { readPalette } from "../lib/mermaid";
 import { drillDown, edgeNumber, edgeText, linkKey, orgMap } from "../lib/orgmap";
-import { blocked, groupByOrg, isRemote, LOCAL_ORG, inFlight, linksFor, linkText, needsYou, nextUp, shown, type OrgRow } from "../lib/org";
+import { blocked, groupByOrg, isRemote, LOCAL_ORG, inFlight, linksFor, linkText, needsYou, nextUp, shown, withEvidence, type OrgRow } from "../lib/org";
 
 interface Props { slots: Record<string, Slot>; remote: Remote; useGh: boolean; links: LinkReport; themeTick: number; hidePrivate: boolean; onOpen: (path: string, itemId?: string) => void }
 
-function RowButton({ r, hide, onOpen, note }: { r: OrgRow; hide: boolean; onOpen: Props["onOpen"]; note?: string }) {
+/** The verdict for a worktree and, unless the row is masked, why. Advice only. */
+function Verdict({ e, masked }: { e: EvidenceInfo; masked: boolean }) {
+  const v = verdictOf(e.verdict);
+  return (
+    <span className="small verdict" data-tone={v.tone}>
+      <span aria-hidden="true">{v.glyph}</span> Worktree evidence: {v.text}
+      {!masked && e.reasons.length > 0 && <span className="muted"> · {e.reasons.join("; ")}</span>}
+    </span>
+  );
+}
+
+function RowButton({ r, hide, onOpen, note, evidence }: { r: OrgRow; hide: boolean; onOpen: Props["onOpen"]; note?: string; evidence?: EvidenceInfo }) {
   const text = shown(r, hide);
   const masked = hide && r.private;
   const remote = isRemote(r);
@@ -21,6 +34,7 @@ function RowButton({ r, hide, onOpen, note }: { r: OrgRow; hide: boolean; onOpen
         <span className="txt">{text}</span>
         {!masked && <span className="muted small">{r.file}{r.line ? `:${r.line}` : ""}</span>}
         {note && <span className="muted small">{note}</span>}
+        {evidence && <Verdict e={evidence} masked={masked} />}
         {r.blocks.length > 0 && <span className="small">Blocks {r.blocks.length}: {r.blocks.slice(0, 3).map((b) => b.project).join(", ")}{r.blocks.length > 3 ? "…" : ""}</span>}
       </button>
     </li>
@@ -47,7 +61,17 @@ export function OrgView({ slots, remote, useGh, links, themeTick, hidePrivate, o
 
   const need = useMemo(() => needsYou(projects), [projects]);
   const held = useMemo(() => blocked(projects), [projects]);
-  const flight = useMemo(() => inFlight(projects), [projects]);
+  const [evidence, setEvidence] = useState<Record<string, WorktreeEvidenceRow[]>>({});
+  useEffect(() => {
+    // Read the verdicts of this org's worktrees once per org, off the main path; a failure just shows no verdict.
+    let live = true;
+    for (const p of projects) {
+      if (!p.git || p.prs.length === 0) continue;
+      api.worktreeEvidence(p.path).then((rows) => { if (live) setEvidence((m) => ({ ...m, [p.path]: rows })); }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [projects]);
+  const flight = useMemo(() => withEvidence(inFlight(projects), evidence), [projects, evidence]);
   const next = useMemo(() => nextUp(projects), [projects]);
   const orgLinks = useMemo(() => linksFor(links, projects), [links, projects]);
   const orgWarnings = links.warnings.filter((w) => projects.some((p) => p.path === w.project));
@@ -103,7 +127,7 @@ export function OrgView({ slots, remote, useGh, links, themeTick, hidePrivate, o
       <Band glyph="▶" word="in flight" count={flight.length}>
         <ul className="flight">
           {flight.map((r, i) => (
-            <RowButton key={i} r={r} hide={hidePrivate} onOpen={onOpen}
+            <RowButton key={i} r={r} hide={hidePrivate} onOpen={onOpen} evidence={r.evidence}
               note={r.clash ? `⚠ same surface as ${r.clash.join(", ")}` : r.kind === "claim" ? "claim" : r.kind === "pr" ? "pull request" : "partly done"} />
           ))}
         </ul>

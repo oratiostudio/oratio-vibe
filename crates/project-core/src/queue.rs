@@ -465,7 +465,7 @@ pub(crate) mod tests {
     }
 
     fn wt(branch: &str, status: &str, live: Option<Vec<&str>>, missing: bool) -> WorktreeInfo {
-        WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: false, status: status.into(), reasons: vec![], owner: "agent".into(), dirty: 0, ahead: 1, behind: 0, last_commit_ts: 0, missing, ignored_files: vec![], live: live.map(|l| l.into_iter().map(String::from).collect()), pr: None, pr_state: None, items: vec![], ledger_row: None }
+        WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: false, status: status.into(), reasons: vec![], owner: "agent".into(), dirty: 0, ahead: 1, behind: 0, last_commit_ts: 0, missing, ignored_files: vec![], live: live.map(|l| l.into_iter().map(String::from).collect()), pr: None, pr_state: None, items: vec![], ledger_row: None, evidence: None }
     }
 
     const NOW: i64 = 100 * 86_400;

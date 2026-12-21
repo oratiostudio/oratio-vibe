@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, Flash, IconButton } from "@primer/react";
 import { CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon, XIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
-import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, worktreeLine, wtName } from "../lib/format";
+import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, verdictOf, worktreeLine, wtName } from "../lib/format";
 import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
@@ -65,6 +65,13 @@ function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSe
         <dt>Programs</dt><dd>{w.live === null ? "not checked (open the Worktrees tab)" : w.live.length ? w.live.join(", ") : "none running"}</dd>
         {w.ignoredFiles.length > 0 && <><dt>Ignored files</dt><dd>{w.ignoredFiles.length} that removing it would delete</dd></>}
       </dl>
+      {w.evidence && (
+        <>
+          <h3 className="h3">Evidence: {verdictOf(w.evidence.verdict).text}</h3>
+          <ul className="reasons">{w.evidence.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+          <p className="muted small">Evidence is advice from worktree-core. It never changes what cleanup offers.</p>
+        </>
+      )}
       {w.reasons.length > 0 && <><h3 className="h3">Why {w.status.toLowerCase()}</h3><ul className="reasons">{w.reasons.map((r) => <li key={r}>{r}</li>)}</ul></>}
       {w.pr && <div className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: w.pr! })}>⑂ #{w.pr} ({w.prState})</button></div>}
       {items.length > 0 && <h3 className="h3">Items it belongs to</h3>}
