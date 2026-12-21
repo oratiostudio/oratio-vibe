@@ -345,6 +345,14 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                 Some(r) => r.to_string(),
                 None => p.ledgers.first().cloned().ok_or("no run ledger found in this project")?,
             };
+            // the redaction decision is the named project's, so the file must live inside it: no other repository's ledger
+            let root = std::path::Path::new(&p.path);
+            let full = if std::path::Path::new(&rel).is_absolute() { std::path::PathBuf::from(&rel) } else { root.join(&rel) };
+            match (std::fs::canonicalize(&full), std::fs::canonicalize(root)) {
+                (Ok(f), Ok(r)) if f.starts_with(&r) => {}
+                (Ok(_), _) => return Err("the ledger path must be inside the named project".into()),
+                (Err(e), _) => return Err(format!("{rel}: {e}")),
+            }
             let mut l = project_core::ledger::read_ledger(std::path::Path::new(&p.path), &rel, false)?;
             // cost figures stay out unless the owner allowed them for this project in the app
             if !project_core::exposure::enabled(project_core::exposure::data_dir().as_deref(), std::path::Path::new(&p.path)) {
@@ -386,7 +394,7 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                     if it.hash == r || it.row_id.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(r)) {
                         let mut v = json!(org::row(p, it));
                         v["state"] = json!(it.state);
-                        v["section"] = json!(it.section);
+                        v["section"] = json!(share::text_open(p).then(|| it.section.clone()));
                         v["prs"] = json!(it.refs);
                         v.as_object_mut().map(|o| o.remove("blocks"));
                         hits.push(v);
@@ -596,7 +604,8 @@ mod tests {
 
     // ---- "share private items" (spec 8.3): a private, an unknown and a public fixture through every tool ----
 
-    const SECRETS: [&str; 5] = [
+    const SECRETS: [&str; 6] = [
+        "SECRETHEADING",
         "SECRETPLAN",
         "SECRETUNK",
         "SECRETNOTE",
@@ -631,7 +640,7 @@ mod tests {
             p
         };
         let publ = mk("pubrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"public\"\n[[links]]\nto = \"acme/privrepo\"\ntype = \"depends-on\"\nwhat = \"build\"\n"), "# Roadmap\n- [ ] Q1 P1 PUBLICPLAN open work\n- [~] PUBLICFLIGHT in flight\n", Some(("PUBLICLEDGER item", "PUBLICLEDGERNOTE")));
-        let privy = mk("privrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"private\"\n[[links]]\nto = \"acme/pubrepo\"\ntype = \"depends-on\"\nwhat = \"SECRETPLAN link\"\n"), "# Roadmap\n- [ ] Q7 P1 SECRETPLAN first\n- [~] SECRETPLAN in flight\n- [ ] Q9 P2 SECRETPLAN depends on pubrepo: PUBLICPLAN\n- [!] SECRETPLAN blocked by SECRETPLAN thing\n", Some(("SECRETPLAN item", "SECRETNOTE")));
+        let privy = mk("privrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"private\"\n[[links]]\nto = \"acme/pubrepo\"\ntype = \"depends-on\"\nwhat = \"SECRETPLAN link\"\n"), "# Roadmap\n## SECRETHEADING launch\n- [ ] Q7 P1 SECRETPLAN first\n- [~] SECRETPLAN in flight\n- [ ] Q9 P2 SECRETPLAN depends on pubrepo: PUBLICPLAN\n- [!] SECRETPLAN blocked by SECRETPLAN thing\n", Some(("SECRETPLAN item", "SECRETNOTE")));
         let unk = mk(
             "unkrepo",
             None,
@@ -719,10 +728,10 @@ mod tests {
             );
         }
         for it in f.projects.iter().flat_map(|p| p.items.iter()) {
-            ask_all("get_item", json!({"ref": it.hash}));
+            ask_all("get_item", json!({"ref": it.hash, "fields": "full"}));
         }
         for r in ["Q7", "Q9", "Q3", "Q1"] {
-            ask_all("get_item", json!({"ref": r}));
+            ask_all("get_item", json!({"ref": r, "fields": "full"}));
         }
         out
     }
@@ -747,6 +756,22 @@ mod tests {
             assert!(out.contains(s), "{why}: {s} should be there:\n{out}");
         }
         assert!(out.contains("ROADMAP.md:"), "file:line stays");
+    }
+
+    #[test]
+    fn a_ledger_of_another_repository_cannot_be_read_through_a_public_project() {
+        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let f = fixture();
+        std::env::set_var("PROJECT_EXPLORER_DATA", &f.data);
+        let ps = &f.projects;
+        let abs = f.privy.join("A_RUN.md");
+        let r = call("get_run_ledger", &json!({"name": "pubrepo", "path": abs.to_str().unwrap()}), ps);
+        assert!(r.is_err(), "absolute path into another repository: {r:?}");
+        let r = call("get_run_ledger", &json!({"name": "pubrepo", "path": "../privrepo/A_RUN.md"}), ps);
+        assert!(r.is_err(), "relative path out of the project: {r:?}");
+        // its own ledger still reads
+        assert!(call("get_run_ledger", &json!({"name": "pubrepo"}), ps).is_ok());
+        std::env::remove_var("PROJECT_EXPLORER_DATA");
     }
 
     #[test]
