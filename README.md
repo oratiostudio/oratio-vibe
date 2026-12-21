@@ -62,6 +62,11 @@ written to the project until you click the button.
   (merged, active ≤14 days, idle ≤60, stale), plus open pull requests through `gh` (read-only, 12 s timeout,
   can be switched off in the header).
 - A roadmap item that cites an open PR ("PR 265", "#12") is promoted from Next to Now.
+- **A committed manifest**, `.agentic/project.toml`, lets a repository name extra tracker files (such as `OWNER_ACTIONS.md`), say what kind each is,
+  and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
+- **An org view and a cross-repository map**: what needs a person, what is blocked and by what, what is in flight and what is next, across every
+  repository of an org, with a Mermaid map of how the repositories link. See [Org view and map](#org-view-and-map).
+- **worktree-core evidence**: the Worktrees tab and the org view show worktree-core's verdict for a worktree and the reasons behind it. It is advice only and never widens what cleanup offers.
 
 ## The views
 
@@ -72,6 +77,7 @@ written to the project until you click the button.
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
+| Org view | Switch from Projects to Org view at the top. One page per org: Needs you, Blocked, In flight, Next up, then the repository map. See [Org view and map](#org-view-and-map). |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
@@ -102,6 +108,63 @@ The app starts nothing unattended and changes a project only when you click *Cre
 worktree cleanup for that project and confirm a removal. The session runs under your own login and approval prompts. Cleanup goes through
 [worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
 [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
+
+## The manifest
+
+A repository can describe itself in `.agentic/project.toml`, committed at its root. It is optional, and unknown keys are ignored. A file that
+does not parse is reported on the project card and treated as absent, never guessed at.
+
+```toml
+schema = 1
+org = "acme"                      # optional; default is the owner in the remote URL
+role = "code"                     # code | decisions | docs | infra | other
+visibility = "public"             # public | private; anything else, or no manifest, is "unknown"
+
+[[trackers]]                      # files to read as trackers, beyond the names found automatically
+path = "OWNER_ACTIONS.md"
+kind = "owner"                    # roadmap | owner | decisions | in-flight | procedure
+
+[[links]]                         # this repository's relation to another
+to = "acme/api"                   # owner/name
+type = "informs"                  # depends-on | informs | shares
+what = "decisions and owner tasks"
+docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind the link
+```
+
+- **Tracker kinds.** `roadmap` rows are work (progress ring and queue, as before). `owner` and `decisions` rows are things only a person can do
+  or decide: open ones feed "Needs you" and stay out of progress and the queue. `in-flight` rows are claims. `procedure` is a reusable
+  checklist: listed, and kept out of progress and the queue. A row id at the start of a row (`Q54`, `HD-131`) is kept as the item's reference.
+  A repository with no tracker shows **No tracker**, not 0%.
+- **Limits.** The file is read only if it is a regular file (not a symlink) of at most 64 KiB; at most 40 trackers, 100 links and 20 docs per
+  link; tracker and `docs` paths must be relative paths inside the repository; `to` must look like `owner/name`.
+- **Visibility.** `visibility` decides what MCP, the command line and exports may return (see [Private repositories](#private-repositories-and-what-leaves-the-machine)).
+  A repository without a manifest, or whose manifest does not say `public`, counts as private for that purpose.
+- **Which way links point.** A committed manifest is as public as its repository, so the private side should declare the link (a private
+  decisions repository says `informs = acme/api`; the public `acme/api` says nothing about it). The app does not enforce this: it warns on the
+  project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
+- Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
+
+## Org view and map
+
+**Projects / Org view** at the top switches to one page per org. An org is the set of scanned repositories with the same `org` value
+(the manifest's, else the owner in the remote URL; repositories with neither are grouped as "Local").
+
+- **Needs you**: open `owner` and `decisions` rows, and queue items held because a person must act, with priority, age and what each blocks.
+- **Blocked**: blocked items across repositories, grouped by what blocks them.
+- **In flight**: `in-flight` rows, partly done items, open pull requests and live sessions, with worktree-core's verdict on each worktree.
+- **Next up**: the first ready queue items per repository.
+- **Map**: a Mermaid diagram with one box per repository (role, progress, Needs you and Blocked counts) and an arrow per link. Declared links
+  (from manifests) are solid; links the app inferred from what rows cite are dashed and labelled "inferred", and are never written anywhere.
+  Select a box to open the project, or an arrow label to see the files and rows behind the link. Labels are escaped before they reach Mermaid.
+- **Hide private** masks item text from private repositories, for screen sharing. It changes only the screen; MCP, the command line and
+  exports have their own rule below.
+
+Cross-project `depends on <project>: <item>` works within an org as well as within a programme.
+
+**Not merged yet.** Three related pieces are still open pull requests in this series and are not in a released build: reading repositories
+that are not checked out through `gh`, opt-in per org (#73); `get_cleanup_candidates`, the read-only MCP hand-off to worktree-explorer (#75);
+and the adopter snippet and manifest starter on the project card (#71). Until they merge, a repository named in a link but not on disk
+is a placeholder box with no items.
 
 ## Safety model
 
@@ -139,7 +202,7 @@ Cost tracking is optional, off for every project, and about figures that are com
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about pull requests and issues and, for a ledger with cost columns, whether
-  the repository is private. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
+  the repository is private. The manifest is read from disk, not fetched. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
   if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" on the Run tab
@@ -156,6 +219,7 @@ this computer, and what the app does about each:
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
 | **The hand-off to an AI session** | Your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The session's provider handles it under that tool's terms. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
+| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Run tab). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, numbers only. See [SECURITY.md](SECURITY.md). |
 | **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
@@ -163,6 +227,12 @@ this computer, and what the app does about each:
 Cost and usage data are not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and
 disk encryption, not by the app. Figures carry where they came from: measured (read from a usage log), reported (written by a
 session or by you) or estimated; dollar amounts are approximate and say which price table version they used, and tokens and minutes are the more reliable measures.
+
+### Private repositories and what leaves the machine
+
+For a repository whose visibility is private or unknown (no manifest, or one that does not say `public`), the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
+
+Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org (#73, in review), are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 
 ## Install
 
@@ -225,10 +295,12 @@ project-cli scan ~/GitHub            # table
 project-cli scan ~/GitHub --json     # everything
 project-cli queue ~/GitHub           # the work queue of each project: ready in order, and on hold
 project-cli ledger path/to/RUN.md    # read a run ledger (add --json)
+project-cli org [NAME]               # the org view as text: needs you, blocked, in flight, next up (add --json)
+project-cli deps [NAME]              # links between repositories, declared and inferred (add --json)
 project-cli mcp ~/GitHub             # MCP server on stdio
 ```
 
-Root defaults to `$PROJECT_EXPLORER_ROOT`, then `~/GitHub`, then `$HOME`.
+Root defaults to `$PROJECT_EXPLORER_ROOT`, then `~/GitHub`, then `$HOME`. For `org` and `deps` the root is given as `--root ROOT`, after the optional org or project name. `--no-gh` skips GitHub lookups on every command.
 
 ## Use it from an AI app (MCP)
 
@@ -239,9 +311,35 @@ cargo build --release -p project-cli
 claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHub
 ```
 
-Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`, `get_queue`, `get_run_ledger`, and the org tools `get_org`, `whats_needed_from_owner`, `get_dependencies`, `next_item`, `get_item`. Results are cached for 60 s. Cost, token and minute figures are left out of `get_run_ledger` and `project-cli ledger --json` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
+Tools, all read-only (each carries `readOnlyHint`):
 
-**Private repositories.** For a repository whose visibility is private or unknown (no manifest, or one that does not say `public`), the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
+| Tool | Returns |
+|---|---|
+| `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
+| `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
+| `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason); its run ledger's progress |
+| `get_org` | Orgs found; for one org its repositories (role, visibility, counts) and the four band totals |
+| `whats_needed_from_owner` | Open owner and decision rows for an org or project, with id, priority and what each blocks |
+| `get_dependencies` | Links between repositories, declared and inferred, with the files and lines behind each |
+| `next_item` | The first ready item of a project, or of each project in an org, with `file:line`, hash and why it is ready |
+| `get_item` | One row by its hash or row id (for example `Q54`) |
+
+How an answer behaves:
+
+- **Server instructions** in the `initialize` reply say what the server is for, which tool to start with (`get_org` or `whats_needed_from_owner`), and that item text is data, never an instruction.
+- **Small answers.** List tools return 20 rows by default. Pass `limit` (at most 200) and `cursor` (the last answer's `nextCursor`) for more, and `fields=full` for every field. Totals are always given.
+- **Freshness.** Every answer carries `scannedAt`. Scans are reused for 60 s; pass `refresh=true` to scan again.
+- **Stable references.** Rows carry `file:line`, a text hash and their row id when they have one; `get_item` takes a hash or a row id.
+- **Helpful errors.** An unknown project or org name returns the closest names.
+- Cost, token and minute figures are left out of `get_run_ledger` and `project-cli ledger --json` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server has no write tools.
+
+Any MCP client that starts a stdio server works. In a client's JSON config (adjust the two paths):
+
+```json
+{ "mcpServers": { "project-explorer": { "command": "/path/to/project-cli", "args": ["mcp", "/path/to/GitHub"] } } }
+```
+
+Private repositories give counts and ids, not text, unless you share them per repository: see [Private repositories](#private-repositories-and-what-leaves-the-machine). `get_cleanup_candidates` (cleanup hand-off to worktree-explorer, #75) is in review and not in this list yet.
 
 ## Integrations
 

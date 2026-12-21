@@ -14,6 +14,19 @@ npm test                   # UI tests + cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+Before you finish a change, run the same checks [AGENTS.md](AGENTS.md) lists (CI runs them too):
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings   # read the whole output
+cargo test --workspace --locked
+npm ci                     # only when node_modules is missing
+npm run build              # tsc + vite
+npm run test:ui
+```
+
+Add or update a test for every behaviour you change.
+
 ## Pull requests
 
 - Keep changes focused and describe the behaviour change, not just the diff.
@@ -24,6 +37,20 @@ cargo clippy --workspace --all-targets -- -D warnings
   `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
 - The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only.
 - Tracker parsing is generic: no rules for one particular project's files. Add a test in `crates/project-core/src/parse.rs`.
+- **The rules live in [AGENTS.md](AGENTS.md)** (`CLAUDE.md` only points to it). Read it before a change: it holds the read-only rule, the
+  launcher rule, action pinning and the tracker rule in one place. Specs are in `docs/specs/`; the org view, the manifest and the MCP
+  conventions are in [docs/specs/org-view.md](docs/specs/org-view.md).
+- **Changing how trackers are parsed.** Keep the rule generic: a project describes its own files in its manifest (`.agentic/project.toml`),
+  not in a rule that names one project's file. Put the change in `crates/project-core/src/parse.rs` and add a test there, in the style of
+  the existing ones: the markdown that triggers it, and the items you expect (and, for a row that must stay out, that it does). If the
+  change needs a new tracker kind or manifest key, it is a spec change first.
+- **Anything that returns item text is covered by a private-vs-public test.** The MCP server, the command line and exports must withhold
+  item text, headings, pull request titles and ledger item names for a repository that is private or of unknown visibility, unless its
+  per-repository share switch is on. A new tool, command or export field needs a test with one public and one private fixture repository
+  (see `crates/project-cli/src/mcp.rs` and `crates/project-core/src/share.rs` for how the existing ones do it) that shows the private text is absent from
+  the output and the public text is present. Counts, row ids, hashes, priority and `file:line` may go out.
+- **MCP tools stay read-only.** A new tool needs `readOnlyHint`, a `limit` if it lists, a `scannedAt` in its answer, and a line in the README's tool table. Cleanup writes are only in `src-tauri/src/cleanup.rs`.
+- **Diagrams.** Anything that reaches Mermaid (repository names, link labels, item text) is escaped, with a test for a hostile value.
 - Don't commit real repository paths, dumps from `public/mock/`, tokens, or personal data.
 - CI (build, tests, Clippy, CodeQL, audits) must pass. New or changed GitHub Actions must be pinned to a full
   commit SHA with the version in a trailing comment.
