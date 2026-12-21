@@ -102,7 +102,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Org view across repositories: what needs a person, what is held up and by what, in flight and next up, with a Hide private toggle (spec 5), depends on Read a committed project manifest (PR #58)
 - [x] Cross-repo links, declared and inferred, with the rule that a public manifest never names a private repository and a warning when one does (spec 4.3), depends on Read a committed project manifest (PR #59)
 - [x] Cross-repo Mermaid map at repository level with drill-down to documents and items (spec 7), depends on Cross-repo links (PR #60)
-- [ ] Org-level MCP tools and command-line commands: get_org, whats_needed_from_owner, get_dependencies, next_item (spec 8.1), depends on Org view across repositories
+- [x] Org-level MCP tools and command-line commands: get_org, whats_needed_from_owner, get_dependencies, next_item (spec 8.1) (PR #61), depends on Org view across repositories
 - [ ] MCP server instructions, read-only annotations, stable item references, paging and freshness (spec 8.2)
 - [ ] Withhold private repositories' item text from MCP, command line and exports unless turned on per repository, with tests (spec 8.3), depends on Read a committed project manifest
 - [ ] Add a tool-neutral AGENTS.md, with CLAUDE.md pointing to it (spec 10)
