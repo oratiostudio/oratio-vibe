@@ -111,7 +111,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] get_cleanup_candidates MCP tool that hands cleanup to worktree-explorer's MCP server, with no write tool here (spec 9.2), depends on Move the worktree-core pin (PR #75)
 - [x] Opt-in read of manifests and trackers through gh for repositories that are not checked out (spec 6) (PR #73), depends on Cross-repo links
 - [ ] Move the shared folder-walking and worktree discovery code into worktree-core, depends on worktree-explorer: a release that exports it (spec 9.3)
-- [ ] Update README, SECURITY.md and CONTRIBUTING.md for the manifest, private-repository handling and remote reads (spec 11), depends on Withhold private repositories' item text
+- [x] Update README, SECURITY.md and CONTRIBUTING.md for the manifest, private-repository handling and remote reads (spec 11), depends on Withhold private repositories' item text (PR #76)
 
 ## Related work and follow-ups
 
