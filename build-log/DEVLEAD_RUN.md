@@ -16,12 +16,12 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i56] Org-level MCP tools and CLI (spec 8.1) | merged | #68 | branch queue/org-mcp-tools; four tools and `org`/`deps` commands; private text withheld always until the per-repository switch (i58); age not built (no date source) |
 | [i57] MCP instructions, annotations, refs, paging (spec 8.2) | in review | #69 | branch queue/mcp-server-ux; added get_item (hash or row id), cursor/fields/refresh, scannedAt, closest names; list tools now return a paged object |
 | [i58] Withhold private item text (spec 8.3) | queued | | |
-| [i59] AGENTS.md (spec 10) | queued | | |
+| [i59] AGENTS.md (spec 10) | in review | #70 | branch queue/agents-md; AGENTS.md holds the rules, CLAUDE.md imports it; cargo fmt --check fails on untouched files (pre-existing) |
 | [i60] Adopter snippet and manifest starter (spec 10) | queued | | |
 | [i61] Move worktree-core pin, show evidence (spec 9.1) | queued | | |
 | [i62] get_cleanup_candidates (spec 9.2) | queued | | |
 | [i63] Opt-in gh read for remote repositories (spec 6) | queued | | |
-| [i64] Shared discovery code into worktree-core (spec 9.3) | queued | | needs a worktree-explorer release first |
+| [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | queued | | |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
 

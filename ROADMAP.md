@@ -105,7 +105,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Org-level MCP tools and command-line commands: get_org, whats_needed_from_owner, get_dependencies, next_item (spec 8.1) (PR #68), depends on Org view across repositories
 - [x] MCP server instructions, read-only annotations, stable item references, paging and freshness (spec 8.2) (PR #69)
 - [ ] Withhold private repositories' item text from MCP, command line and exports unless turned on per repository, with tests (spec 8.3), depends on Read a committed project manifest
-- [ ] Add a tool-neutral AGENTS.md, with CLAUDE.md pointing to it (spec 10)
+- [x] Add a tool-neutral AGENTS.md, with CLAUDE.md pointing to it (spec 10) (PR #70)
 - [ ] Adopter snippet and manifest starter offered on the project card (spec 10), depends on Read a committed project manifest
 - [ ] Move the worktree-core pin and show evidence verdicts and reasons in the Worktrees tab and org view (spec 9.1)
 - [ ] get_cleanup_candidates MCP tool that hands cleanup to worktree-explorer's MCP server, with no write tool here (spec 9.2), depends on Move the worktree-core pin
