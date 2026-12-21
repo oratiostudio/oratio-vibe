@@ -4268,8 +4268,8 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "worktree-core"
-version = "0.3.0"
-source = "git+https://github.com/oratiostudio/worktree-explorer?tag=v0.3.0#8b5deec66102d4849192f2f89e113cef545acf30"
+version = "0.3.1"
+source = "git+https://github.com/oratiostudio/worktree-explorer?tag=v0.3.1#ce1924dc011296563a8e0711356163b4089d01ab"
 dependencies = [
  "serde",
  "serde_json",
