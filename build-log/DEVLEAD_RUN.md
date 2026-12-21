@@ -22,7 +22,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i62] get_cleanup_candidates (spec 9.2) | in review | #75 | branch queue/cleanup-candidates; read-only hand-off to worktree-explorer remove_worktree or delete_branch; one 20 s GitHub budget per call; gone-branch and prune get no call |
 | [i63] Opt-in gh read for remote repositories (spec 6) | in review | PR #73 | app only; CLI and MCP do not read remote repos yet |
 | [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
-| [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | in review | PR #76 | Docs only; remote reads and adopter snippet noted as pending (#73, #71) |
+| [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | in review | PR #76 | Docs only; covers #71 to #75 as merged |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
 
 ## Decisions asked

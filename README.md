@@ -5,7 +5,7 @@ across all your projects: roadmap, what is in flight, what is blocked, the backl
 pull requests behind it. Built to be digested at a glance: no walls of text, every number has a glyph and a
 word (never colour alone), and detail only opens when you click.
 
-It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
+It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
 
 ## Screenshots
 
@@ -161,14 +161,14 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
 
 Cross-project `depends on <project>: <item>` works within an org as well as within a programme.
 
-**Not merged yet.** Two related pieces are still open pull requests in this series and are not in a released build: reading repositories
-that are not checked out through `gh`, opt-in per org (#73); and the adopter snippet and manifest starter on the project card (#71). Until they merge,
-a repository named in a link but not on disk is a placeholder box with no items.
+**Adopter kit.** A project card offers instructions for AI sessions, to read, copy or, on your click, append to that project's `AGENTS.md`
+(never rewriting existing text, never through a symlink), and a draft `.agentic/project.toml` built from the scan, to read or copy. The
+app does not write the manifest.
 
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except the starter prompt, on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 
@@ -239,7 +239,7 @@ session or by you) or estimated; dollar amounts are approximate and say which pr
 
 For a repository whose visibility is private or unknown (no manifest, or one that does not say `public`), the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
 
-Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org (#73, in review), are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
+Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org, are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 
 ## Install
 

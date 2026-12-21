@@ -28,7 +28,7 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - The scanner only runs `git` and `gh` query commands and reads files. The one exception is the Run tab's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
-- The one write into a project is the *Create prompts/dev-lead.md* button: it writes the bundled starter prompt with
+- Besides cleanup (below), two buttons write into a project, each only on your click. *Append to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests.
 - **Guarded cleanup is the only other write into a repository** (Worktrees tab, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The
@@ -114,10 +114,10 @@ Project Explorer runs on your machine, reads local folders and git repositories 
   about a public one unless it is shared. Tests in `crates/project-cli/src/mcp.rs` use a private and a public fixture repository and
   check that no tool returns a private row's text. As with cost data, this is a default for well-behaved callers, not a barrier: a program
   that can read your files can read the trackers itself. The app's own screens show private repositories in full; "Hide private" only masks them on screen.
-- **Remote reads (opt-in, in review as PR #73 and not in a released build).** Repositories that are not checked out would be read only for
+- **Remote reads (opt-in).** Repositories that are not checked out are read only for
   an org you turned it on for, only while "GitHub PRs" is on, and only through the `gh` you already have signed in, with fixed `gh api --method GET`
   arguments passed as an argument list (no shell), a validated `owner/name`, a fixed list of tracker names or manifest-named `.md` paths that pass the
-  same checks, caps on repositories, file size and time, and nothing written to any repository. Do not rely on this until the pull request merges.
+  same checks, caps on repositories, file size and time, and nothing written to any repository.
 - **Mermaid injection.** Repository names, link labels and item text are escaped before they reach a diagram, and diagrams use the `strict` level
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
