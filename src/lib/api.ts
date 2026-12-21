@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Launched, Ledger, Limits, Project, LinkReport, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -36,6 +36,9 @@ export const api = {
   /** Worktrees of an opened project, linked to its PRs and items. The live check runs only when asked for. */
   worktrees: (project: Project, checkLive: boolean): Promise<WorktreeList> =>
     isDesktop ? invoke<WorktreeList>("worktrees_cmd", { project, checkLive }) : Promise.resolve({ worktrees: project.worktreeDetail ?? [], liveError: "needs the desktop app", queue: project.queue }),
+  /** Evidence verdicts for a project's linked worktrees, for the org view. Desktop only; elsewhere there is none to show. */
+  worktreeEvidence: (project: string): Promise<WorktreeEvidenceRow[]> =>
+    isDesktop ? invoke<WorktreeEvidenceRow[]>("worktree_evidence_cmd", { project }) : Promise.resolve([]),
   openWorktreeInVscode: (project: string, worktree: string): Promise<string> =>
     isDesktop ? invoke<string>("open_worktree_in_vscode", { project, worktree }) : needsDesktop("Open in VS Code"),
   openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string): Promise<Launched> =>

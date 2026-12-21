@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Project, State, TrackedItem, TrackerKind } from "./types";
-import { linkText, linksFor, blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown } from "./org";
+import { linkText, linksFor, blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown, withEvidence } from "./org";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
   ({ id, text, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: id, rowId });
@@ -79,6 +79,14 @@ describe("in flight and next up", () => {
     expect(rows.map((r) => r.kind)).toEqual(["claim", "partial", "pr", "claim"]);
     expect(rows[0].clash).toEqual(["b"]);
     expect(rows[3].clash).toEqual(["a"]);
+  });
+  it("puts a worktree's evidence on the pull request row of its branch, and only there", () => {
+    const a = proj("a", { items: [item("i0", "Half done", "partial")],
+      prs: [{ number: 5, title: "Add x", branch: "x", isDraft: false, url: "u", updatedAt: "", author: "me" }, { number: 7, title: "Add y", branch: "y", isDraft: false, url: "u", updatedAt: "", author: "me" }] });
+    const ev = { verdict: "superseded" as const, reasons: ["content-identical: every one of the 2 file(s) the branch changed is identical in origin/main"] };
+    const rows = withEvidence(inFlight([a]), { "/r/a": [{ path: "/w/x", branch: "x", evidence: ev }], "/r/other": [{ path: "/w/y", branch: "y", evidence: ev }] });
+    expect(rows.map((r) => [r.kind, r.evidence?.verdict])).toEqual([["partial", undefined], ["pr", "superseded"], ["pr", undefined]]);
+    expect(rows[1].evidence?.reasons[0]).toMatch(/^content-identical/);
   });
   it("takes the first ready items per repository", () => {
     const p = proj("a", { items: [item("i0", "One"), item("i1", "Two"), item("i2", "Three"), item("i3", "Four")], queue: { ready: ["i0", "i1", "i2", "i3"].map((id) => ({ id, hash: id })), onHold: [] } });

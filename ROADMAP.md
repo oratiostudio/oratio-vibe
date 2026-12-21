@@ -107,7 +107,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] Withhold private repositories' item text from MCP, command line and exports unless turned on per repository, with tests (spec 8.3), depends on Read a committed project manifest
 - [x] Add a tool-neutral AGENTS.md, with CLAUDE.md pointing to it (spec 10) (PR #70)
 - [ ] Adopter snippet and manifest starter offered on the project card (spec 10), depends on Read a committed project manifest
-- [ ] Move the worktree-core pin and show evidence verdicts and reasons in the Worktrees tab and org view (spec 9.1)
+- [x] Move the worktree-core pin and show evidence verdicts and reasons in the Worktrees tab and org view (spec 9.1) (PR #72), pin already at v0.3.1 which has the evidence API
 - [ ] get_cleanup_candidates MCP tool that hands cleanup to worktree-explorer's MCP server, with no write tool here (spec 9.2), depends on Move the worktree-core pin
 - [ ] Opt-in read of manifests and trackers through gh for repositories that are not checked out (spec 6), depends on Cross-repo links
 - [ ] Move the shared folder-walking and worktree discovery code into worktree-core, depends on worktree-explorer: a release that exports it (spec 9.3)

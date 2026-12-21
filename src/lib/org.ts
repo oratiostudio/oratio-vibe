@@ -1,4 +1,4 @@
-import type { Item, LinkReport, Project, RepoLink } from "./types";
+import type { EvidenceInfo, Item, LinkReport, Project, RepoLink, WorktreeEvidenceRow } from "./types";
 
 /** Visibility from the manifest; "unknown" when there is no valid manifest. */
 export function visibilityOf(p: Project): "public" | "private" | "unknown" {
@@ -97,7 +97,13 @@ export function blocked(all: Project[]): BlockedGroup[] {
   return [...groups.entries()].map(([by, rows]) => ({ by, rows })).sort((a, b) => b.rows.length - a.rows.length || a.by.localeCompare(b.by));
 }
 
-export interface FlightRow extends OrgRow { kind: "claim" | "partial" | "pr"; surface?: string; clash?: string[] }
+export interface FlightRow extends OrgRow {
+  kind: "claim" | "partial" | "pr"; surface?: string; clash?: string[];
+  /** Pull request rows: the head branch, to match a worktree. */
+  branch?: string;
+  /** worktree-core's verdict for the worktree on that branch, when there is one and it was read. Display only. */
+  evidence?: EvidenceInfo;
+}
 const BOT = /dependabot|renovate/i;
 
 /** The shared surface a claim row names: its second cell (rows are joined with " — "). */
@@ -114,7 +120,7 @@ export function inFlight(all: Project[]): FlightRow[] {
     for (const it of p.items) if (it.state === "partial") rows.push({ ...row(p, it), kind: "partial" });
     for (const pr of p.prs) {
       if (BOT.test(pr.author) || BOT.test(pr.branch)) continue;
-      rows.push({ project: p.name, path: p.path, private: isPrivate(p), text: `PR #${pr.number} ${pr.title}`, file: pr.url, line: 0, blocks: [], kind: "pr" });
+      rows.push({ project: p.name, path: p.path, private: isPrivate(p), text: `PR #${pr.number} ${pr.title}`, file: pr.url, line: 0, blocks: [], kind: "pr", branch: pr.branch });
     }
   }
   for (const r of rows) {
@@ -123,6 +129,14 @@ export function inFlight(all: Project[]): FlightRow[] {
     if (others.length) r.clash = others;
   }
   return rows;
+}
+
+/** Attach evidence to pull request rows whose branch has a linked worktree (same project, same branch). Other rows are untouched. */
+export function withEvidence(rows: FlightRow[], byProject: Record<string, WorktreeEvidenceRow[]>): FlightRow[] {
+  return rows.map((r) => {
+    const e = r.kind === "pr" && r.branch ? byProject[r.path]?.find((x) => x.branch === r.branch)?.evidence : undefined;
+    return e ? { ...r, evidence: e } : r;
+  });
 }
 
 /** Band 4: the first ready queue items of each repository. */
