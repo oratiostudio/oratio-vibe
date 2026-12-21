@@ -38,7 +38,7 @@ spec adds that, for any person or team, with no rule specific to one organisatio
   `get_run_ledger`). No org tool, no "needs the owner" tool, no dependency tool, no server instructions, no paging. Item ids
   shift between scans; only the text hash is stable.
 - `worktree-core` is pinned at v0.3.0 and used for `git`, `proc`, `actions` and `prmerge`. Its evidence checks are not used.
-- `CLAUDE.md` only; no `AGENTS.md`.
+- `CLAUDE.md` only; no `AGENTS.md` (before the AGENTS.md item landed).
 
 ## 4. The manifest
 
