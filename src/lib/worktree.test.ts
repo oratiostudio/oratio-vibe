@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { worktreeLine, wtName } from "./format";
+import { verdictOf, verdictText, worktreeLine, wtName } from "./format";
 import type { WorktreeInfo } from "./types";
 
-const w = (o: Partial<WorktreeInfo>): WorktreeInfo => ({ path: "/r/wt-a", branch: "claude/x", isMain: false, status: "SAFE", reasons: [], owner: "agent", dirty: 0, ahead: 0, behind: 0, lastCommitTs: 1000, missing: false, ignoredFiles: [], live: null, pr: null, prState: null, items: [], ledgerRow: null, ...o });
+const w = (o: Partial<WorktreeInfo>): WorktreeInfo => ({ path: "/r/wt-a", branch: "claude/x", isMain: false, status: "SAFE", reasons: [], owner: "agent", dirty: 0, ahead: 0, behind: 0, lastCommitTs: 1000, missing: false, ignoredFiles: [], live: null, pr: null, prState: null, items: [], ledgerRow: null, evidence: null, ...o });
 const NOW = 1000 + 9 * 86400;
 
 describe("worktree helpers", () => {
@@ -21,5 +21,15 @@ describe("worktree helpers", () => {
     expect(worktreeLine(w({ dirty: 3 }), NOW)).toBe("in worktree wt-a, idle 9 days, 3 uncommitted");
     expect(worktreeLine(w({ lastCommitTs: NOW - 60 }), NOW)).toBe("in worktree wt-a, active today");
     expect(worktreeLine(w({ missing: true }), NOW)).toBe("in worktree wt-a, folder missing");
+  });
+});
+
+describe("evidence verdicts", () => {
+  it("words each verdict and reads an unrecognised one as undecided", () => {
+    expect(verdictText("superseded")).toBe("already on the default branch");
+    expect(verdictText("unique-work")).toBe("holds work found nowhere else");
+    expect(verdictText("something-newer")).toBe("could not be decided");
+    expect(verdictOf("superseded-but-dirty").tone).toBe("warn");
+    expect(verdictOf("unique-work").tone).toBe("bad");
   });
 });

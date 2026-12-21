@@ -34,7 +34,12 @@ export interface WorktreeInfo {
   dirty: number; ahead: number; behind: number; lastCommitTs: number; missing: boolean; ignoredFiles: string[];
   /** Programs running inside it; null when the live check did not run or could not. */
   live: string[] | null; pr: number | null; prState: string | null; items: string[]; ledgerRow: string | null;
+  /** worktree-core's verdict and reasons, for display only; absent until read, and never set for the main checkout. */
+  evidence?: EvidenceInfo | null;
 }
+export type Verdict = "superseded" | "superseded-but-dirty" | "partly-on-default" | "unique-work" | "unknown";
+export interface EvidenceInfo { verdict: Verdict; reasons: string[] }
+export interface WorktreeEvidenceRow { path: string; branch: string | null; evidence: EvidenceInfo }
 export type CleanupKind = "removeWorktree" | "deleteBranch" | "deleteGoneBranch" | "deleteMergedByPr" | "prune";
 export interface CleanupCandidate { kind: CleanupKind; target: string; label: string; reason: string; command: string; undo: string | null; warning: string | null; processAck: boolean }
 export interface CleanupPlan { candidates: CleanupCandidate[]; notOffered: { label: string; why: string }[] }

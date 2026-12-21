@@ -307,7 +307,7 @@ mod tests {
     }
 
     fn wt(branch: &str, status: &str, items: &[&str]) -> WorktreeInfo {
-        WorktreeInfo { path: format!("/r/{}", branch.replace('/', "-")), branch: Some(branch.into()), is_main: false, status: status.into(), reasons: vec!["why".into()], owner: "agent".into(), dirty: 0, ahead: 0, behind: 0, last_commit_ts: 0, missing: false, ignored_files: vec![], live: Some(vec![]), pr: None, pr_state: None, items: items.iter().map(|s| s.to_string()).collect(), ledger_row: None }
+        WorktreeInfo { path: format!("/r/{}", branch.replace('/', "-")), branch: Some(branch.into()), is_main: false, status: status.into(), reasons: vec!["why".into()], owner: "agent".into(), dirty: 0, ahead: 0, behind: 0, last_commit_ts: 0, missing: false, ignored_files: vec![], live: Some(vec![]), pr: None, pr_state: None, items: items.iter().map(|s| s.to_string()).collect(), ledger_row: None, evidence: None }
     }
 
     fn br(name: &str, action: &str, deletable: bool, status: &str) -> BranchFacts {
@@ -338,6 +338,25 @@ mod tests {
 
     fn merged_pr(n: u64, oid: &str, base: &str) -> MergedPr {
         MergedPr { number: n, head_ref_oid: oid.into(), base_ref_name: base.into() }
+    }
+
+    #[test]
+    fn evidence_is_advice_and_never_changes_what_cleanup_offers() {
+        use crate::model::EvidenceInfo;
+        let p = proj(vec![]);
+        let mut wts = vec![wt("claude/busy", "NEEDS COMMIT", &[]), wt("claude/safe", "SAFE", &[]), wt("claude/pr", "SAFE", &[])];
+        wts[2].pr = Some(4);
+        wts[2].pr_state = Some("open".into());
+        let bs = vec![br("claude/merged", "Delete", true, "merged"), sq("claude/ahead", "ahead")];
+        let base = plan("/r", &wts, &bs, &p, &[]);
+        for verdict in ["superseded", "superseded-but-dirty", "partly-on-default", "unique-work", "unknown"] {
+            for w in wts.iter_mut() {
+                w.evidence = Some(EvidenceInfo { verdict: verdict.into(), reasons: vec!["content-identical: everything is on the default branch".into()] });
+            }
+            let with = plan("/r", &wts, &bs, &p, &[]);
+            assert_eq!(kinds(&with), kinds(&base), "verdict {verdict} changed the candidates");
+            assert_eq!(with.not_offered.len(), base.not_offered.len(), "verdict {verdict} changed what is not offered");
+        }
     }
 
     #[test]
