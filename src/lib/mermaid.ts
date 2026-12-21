@@ -44,8 +44,20 @@ export async function renderMermaid(code: string, p: Palette): Promise<string> {
       primaryBorderColor: p.border, lineColor: p.muted, textColor: p.fg, mainBkg: p.surface,
       nodeBorder: p.border, clusterBkg: p.bg, clusterBorder: p.border, edgeLabelBackground: p.bg,
     },
-    flowchart: { curve: "basis", htmlLabels: true, nodeSpacing: 22, rankSpacing: 70 },
+    flowchart: { curve: "basis", nodeSpacing: 22, rankSpacing: 70 },
   });
   const { svg } = await mermaid.render(`mmd-${++seq}`, code);
   return svg;
+}
+
+/**
+ * Our node id from a rendered `g.node`. Mermaid 13 puts it in `data-id`; older releases ended the element id with
+ * `flowchart-<id>-<n>`. Both are read so a diagram still maps a click back to its node after an upgrade.
+ */
+export function nodeIdOf(g: { id: string; getAttribute(name: string): string | null } | null | undefined): string | null {
+  if (!g) return null;
+  const data = g.getAttribute("data-id");
+  if (data) return data;
+  const m = g.id.match(/flowchart-(.+)-\d+$/);
+  return m ? m[1] : null;
 }
