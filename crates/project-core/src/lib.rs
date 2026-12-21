@@ -6,6 +6,7 @@
 pub mod adopter;
 pub mod cleanup;
 pub mod discover;
+pub mod events;
 pub mod export;
 pub mod exposure;
 pub mod git;
