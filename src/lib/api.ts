@@ -82,13 +82,13 @@ export const api = {
   saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving programmes")),
   /** Queue holds from `depends on <project>: <item>` rules. Reads nothing. */
   crossHolds: (project: Project, others: Project[]): Promise<OnHold[]> => (isDesktop ? invoke<OnHold[]>("cross_holds_cmd", { project, others }) : Promise.resolve([])),
-  /** Declared and inferred links between the given projects, with the link-rule warnings. Reads nothing in a plain browser. */
   /** Orgs opted in to reading repositories that are not checked out. Off for every org until the person turns it on. */
   remoteOrgs: (): Promise<string[]> => (isDesktop ? invoke<string[]>("remote_orgs_cmd") : Promise.resolve([])),
   setRemoteOrg: (org: string, on: boolean): Promise<string[]> => (isDesktop ? invoke<string[]>("set_remote_org_cmd", { org, on }) : needsDesktop("This setting")),
   /** Manifests and trackers of linked repositories that are not on disk, through fixed gh queries. Empty unless gh is on and the org opted in. */
   remoteProjects: (projects: Project[], useGh: boolean): Promise<RemoteRead> =>
     isDesktop ? invoke<RemoteRead>("remote_projects_cmd", { projects, useGh }) : Promise.resolve({ projects: [], skipped: [], unreadable: [] }),
+  /** Declared and inferred links between the given projects, with the link-rule warnings. Reads nothing in a plain browser. */
   orgLinks: (projects: Project[]): Promise<LinkReport> => (isDesktop ? invoke<LinkReport>("org_links_cmd", { projects }) : Promise.resolve({ links: [], warnings: [] })),
   /** Delete planned and actual cost, the price history and programme budgets. */
   clearCostRecords: (): Promise<ClearedCosts> =>

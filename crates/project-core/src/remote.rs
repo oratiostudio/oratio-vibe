@@ -375,6 +375,8 @@ pub fn read_enabled(
             }
             match read {
                 Some(p) => res.projects.push(p),
+                // out of time is a limit being reached, not a failure of this repository
+                None if gh.out_of_time() => res.skipped.push(slug),
                 None => res.unreadable.push(slug),
             }
         }
@@ -940,6 +942,25 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
         };
         let r = read_enabled(data.path(), &locals, true, &none, &Cache::default());
         assert!(r.projects.is_empty() && r.unreadable.len() == 3);
+    }
+
+    #[test]
+    fn a_budget_that_runs_out_mid_repository_reports_it_as_skipped_and_is_not_cached() {
+        let f = full_fake();
+        f.repo("acme/slow", "true");
+        f.slow("acme/slow");
+        let (data, locals) = setup(&["acme/slow"]);
+        set_org(data.path(), "acme", true).unwrap();
+        let opts = Options {
+            budget_secs: 1,
+            timeout_secs: 2,
+            ..f.opts()
+        };
+        let cache = Cache::default();
+        let r = read_enabled(data.path(), &locals, true, &opts, &cache);
+        assert_eq!(r.skipped, vec!["acme/slow".to_string()], "{r:?}");
+        assert!(r.unreadable.is_empty() && r.projects.is_empty());
+        assert!(cache.get("acme/slow").is_none(), "not remembered");
     }
 
     #[test]
