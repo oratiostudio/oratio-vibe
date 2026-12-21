@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BaseStyles, Button, Checkbox, Flash, FormControl, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
 import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, ProjectRoadmapIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
@@ -13,6 +13,7 @@ import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
+import { useRemote, withRemote } from "./lib/useRemote";
 
 const THEMES: ThemeChoice[] = ["system", "light", "dark"];
 
@@ -25,7 +26,9 @@ export default function App() {
   const programmes = useProgrammes();
   const amounts = useAmounts();
   const hidePrivate = useHidePrivate();
-  const links = useLinks(r.slots);
+  const remote = useRemote(r.slots, r.useGh, r.scanning);
+  const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
+  const links = useLinks(orgSlots);
   const [view, setView] = useState<"projects" | "org">("projects");
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
@@ -84,7 +87,7 @@ export default function App() {
             ) : view === "org" ? (
               <>
                 <ViewSwitch view={view} setView={setView} />
-                <OrgView slots={r.slots} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
+                <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
               </>
             ) : (
               <><ViewSwitch view={view} setView={setView} /><Home links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>

@@ -107,6 +107,10 @@ fn label(p: &Project) -> String {
 }
 
 pub fn visibility_of(p: &Project) -> Visibility {
+    // a repository read through gh is as visible as gh says; unknown is private
+    if p.remote_only {
+        return if p.remote_visibility == Visibility::Public { Visibility::Public } else { Visibility::Private };
+    }
     match &p.manifest {
         ManifestState::Valid(m) => m.visibility,
         _ => Visibility::Unknown,
@@ -143,7 +147,9 @@ pub fn build(projects: &[Project]) -> LinkReport {
                 }
             }
             for d in &l.docs {
-                if docs_outside(Path::new(&p.path), d) {
+                // a repository that is not checked out has no folder to look in; only the path text is checked
+                let outside = if p.remote_only { !manifest::safe_rel_path(d) } else { docs_outside(Path::new(&p.path), d) };
+                if outside {
                     report.warnings.push(LinkWarning {
                         project: p.path.clone(),
                         kind: WarningKind::DocsOutside,
@@ -361,6 +367,25 @@ mod tests {
         }
         // unsafe paths are not offered as evidence
         assert!(r.links[0].evidence.iter().all(|e| e.file != "../secret.md" && e.file != "/etc/hosts"));
+    }
+
+    #[test]
+    fn remote_projects_never_probe_the_local_disk_for_docs() {
+        // a folder that would exist if `remote:acme/repo` were taken as a local path (a colon is not allowed in a Windows folder name)
+        #[cfg(unix)]
+        {
+            let t = tempfile::tempdir().unwrap();
+            let local = t.path().join("remote:acme").join("repo");
+            std::fs::create_dir_all(&local).unwrap();
+            std::fs::write(local.join("OK.md"), "x").unwrap();
+        }
+        let mut p = proj("repo", "acme", Visibility::Private, vec![link("acme/x", LinkType::Informs, &["OK.md", "../secret.md"])]);
+        p.path = "remote:acme/repo".into();
+        p.remote_only = true;
+        let r = build(&[p]);
+        // only the unsafe path is warned about, and no filesystem call decides it
+        assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
+        assert!(r.warnings[0].message.contains("../secret.md"));
     }
 
     #[test]
