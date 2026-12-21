@@ -13,8 +13,8 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i53] Org view across repositories (spec 5) | merged | #58 | branch queue/org-view; auto-merge and auto-fix on (owner asked); also ticks i82. Age on Needs you rows not built (no date source): follow-up |
 | [i54] Cross-repo links (spec 4.3) | merged | #59 | i83 was part-ticked until the map landed |
 | [i55] Cross-repo Mermaid map (spec 7) | merged | #60 | also ticked i83 |
-| [i56] Org-level MCP tools and CLI (spec 8.1) | in review | #68 | branch queue/org-mcp-tools; four tools and `org`/`deps` commands; private text withheld always until the per-repository switch (i58); age not built (no date source) |
-| [i57] MCP instructions, annotations, refs, paging (spec 8.2) | queued | | |
+| [i56] Org-level MCP tools and CLI (spec 8.1) | merged | #68 | branch queue/org-mcp-tools; four tools and `org`/`deps` commands; private text withheld always until the per-repository switch (i58); age not built (no date source) |
+| [i57] MCP instructions, annotations, refs, paging (spec 8.2) | in review | #69 | branch queue/mcp-server-ux; added get_item (hash or row id), cursor/fields/refresh, scannedAt, closest names; list tools now return a paged object |
 | [i58] Withhold private item text (spec 8.3) | queued | | |
 | [i59] AGENTS.md (spec 10) | queued | | |
 | [i60] Adopter snippet and manifest starter (spec 10) | queued | | |

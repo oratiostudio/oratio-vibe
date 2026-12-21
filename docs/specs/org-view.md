@@ -218,7 +218,7 @@ separate, later phase, and needs a worktree-explorer release first.
 - [x] Phase 1, manifest and tracker kinds: read `.agentic/project.toml`, the five tracker kinds, row ids, the "No tracker" state and procedures kept out of progress, with parser tests (PR #57)
 - [x] Phase 2, org view: orgs from manifest or remote owner, the four bands of section 5, and the Hide private toggle (PR #58)
 - [x] Phase 3, links and the cross-repo map: declared and inferred links, the direction rule and its warning, the Mermaid map with drill-down (PR #59 links and warning, PR #60 map)
-- [~] Phase 4, MCP and command line (PR #68 has the four org tools and the `org` and `deps` commands; instructions, annotations, paging and the per-repository switch remain): the five new tools, server instructions, annotations, stable references, paging, and withholding private text by default
+- [~] Phase 4, MCP and command line (PR #68 has the four org tools and the `org` and `deps` commands; PR #69 has the instructions, annotations, stable references, paging and freshness; the per-repository switch and withholding in the older tools remain): the five new tools, server instructions, annotations, stable references, paging, and withholding private text by default
 - [ ] Phase 5, agent instruction files: `AGENTS.md` here, the adopter snippet and the manifest starter
 - [ ] Phase 6, worktree-core evidence: move the pin, show verdicts and reasons, and the hand-off in `get_cleanup_candidates`
 - [ ] Phase 7, repositories not checked out: opt-in read of manifests and trackers through `gh`, with limits and tests
