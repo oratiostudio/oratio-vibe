@@ -17,7 +17,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i57] MCP instructions, annotations, refs, paging (spec 8.2) | in review | #69 | branch queue/mcp-server-ux; added get_item (hash or row id), cursor/fields/refresh, scannedAt, closest names; list tools now return a paged object |
 | [i58] Withhold private item text (spec 8.3) | queued | | |
 | [i59] AGENTS.md (spec 10) | queued | | |
-| [i60] Adopter snippet and manifest starter (spec 10) | queued | | |
+| [i60] Adopter snippet and manifest starter (spec 10) | in review | #71 | branch queue/adopter-snippet; Adopter kit on the project card: snippet copy/append to AGENTS.md, draft manifest copy; write in project-core documented as exception |
 | [i61] Move worktree-core pin, show evidence (spec 9.1) | queued | | |
 | [i62] get_cleanup_candidates (spec 9.2) | queued | | |
 | [i63] Opt-in gh read for remote repositories (spec 6) | queued | | |
