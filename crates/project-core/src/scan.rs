@@ -70,6 +70,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         no_tracker: false,
         remote_only: false,
         remote_visibility: Default::default(),
+        share_private_items: false,
     };
 
     if is_git {

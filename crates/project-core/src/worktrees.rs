@@ -80,6 +80,31 @@ pub fn attach_evidence(repo: &str, list: &mut [WorktreeInfo]) {
     }
 }
 
+/// worktree-core's evidence for one local branch, mapped for display: verdict `allOnDefault`, `partlyOnDefault`, `uniqueWork` or
+/// `unknown`. Read-only and offline (git only). Display only, like `attach_evidence`: a failure or an invalid name is `unknown` with a
+/// fixed reason, because git's own message can carry paths.
+pub fn branch_evidence_info(repo: &str, branch: &str) -> EvidenceInfo {
+    match evidence::branch_evidence(repo, branch) {
+        Ok(e) => {
+            let verdict = match e.verdict {
+                evidence::Verdict::AllOnDefault => "allOnDefault",
+                evidence::Verdict::PartlyOnDefault => "partlyOnDefault",
+                evidence::Verdict::UniqueWork => "uniqueWork",
+                evidence::Verdict::Unknown => "unknown",
+            };
+            let mut reasons: Vec<String> = Vec::new();
+            for r in &e.reasons {
+                let r = if r.starts_with(evidence::CHANGES_UNREADABLE) { evidence::CHANGES_UNREADABLE.to_string() } else { r.clone() };
+                if !reasons.contains(&r) {
+                    reasons.push(r);
+                }
+            }
+            EvidenceInfo { verdict: verdict.into(), reasons }
+        }
+        Err(_) => EvidenceInfo { verdict: "unknown".into(), reasons: vec![EVIDENCE_UNREADABLE.into()] },
+    }
+}
+
 /// Evidence for every non-main worktree of the repository at `repo`, as rows. Read-only and offline; display only.
 pub fn evidence_rows(repo: &str) -> Result<Vec<WorktreeEvidenceRow>, String> {
     let mut list = load(repo)?;

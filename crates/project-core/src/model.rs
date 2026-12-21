@@ -154,6 +154,11 @@ pub struct Project {
     /// From `gh` metadata, for a remote-only project. Unknown counts as private.
     #[serde(default)]
     pub remote_visibility: crate::manifest::Visibility,
+    /// The owner turned on "share private items" for this repository (spec 8.3). Set from the app's data folder at the moment an
+    /// MCP or command-line answer is built, never read from the UI or a file in the repository, so it is not serialised and a
+    /// project that comes from anywhere else is off.
+    #[serde(skip)]
+    pub share_private_items: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

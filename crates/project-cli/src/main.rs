@@ -20,7 +20,90 @@ pub fn scan_all(root: &str, use_gh: bool) -> Result<Vec<Project>, String> {
     });
     let mut v = out.into_inner().unwrap();
     v.sort_by_key(|x| x.0);
-    Ok(v.into_iter().map(|x| x.1).collect())
+    let mut ps: Vec<Project> = v.into_iter().map(|x| x.1).collect();
+    // which private repositories the owner allowed to share their text (spec 8.3); all others stay withheld
+    project_core::share::apply(&mut ps, project_core::exposure::data_dir().as_deref());
+    Ok(ps)
+}
+
+/// The lines `project-cli queue` prints for one project. A repository whose text is withheld (spec 8.3) gives file:line and the
+/// row id (or hash) instead of the row text, and a hold reason that does not quote a row.
+fn queue_lines(p: &Project) -> Vec<String> {
+    let open = project_core::share::text_open(p);
+    let text = |id: &str| {
+        p.items
+            .iter()
+            .find(|i| i.id == id)
+            .map(|i| {
+                if open {
+                    i.text.clone()
+                } else {
+                    format!(
+                        "{}:{} {}",
+                        i.file,
+                        i.line,
+                        i.row_id.as_deref().unwrap_or(&i.hash)
+                    )
+                }
+            })
+            .unwrap_or_default()
+    };
+    let reason = |r: &str| {
+        if open {
+            r.to_string()
+        } else {
+            project_core::share::safe_reason(r)
+        }
+    };
+    let mut out = vec![format!(
+        "{}  ({} ready, {} on hold){}",
+        p.name,
+        p.queue.ready.len(),
+        p.queue.on_hold.len(),
+        p.lead_prompt
+            .as_ref()
+            .map(|l| format!("  lead prompt: {l}"))
+            .unwrap_or_default()
+    )];
+    for (n, e) in p.queue.ready.iter().enumerate() {
+        out.push(format!("  {:>2}. {}", n + 1, text(&e.id)));
+    }
+    for h in &p.queue.on_hold {
+        out.push(format!("   ■ {}  [{}]", text(&h.id), reason(&h.reason)));
+    }
+    out
+}
+
+/// A ledger as the command line prints it: cost figures only when the project allows them, item names and notes only when its text
+/// is open (spec 8.3). A ledger that is in no project folder, or whose manifest cannot be read, is withheld.
+fn ledger_for_output(
+    path: &std::path::Path,
+    use_gh: bool,
+    data: Option<&std::path::Path>,
+) -> Result<project_core::ledger::Ledger, String> {
+    let (dir, name) = (
+        path.parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new(".")),
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
+    let mut l = project_core::ledger::read_ledger(dir, &name, use_gh)?;
+    let root = project_core::exposure::project_root_of(path);
+    if !root
+        .as_ref()
+        .is_some_and(|r| project_core::exposure::enabled(data, r))
+    {
+        l.strip_cost();
+    }
+    if !root
+        .as_ref()
+        .is_some_and(|r| project_core::share::root_text_open(r, data))
+    {
+        project_core::share::redact_ledger(&mut l);
+    }
+    Ok(l)
 }
 
 fn default_root() -> String {
@@ -44,6 +127,9 @@ USAGE
   project-cli deps [NAME] [--root ROOT] [--json] [--no-gh]  links between repositories, declared and inferred
   project-cli mcp  [ROOT] [--no-gh]            run an MCP server on stdio (for Claude)
 
+A private or unknown-visibility repository gives counts, row ids, hashes, priority and file:line, not item text, unless the
+owner turned on 'share private items' for it in the app.
+
 ROOT defaults to $PROJECT_EXPLORER_ROOT, then ~/GitHub, then $HOME."
     );
 }
@@ -54,7 +140,15 @@ fn main() {
     let root = args.iter().skip(1).find(|a| !a.starts_with("--")).cloned().unwrap_or_else(default_root);
     match args.first().map(String::as_str) {
         Some("scan") => match scan_all(&root, !flag("--no-gh")) {
-            Ok(ps) if flag("--json") => println!("{}", serde_json::to_string_pretty(&ps).unwrap()),
+            Ok(ps) if flag("--json") => println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &ps.iter()
+                        .map(project_core::share::for_output)
+                        .collect::<Vec<_>>()
+                )
+                .unwrap()
+            ),
             Ok(ps) => {
                 for p in &ps {
                     println!(
@@ -71,18 +165,16 @@ fn main() {
         },
         Some("queue") => match scan_all(&root, !flag("--no-gh")) {
             Ok(ps) if flag("--json") => {
-                let v: Vec<_> = ps.iter().map(|p| serde_json::json!({ "project": p.name, "leadPrompt": p.lead_prompt, "queue": p.queue })).collect();
+                let v: Vec<_> = ps.iter().map(project_core::share::for_output).map(|p| serde_json::json!({ "project": p.name, "leadPrompt": p.lead_prompt, "queue": p.queue })).collect();
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
             }
             Ok(ps) => {
-                for p in ps.iter().filter(|p| !p.queue.ready.is_empty() || !p.queue.on_hold.is_empty()) {
-                    println!("{}  ({} ready, {} on hold){}", p.name, p.queue.ready.len(), p.queue.on_hold.len(), p.lead_prompt.as_ref().map(|l| format!("  lead prompt: {l}")).unwrap_or_default());
-                    let text = |id: &str| p.items.iter().find(|i| i.id == id).map(|i| i.text.clone()).unwrap_or_default();
-                    for (n, e) in p.queue.ready.iter().enumerate() {
-                        println!("  {:>2}. {}", n + 1, text(&e.id));
-                    }
-                    for h in &p.queue.on_hold {
-                        println!("   ■ {}  [{}]", text(&h.id), h.reason);
+                for p in ps
+                    .iter()
+                    .filter(|p| !p.queue.ready.is_empty() || !p.queue.on_hold.is_empty())
+                {
+                    for line in queue_lines(p) {
+                        println!("{line}");
                     }
                 }
             }
@@ -94,16 +186,14 @@ fn main() {
         Some("ledger") => {
             let Some(file) = args.get(1).filter(|a| !a.starts_with("--")) else { return usage() };
             let path = std::path::Path::new(file);
-            let (dir, name) = (path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")), path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-            match project_core::ledger::read_ledger(dir, &name, !flag("--no-gh")).map(|mut l| {
-                // cost figures stay out unless the owner allowed them for this project in the app
-                let allowed = project_core::exposure::project_root_of(path).is_some_and(|r| project_core::exposure::enabled(project_core::exposure::data_dir().as_deref(), &r));
-                if !allowed {
-                    l.strip_cost();
+            match ledger_for_output(
+                path,
+                !flag("--no-gh"),
+                project_core::exposure::data_dir().as_deref(),
+            ) {
+                Ok(l) if flag("--json") => {
+                    println!("{}", serde_json::to_string_pretty(&l).unwrap())
                 }
-                l
-            }) {
-                Ok(l) if flag("--json") => println!("{}", serde_json::to_string_pretty(&l).unwrap()),
                 Ok(l) => {
                     println!("{}  status: {}{}", l.path, l.status.as_deref().unwrap_or("?"), if l.parsed { "" } else { "  (no queue table found)" });
                     for r in &l.rows {
