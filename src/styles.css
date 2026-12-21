@@ -177,3 +177,9 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .linkbtn { background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; color: var(--fgColor-accent); }
 .linkbtn[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 .drill { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--borderColor-default); border-radius: 8px; }
+
+/* Evidence verdicts (advice only): a glyph and words carry the meaning, the colour only backs it up. */
+.row.withev { flex-wrap: wrap; }
+.verdict[data-tone="ok"] { color: var(--fgColor-success); }
+.verdict[data-tone="warn"] { color: var(--fgColor-attention); }
+.verdict[data-tone="bad"] { color: var(--fgColor-danger); }
