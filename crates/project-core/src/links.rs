@@ -371,10 +371,10 @@ mod tests {
 
     #[test]
     fn remote_projects_never_probe_the_local_disk_for_docs() {
-        let t = tempfile::tempdir().unwrap();
         // a folder that would exist if `remote:acme/repo` were taken as a local path (a colon is not allowed in a Windows folder name)
         #[cfg(unix)]
         {
+            let t = tempfile::tempdir().unwrap();
             let local = t.path().join("remote:acme").join("repo");
             std::fs::create_dir_all(&local).unwrap();
             std::fs::write(local.join("OK.md"), "x").unwrap();
