@@ -229,7 +229,9 @@ mod tests {
         remember_undo(&data, repo_s, &[first[0].clone(), second[0].clone()], "2026-12-15T00:00:00Z").unwrap();
         let log = std::fs::read_to_string(data.join("cleanup-undo.log")).unwrap();
         assert_eq!(log.lines().count(), 2);
-        assert!(log.contains("worktree add") && log.contains("branch 'claude/done'"), "{log}");
+        // worktree-core quotes the undo command for the shell it runs on: single quotes, or double quotes on Windows
+        let quoted = |s: &str| log.contains(&format!("'{s}'")) || log.contains(&format!("\"{s}\""));
+        assert!(log.contains("worktree add") && log.contains("branch") && quoted("claude/done"), "{log}");
     }
 
     #[test]

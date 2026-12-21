@@ -21,17 +21,17 @@
     "mermaid": "^13.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@primer/octicons-react": "^19.43.1",
-    "@primer/react": "^38.49.0",
+    "@primer/octicons-react": "^19.44.0",
+    "@primer/react": "^38.50.0",
     "react-is": "^19.3.1"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0",
-    "@types/react": "^19.0.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "@types/react-is": "^19.0.0"
   },
