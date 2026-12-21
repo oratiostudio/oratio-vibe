@@ -147,6 +147,13 @@ pub struct Project {
     /// No roadmap tracker was found, so progress is unknown rather than 0%.
     #[serde(default)]
     pub no_tracker: bool,
+    /// Read through `gh` for a repository that is not checked out (see `remote`): items and links only. `path` is
+    /// `remote:owner/name`, not a folder.
+    #[serde(default)]
+    pub remote_only: bool,
+    /// From `gh` metadata, for a remote-only project. Unknown counts as private.
+    #[serde(default)]
+    pub remote_visibility: crate::manifest::Visibility,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -516,6 +516,35 @@ fn org_links_cmd(projects: Vec<Project>) -> project_core::links::LinkReport {
     project_core::links::build(&projects)
 }
 
+/// Orgs the person opted in to reading repositories that are not checked out (off by default). Stored in the app's data folder.
+#[tauri::command]
+fn remote_orgs_cmd(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    Ok(project_core::remote::enabled_orgs(&data_dir(&app)?))
+}
+
+/// Turn the option on or off for one org. Turning it off also drops what was cached.
+#[tauri::command]
+fn set_remote_org_cmd(app: tauri::AppHandle, org: String, on: bool) -> Result<Vec<String>, String> {
+    let list = project_core::remote::set_org(&data_dir(&app)?, &org, on)?;
+    if !on {
+        remote_cache().clear();
+    }
+    Ok(list)
+}
+
+fn remote_cache() -> &'static project_core::remote::Cache {
+    static CACHE: std::sync::OnceLock<project_core::remote::Cache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Manifests and trackers of repositories the scanned projects link to but that are not on disk, read with fixed `gh` query
+/// commands. Reads nothing unless `use_gh` is on and the org was opted in; writes nothing to any repository.
+#[tauri::command]
+async fn remote_projects_cmd(app: tauri::AppHandle, projects: Vec<Project>, use_gh: bool) -> Result<project_core::remote::RemoteRead, String> {
+    let data = data_dir(&app)?;
+    blocking(move || project_core::remote::read_enabled(&data, &projects, use_gh, &Default::default(), remote_cache())).await
+}
+
 /// Every price-table version, oldest first.
 #[tauri::command]
 fn price_history_cmd(app: tauri::AppHandle) -> Result<Vec<PriceTable>, String> {
@@ -596,7 +625,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, remote_orgs_cmd, set_remote_org_cmd, remote_projects_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

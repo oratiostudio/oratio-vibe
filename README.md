@@ -110,6 +110,14 @@ Nothing writes to a repository except the starter prompt, on your click, and gua
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 
+**Repositories that are not checked out are off by default.** In the Org view you can turn on, per org and only while "GitHub PRs" is on,
+reading the manifest and tracker files of repositories the org links to but that are not on disk. The app runs
+`gh api --method GET repos/<owner>/<name>` (privacy) and `.../contents/<path>` with an argument list (no shell), a strict `owner/name`,
+and only `.agentic/project.toml`, the standard tracker names (`ROADMAP.md`, `BACKLOG.md`, ...) and `.md` files the manifest names. At most 20
+repositories per org and scan, files up to 200 kB, 12 s per call, results cached for ten minutes. Such a repository is shown as
+"remote, not checked out" (items and links only), its visibility is what `gh` says (anything unclear counts as private), and one that cannot
+be read stays a placeholder. The setting lives in the app's data folder; nothing is written to any repository.
+
 ### Worktrees and guarded cleanup
 
 The Worktrees tab reads each worktree's state through the [worktree-core](https://github.com/oratiostudio/worktree-explorer) library

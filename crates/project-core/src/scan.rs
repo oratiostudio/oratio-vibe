@@ -68,6 +68,8 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         manifest: Default::default(),
         tracked: vec![],
         no_tracker: false,
+        remote_only: false,
+        remote_visibility: Default::default(),
     };
 
     if is_git {

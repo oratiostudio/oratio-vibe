@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Select } from "@primer/react";
+import { Checkbox, FormControl, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
+import type { Remote } from "../lib/useRemote";
 import type { LinkReport, Project } from "../lib/types";
 import { MermaidView } from "./MermaidView";
 import { readPalette } from "../lib/mermaid";
 import { drillDown, edgeNumber, edgeText, linkKey, orgMap } from "../lib/orgmap";
-import { blocked, groupByOrg, inFlight, linksFor, linkText, needsYou, nextUp, shown, type OrgRow } from "../lib/org";
+import { blocked, groupByOrg, isRemote, LOCAL_ORG, inFlight, linksFor, linkText, needsYou, nextUp, shown, type OrgRow } from "../lib/org";
 
-interface Props { slots: Record<string, Slot>; links: LinkReport; themeTick: number; hidePrivate: boolean; onOpen: (path: string, itemId?: string) => void }
+interface Props { slots: Record<string, Slot>; remote: Remote; useGh: boolean; links: LinkReport; themeTick: number; hidePrivate: boolean; onOpen: (path: string, itemId?: string) => void }
 
 function RowButton({ r, hide, onOpen, note }: { r: OrgRow; hide: boolean; onOpen: Props["onOpen"]; note?: string }) {
   const text = shown(r, hide);
   const masked = hide && r.private;
+  const remote = isRemote(r);
   return (
     <li>
-      <button onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>
-        <span className="proj">{r.project}{r.private && <> · 🔒 private</>}{r.priority && <> · {r.priority}</>}</span>
+      <button disabled={remote} title={remote ? "Not checked out: there is no folder to open" : undefined} onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>
+        <span className="proj">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 private</>}{r.priority && <> · {r.priority}</>}</span>
         <span className="txt">{text}</span>
         {!masked && <span className="muted small">{r.file}{r.line ? `:${r.line}` : ""}</span>}
         {note && <span className="muted small">{note}</span>}
@@ -34,7 +36,9 @@ function Band({ glyph, word, count, children }: { glyph: string; word: string; c
   );
 }
 
-export function OrgView({ slots, links, themeTick, hidePrivate, onOpen }: Props) {
+export function OrgView({ slots, remote, useGh, links, themeTick, hidePrivate, onOpen: open }: Props) {
+  // a repository that is not checked out has no folder or detail panel
+  const onOpen = useCallback((path: string, item?: string) => { if (!isRemote({ path })) open(path, item); }, [open]);
   const loaded = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])), [slots]);
   const orgs = useMemo(() => groupByOrg(loaded), [loaded]);
   const [name, setName] = useState<string | null>(null);
@@ -65,6 +69,17 @@ export function OrgView({ slots, links, themeTick, hidePrivate, onOpen }: Props)
     <div className="orgview">
       <div className="toolbar">
         <h2 className="h2">{current[0]} <span className="muted small">{projects.length} {projects.length === 1 ? "repository" : "repositories"}</span></h2>
+        {current[0] !== LOCAL_ORG && (
+          <FormControl layout="horizontal" disabled={!useGh}>
+            <Checkbox checked={remote.orgs.some((o) => o.toLowerCase() === current[0].toLowerCase())} disabled={!useGh} onChange={(e) => remote.setOrg(current[0], e.target.checked)} />
+            <FormControl.Label>Read repositories that are not checked out</FormControl.Label>
+            <FormControl.Caption>
+              {useGh ? "Asks GitHub through gh for the manifest and tracker files of repositories this org links to. Read-only; off until you turn it on." : "Needs GitHub PRs turned on."}
+              {remote.unreadable > 0 && ` ${remote.unreadable} could not be read and stay as placeholders.`}
+              {remote.skipped > 0 && ` ${remote.skipped} left unread (limit reached).`}
+            </FormControl.Caption>
+          </FormControl>
+        )}
         {orgs.length > 1 && (
           <label className="sort">Org <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
             {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}

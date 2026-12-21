@@ -107,6 +107,10 @@ fn label(p: &Project) -> String {
 }
 
 pub fn visibility_of(p: &Project) -> Visibility {
+    // a repository read through gh is as visible as gh says; unknown is private
+    if p.remote_only {
+        return if p.remote_visibility == Visibility::Public { Visibility::Public } else { Visibility::Private };
+    }
     match &p.manifest {
         ManifestState::Valid(m) => m.visibility,
         _ => Visibility::Unknown,
