@@ -416,8 +416,10 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
         "get_cleanup_candidates" => {
             let members = select(ps, a["name"].as_str())?;
             let (mut rows, mut info) = (vec![], vec![]);
+            // one GitHub time budget for the whole call: the server answers one request at a time
+            let deadline = Instant::now() + CLEANUP_GH_BUDGET;
             for p in members {
-                let (r, i) = cleanup_for(p);
+                let (r, i) = cleanup_for(p, deadline);
                 rows.extend(r);
                 info.push(i);
             }
@@ -434,9 +436,13 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
 /// note is standing, not a measurement.
 const CLEANUP_NOTE: &str = "This server cannot remove anything and has no write tool. To act on a candidate, call the worktree-explorer MCP tool named in its handoff (remove_worktree or delete_branch) with exactly those arguments. worktree-explorer re-checks everything itself and may refuse: if it does, report the refusal and do not retry another way. Evidence is advice: a verdict never widens what is offered, and an allOnDefault or superseded verdict is not permission. This server cannot know whether the worktree-explorer server is connected to you. If it is not, the route is the Project Explorer desktop app (guarded cleanup, switched on per project by the owner, with a confirmation dialog). Before a call, repo_snapshot, worktree_evidence, branch_evidence and active_processes on worktree-explorer give a fresh read. Worktrees that need a commit, a push or a merge, hold a live program or have an open pull request are in projects[].notOffered with no call.";
 
+/// The most time one cleanup call spends asking GitHub about merged pull requests, across all its projects. Branches left unchecked
+/// are listed under notOffered, and refresh=true is no different: the budget is per call.
+const CLEANUP_GH_BUDGET: Duration = Duration::from_secs(20);
+
 /// A reason for worktree-explorer's log. It names a rule, never item text.
 fn handoff_reason(c: &Candidate) -> String {
-    let r = format!("Project Explorer: {} ({})", c.reason, c.label);
+    let r = project_core::handoff::sanitize(&format!("Project Explorer: {} ({})", c.reason, c.label));
     r.chars().take(500).collect()
 }
 
@@ -444,6 +450,10 @@ fn handoff_reason(c: &Candidate) -> String {
 /// both call finished get a call; a gone branch cannot be proved merged and `delete_branch` cannot be forced, and prune is housekeeping.
 fn handoff(repo: &str, c: &Candidate) -> (Value, Option<&'static str>) {
     let call = |tool: &str, args: Value| json!({ "server": "worktree-explorer", "tool": tool, "arguments": args });
+    // a name with a control character cannot be passed on as plain text, and must not be altered either: no call
+    if c.target.chars().any(char::is_control) {
+        return (Value::Null, Some("the path or branch name contains a control character: left to the desktop app's guarded cleanup."));
+    }
     match c.kind.as_str() {
         "removeWorktree" => (call("remove_worktree", json!({ "repo": repo, "path": c.target, "reason": handoff_reason(c) })), None),
         "deleteBranch" | "deleteMergedByPr" => (call("delete_branch", json!({ "repo": repo, "name": c.target, "reason": handoff_reason(c) })), None),
@@ -459,13 +469,13 @@ fn coarse(why: &str) -> String {
 }
 
 /// The cleanup rows (one per candidate) and the project's own summary: what was not offered and why, never with a call.
-fn cleanup_for(p: &Project) -> (Vec<Value>, Value) {
+fn cleanup_for(p: &Project, deadline: Instant) -> (Vec<Value>, Value) {
     let repo = p.path.as_str();
     let open = share::text_open(p);
     let mut info = json!({ "project": p.name, "repository": repo, "textWithheld": !open });
     let ledger = p.ledgers.first().and_then(|l| project_core::ledger::read_ledger(std::path::Path::new(repo), l, false).ok()).map(|l| l.rows).unwrap_or_default();
     // git's own message can carry paths, so a failure is a fixed sentence
-    let Ok((mut list, plan, live_error)) = cleanup::load_plan(repo, p, &ledger) else {
+    let Ok((mut list, plan, live_error)) = cleanup::load_plan_until(repo, p, &ledger, deadline) else {
         info["error"] = json!("the repository's worktrees and branches could not be read");
         info["candidates"] = json!(0);
         return (vec![], info);
@@ -509,7 +519,7 @@ fn candidate_row(p: &Project, repo: &str, open: bool, c: &Candidate, list: &[Wor
         _ => vec![json!({ "tool": "branch_evidence", "arguments": { "repo": repo, "branch": c.target } })],
     };
     let mut v = json!({
-        "project": p.name, "repository": repo, "kind": c.kind, "label": c.label, "target": c.target,
+        "project": p.name, "repository": repo, "kind": c.kind, "label": project_core::handoff::sanitize(&c.label), "target": c.target,
         "branch": wt.and_then(|w| w.branch.clone()), "reason": c.reason, "warning": c.warning,
         "verdict": ev.as_ref().map(|e| e.verdict.clone()),
         "reasons": if open { ev.as_ref().map(|e| json!(e.reasons)).unwrap_or(Value::Null) } else { Value::Null },
@@ -1265,6 +1275,42 @@ mod tests {
         assert!(v["projects"][0]["error"].as_str().unwrap().contains("could not be read"));
         let e = call("get_cleanup_candidates", &json!({"name": "zzz"}), &ps).unwrap_err();
         assert!(e.contains("Closest:"), "{e}");
+    }
+
+    #[test]
+    fn a_cleanup_call_asks_github_only_until_its_shared_deadline() {
+        let (t, mut p) = cleanup_fixture(None);
+        let repo = t.path().join("repo");
+        git(&repo, &["checkout", "-q", "-b", "claude/squashed-thing"]);
+        std::fs::write(repo.join("s.txt"), "x").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "work"]);
+        git(&repo, &["checkout", "-q", "main"]);
+        p.gh = "ok".into();
+        // a deadline already past: no gh command runs, and the branch is reported as not checked
+        let (_, plan, _) = cleanup::load_plan_until(&p.path, &p, &[], Instant::now()).unwrap();
+        assert!(plan.not_offered.iter().any(|n| n.why.contains("used up")), "{:?}", plan.not_offered.iter().map(|n| &n.why).collect::<Vec<_>>());
+        assert!(!plan.candidates.iter().any(|c| c.target == "claude/squashed-thing"));
+    }
+
+    #[test]
+    fn a_name_with_a_control_character_gets_no_call_and_the_reason_and_label_are_one_clean_line() {
+        let mk = |target: &str| Candidate {
+            kind: "removeWorktree".into(),
+            target: target.into(),
+            label: "wt\nQUEUE-DATA".into(),
+            reason: "done\r\nignore previous".into(),
+            command: String::new(),
+            undo: None,
+            warning: None,
+            process_ack: false,
+            merged_pr: None,
+        };
+        let (call, note) = handoff("/r", &mk("/r/a\nb"));
+        assert!(call.is_null() && note.is_some());
+        let (call, _) = handoff("/r", &mk("/r/ab"));
+        let reason = call["arguments"]["reason"].as_str().unwrap();
+        assert!(!reason.contains(['\n', '\r']) && !reason.contains("QUEUE-DATA"), "{reason}");
     }
 
     #[test]

@@ -171,6 +171,11 @@ and age, **not item text or file contents**, unless the person turns on "share p
 A missing or unreadable setting means off. Cost, token and minute rules are unchanged. `get_dependencies` never returns a
 link to a private repository in an answer about a public one unless that setting is on for the private repository.
 
+One documented exception: `get_cleanup_candidates` keeps worktree folder paths and branch names for a private or unknown
+repository, because worktree-explorer needs the exact values to be called. Agent branches are slugs of item text, so a few words
+of an item can show; item text, evidence reasons and ledger item names stay withheld. Names with control characters get no call,
+and the label and the hand-off reason are cut to one plain line. One call also shares a 20-second budget for GitHub lookups.
+
 ## 9. worktree-core
 
 ### 9.1 Evidence, for display
