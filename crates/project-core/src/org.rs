@@ -2,8 +2,8 @@
 //! The desktop app draws the same four bands from `src/lib/org.ts`; this is the Rust twin, read-only like the rest of the crate.
 //!
 //! Private repositories: a repository whose visibility is not `public` (so private or unknown) gives counts, row ids,
-//! priority and `file:line`, but **never its item text**. `text` is `None` there. Opting a repository in is a later step
-//! (spec 8.3); until then every answer withholds.
+//! priority and `file:line`, but **never its item text**. `text` is `None` there, unless the owner turned on "share private
+//! items" for that repository (spec 8.3, `share::text_open`).
 
 use crate::links::{self, Link, LinkReport};
 use crate::manifest::{ManifestState, TrackerKind, Visibility};
@@ -43,18 +43,23 @@ pub fn is_public(p: &Project) -> bool {
     links::visibility_of(p) == Visibility::Public
 }
 
-fn priority_of(text: &str) -> Option<String> {
+/// Whether item text of `p` may be returned: public, or shared by the owner.
+fn open(p: &Project) -> bool {
+    crate::share::text_open(p)
+}
+
+pub fn priority_of(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"\bP[0-3]\b").unwrap()).find(text).map(|m| m.as_str().to_string())
 }
 
 /// One tracker row as the org tools return it: item text only when the repository is public.
 pub fn row(p: &Project, it: &Item) -> Row {
-    let public = is_public(p);
+    let open = open(p);
     Row {
         project: p.name.clone(),
-        private: !public,
-        text: public.then(|| it.text.clone()),
+        private: !is_public(p),
+        text: open.then(|| it.text.clone()),
         at: format!("{}:{}", it.file, it.line),
         hash: it.hash.clone(),
         row_id: it.row_id.clone(),
@@ -80,7 +85,7 @@ fn citing(all: &[&Project], id: &str, own_hash: &str, own_project: &str) -> Vec<
     for p in all {
         for it in p.items.iter().chain(p.tracked.iter().map(|t| &t.item)) {
             if it.state != State::Done && !(p.name == own_project && it.hash == own_hash) && cites(&it.text, id) {
-                out.push(Blocks { project: p.name.clone(), text: is_public(p).then(|| it.text.clone()) });
+                out.push(Blocks { project: p.name.clone(), text: open(p).then(|| it.text.clone()) });
             }
         }
     }
@@ -113,7 +118,11 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
             }
             let Some(it) = p.items.iter().find(|i| i.id == h.id) else { continue };
             let mut r = row(p, it);
-            r.why = Some(h.reason.clone());
+            r.why = Some(if open(p) {
+                h.reason.clone()
+            } else {
+                crate::share::safe_reason(&h.reason)
+            });
             if let Some(id) = &it.row_id {
                 r.blocks = citing(all, id, &it.hash, &p.name);
             }
@@ -131,7 +140,8 @@ pub fn blocked(all: &[&Project]) -> Vec<(String, Vec<Row>)> {
     let mut groups: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     for p in all {
         for it in p.items.iter().filter(|i| i.state == State::Blocked) {
-            let by = re.captures(&it.text).map(|c| c[1].split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()).unwrap_or_else(|| "No reason given".to_string());
+            // the group name quotes the row, so a repository that is not shared falls into one group
+            let by = if !open(p) { "(reason withheld)".to_string() } else { re.captures(&it.text).map(|c| c[1].split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()).unwrap_or_else(|| "No reason given".to_string()) };
             groups.entry(by).or_default().push(row(p, it));
         }
     }
@@ -212,8 +222,9 @@ pub struct Dependencies {
 pub fn dependencies(report: &LinkReport, all: &[Project], subjects: &[&Project]) -> Dependencies {
     let paths: Vec<&str> = subjects.iter().map(|p| p.path.as_str()).collect();
     let in_subjects = |x: &Option<String>| x.as_deref().is_some_and(|x| paths.contains(&x));
-    // Visibility of an endpoint: a repository we did not scan has no manifest we can read, so it counts as not public.
-    let public = |x: &Option<String>| x.as_deref().and_then(|x| all.iter().find(|p| p.path == x)).is_some_and(is_public);
+    // Whether an endpoint may be named next to a public repository: public, or shared by the owner (spec 8.3). A repository we
+    // did not scan has no manifest we can read, so it counts as not public.
+    let public = |x: &Option<String>| x.as_deref().and_then(|x| all.iter().find(|p| p.path == x)).is_some_and(open);
     let mut links = vec![];
     let mut withheld = 0;
     for l in &report.links {
@@ -227,7 +238,18 @@ pub fn dependencies(report: &LinkReport, all: &[Project], subjects: &[&Project])
             withheld += 1;
             continue;
         }
-        links.push(l.clone());
+        let mut l = l.clone();
+        // a declared link's `what` is free text written in the `from` repository
+        if !l.inferred
+            && !l
+                .from_path
+                .as_deref()
+                .and_then(|x| all.iter().find(|p| p.path == x))
+                .is_some_and(open)
+        {
+            l.what = String::new();
+        }
+        links.push(l);
     }
     links.sort_by_key(|l| l.inferred);
     Dependencies { links, withheld }
@@ -276,9 +298,71 @@ mod tests {
         assert!(q54.blocks[0].text.is_some(), "the citing row is in a public repository");
         let held = &rows[1];
         assert!(held.text.is_none(), "unknown visibility counts as private");
-        assert_eq!(held.why.as_deref(), Some("needs: legal"));
+        assert!(held.why.as_deref().unwrap().starts_with("held"), "a reason can quote the row: {:?}", held.why);
         assert!(!serde_json::to_string(&rows).unwrap().contains("certificate"));
         assert!(!serde_json::to_string(&rows).unwrap().contains("secret plan"));
+    }
+
+    #[test]
+    fn the_share_switch_opens_text_and_links_for_that_private_repository_only() {
+        let mut owner = project("private-repo", Visibility::Private);
+        owner.tracked.push(TrackedItem {
+            kind: TrackerKind::Owner,
+            item: item("Q54 P1 sign the certificate", State::Todo, Some("Q54")),
+        });
+        assert!(needs_you(&[&owner])[0].text.is_none());
+        owner.share_private_items = true;
+        let r = &needs_you(&[&owner])[0];
+        assert_eq!(r.text.as_deref(), Some("Q54 P1 sign the certificate"));
+        assert!(
+            r.private,
+            "it is still a private repository, only its text is shared"
+        );
+
+        let public = project("pub", Visibility::Public);
+        let mut private = project("priv", Visibility::Private);
+        let other = project("other", Visibility::Private);
+        let link = |from: &Project, to: &Project| Link {
+            from: from.name.clone(),
+            to: to.name.clone(),
+            from_path: Some(from.path.clone()),
+            to_path: Some(to.path.clone()),
+            kind: None,
+            what: "secret words".into(),
+            inferred: false,
+            evidence: vec![],
+        };
+        let report = LinkReport {
+            links: vec![link(&public, &private), link(&private, &other)],
+            warnings: vec![],
+        };
+        let mut all = vec![public, private.clone(), other];
+        assert_eq!(dependencies(&report, &all, &[&all[0]]).links.len(), 0);
+        all[2].share_private_items = true; // a different private repository
+        assert_eq!(
+            dependencies(&report, &all, &[&all[0]]).links.len(),
+            0,
+            "sharing another repository does not open this link"
+        );
+        private.share_private_items = true;
+        all[1] = private;
+        let d = dependencies(&report, &all, &[&all[0]]);
+        assert_eq!((d.links.len(), d.withheld), (1, 0));
+        // the free text of a declared link written in a repository that is not shared is dropped
+        let d = dependencies(&report, &all, &[&all[2]]);
+        assert_eq!(d.links.len(), 1);
+        assert_eq!(
+            d.links[0].what, "secret words",
+            "other is shared, so its text may go"
+        );
+        all[2].share_private_items = false;
+        all[1].share_private_items = false;
+        let d = dependencies(&report, &all, &[&all[1]]);
+        assert!(
+            d.links.iter().all(|l| l.what.is_empty() || l.from == "pub"),
+            "{:?}",
+            d.links
+        );
     }
 
     #[test]

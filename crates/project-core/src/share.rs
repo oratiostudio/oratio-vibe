@@ -1,0 +1,285 @@
+//! What item text may leave the app (spec: docs/specs/org-view.md, section 8.3).
+//!
+//! A repository whose visibility is `public` may have its item text returned by the MCP server, the command line and
+//! exports. A repository that is private or unknown may not, unless the owner turned on "share private items" for that
+//! repository in the app (`exposure::share_enabled`). A missing, unreadable or malformed setting means off.
+//!
+//! What stays out for a repository that is not shared: item text, headings, pull request titles, commit subjects, hold
+//! reasons that quote a row, ledger item names and notes, and the free-text `what` of a declared link. What stays in: counts,
+//! row ids, hashes, priority, `file:line`, states, pull request numbers and branch names. Cost, token and minute figures
+//! follow their own switch and are not touched here.
+//!
+//! Read-only like the rest of the crate: nothing in this file writes anywhere.
+
+use crate::exposure;
+use crate::ledger::Ledger;
+use crate::links;
+use crate::manifest::{self, Visibility};
+use crate::model::{Item, Project};
+use std::path::{Path, PathBuf};
+
+/// Shown in place of text that is withheld.
+pub const WITHHELD: &str = "(private: text withheld)";
+
+/// Is `p`'s item text open? Public by its manifest, or the owner turned on sharing for it. Unknown counts as private.
+pub fn text_open(p: &Project) -> bool {
+    links::visibility_of(p) == Visibility::Public || p.share_private_items
+}
+
+/// Set `share_private_items` on every project from the list in `data_dir`, off for all others. Call it on every answer, not
+/// once per scan, so turning the setting off takes effect on the next call.
+pub fn apply(projects: &mut [Project], data_dir: Option<&Path>) {
+    let list: Vec<PathBuf> = data_dir
+        .map(exposure::load_share)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .collect();
+    for p in projects.iter_mut() {
+        p.share_private_items =
+            !list.is_empty() && std::fs::canonicalize(&p.path).is_ok_and(|c| list.contains(&c));
+    }
+}
+
+/// Is the item text of the project at `root` open? Reads its manifest. No manifest or an unreadable one is closed unless
+/// sharing is on.
+pub fn root_text_open(root: &Path, data_dir: Option<&Path>) -> bool {
+    let public = matches!(&manifest::read(root), manifest::ManifestState::Valid(m) if m.visibility == Visibility::Public);
+    public || exposure::share_enabled(data_dir, root)
+}
+
+/// A hold reason that does not quote a row. Claims name a pull request or a branch, which are not item text; every other reason
+/// can carry a snippet of a row, so it is replaced.
+pub fn safe_reason(reason: &str) -> String {
+    if reason.starts_with("claimed by") || reason.starts_with("stale claim: claimed by") {
+        reason.to_string()
+    } else {
+        "held (reason withheld with the item text)".to_string()
+    }
+}
+
+fn blank(it: &mut Item) {
+    it.text = match crate::org::priority_of(&it.text) {
+        Some(p) => format!("{WITHHELD} {p}"),
+        None => WITHHELD.to_string(),
+    };
+    it.section = String::new();
+}
+
+/// A copy of `p` with its text left out, for command-line output of a repository that is not shared. Counts, hashes,
+/// row ids, `file:line`, states, priority and ages stay.
+pub fn redact(p: &Project) -> Project {
+    let mut q = p.clone();
+    q.items
+        .iter_mut()
+        .chain(q.code_todos.iter_mut())
+        .chain(q.tracked.iter_mut().map(|t| &mut t.item))
+        .for_each(blank);
+    q.prs.iter_mut().for_each(|x| x.title = String::new());
+    q.branches
+        .iter_mut()
+        .for_each(|b| b.last_subject = String::new());
+    q.queue
+        .on_hold
+        .iter_mut()
+        .for_each(|h| h.reason = safe_reason(&h.reason));
+    q.worktree_detail.clear();
+    if let manifest::ManifestState::Valid(m) = &mut q.manifest {
+        m.links.iter_mut().for_each(|l| l.what = String::new());
+    }
+    q
+}
+
+/// `p` as it may leave: itself when its text is open, else the redacted copy.
+pub fn for_output(p: &Project) -> Project {
+    if text_open(p) {
+        p.clone()
+    } else {
+        redact(p)
+    }
+}
+
+/// Leave item names and notes out of a ledger. Rows become "row N"; status, pull request numbers and cost figures stay (cost
+/// has its own switch). The status cell as written can hold free text, so it is replaced by the status word.
+pub fn redact_ledger(l: &mut Ledger) {
+    for (n, r) in l.rows.iter_mut().enumerate() {
+        r.item = format!("row {}", n + 1);
+        r.note = String::new();
+        r.raw_status = r.status.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_that_quotes_a_row_is_replaced() {
+        assert_eq!(
+            safe_reason("claimed by branch claude/x"),
+            "claimed by branch claude/x"
+        );
+        assert!(safe_reason("depends on api: Ship the v2 endpoint").starts_with("held"));
+        assert!(safe_reason("needs: legal").starts_with("held"));
+        assert!(
+            !safe_reason("stale claim: claimed by branch b but no commit for 30 days")
+                .contains("held")
+        );
+    }
+
+    fn private_project() -> Project {
+        use crate::manifest::{Manifest, ManifestState};
+        use crate::model::{Kind, State};
+        let it = |text: &str| Item {
+            id: "i1".into(),
+            text: text.into(),
+            state: State::Todo,
+            kind: Kind::Checkbox,
+            file: "ROADMAP.md".into(),
+            line: 4,
+            section: "Secret heading".into(),
+            refs: vec![7],
+            tag: None,
+            hash: crate::queue::item_hash(text),
+            row_id: Some("Q7".into()),
+        };
+        let mut p = Project {
+            name: "priv".into(),
+            manifest: ManifestState::Valid(Manifest {
+                schema: 1,
+                org: None,
+                role: None,
+                visibility: Visibility::Private,
+                trackers: vec![],
+                links: vec![],
+            }),
+            items: vec![it("Q7 P1 launch the secret thing")],
+            ..Default::default()
+        };
+        p.prs.push(crate::model::Pr {
+            number: 7,
+            title: "secret title".into(),
+            branch: "b".into(),
+            is_draft: false,
+            url: "u".into(),
+            updated_at: String::new(),
+            author: "a".into(),
+        });
+        p
+    }
+
+    #[test]
+    fn redaction_keeps_ids_hashes_priority_and_places_and_drops_the_words() {
+        let p = private_project();
+        assert!(!text_open(&p));
+        let out = for_output(&p);
+        let json = serde_json::to_string(&out).unwrap();
+        assert!(
+            !json.contains("secret") && !json.contains("Secret"),
+            "{json}"
+        );
+        let i = &out.items[0];
+        assert_eq!(
+            (
+                i.file.as_str(),
+                i.line,
+                i.row_id.as_deref(),
+                i.hash.as_str()
+            ),
+            ("ROADMAP.md", 4, Some("Q7"), p.items[0].hash.as_str())
+        );
+        assert!(
+            i.text.contains("P1") && i.text.contains(WITHHELD),
+            "{}",
+            i.text
+        );
+        assert_eq!(out.prs[0].number, 7);
+        // shared, or public: nothing is taken out
+        let mut shared = p.clone();
+        shared.share_private_items = true;
+        assert!(serde_json::to_string(&for_output(&shared))
+            .unwrap()
+            .contains("launch the secret thing"));
+    }
+
+    #[test]
+    fn a_ledger_loses_item_names_and_notes_but_keeps_status_and_pull_requests() {
+        let mut l = crate::ledger::parse_ledger("A_RUN.md", "| Item | Status | PR | Note |\n|---|---|---|---|\n| secret name | parked (secret why) | #4 | secret note |\n");
+        redact_ledger(&mut l);
+        let json = serde_json::to_string(&l).unwrap();
+        assert!(!json.contains("secret"), "{json}");
+        assert_eq!(
+            (
+                l.rows[0].item.as_str(),
+                l.rows[0].status.as_str(),
+                l.rows[0].pr
+            ),
+            ("row 1", "parked", Some(4))
+        );
+    }
+
+    #[test]
+    fn a_root_is_open_only_when_its_manifest_says_public_or_it_is_shared() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let mk = |name: &str, vis: Option<&str>| {
+            let p = t.path().join(name);
+            std::fs::create_dir_all(p.join(".git")).unwrap();
+            if let Some(v) = vis {
+                std::fs::create_dir_all(p.join(".agentic")).unwrap();
+                std::fs::write(
+                    p.join(".agentic/project.toml"),
+                    format!("schema = 1\nvisibility = \"{v}\"\n"),
+                )
+                .unwrap();
+            }
+            p
+        };
+        let (pubr, privr, none) = (
+            mk("pub", Some("public")),
+            mk("priv", Some("private")),
+            mk("none", None),
+        );
+        assert!(root_text_open(&pubr, Some(&data)) && root_text_open(&pubr, None));
+        assert!(
+            !root_text_open(&privr, Some(&data))
+                && !root_text_open(&none, Some(&data))
+                && !root_text_open(&none, None)
+        );
+        exposure::set_share(&data, privr.to_str().unwrap(), true).unwrap();
+        assert!(root_text_open(&privr, Some(&data)) && !root_text_open(&none, Some(&data)));
+        std::fs::write(exposure::share_file(&data), "{").unwrap();
+        assert!(!root_text_open(&privr, Some(&data)), "malformed means off");
+    }
+
+    #[test]
+    fn apply_fails_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, a, b) = (
+            t.path().join("data"),
+            t.path().join("a"),
+            t.path().join("b"),
+        );
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mk = |p: &Path| Project {
+            path: p.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let mut ps = vec![mk(&a), mk(&b)];
+        ps[0].share_private_items = true;
+        apply(&mut ps, Some(&data));
+        assert!(
+            !ps[0].share_private_items,
+            "no file: off, and an earlier on is cleared"
+        );
+        exposure::set_share(&data, a.to_str().unwrap(), true).unwrap();
+        apply(&mut ps, Some(&data));
+        assert!(ps[0].share_private_items && !ps[1].share_private_items);
+        std::fs::write(exposure::share_file(&data), "{").unwrap();
+        apply(&mut ps, Some(&data));
+        assert!(!ps[0].share_private_items, "malformed: off");
+        apply(&mut ps, None);
+        assert!(!ps[0].share_private_items && !ps[1].share_private_items);
+    }
+}

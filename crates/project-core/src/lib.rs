@@ -20,6 +20,7 @@ pub mod queue;
 pub mod runcost;
 pub mod scan;
 pub mod sessions;
+pub mod share;
 pub mod starter;
 pub mod usage;
 pub mod visibility;

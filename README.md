@@ -239,7 +239,9 @@ cargo build --release -p project-cli
 claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHub
 ```
 
-Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`, `get_queue`, `get_run_ledger`. Results are cached for 60 s. Cost, token and minute figures are left out of `get_run_ledger` and `project-cli ledger --json` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
+Tools: `list_projects`, `get_project`, `whats_in_flight`, `search_items`, `get_queue`, `get_run_ledger`, and the org tools `get_org`, `whats_needed_from_owner`, `get_dependencies`, `next_item`, `get_item`. Results are cached for 60 s. Cost, token and minute figures are left out of `get_run_ledger` and `project-cli ledger --json` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server is read-only and has no write tools.
+
+**Private repositories.** For a repository whose visibility is private or unknown (no manifest, or one that does not say `public`), the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
 
 ## Integrations
 

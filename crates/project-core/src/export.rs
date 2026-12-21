@@ -169,6 +169,30 @@ pub fn render_markdown(project: &str, l: &Ledger, run: Option<&RunRecord>, budge
     o
 }
 
+/// The body of one report. When `text_open` is false (the repository is private or unknown and the owner has not turned on "share
+/// private items", spec 8.3) item names and notes are replaced by "row N" first, in every format, so the one place that writes an
+/// export cannot forget it.
+#[allow(clippy::too_many_arguments)] // one flat argument per input the report is built from
+pub fn render(
+    fmt: Format,
+    project: &str,
+    l: &Ledger,
+    run: Option<&RunRecord>,
+    budget: Option<f64>,
+    generated: &str,
+    include_cost: bool,
+    text_open: bool,
+) -> String {
+    let mut l = l.clone();
+    if !text_open {
+        crate::share::redact_ledger(&mut l);
+    }
+    match fmt {
+        Format::Csv => render_csv(&l, include_cost),
+        Format::Markdown => render_markdown(project, &l, run, budget, generated, include_cost),
+    }
+}
+
 /// File-name safe: letters, digits and dashes only.
 fn slug(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
@@ -214,6 +238,31 @@ mod tests {
             "L_RUN.md",
             "Status: running\n\n| Item | Status | PR | Cost | Tokens | Minutes | Note |\n|---|---|---|---|---|---|---|\n| =HYPERLINK(\"x\") | merged | #4 | $2.50 | 1.5k | 30 | said \"ok\", twice |\n| B | building | | 1 | | | |\n",
         )
+    }
+
+    #[test]
+    fn a_report_of_a_repository_that_is_not_shared_has_no_item_names_or_notes() {
+        let secret = parse_ledger("L_RUN.md", "Status: running\n\n| Item | Status | PR | Cost | Note |\n|---|---|---|---|---|\n| Launch the secret thing | merged (secret detail) | #4 | $2.50 | confidential note |\n");
+        for fmt in [Format::Csv, Format::Markdown] {
+            let shut = render(fmt, "p", &secret, None, None, "d", true, false);
+            assert!(
+                !shut.contains("secret") && !shut.contains("confidential"),
+                "{fmt:?}: {shut}"
+            );
+            assert!(
+                shut.contains("row 1") && shut.contains('4') && shut.contains("2.5"),
+                "ids, status, pr and cost stay: {shut}"
+            );
+            let open = render(fmt, "p", &secret, None, None, "d", true, true);
+            assert!(
+                open.contains("Launch the secret thing") && open.contains("confidential note"),
+                "{fmt:?}: {open}"
+            );
+        }
+        // the usage-only report is withheld the same way
+        assert!(
+            !render(Format::Csv, "p", &secret, None, None, "d", false, false).contains("secret")
+        );
     }
 
     #[test]
