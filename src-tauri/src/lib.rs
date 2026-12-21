@@ -176,12 +176,22 @@ async fn worktrees_cmd(project: Project, check_live: bool) -> Result<WorktreeLis
         let mut list = project_core::worktrees::load(&dir.to_string_lossy())?;
         let rows = project.ledgers.first().and_then(|l| read_ledger(&dir, l, false).ok()).map(|l| l.rows).unwrap_or_default();
         project_core::worktrees::link(&mut list, &project, &rows);
+        // Evidence verdicts are shown next to each worktree. Display only: the cleanup plan is built elsewhere and never reads them.
+        project_core::worktrees::attach_evidence(&dir.to_string_lossy(), &mut list);
         let live_error = if check_live { project_core::worktrees::check_live(&mut list).err() } else { None };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         let queue = project_core::queue::build_queue_with_worktrees(&project, &list, now);
         Ok(WorktreeList { worktrees: list, live_error, queue })
     })
     .await?
+}
+
+/// worktree-core's evidence verdict and reasons for each linked worktree of a project, for the org view's In flight band. Read-only,
+/// offline (git only), display only. The project must be a project folder, as for every command here.
+#[tauri::command]
+async fn worktree_evidence_cmd(project: String) -> Result<Vec<project_core::model::WorktreeEvidenceRow>, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || project_core::worktrees::evidence_rows(&dir.to_string_lossy())).await?
 }
 
 /// The tool named by a setting, defaulting to Claude Code, and where it is on PATH.
@@ -613,8 +623,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, share_private_cmd, set_share_private_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
-        .run(tauri::generate_context!())
+>>>>>>> origin/main
         .expect("error while running Project Explorer");
 }
 

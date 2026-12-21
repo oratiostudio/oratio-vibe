@@ -188,4 +188,27 @@ pub struct WorktreeInfo {
     pub pr_state: Option<String>,
     pub items: Vec<String>,
     pub ledger_row: Option<String>,
+    /// worktree-core's evidence verdict and reasons, for display only. `None` until the evidence is read (see `worktrees::attach_evidence`).
+    /// Nothing in the cleanup rules reads this field: evidence is advice and never widens what cleanup offers.
+    #[serde(default)]
+    pub evidence: Option<EvidenceInfo>,
+}
+
+/// worktree-core's answer to "is the work in this worktree already on the default branch?", as shown to the owner.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceInfo {
+    /// superseded | superseded-but-dirty | partly-on-default | unique-work | unknown
+    pub verdict: String,
+    /// Why, in worktree-core's words (for example "content-identical: every one of the 3 file(s) the branch changed is identical in origin/main").
+    pub reasons: Vec<String>,
+}
+
+/// One non-main worktree's evidence, for the org view's In flight band (which has no worktree list of its own).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeEvidenceRow {
+    pub path: String,
+    pub branch: Option<String>,
+    pub evidence: EvidenceInfo,
 }
