@@ -41,7 +41,7 @@ export type Verdict = "superseded" | "superseded-but-dirty" | "partly-on-default
 export interface EvidenceInfo { verdict: Verdict; reasons: string[] }
 export interface WorktreeEvidenceRow { path: string; branch: string | null; evidence: EvidenceInfo }
 export type CleanupKind = "removeWorktree" | "deleteBranch" | "deleteGoneBranch" | "deleteMergedByPr" | "prune";
-export interface CleanupCandidate { kind: CleanupKind; target: string; label: string; reason: string; command: string; undo: string | null; warning: string | null; processAck: boolean }
+export interface CleanupCandidate { kind: CleanupKind; target: string; label: string; reason: string; command: string; undo: string | null; warning: string | null; processAck: boolean; mergedPr?: number | null }
 export interface CleanupPlan { candidates: CleanupCandidate[]; notOffered: { label: string; why: string }[] }
 export interface CleanupView { enabled: boolean; plan: CleanupPlan; liveError: string | null }
 export interface CleanupRequest { kind: CleanupKind; target: string; ack: boolean }

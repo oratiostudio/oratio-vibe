@@ -138,7 +138,7 @@ mod tests {
     }
 
     fn cand(kind: &str, target: &str) -> Candidate {
-        Candidate { kind: kind.into(), target: target.into(), label: format!("{kind} {target}"), reason: "r".into(), command: "c".into(), undo: None, warning: None, process_ack: false }
+        Candidate { kind: kind.into(), target: target.into(), label: format!("{kind} {target}"), reason: "r".into(), command: "c".into(), undo: None, warning: None, process_ack: false, merged_pr: None }
     }
 
     fn req(kind: &str, target: &str, ack: bool) -> Request {

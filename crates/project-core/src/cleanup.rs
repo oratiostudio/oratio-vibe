@@ -59,6 +59,9 @@ pub struct Candidate {
     pub warning: Option<String>,
     /// The live-program check is unavailable here, so removal needs the owner's separate acknowledgement.
     pub process_ack: bool,
+    /// The pull request that GitHub says merged this branch's exact tip (`deleteMergedByPr` only). Shown as the proof; never an input to a write.
+    #[serde(default)]
+    pub merged_pr: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -215,6 +218,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
             undo: Some(format!("git -C {} worktree add {} {}", sh_quote(repo), sh_quote(&w.path), sh_quote(branch))),
             warning: None,
             process_ack: w.live.is_none(),
+            merged_pr: None,
         });
     }
 
@@ -235,6 +239,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
                     undo: Some(format!("git -C {} branch {} {}", sh_quote(repo), sh_quote(&b.name), b.sha)),
                     warning: None,
                     process_ack: false,
+                    merged_pr: Some(pr.number),
                 });
                 continue;
             }
@@ -262,6 +267,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
             undo: Some(format!("git -C {} branch {} {}", sh_quote(repo), sh_quote(&b.name), b.sha)),
             warning: gone.then(|| "Its remote branch is gone and git cannot prove it was merged. This deletes commits that may exist nowhere else.".to_string()),
             process_ack: false,
+            merged_pr: None,
         });
     }
 
@@ -276,6 +282,7 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
             undo: None,
             warning: None,
             process_ack: false,
+            merged_pr: None,
         });
     }
     out
@@ -285,13 +292,29 @@ pub fn plan_with(repo: &str, wts: &[WorktreeInfo], branches: &[BranchFacts], p: 
 /// The live error says why the program check did not run (Windows, no `lsof`); candidates then ask for the owner's acknowledgement
 /// instead of assuming nobody is there.
 pub fn load_plan(repo: &str, p: &Project, ledger: &[LedgerRow]) -> Result<(Vec<WorktreeInfo>, Plan, Option<String>), String> {
+    load_plan_with(repo, p, ledger, &prmerge::lookup_gh)
+}
+
+/// `load_plan` where GitHub is asked only until `deadline`, so a caller that plans several repositories shares one time budget.
+/// Branches not checked in time are listed as not offered, as with the lookup cap.
+pub fn load_plan_until(repo: &str, p: &Project, ledger: &[LedgerRow], deadline: Instant) -> Result<(Vec<WorktreeInfo>, Plan, Option<String>), String> {
+    load_plan_with(repo, p, ledger, &|path: &str, branch: &str| {
+        if Instant::now() >= deadline {
+            Err("the time for GitHub lookups in this call is used up".to_string())
+        } else {
+            prmerge::lookup_gh(path, branch)
+        }
+    })
+}
+
+fn load_plan_with(repo: &str, p: &Project, ledger: &[LedgerRow], lookup: &MergedLookup<'_>) -> Result<(Vec<WorktreeInfo>, Plan, Option<String>), String> {
     let snap = git::snapshot(repo)?;
     let mut list: Vec<WorktreeInfo> = snap.worktrees.iter().map(worktrees::map).collect();
     list.sort_by_key(|w| !w.is_main);
     worktrees::link(&mut list, p, ledger);
     let live_error = worktrees::check_live(&mut list).err();
     let branches: Vec<BranchFacts> = snap.branches.iter().map(branch_facts).collect();
-    let proofs = squash_proofs(&snap.default_branch, &branches, p, &prmerge::lookup_gh);
+    let proofs = squash_proofs(&snap.default_branch, &branches, p, lookup);
     let mut plan = plan_with(repo, &list, &branches, p, ledger, &proofs);
     plan.not_offered.extend(proofs.skipped);
     Ok((list, plan, live_error))
