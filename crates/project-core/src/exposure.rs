@@ -42,6 +42,12 @@ pub fn cleanup_file(data_dir: &Path) -> PathBuf {
     data_dir.join("worktree-cleanup.json")
 }
 
+/// Project folders where the owner turned on "share private items": item text of a private or unknown-visibility repository may
+/// then leave through the MCP server, the command line and exports. Same rules as the cost list, and a separate file.
+pub fn share_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("share-private-items.json")
+}
+
 fn load_file(file: &Path) -> Vec<String> {
     fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
@@ -89,6 +95,21 @@ pub fn set_cleanup(data_dir: &Path, project: &str, on: bool) -> Result<(), Strin
 /// True only when cleanup is on for `project`. Any doubt is false.
 pub fn cleanup_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
     data_dir.is_some_and(|d| listed(&load_cleanup(d), project))
+}
+
+/// Project folders where private item text may be shared.
+pub fn load_share(data_dir: &Path) -> Vec<String> {
+    load_file(&share_file(data_dir))
+}
+
+/// Turn "share private items" on or off for one project folder.
+pub fn set_share(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    set_file(data_dir, &share_file(data_dir), project, on)
+}
+
+/// True only when sharing private items is on for `project`. Any doubt is false.
+pub fn share_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
+    data_dir.is_some_and(|d| listed(&load_share(d), project))
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -200,6 +221,40 @@ mod tests {
         set_cleanup(&data, a.to_str().unwrap(), false).unwrap();
         assert!(!cleanup_enabled(Some(&data), &a));
         assert!(set_cleanup(&data, "", true).is_err());
+    }
+
+    #[test]
+    fn sharing_private_items_is_its_own_per_project_list_and_fails_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, a, b) = (
+            t.path().join("data"),
+            project(t.path(), "a"),
+            project(t.path(), "b"),
+        );
+        assert!(!share_enabled(Some(&data), &a), "off by default");
+        assert!(!share_enabled(None, &a));
+        set_share(&data, a.to_str().unwrap(), true).unwrap();
+        assert!(share_enabled(Some(&data), &a));
+        assert!(!share_enabled(Some(&data), &b), "per project");
+        assert!(
+            !enabled(Some(&data), &a) && !cleanup_enabled(Some(&data), &a),
+            "the other switches are separate"
+        );
+        fs::write(share_file(&data), "{not json").unwrap();
+        assert!(
+            !share_enabled(Some(&data), &a),
+            "a malformed file means nobody"
+        );
+        fs::write(share_file(&data), "\"all\"").unwrap();
+        assert!(
+            !share_enabled(Some(&data), &a),
+            "the wrong shape means nobody"
+        );
+        fs::write(share_file(&data), "[]").unwrap();
+        set_share(&data, a.to_str().unwrap(), true).unwrap();
+        set_share(&data, a.to_str().unwrap(), false).unwrap();
+        assert!(!share_enabled(Some(&data), &a));
+        assert!(set_share(&data, "", true).is_err());
     }
 
     #[test]

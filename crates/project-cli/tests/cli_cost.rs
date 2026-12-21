@@ -24,7 +24,10 @@ fn ledger_json_has_no_cost_unless_the_project_is_allowed() {
     let data = t.path().join("data");
 
     let off = run(&file, &data);
-    assert_eq!(off["rows"][0]["item"], "A");
+    assert_eq!(
+        off["rows"][0]["item"], "row 1",
+        "no manifest: not public, so item names are withheld"
+    );
     for k in ["cost", "tokens", "minutes"] {
         assert!(off["rows"][0][k].is_null(), "{k}: {off}");
     }
