@@ -20,7 +20,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i60] Adopter snippet and manifest starter (spec 10) | queued | | |
 | [i61] Move worktree-core pin, show evidence (spec 9.1) | queued | | |
 | [i62] get_cleanup_candidates (spec 9.2) | queued | | |
-| [i63] Opt-in gh read for remote repositories (spec 6) | queued | | |
+| [i63] Opt-in gh read for remote repositories (spec 6) | in review | PR #73 | app only; CLI and MCP do not read remote repos yet |
 | [i64] Shared discovery code into worktree-core (spec 9.3) | queued | | needs a worktree-explorer release first |
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | queued | | |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
