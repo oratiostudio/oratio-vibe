@@ -418,10 +418,28 @@ fn approve_run(
 }
 
 /// Write the generic starter lead prompt to `prompts/dev-lead.md` in the project, on the owner's
-/// click. It never overwrites a file. This is the only command that writes into a project.
+/// click. It never overwrites a file. With `append_adopter_snippet` it is one of only two commands that write into a project.
 #[tauri::command]
 fn create_starter_lead(project: String) -> Result<String, String> {
     write_starter(&project_dir(&project)?)
+}
+
+/// Append the adopter snippet to the project's `AGENTS.md` (creating it only when absent), on the owner's click.
+/// Existing text is never changed; a symlink or a path outside the project is refused (see `project_core::adopter`).
+#[tauri::command]
+fn append_adopter_snippet(project: String) -> Result<String, String> {
+    project_core::adopter::append_adopter(&project_dir(&project)?)
+}
+
+/// A draft `.agentic/project.toml` built from a fresh scan. Read-only: the app never writes the manifest.
+#[tauri::command]
+async fn manifest_starter_cmd(project: String, use_gh: bool) -> Result<String, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || {
+        let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh: false })?;
+        Ok::<String, String>(project_core::adopter::manifest_starter(&p, project_core::visibility::remote_visibility(&dir, use_gh)))
+    })
+    .await?
 }
 
 /// The newest approved run for a project, if any.
@@ -596,7 +614,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, append_adopter_snippet, manifest_starter_cmd, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
