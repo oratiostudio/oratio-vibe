@@ -16,6 +16,12 @@ use std::collections::BTreeSet;
 
 const MAX_WORKFLOWS: usize = 50;
 const PAGE: usize = 100;
+/// The most pages of checks or statuses that are read; a required check beyond them refuses.
+const MAX_PAGES: usize = 10;
+/// The contents API lists at most this many entries of a folder and says nothing about the rest.
+const MAX_LISTED: usize = 1000;
+/// A check run that reached one of these ran. `skipped`, `cancelled` and unfinished ones did not.
+const RAN: &[&str] = &["success", "failure", "neutral", "timed_out"];
 /// GitHub's repository role id for admin, as ruleset bypass lists give it.
 const ADMIN_ROLE: u64 = 5;
 
@@ -46,6 +52,8 @@ pub enum Refusal {
     NoGh,
     /// Named by a fixed description, never by what GitHub answered.
     Unreadable(&'static str),
+    /// A workflow file that cannot be read or understood, by its cleaned name.
+    Workflow(String),
     NotProtected,
     NoRequiredChecks,
     NoCheckOnDefaultBranch,
@@ -64,6 +72,10 @@ impl std::fmt::Display for Refusal {
             Refusal::Unreadable(what) => {
                 write!(f, "cannot read {what}, so it is not safe to start")
             }
+            Refusal::Workflow(name) => write!(
+                f,
+                "cannot read the workflow file `{name}`, so it is not safe to start"
+            ),
             Refusal::NotProtected => f.write_str("the default branch is not protected"),
             Refusal::NoRequiredChecks => f.write_str("the default branch requires no checks"),
             Refusal::NoCheckOnDefaultBranch => {
@@ -95,6 +107,7 @@ pub enum ReviewGap {
     /// A required check that any app or status could satisfy.
     UnboundCheck(String),
     NoCodeOwners(&'static str),
+    CodeOwnersUnreadable,
 }
 
 impl std::fmt::Display for ReviewGap {
@@ -110,14 +123,16 @@ impl std::fmt::Display for ReviewGap {
                 shown(c)
             ),
             ReviewGap::NoCodeOwners(p) => write!(f, "CODEOWNERS does not cover {p}"),
+            ReviewGap::CodeOwnersUnreadable => f.write_str("CODEOWNERS cannot be read"),
         }
     }
 }
 
-/// Names from GitHub reach the terminal and logs.
+/// Names from GitHub reach the terminal and logs. The cap leaves room for the longest `file.yml:job`
+/// the settings file takes, so a refused job can be copied into it whole.
 fn shown(s: &str) -> String {
     s.chars()
-        .take(100)
+        .take(2 * settings::MAX_NAME + 1)
         .map(|c| if is_unsafe_to_show(c) { '?' } else { c })
         .collect()
 }
@@ -165,28 +180,41 @@ fn plain_branch(b: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'/'))
 }
 
-/// A name that can be one segment of a request path.
-fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && name.len() <= 100
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+/// `text` as one segment of a request path. It also keeps `gh` from filling in `{placeholders}`.
+fn segment(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
+/// A workflow file name that can be asked for.
+fn file_name(name: &str) -> bool {
+    !name.starts_with('.')
+        && name.len() <= settings::MAX_NAME
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(is_unsafe_to_show)
+}
+
+/// Each required context, and the app it is bound to.
+type Required = Vec<(String, Option<i64>)>;
+
 struct Protection {
-    /// Each required context, and whether it is bound to an app.
-    required: Vec<(String, bool)>,
+    required: Required,
     code_owner_review: bool,
     rulesets: BTreeSet<u64>,
 }
 
-fn require(list: &mut Vec<(String, bool)>, context: &str, app: Option<i64>) {
-    let bound = app.is_some_and(|a| a > 0);
+fn require(list: &mut Required, context: &str, app: Option<i64>) {
+    let app = app.filter(|a| *a > 0);
     match list.iter_mut().find(|(c, _)| c == context) {
-        Some(entry) => entry.1 |= bound,
-        None => list.push((context.to_string(), bound)),
+        Some(entry) => entry.1 = entry.1.or(app),
+        None => list.push((context.to_string(), app)),
     }
 }
 
@@ -259,48 +287,76 @@ fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, R
     Ok(found)
 }
 
+/// Whether this check run is one of the required checks, and really ran.
+fn check_run_counts(run: &Value, required: &Required) -> bool {
+    run["conclusion"].as_str().is_some_and(|c| RAN.contains(&c))
+        && required.iter().any(|(context, app)| {
+            run["name"] == context.as_str()
+                && app.is_none_or(|a| run["app"]["id"].as_i64() == Some(a))
+        })
+}
+
+/// The same for a commit status. A status does not say which app sent it, so it cannot stand for a
+/// check that is bound to one.
+fn status_counts(status: &Value, required: &Required) -> bool {
+    status["state"]
+        .as_str()
+        .is_some_and(|s| matches!(s, "success" | "failure" | "error"))
+        && required
+            .iter()
+            .any(|(context, app)| app.is_none() && status["context"] == context.as_str())
+}
+
 /// Required checks that only run on pull requests can never turn the default branch green, so at
 /// least one has to have run there.
 fn runs_on_default_branch(
     gh: &dyn GitHub,
     repo: &str,
     branch: &str,
-    required: &[(String, bool)],
+    required: &Required,
 ) -> Result<(), Refusal> {
     const WHAT: &str = "the default branch's checks";
-    let is_required = |name: &Value| {
-        name.as_str()
-            .is_some_and(|n| required.iter().any(|(c, _)| c == n))
-    };
-    let mut readable = false;
-    for (endpoint, list, key) in [
-        ("check-runs", "check_runs", "name"),
-        ("status", "statuses", "context"),
-    ] {
-        let url = format!("repos/{repo}/commits/{branch}/{endpoint}?per_page={PAGE}");
-        let Ok(body) = json(gh, &url, WHAT) else {
-            continue;
-        };
-        if let Some(entries) = body[list].as_array() {
-            readable = true;
-            if entries.iter().any(|e| is_required(&e[key])) {
+    type Counts = fn(&Value, &Required) -> bool;
+    let sources: [(&str, &str, Counts); 2] = [
+        ("check-runs", "check_runs", check_run_counts),
+        ("status", "statuses", status_counts),
+    ];
+    let mut unreadable = false;
+    for (endpoint, list, counts) in sources {
+        for page in 1..=MAX_PAGES {
+            let url =
+                format!("repos/{repo}/commits/{branch}/{endpoint}?per_page={PAGE}&page={page}");
+            let body = json(gh, &url, WHAT).ok();
+            let Some(entries) = body.as_ref().and_then(|b| b[list].as_array()) else {
+                unreadable = true;
+                break;
+            };
+            if entries.iter().any(|e| counts(e, required)) {
                 return Ok(());
+            }
+            if entries.len() < PAGE {
+                break;
             }
         }
     }
-    Err(if readable {
-        Refusal::NoCheckOnDefaultBranch
-    } else {
+    // With a source unread, it cannot be said that nothing ran.
+    Err(if unreadable {
         Refusal::Unreadable(WHAT)
+    } else {
+        Refusal::NoCheckOnDefaultBranch
     })
 }
 
 /// Whether a job using this environment waits for a person before it starts.
 fn needs_approval(gh: &dyn GitHub, repo: &str, environment: &str) -> bool {
-    if !plain_name(environment) {
+    // An expression names no one environment.
+    if matches!(environment, "" | "." | "..")
+        || environment.len() > settings::MAX_NAME
+        || environment.contains("${{")
+    {
         return false;
     }
-    let url = format!("repos/{repo}/environments/{environment}");
+    let url = format!("repos/{repo}/environments/{}", segment(environment));
     json(gh, &url, "an environment").is_ok_and(|e| {
         e["protection_rules"].as_array().is_some_and(|rules| {
             rules.iter().any(|r| {
@@ -314,7 +370,6 @@ fn needs_approval(gh: &dyn GitHub, repo: &str, environment: &str) -> bool {
 /// Reads every workflow on the default branch and refuses unacknowledged exposure.
 fn exposure(gh: &dyn GitHub, enabled: &Enabled, repo: &str, branch: &str) -> Result<(), Refusal> {
     const LIST: &str = "the workflow folder";
-    const FILE: &str = "a workflow file";
     let url = format!("repos/{repo}/contents/.github/workflows?ref={branch}");
     let listing = match gh.get(&url) {
         Reply::Ok(text) => serde_json::from_str::<Value>(&text).ok(),
@@ -328,6 +383,7 @@ fn exposure(gh: &dyn GitHub, enabled: &Enabled, repo: &str, branch: &str) -> Res
     let entries = listing
         .as_ref()
         .and_then(Value::as_array)
+        .filter(|e| e.len() < MAX_LISTED)
         .ok_or(Refusal::Unreadable(LIST))?;
     let mut files = Vec::new();
     for entry in entries {
@@ -335,8 +391,8 @@ fn exposure(gh: &dyn GitHub, enabled: &Enabled, repo: &str, branch: &str) -> Res
         if !(name.ends_with(".yml") || name.ends_with(".yaml")) {
             continue;
         }
-        if entry["type"] != "file" || !plain_name(name) {
-            return Err(Refusal::Unreadable(FILE));
+        if entry["type"] != "file" || !file_name(name) {
+            return Err(Refusal::Workflow(shown(name)));
         }
         files.push(name);
     }
@@ -349,12 +405,15 @@ fn exposure(gh: &dyn GitHub, enabled: &Enabled, repo: &str, branch: &str) -> Res
         .is_ok_and(|v| v["default_workflow_permissions"] == "read");
     let mut exposed = Vec::new();
     for name in files {
-        let url = format!("repos/{repo}/contents/.github/workflows/{name}?ref={branch}");
+        let url = format!(
+            "repos/{repo}/contents/.github/workflows/{}?ref={branch}",
+            segment(name)
+        );
+        let unread = || Refusal::Workflow(shown(name));
         let Reply::Ok(text) = gh.raw(&url) else {
-            return Err(Refusal::Unreadable(FILE));
+            return Err(unread());
         };
-        let findings =
-            workflows::analyse(&text, default_read_only).map_err(|_| Refusal::Unreadable(FILE))?;
+        let findings = workflows::analyse(&text, default_read_only).map_err(|_| unread())?;
         for f in findings {
             let job = format!("{name}:{}", f.job);
             let gated = || {
@@ -434,25 +493,28 @@ fn review_gaps(
         found
             .required
             .iter()
-            .filter(|(_, bound)| !bound)
+            .filter(|(_, app)| app.is_none())
             .map(|(c, _)| ReviewGap::UnboundCheck(c.clone())),
     );
     // GitHub uses the first of these that exists.
-    let mut owners = String::new();
+    let mut owners = Some(String::new());
     for file in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
         match gh.raw(&format!("repos/{repo}/contents/{file}?ref={branch}")) {
-            Reply::Ok(text) => owners = text,
+            Reply::Ok(text) => owners = Some(text),
             Reply::NotFound => continue,
-            Reply::Unreadable => {}
+            Reply::Unreadable => owners = None,
         }
         break;
     }
-    gaps.extend(
-        REVIEW_PATHS
-            .iter()
-            .filter(|p| !covers(&owners, p))
-            .map(|p| ReviewGap::NoCodeOwners(p)),
-    );
+    match owners {
+        None => gaps.push(ReviewGap::CodeOwnersUnreadable),
+        Some(owners) => gaps.extend(
+            REVIEW_PATHS
+                .iter()
+                .filter(|p| !covers(&owners, p))
+                .map(|p| ReviewGap::NoCodeOwners(p)),
+        ),
+    }
     gaps
 }
 

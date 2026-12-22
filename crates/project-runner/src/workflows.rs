@@ -174,7 +174,8 @@ fn permissions(value: &Yaml) -> Option<Why> {
     }
 }
 
-/// GitHub's standard hosted runners, by label.
+/// GitHub's standard hosted runners, by label. This assumes the owner has no self-hosted runner that
+/// carries one of these labels: the label text is all a workflow file shows.
 fn hosted(label: &str) -> bool {
     let Some((os, version)) = label.split_once('-') else {
         return false;

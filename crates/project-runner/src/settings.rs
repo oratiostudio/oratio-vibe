@@ -9,6 +9,7 @@
 //! owner accepts, per listed repository (see [`crate::preflight`]):
 //! `"acknowledged": { "owner/name": ["ci.yml:audit"] }`
 
+use crate::store::is_unsafe_to_show;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -17,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 const MAX_BYTES: u64 = 64 * 1024;
 const MAX_REPOSITORIES: usize = 100;
+/// The longest workflow file name or job id, in bytes.
+pub(crate) const MAX_NAME: usize = 255;
 
 pub fn settings_file(data_dir: &Path) -> PathBuf {
     data_dir.join("runner.json")
@@ -93,16 +96,19 @@ pub fn repository(s: &str) -> Option<String> {
     (owner_ok && name_ok).then(|| s.to_ascii_lowercase())
 }
 
-/// `file.yml:job`. No wildcard: each job is named.
+/// `file.yml:job`. No wildcard: each job is named. A file name may hold spaces and the like.
 fn acknowledged_job(s: &str) -> bool {
-    let plain = |s: &str| {
-        !s.is_empty()
-            && s.len() <= 100
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    };
     s.split_once(':').is_some_and(|(file, job)| {
-        plain(file) && plain(job) && (file.ends_with(".yml") || file.ends_with(".yaml"))
+        let file_ok = file.len() <= MAX_NAME
+            && (file.ends_with(".yml") || file.ends_with(".yaml"))
+            && !file.contains(['/', '\\', '*'])
+            && !file.chars().any(is_unsafe_to_show);
+        let job_ok = !job.is_empty()
+            && job.len() <= MAX_NAME
+            && job
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        file_ok && job_ok
     })
 }
 
@@ -227,12 +233,16 @@ mod tests {
         let on = load_text(&text(r#"{"o/A":["ci.yml:audit"]}"#)).unwrap();
         assert!(on.acknowledged("o/a", "ci.yml:audit"));
         assert!(!on.acknowledged("o/a", "ci.yml:other"));
+        assert!(load_text(&text(r#"{"o/a":["my ci (v2).yaml:audit"]}"#)).is_ok());
         for ack in [
             r#"{"o/b":["ci.yml:audit"]}"#,
             r#"{"o/a":["ci.yml"]}"#,
             r#"{"o/a":["ci.yml:*"]}"#,
             r#"{"o/a":["audit:ci.yml"]}"#,
             r#"["ci.yml:audit"]"#,
+            r#"{"o/a":["a/ci.yml:audit"]}"#,
+            r#"{"o/a":["ci.yml:au dit"]}"#,
+            r#"{"o/a":["c\u001bi.yml:audit"]}"#,
         ] {
             assert_eq!(load_text(&text(ack)), Err(Off::Malformed), "{ack}");
         }

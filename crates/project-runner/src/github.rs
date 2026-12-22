@@ -69,6 +69,9 @@ impl Gh {
             // These make `gh` print its requests.
             .env_remove("GH_DEBUG")
             .env_remove("DEBUG")
+            // These force coloured, terminal-style output into the pipe.
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("GH_FORCE_TTY")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -158,9 +161,12 @@ mod tests {
         assert!(command
             .get_envs()
             .any(|(k, v)| k == "GH_TOKEN" && v.is_some_and(|v| v == FAKE)));
-        assert!(command
-            .get_envs()
-            .any(|(k, v)| k == "GH_DEBUG" && v.is_none()));
+        for name in ["GH_DEBUG", "DEBUG", "CLICOLOR_FORCE", "GH_FORCE_TTY"] {
+            assert!(
+                command.get_envs().any(|(k, v)| k == name && v.is_none()),
+                "{name}"
+            );
+        }
     }
 
     /// `sh` stands in for `gh`, so no test executes a file it has just written.
