@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYou } from "../components/NeedsYou";
-import { homeNeeds, unreadPulls } from "./needs";
+import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
@@ -42,6 +42,13 @@ describe("home needs", () => {
     const b = proj("b", { remote: "git@github.com:zzz/b.git", tracked: [tracked("decisions", item("t0", "P0 now"))] });
     expect(homeNeeds([a, b]).decisions.map((r) => r.project)).toEqual(["b", "a"]);
   });
+  it("does not call a missing reason a blocker", () => {
+    const n = homeNeeds([proj("a", { items: [item("i0", "Ship it", "blocked")] })]);
+    expect(n.blocked[0].note).toBe("No reason given");
+  });
+  it("counts checkouts that were never asked for pull requests", () => {
+    expect(unaskedPulls([proj("a", { gh: "off" }), proj("b", { gh: "off", git: false }), proj("c")])).toBe(1);
+  });
   it("counts projects whose pull requests could not be read", () => {
     expect(unreadPulls([proj("a", { gh: "no-gh" }), proj("b", { gh: "error: x" }), proj("c", { gh: "no-remote" }), proj("d", { gh: "off" })])).toBe(2);
   });
@@ -69,13 +76,20 @@ describe("Needs you on Home", () => {
   });
   it("says nothing needs you only when everything was read", () => {
     expect(render([proj("a")])).toContain("Nothing needs you: no open decisions");
-    for (const over of [{ reading: 2 }, { failed: 1 }, { useGh: false }]) {
+    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) {
       const html = render([proj("a")], over);
       expect(html).toContain("in what has been read so far");
       expect(html).not.toContain("Nothing needs you: no");
     }
     expect(render([proj("a", { gh: "error: x" })])).toContain("could not be read for 1 project");
     expect(render([], { reading: 3 })).toContain("Reading projects");
+    expect(render([], { scanning: true })).toContain("Reading projects");
+    const unasked = render([proj("a", { gh: "off" })]);
+    expect(unasked).toContain("not read yet for 1 project");
+    expect(unasked).not.toContain("Nothing needs you: no");
+    const far = render([proj("far", { path: "remote:o/far", git: false, gh: "remote", remoteOnly: true })]);
+    expect(far).toContain("not read for 1 repository that is not checked out");
+    expect(far).not.toContain("Nothing needs you: no");
     expect(render([proj("a")], { useGh: false })).toContain("GitHub PRs is off");
   });
 });

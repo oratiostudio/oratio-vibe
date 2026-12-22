@@ -1,4 +1,5 @@
-import { homeNeeds, unreadPulls, type NeedRow } from "../lib/needs";
+import { useMemo } from "react";
+import { homeNeeds, unaskedPulls, unreadPulls, type NeedRow } from "../lib/needs";
 import { isRemote, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 
@@ -8,6 +9,10 @@ interface Props {
   projects: Project[];
   /** Folders still being read, and folders that could not be read. */
   reading: number; failed: number;
+  /** A scan is running, also while it is still looking for folders and none is counted yet. */
+  scanning?: boolean;
+  /** Repositories not checked out that could not be read, or were left over the limit. */
+  remoteMissed?: number;
   useGh: boolean; hidePrivate: boolean;
   onOpen: (path: string, itemId?: string) => void;
 }
@@ -47,18 +52,21 @@ function Group({ glyph, title, rows, review = false, hide, onOpen }: { glyph: st
 }
 
 /** What waits for the owner, across every project. Built from the scan: it asks nothing of the network itself. */
-export function NeedsYou({ projects, reading, failed, useGh, hidePrivate, onOpen }: Props) {
-  const n = homeNeeds(projects);
+export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, useGh, hidePrivate, onOpen }: Props) {
+  const n = useMemo(() => homeNeeds(projects), [projects]);
   const total = n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
   const unread = useGh ? unreadPulls(projects) : 0;
-  const complete = !reading && !failed && !unread && useGh;
+  const unasked = useGh ? unaskedPulls(projects) : 0;
+  // only items and links are read for these, never pull requests
+  const remote = projects.filter((p) => p.remoteOnly).length;
+  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !remoteMissed && useGh;
   const group = { hide: hidePrivate, onOpen };
   return (
     <section aria-label="Needs you">
       <h2 className="h2">Needs you</h2>
       {total === 0 && (
         <div className="empty">
-          {reading && !projects.length ? "Reading projects…" : complete ? "Nothing needs you: no open decisions, approvals, pull requests to review or blocked work." : "Nothing needs you in what has been read so far."}
+          {(scanning || reading) && !projects.length ? "Reading projects…" : complete ? "Nothing needs you: no open decisions, approvals, pull requests to review or blocked work." : "Nothing needs you in what has been read so far."}
         </div>
       )}
       <Group glyph="?" title="decisions" rows={n.decisions} {...group} />
@@ -69,6 +77,9 @@ export function NeedsYou({ projects, reading, failed, useGh, hidePrivate, onOpen
       {failed > 0 && <p className="muted small">⚠ {failed} {failed === 1 ? "folder" : "folders"} could not be read.</p>}
       {!useGh && <p className="muted small">Pull requests are not read: GitHub PRs is off.</p>}
       {unread > 0 && <p className="muted small">⚠ Pull requests could not be read for {unread} {unread === 1 ? "project" : "projects"}.</p>}
+      {unasked > 0 && <p className="muted small">Pull requests are not read yet for {unasked} {unasked === 1 ? "project" : "projects"}: scan again.</p>}
+      {remote > 0 && <p className="muted small">Pull requests are not read for {remote} {remote === 1 ? "repository that is" : "repositories that are"} not checked out.</p>}
+      {remoteMissed > 0 && <p className="muted small">⚠ {remoteMissed} {remoteMissed === 1 ? "repository that is" : "repositories that are"} not checked out could not be read or {remoteMissed === 1 ? "was" : "were"} left unread.</p>}
     </section>
   );
 }

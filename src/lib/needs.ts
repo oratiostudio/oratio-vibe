@@ -1,4 +1,4 @@
-import { blocked, groupByOrg, isPrivate, needsYou, type OrgRow } from "./org";
+import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, type OrgRow } from "./org";
 import type { Project } from "./types";
 
 /** One row of the Home screen's "Needs you": an org row, with what the screen may say about it. */
@@ -30,7 +30,7 @@ export function homeNeeds(projects: Project[]): HomeNeeds {
       const decision = r.why === OPEN_QUESTION || decisionRows.has(`${r.path}\n${r.id}`);
       (decision ? out.decisions : out.approvals).push({ ...r, note: r.why });
     }
-    for (const g of blocked(group)) out.blocked.push(...g.rows.map((r) => ({ ...r, note: `blocked by: ${g.by}` })));
+    for (const g of blocked(group)) out.blocked.push(...g.rows.map((r) => ({ ...r, note: blockerOf(r.text) ? `blocked by: ${g.by}` : g.by })));
   }
   for (const p of projects) {
     for (const pr of p.prs) {
@@ -47,3 +47,6 @@ export function homeNeeds(projects: Project[]): HomeNeeds {
 
 /** Projects whose pull requests were asked for and could not be read, so an empty list does not mean none. */
 export const unreadPulls = (projects: Project[]): number => projects.filter((p) => p.gh === "no-gh" || p.gh.startsWith("error")).length;
+
+/** Checkouts scanned while "GitHub PRs" was off: nothing was asked until the next scan. A folder without git is never asked. */
+export const unaskedPulls = (projects: Project[]): number => projects.filter((p) => p.git && p.gh === "off").length;

@@ -15,11 +15,12 @@ const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Agentic"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, needSlots = slots, useGh = true, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
+  const needProjects = useMemo(() => Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : [])), [needSlots]);
 
   const totals = useMemo(() => {
     const t = { projects: loaded.length, agentic: loaded.filter((p) => p.agentic).length, now: 0, blocked: 0, next: 0, done: 0, prs: 0 };
@@ -53,8 +54,8 @@ export function Home({ slots, needSlots = slots, useGh = true, scanning, program
     <div className="home">
       {(all.length > 0 || scanning) && (
         <NeedsYou
-          projects={Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : []))}
-          reading={scanning ? pending : 0} failed={all.filter(([, s]) => s.error).length}
+          projects={needProjects} scanning={scanning} remoteMissed={remoteMissed}
+          reading={scanning ? all.filter(([, s]) => !s.data && !s.error).length : 0} failed={all.filter(([, s]) => s.error).length}
           useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
         />
       )}
