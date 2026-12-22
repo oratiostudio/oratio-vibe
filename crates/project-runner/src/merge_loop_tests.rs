@@ -57,7 +57,7 @@ impl Hub {
         self.set(
             &format!("repos/{REPO}/pulls/{number}"),
             format!(
-                r#"{{"merged":{merged},"state":"{state}","head":{{"sha":"{}","repo":{{"full_name":"{REPO}"}}}},"base":{{"ref":"main"}}}}"#,
+                r#"{{"auto_merge":null,"merged":{merged},"state":"{state}","head":{{"sha":"{}","repo":{{"full_name":"{REPO}"}}}},"base":{{"ref":"main"}}}}"#,
                 sha(head)
             ),
         );
@@ -127,6 +127,9 @@ struct Ws {
     /// The global stop appears while the push is under way.
     stop_on_push: Cell<bool>,
     opened: RefCell<Vec<NewPullRequest>>,
+    /// `on <head>` and `off`, as asked of GitHub.
+    switched: RefCell<Vec<String>>,
+    refuse_switch: Cell<bool>,
 }
 
 impl Ws {
@@ -191,6 +194,24 @@ impl Workspace for Ws {
     fn clean_up(&self, _: &Enabled, job: &Job, _: &Token) -> Result<(), Refused> {
         assert_eq!(job.state, State::Done);
         self.calls.borrow_mut().push("clean up".into());
+        Ok(())
+    }
+    fn auto_merge(
+        &self,
+        _: &Enabled,
+        _: &str,
+        id: &str,
+        to: Switch,
+        _: &Token,
+    ) -> Result<(), Refused> {
+        assert_eq!(id, "PR_7");
+        self.switched.borrow_mut().push(match to {
+            Switch::On { head, .. } => format!("on {head}"),
+            Switch::Off => "off".into(),
+        });
+        if self.refuse_switch.get() {
+            return Err(Refused("no".into()));
+        }
         Ok(())
     }
     fn quiet(&self, _: &Job) -> bool {
@@ -1249,4 +1270,250 @@ fn nothing_starts_while_an_earlier_turn_is_still_ending() {
     drop(earlier);
     w.tick(&mut s);
     assert_eq!((w.turns(), w.ws.called("resume")), (2, 1));
+}
+
+const GOOD: &str = r#""require_code_owner_review":true,"dismiss_stale_reviews_on_push":true"#;
+
+fn rules(h: &Hub, checks: &str, review: &str) {
+    h.set(
+        "repos/o/a/rules/branches/main",
+        format!(
+            r#"[{{"type":"required_status_checks","ruleset_id":7,
+                  "parameters":{{"required_status_checks":[{checks}]}}}},
+                {{"type":"pull_request","ruleset_id":7,"parameters":{{{review}}}}}]"#
+        ),
+    );
+}
+
+/// Protection that lets auto-merge be on: code owner review without a gap and an independent review check.
+fn protected_for_auto_merge(h: &Hub) {
+    rules(
+        h,
+        r#"{"context":"test","integration_id":1},{"context":"review","integration_id":9}"#,
+        GOOD,
+    );
+    let owners: String = preflight::REVIEW_PATHS
+        .iter()
+        .map(|p| format!("{p} @owner\n"))
+        .collect();
+    h.set("repos/o/a/contents/.github/CODEOWNERS", owners);
+}
+
+/// The reviewer runs on pull requests only.
+const CHOICE: &str = r#","pull_request_checks":{"o/a":["review"]},
+    "auto_merge":{"o/a":{"review_check":"review","review_app":9}}"#;
+
+/// Pull request 7 as GitHub shows it, with one changed file.
+fn pull_seven(h: &Hub, head: u32, on: bool, file: &str) {
+    let auto = if on {
+        r#"{"merge_method":"squash"}"#
+    } else {
+        "null"
+    };
+    h.set(
+        "repos/o/a/pulls/7",
+        format!(
+            r#"{{"node_id":"PR_7","auto_merge":{auto},"changed_files":1,"merged":false,"state":"open",
+                "head":{{"sha":"{}","repo":{{"full_name":"{REPO}"}}}},"base":{{"ref":"main"}}}}"#,
+            sha(head)
+        ),
+    );
+    h.set(
+        "repos/o/a/pulls/7/files",
+        format!(r#"[{{"filename":"{file}","status":"modified","patch":"@@\n+x"}}]"#),
+    );
+}
+
+/// The first job with its pull request open, in a repository where auto-merge can be on.
+fn waiting(w: &mut World) -> (Store, i64) {
+    protected_for_auto_merge(&w.hub);
+    w.settings(CHOICE);
+    let (s, id) = w.opened();
+    pull_seven(&w.hub, 101, false, "src/a.rs");
+    (s, id)
+}
+
+fn asked() -> String {
+    format!("on {}", sha(101))
+}
+
+/// What was asked of GitHub. The fake keeps showing auto-merge on, so a repeated `off` is one.
+fn switched(w: &World) -> Vec<String> {
+    let mut all = w.ws.switched.borrow().clone();
+    all.dedup();
+    all
+}
+
+fn actions(s: &Store) -> Vec<String> {
+    s.audit().unwrap().into_iter().map(|a| a.action).collect()
+}
+
+#[test]
+fn auto_merge_is_asked_once_for_the_pushed_head_and_audited_first() {
+    let mut w = World::new();
+    let (mut s, _) = waiting(&mut w);
+    assert!(w.ws.opened.borrow()[0].body.contains("auto-merge"));
+    w.tick(&mut s);
+    assert_eq!(*w.ws.switched.borrow(), [asked()]);
+    assert!(actions(&s).contains(&"turn on auto-merge".to_string()));
+    // Turned off again by the owner or GitHub: not asked a second time for this head.
+    w.tick(&mut s);
+    pull_seven(&w.hub, 101, true, "src/a.rs");
+    w.tick(&mut s);
+    assert_eq!(*w.ws.switched.borrow(), [asked()]);
+}
+
+#[test]
+fn auto_merge_is_off_by_default_and_the_owners_own_is_left_alone() {
+    let mut w = World::new();
+    protected_for_auto_merge(&w.hub);
+    w.settings(r#","pull_request_checks":{"o/a":["review"]}"#);
+    let (mut s, _) = w.opened();
+    assert!(w.ws.opened.borrow()[0]
+        .body
+        .contains("does not merge: review"));
+    pull_seven(&w.hub, 101, false, "src/a.rs");
+    w.tick(&mut s);
+    pull_seven(&w.hub, 101, true, "package.json");
+    w.tick(&mut s);
+    assert!(w.ws.switched.borrow().is_empty());
+}
+
+#[test]
+fn auto_merge_is_not_asked_where_anything_is_missing() {
+    type Break = fn(&mut World);
+    let cases: [(&str, Break); 10] = [
+        ("CODEOWNERS does not cover", |w| {
+            w.hub
+                .set("repos/o/a/contents/.github/CODEOWNERS", "/docs/ @owner\n")
+        }),
+        ("no ruleset requires code owner review", |w| {
+            rules(
+                &w.hub,
+                r#"{"context":"test","integration_id":1},{"context":"review","integration_id":9}"#,
+                r#""require_code_owner_review":false,"dismiss_stale_reviews_on_push":true"#,
+            )
+        }),
+        ("dismisses approvals", |w| {
+            rules(
+                &w.hub,
+                r#"{"context":"test","integration_id":1},{"context":"review","integration_id":9}"#,
+                r#""require_code_owner_review":true"#,
+            )
+        }),
+        ("not a required check of its app", |w| {
+            rules(&w.hub, r#"{"context":"test","integration_id":1}"#, GOOD)
+        }),
+        ("also reports another required check", |w| {
+            rules(
+                &w.hub,
+                r#"{"context":"test","integration_id":9},{"context":"review","integration_id":9}"#,
+                GOOD,
+            );
+            w.hub.set(
+                &format!("repos/o/a/commits/{}/check-runs", sha(1)),
+                r#"{"check_runs":[{"name":"test","conclusion":"success","app":{"id":9}}]}"#,
+            );
+            w.hub.set(
+                "repos/o/a/commits/main/check-runs",
+                r#"{"check_runs":[{"name":"test","conclusion":"success","app":{"id":9}}]}"#,
+            );
+        }),
+        ("bypass list", |w| w.hub.fail("repos/o/a/rulesets/7")),
+        ("build or check files", |w| {
+            pull_seven(&w.hub, 101, false, "package.json")
+        }),
+        ("changed files", |w| w.hub.fail("repos/o/a/pulls/7/files")),
+        ("did not push", |w| {
+            pull_seven(&w.hub, 555, false, "src/a.rs")
+        }),
+        ("default branch is red", |w| {
+            w.hub.checks(&sha(1), r#""failure""#)
+        }),
+    ];
+    for (why, spoil) in cases {
+        let mut w = World::new();
+        let (mut s, _) = waiting(&mut w);
+        spoil(&mut w);
+        let notes = w.tick(&mut s);
+        assert!(w.ws.switched.borrow().is_empty(), "{why}");
+        assert!(
+            notes.iter().any(|n| n.what.contains(why)),
+            "{why}: {notes:?}"
+        );
+    }
+}
+
+#[test]
+fn auto_merge_is_withdrawn_when_a_condition_no_longer_holds() {
+    type Break = fn(&mut World);
+    let cases: [(&str, Break); 5] = [
+        ("a build file is edited", |w| {
+            pull_seven(&w.hub, 101, true, "package.json")
+        }),
+        ("someone else pushed", |w| {
+            pull_seven(&w.hub, 555, true, "src/a.rs")
+        }),
+        ("the setting is removed", |w| w.settings("")),
+        ("the global stop", |w| {
+            crate::stop::stop(w.tmp.path()).unwrap()
+        }),
+        ("protection cannot be read", |w| {
+            w.hub.fail("repos/o/a/rules/branches/main")
+        }),
+    ];
+    for (what, spoil) in cases {
+        let mut w = World::new();
+        let (mut s, _) = waiting(&mut w);
+        w.tick(&mut s);
+        pull_seven(&w.hub, 101, true, "src/a.rs");
+        spoil(&mut w);
+        w.tick(&mut s);
+        assert_eq!(switched(&w), [asked(), "off".into()], "{what}");
+        assert!(actions(&s).contains(&"turn off auto-merge".to_string()));
+    }
+}
+
+#[test]
+fn a_refused_request_is_tried_only_a_few_times() {
+    let mut w = World::new();
+    let (mut s, _) = waiting(&mut w);
+    w.ws.refuse_switch.set(true);
+    for _ in 0..6 {
+        w.tick(&mut s);
+    }
+    assert_eq!(w.ws.switched.borrow().len(), MAX_AUTO_MERGE_REQUESTS);
+}
+
+#[test]
+fn a_further_turn_withdraws_auto_merge_before_it_pushes() {
+    let mut w = World::new();
+    let (mut s, _) = waiting(&mut w);
+    w.tick(&mut s);
+    pull_seven(&w.hub, 101, true, "src/a.rs");
+    w.hub.checks(&sha(101), r#""failure""#);
+    w.tick(&mut s);
+    assert_eq!(switched(&w), [asked(), "off".into()]);
+    assert_eq!(w.ws.called("push"), 2);
+}
+
+#[test]
+fn nothing_is_pushed_onto_a_pull_request_whose_auto_merge_stays_on() {
+    for own in [true, false] {
+        let mut w = World::new();
+        let (mut s, id) = waiting(&mut w);
+        if own {
+            // The runner's own request, which GitHub will not take back.
+            w.tick(&mut s);
+            w.ws.refuse_switch.set(true);
+        } else {
+            // Auto-merge not configured here: what is on is the owner's own.
+            w.settings(r#","pull_request_checks":{"o/a":["review"]}"#);
+        }
+        pull_seven(&w.hub, 101, true, "src/a.rs");
+        w.hub.checks(&sha(101), r#""failure""#);
+        w.tick(&mut s);
+        assert_eq!(w.ws.called("push"), 1, "{own}");
+        assert_eq!(state(&s, id), State::NeedsDecision, "{own}");
+    }
 }

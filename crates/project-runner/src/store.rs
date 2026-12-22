@@ -133,6 +133,19 @@ CREATE TABLE pauses (
   at INTEGER NOT NULL
 );
 "#,
+    // Two more kinds of mark, for auto-merge: a CHECK can only be changed by making the table again.
+    r#"
+CREATE TABLE marks_new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id),
+  kind TEXT NOT NULL CHECK (kind IN ('pushed','branch','checks','line','review','automerge','automergeoff')),
+  value TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+INSERT INTO marks_new SELECT id, job_id, kind, value, at FROM marks;
+DROP TABLE marks;
+ALTER TABLE marks_new RENAME TO marks;
+"#,
 ];
 
 pub fn database_file(data_dir: &Path) -> PathBuf {
@@ -321,6 +334,9 @@ pub enum Mark {
     /// The newest line comment and review that already started a turn.
     Line,
     Review,
+    /// A head auto-merge was asked for, and one where the runner's request no longer stands.
+    AutoMerge,
+    AutoMergeOff,
 }
 
 impl Mark {
@@ -331,6 +347,8 @@ impl Mark {
             Mark::Checks => "checks",
             Mark::Line => "line",
             Mark::Review => "review",
+            Mark::AutoMerge => "automerge",
+            Mark::AutoMergeOff => "automergeoff",
         }
     }
 }
@@ -1458,6 +1476,29 @@ mod tests {
         assert_eq!(version(&conn).unwrap(), MIGRATIONS.len());
         conn.prepare("SELECT duration_ms, unpriced_turns FROM usage")
             .unwrap();
+    }
+
+    #[test]
+    fn marks_written_before_auto_merge_are_kept() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for m in &MIGRATIONS[..3] {
+            conn.execute_batch(m).unwrap();
+        }
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=3;
+             INSERT INTO jobs (repo, item_id, state, created_at, updated_at) VALUES ('o/a','i1','queued',1,1);
+             INSERT INTO marks (job_id, kind, value, at) VALUES (1,'pushed','abc',1);"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO marks (job_id, kind, value, at) VALUES (1,'automerge','abc',2);",
+        )
+        .unwrap();
+        let kept: i64 = conn
+            .query_row("SELECT COUNT(*) FROM marks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 2);
     }
 
     #[test]

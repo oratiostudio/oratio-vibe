@@ -18,6 +18,10 @@
 //! - `"reviewers": { "owner/name": "login" }` lets that account's review comments start a further agent turn.
 //!   Off without it. A token of that same account could post such comments, so leave it off for one. Anyone with
 //!   write access to the repository can edit them too.
+//! - `"auto_merge": { "owner/name": { "review_check": "security review", "review_app": 123 } }` lets the runner
+//!   turn on GitHub's auto-merge there (see [`crate::auto_merge`]). Off without it. `review_check` and
+//!   `review_app` name the required check of the independent reviewer and the app that alone reports it.
+//!   `"method"` is `"squash"` (the default), `"merge"` or `"rebase"`.
 
 use crate::limits::{Limits, RawLimits};
 use crate::store::is_unsafe_to_show;
@@ -36,6 +40,26 @@ pub fn settings_file(data_dir: &Path) -> PathBuf {
     data_dir.join("runner.json")
 }
 
+/// How the pull request is merged once GitHub's requirements are met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MergeMethod {
+    #[default]
+    Squash,
+    Merge,
+    Rebase,
+}
+
+/// The owner's choice to let the runner turn on auto-merge for one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoMerge {
+    pub review_check: String,
+    pub review_app: i64,
+    #[serde(default)]
+    pub method: MergeMethod,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -49,6 +73,8 @@ struct Raw {
     #[serde(default)]
     reviewers: BTreeMap<String, String>,
     #[serde(default)]
+    auto_merge: BTreeMap<String, AutoMerge>,
+    #[serde(default)]
     limits: RawLimits,
 }
 
@@ -60,6 +86,7 @@ pub struct Enabled {
     acknowledged: BTreeSet<(String, String)>,
     pull_request_checks: BTreeSet<(String, String)>,
     reviewers: BTreeMap<String, String>,
+    auto_merge: BTreeMap<String, AutoMerge>,
     limits: Limits,
 }
 
@@ -87,6 +114,11 @@ impl Enabled {
     /// The account whose review comments start a further turn, if the owner named one.
     pub fn reviewer(&self, repository: &str) -> Option<&str> {
         self.reviewers.get(repository).map(String::as_str)
+    }
+
+    /// Set only when the owner turned auto-merge on for this repository.
+    pub fn auto_merge(&self, repository: &str) -> Option<&AutoMerge> {
+        self.auto_merge.get(repository)
     }
 
     /// Whether the owner accepted what the job `file.yml:job` of this repository exposes.
@@ -180,6 +212,10 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
     if value.get("limits").is_some_and(|l| !l.is_object()) {
         return Err(Off::Malformed);
     }
+    let lists = value.get("auto_merge").and_then(|a| a.as_object());
+    if lists.is_some_and(|a| a.values().any(|v| !v.is_object())) {
+        return Err(Off::Malformed);
+    }
     let limits = raw.limits.checked().ok_or(Off::Malformed)?;
     if raw.repositories.len() > MAX_REPOSITORIES {
         return Err(Off::Malformed);
@@ -231,6 +267,18 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
         }
         reviewers.insert(listed(&name)?, login);
     }
+    let mut auto_merge = BTreeMap::new();
+    for (name, choice) in raw.auto_merge {
+        let check = &choice.review_check;
+        if check.is_empty()
+            || check.len() > MAX_NAME
+            || check.chars().any(is_unsafe_to_show)
+            || choice.review_app <= 0
+            || auto_merge.insert(listed(&name)?, choice).is_some()
+        {
+            return Err(Off::Malformed);
+        }
+    }
     if !raw.enabled {
         return Err(Off::Disabled);
     }
@@ -239,6 +287,7 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
         acknowledged,
         pull_request_checks,
         reviewers,
+        auto_merge,
         limits,
     })
 }
@@ -251,6 +300,39 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(settings_file(d.path()), text).unwrap();
         load(d.path())
+    }
+
+    #[test]
+    fn auto_merge_is_off_unless_it_is_named_for_a_listed_repository() {
+        let with = |more: &str| {
+            load_text(&format!(
+                r#"{{"enabled":true,"repositories":["O/A"]{more}}}"#
+            ))
+        };
+        assert_eq!(with("").unwrap().auto_merge("o/a"), None);
+        let on = with(r#","auto_merge":{"o/a":{"review_check":"review","review_app":9}}"#).unwrap();
+        let choice = on.auto_merge("o/a").unwrap();
+        assert_eq!(
+            (
+                choice.review_check.as_str(),
+                choice.review_app,
+                choice.method
+            ),
+            ("review", 9, MergeMethod::Squash)
+        );
+        for bad in [
+            r#"{"o/b":{"review_check":"review","review_app":9}}"#,
+            r#"{"o/a":{"review_check":"","review_app":9}}"#,
+            r#"{"o/a":{"review_check":"review","review_app":0}}"#,
+            r#"{"o/a":{"review_check":"review"}}"#,
+            r#"{"o/a":{"review_check":"review","review_app":9,"method":"force"}}"#,
+            r#"{"o/a":{"review_check":"review","review_app":9,"extra":1}}"#,
+            r#"{"o/a":["review",9]}"#,
+            r#"{"o/a":true}"#,
+        ] {
+            let text = format!(r#","auto_merge":{bad}"#);
+            assert_eq!(with(&text), Err(Off::Malformed), "{bad}");
+        }
     }
 
     #[test]

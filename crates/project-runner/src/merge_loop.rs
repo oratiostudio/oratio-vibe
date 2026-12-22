@@ -3,8 +3,10 @@
 //! queued job once the previous one is merged and the default branch is green. Launching pauses while the
 //! default branch is not green, a job in the repository needs a decision, or the repository check refuses.
 //!
-//! **The runner never merges.** Its writes outside its own database and folders are two: the push of a job's
-//! `queue/` branch ([`crate::worktree`]) and the opening of its pull request ([`crate::publish`]).
+//! **The runner never merges.** Its writes outside its own database and folders are the push of a job's
+//! `queue/` branch ([`crate::worktree`]), the opening of its pull request and, only where the owner turned it
+//! on, asking GitHub to auto-merge that pull request and withdrawing the request ([`crate::publish`]).
+//! [`crate::auto_merge`] says when.
 //!
 //! Every agent turn goes through [`supervise::run_turn`], which holds it to the job's limits and the
 //! global stop, records its usage and sends heartbeats, and is recorded in the live [`feed`]. The stop is
@@ -24,13 +26,15 @@ use crate::adapter::{
     Adapter, AgentEvent, Capabilities, Containment, Error as AgentFailed, JobSpec, Outcome, Report,
     StopFlag, Timeouts,
 };
+use crate::auto_merge;
 use crate::credentials::{CredentialStore, Token};
 use crate::feed;
 use crate::github::{GitHub, Reply};
 use crate::preflight::{self, json, plain_branch, segment, Required, MAX_PAGES, PAGE};
-use crate::publish::{self, NewPullRequest};
-use crate::settings::{self, Enabled};
+use crate::publish::{self, NewPullRequest, Switch};
+use crate::settings::{self, AutoMerge, Enabled};
 use crate::state::{DecisionReason, Event, FailReason, State, MAX_ATTEMPTS};
+use crate::stop;
 use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
 use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
@@ -50,6 +54,8 @@ use std::time::Instant;
 const RECONCILE_SECS: i64 = 300;
 /// An agent turn whose runner was silent this long, and is gone, has failed.
 const STALE_SECS: i64 = 300;
+/// The most times auto-merge is asked for on one head.
+const MAX_AUTO_MERGE_REQUESTS: usize = 3;
 /// The most further turns one job gets, whatever asks for them.
 const MAX_FIX_TURNS: usize = 4;
 const MAX_FEEDBACK: usize = 6000;
@@ -102,6 +108,15 @@ pub trait Workspace {
         token: &Token,
     ) -> Result<u32, Refused>;
     fn clean_up(&self, enabled: &Enabled, job: &Job, token: &Token) -> Result<(), Refused>;
+    /// Turns GitHub's auto-merge on or off for the pull request with this node id.
+    fn auto_merge(
+        &self,
+        enabled: &Enabled,
+        repository: &str,
+        id: &str,
+        to: Switch,
+        token: &Token,
+    ) -> Result<(), Refused>;
     /// Whether no program is running in any of the job's worktrees.
     fn quiet(&self, job: &Job) -> bool;
 }
@@ -152,6 +167,16 @@ impl Workspace for Local {
     }
     fn clean_up(&self, enabled: &Enabled, job: &Job, token: &Token) -> Result<(), Refused> {
         worktree::clean_up(enabled, &self.data_dir, job, token).map(|_| ())
+    }
+    fn auto_merge(
+        &self,
+        enabled: &Enabled,
+        repository: &str,
+        id: &str,
+        to: Switch,
+        token: &Token,
+    ) -> Result<(), Refused> {
+        publish::auto_merge(enabled, repository, id, to, token)
     }
     fn quiet(&self, job: &Job) -> bool {
         worktree::quiet(&self.data_dir, job)
@@ -355,6 +380,10 @@ struct PullState {
     merged: bool,
     closed: bool,
     head: String,
+    /// GitHub's node id, when it gave one.
+    id: Option<String>,
+    /// Auto-merge is on, or it cannot be told that it is not.
+    auto_merge: bool,
 }
 
 enum Looked {
@@ -570,6 +599,8 @@ impl Pass<'_> {
             merged,
             closed: state == "closed",
             head,
+            id: v["node_id"].as_str().map(str::to_string),
+            auto_merge: v.get("auto_merge").is_none_or(|a| !a.is_null()),
         })
     }
 
@@ -647,6 +678,15 @@ impl Runner<'_> {
             }
         }
         self.recover(&mut pass, &repositories)?;
+        // Not left to the feed: a stop or a pause must withdraw a request whether or not anything happened.
+        for name in &repositories {
+            if pass.stop.is_stopped()
+                || supervise::halted(&self.data_dir, name)
+                || stop::is_paused(&self.data_dir, name)
+            {
+                self.withdraw_all(&mut pass, name)?;
+            }
+        }
         for name in due {
             if pass.stop.is_stopped() {
                 break;
@@ -750,6 +790,7 @@ impl Runner<'_> {
                 .set_pause(name, Some(Pause::Unreadable.reason()), pass.now)
         };
         let Some(mut repo) = pass.repository(name) else {
+            self.withdraw_all(pass, name)?;
             return unreadable(pass);
         };
         // A merge may have happened after the default branch was read: its colour is then the one from
@@ -762,12 +803,16 @@ impl Runner<'_> {
         }
         let unsettled = self.settle(pass, &repo)?;
         self.retry(pass, &repo)?;
+        // Before anything that may run for hours: a request that no longer holds is withdrawn.
+        self.auto_merge(pass, &repo, false)?;
         let mut pause = pause_of(pass, &repo)?;
         let mut not_ours = None;
         if pause.is_none() {
             not_ours = self.watch(pass, &repo)?;
             pause = pause_of(pass, &repo)?;
         }
+        // Again, for what this pass changed: a state reached, a push made, a job that needs a decision.
+        self.auto_merge(pass, &repo, true)?;
         if pause.is_none() {
             pause = self.launch_next(pass, &repo)?;
         }
@@ -775,6 +820,188 @@ impl Runner<'_> {
         let pause = pause.or(unsettled).or(not_ours);
         pass.store
             .set_pause(name, pause.map(Pause::reason), pass.now)
+    }
+
+    /// Every open pull request of a job in the repository.
+    fn open_pulls(&self, pass: &mut Pass, name: &str) -> store::Result<Vec<(Job, u32)>> {
+        Ok(pass
+            .jobs(name)?
+            .into_iter()
+            .filter(|j| !j.merged && j.state != State::Done)
+            .filter_map(|j| j.pr.filter(|p| !p.closed).map(|p| (j.clone(), p.number)))
+            .collect())
+    }
+
+    /// Withdraws every auto-merge request the runner made in the repository.
+    fn withdraw_all(&self, pass: &mut Pass, name: &str) -> store::Result<()> {
+        for (job, number) in self.open_pulls(pass, name)? {
+            if pass.store.marks(job.id, Mark::AutoMerge)?.is_empty() {
+                continue;
+            }
+            let url = format!("repos/{name}/pulls/{number}");
+            let pull = json(pass.gh.as_ref(), &url, "a pull request").ok();
+            let id = pull.as_ref().and_then(|p| p["node_id"].as_str());
+            let on = pull
+                .as_ref()
+                .is_some_and(|p| p.get("auto_merge").is_none_or(|a| !a.is_null()));
+            match id {
+                Some(id) if on => {
+                    self.switch_off(pass, name, &job, id)?;
+                }
+                Some(_) => {}
+                None => pass.note(
+                    name,
+                    Some(job.id),
+                    "cannot read its pull request, so auto-merge may still be on",
+                ),
+            }
+        }
+        Ok(())
+    }
+
+    /// Audited first. Says whether GitHub took it.
+    fn switch_off(&self, pass: &mut Pass, name: &str, job: &Job, id: &str) -> store::Result<bool> {
+        pass.store
+            .audit_write(job.id, "turn off auto-merge", pass.now)?;
+        match self
+            .workspace
+            .auto_merge(&pass.enabled, name, id, Switch::Off, &pass.token)
+        {
+            Ok(()) => {
+                if let Some(head) = pass.store.marks(job.id, Mark::AutoMerge)?.pop() {
+                    pass.store
+                        .mark(job.id, Mark::AutoMergeOff, &head, pass.now)?;
+                }
+                pass.note(name, Some(job.id), "auto-merge turned off");
+                Ok(true)
+            }
+            Err(why) => {
+                pass.note(name, Some(job.id), why.0);
+                Ok(false)
+            }
+        }
+    }
+
+    /// Why auto-merge must not be on for this pull request now.
+    fn auto_merge_refused(
+        &self,
+        pass: &mut Pass,
+        repo: &Repo,
+        job: &Job,
+        number: u32,
+        head: &str,
+        choice: &AutoMerge,
+    ) -> store::Result<Option<String>> {
+        let waiting = matches!(
+            job.state,
+            State::PrOpen | State::ChecksRunning | State::InReview
+        );
+        if !waiting {
+            return Ok(Some("the job is not waiting for a merge".into()));
+        }
+        if pass.stop.is_stopped()
+            || supervise::halted(&self.data_dir, &repo.name)
+            || stop::is_paused(&self.data_dir, &repo.name)
+        {
+            return Ok(Some("the runner is stopped or paused".into()));
+        }
+        if let Some(pause) = pause_of(pass, repo)? {
+            return Ok(Some(pause.reason().into()));
+        }
+        if pass
+            .store
+            .marks(job.id, Mark::Pushed)?
+            .last()
+            .map(String::as_str)
+            != Some(head)
+        {
+            return Ok(Some(Pause::NotOurCommit.reason().into()));
+        }
+        let clearance =
+            match preflight::check(&pass.enabled, &repo.name, self.credentials, self.connect) {
+                Ok(c) => c,
+                Err(refusal) => return Ok(Some(refusal.to_string())),
+            };
+        if let Err(why) = auto_merge::repository(&clearance, &repo.branch, choice) {
+            return Ok(Some(why));
+        }
+        Ok(auto_merge::change(pass.gh.as_ref(), &repo.name, number).err())
+    }
+
+    /// Withdraws the runner's request where something no longer holds and, with `may_ask`, turns auto-merge
+    /// on where everything does. A request GitHub or the owner turned off is not made again for the same head.
+    fn auto_merge(&self, pass: &mut Pass, repo: &Repo, may_ask: bool) -> store::Result<()> {
+        let choice = pass.enabled.auto_merge(&repo.name).cloned();
+        for (job, number) in self.open_pulls(pass, &repo.name)? {
+            let asked = pass.store.marks(job.id, Mark::AutoMerge)?;
+            if asked.is_empty() && (choice.is_none() || !may_ask) {
+                continue;
+            }
+            let Looked::Ours(pull) = pass.pull(&repo.name, &repo.branch, number) else {
+                if !asked.is_empty() {
+                    pass.note(
+                        &repo.name,
+                        Some(job.id),
+                        "cannot read its pull request, so auto-merge may still be on",
+                    );
+                }
+                continue;
+            };
+            if pull.merged || pull.closed {
+                continue;
+            }
+            let Some(id) = pull.id else {
+                pass.note(&repo.name, Some(job.id), "its pull request has no id");
+                continue;
+            };
+            let refused = match &choice {
+                Some(c) => self.auto_merge_refused(pass, repo, &job, number, &pull.head, c)?,
+                None => Some("auto-merge is turned off in the settings".into()),
+            };
+            if pull.auto_merge {
+                // What the owner turned on themselves is theirs.
+                if let Some(why) = refused.filter(|_| !asked.is_empty()) {
+                    pass.note(&repo.name, Some(job.id), why);
+                    self.switch_off(pass, &repo.name, &job, &id)?;
+                }
+                continue;
+            }
+            let Some(choice) = choice.as_ref().filter(|_| may_ask) else {
+                continue;
+            };
+            if let Some(why) = refused {
+                pass.note(&repo.name, Some(job.id), format!("no auto-merge: {why}"));
+                continue;
+            }
+            let count = |all: &[String]| all.iter().filter(|h| **h == pull.head).count();
+            let requested = count(&asked);
+            let withdrawn = count(&pass.store.marks(job.id, Mark::AutoMergeOff)?);
+            if requested > withdrawn || requested >= MAX_AUTO_MERGE_REQUESTS {
+                continue;
+            }
+            // Written first, so a restart knows the request may have been made.
+            pass.store
+                .audit_write(job.id, "turn on auto-merge", pass.now)?;
+            pass.store
+                .mark(job.id, Mark::AutoMerge, &pull.head, pass.now)?;
+            let to = Switch::On {
+                head: &pull.head,
+                method: choice.method,
+            };
+            match self
+                .workspace
+                .auto_merge(&pass.enabled, &repo.name, &id, to, &pass.token)
+            {
+                Ok(()) => pass.note(&repo.name, Some(job.id), "auto-merge turned on"),
+                // Also when the pull request can be merged already: merging it is the owner's.
+                Err(why) => {
+                    pass.store
+                        .mark(job.id, Mark::AutoMergeOff, &pull.head, pass.now)?;
+                    pass.note(&repo.name, Some(job.id), why.0);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Merges and closes, for every recorded pull request that is not done with. Says whether a merge was
@@ -1502,7 +1729,26 @@ impl Runner<'_> {
         if let Some(pr) = job.pr.filter(|p| !p.closed) {
             let last = pass.store.marks(job.id, Mark::Pushed)?.pop();
             match pass.pull(&repo.name, &repo.branch, pr.number) {
-                Looked::Ours(p) if !p.merged && !p.closed && Some(&p.head) == last.as_ref() => {}
+                Looked::Ours(p) if !p.merged && !p.closed && Some(&p.head) == last.as_ref() => {
+                    // Nothing new is pushed onto a pull request that would merge itself: the runner's
+                    // request is withdrawn first, to be judged again on the new commit.
+                    if p.auto_merge {
+                        let asked = !pass.store.marks(job.id, Mark::AutoMerge)?.is_empty();
+                        let off = match p.id.filter(|_| asked) {
+                            Some(id) => self.switch_off(pass, &repo.name, job, &id)?,
+                            None => false,
+                        };
+                        if !off {
+                            pass.note(
+                                &repo.name,
+                                Some(job.id),
+                                "auto-merge is on for its pull request, so nothing was pushed",
+                            );
+                            pass.apply(job, Event::NeedsDecision(DecisionReason::CannotContinue));
+                            return Ok(());
+                        }
+                    }
+                }
                 Looked::Unreadable => {
                     pass.note(&repo.name, Some(job.id), "cannot read its pull request");
                     pass.apply(job, failed);
@@ -1566,6 +1812,13 @@ impl Runner<'_> {
                 }
                 pass.store
                     .audit_write(job.id, "open pull request", pass.now)?;
+                let merging = match pass.enabled.auto_merge(&repo.name) {
+                    None => "The runner does not merge: review and merge it yourself.",
+                    Some(_) => {
+                        "The runner does not merge. It may turn on GitHub's auto-merge for this pull \
+                         request, so that GitHub merges it once the required reviews and checks pass."
+                    }
+                };
                 let request = NewPullRequest {
                     repository: repo.name.clone(),
                     head: worktree.branch.clone(),
@@ -1573,8 +1826,7 @@ impl Runner<'_> {
                     title: format!("Queue job {} ({})", job.id, worktree.branch),
                     body: format!(
                         "Opened by the Project Explorer runner for queue job {}. An unattended agent wrote \
-                         this change and nobody has reviewed it. The runner does not merge: review and merge \
-                         it yourself.",
+                         this change and nobody has reviewed it. {merging}",
                         job.id
                     ),
                 };

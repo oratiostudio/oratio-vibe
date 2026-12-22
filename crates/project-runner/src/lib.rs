@@ -16,6 +16,7 @@
 //! [`merge_loop`] nor [`adapter`].
 
 pub mod adapter;
+pub mod auto_merge;
 pub mod control;
 pub mod credentials;
 pub mod feed;

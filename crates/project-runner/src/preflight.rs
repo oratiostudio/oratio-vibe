@@ -143,6 +143,8 @@ pub struct Clearance {
     repository: String,
     default_branch: String,
     required_checks: Vec<String>,
+    required: Required,
+    stale_approvals_dismissed: bool,
     review_gaps: Vec<ReviewGap>,
 }
 
@@ -155,6 +157,14 @@ impl Clearance {
     }
     pub fn required_checks(&self) -> &[String] {
         &self.required_checks
+    }
+    /// Each required check with the app it is bound to.
+    pub(crate) fn required(&self) -> &Required {
+        &self.required
+    }
+    /// Whether a ruleset drops approvals when new commits are pushed; auto-merge needs that.
+    pub(crate) fn stale_approvals_dismissed(&self) -> bool {
+        self.stale_approvals_dismissed
     }
     /// Empty only when the review path is confirmed; auto-merge needs that.
     pub fn review_gaps(&self) -> &[ReviewGap] {
@@ -207,6 +217,7 @@ pub(crate) type Required = Vec<(String, Option<i64>)>;
 struct Protection {
     required: Required,
     code_owner_review: bool,
+    stale_approvals_dismissed: bool,
     rulesets: BTreeSet<u64>,
 }
 
@@ -235,6 +246,7 @@ fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, R
     let mut found = Protection {
         required: Vec::new(),
         code_owner_review: false,
+        stale_approvals_dismissed: false,
         rulesets: BTreeSet::new(),
     };
     for rule in rules {
@@ -253,6 +265,8 @@ fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, R
             "pull_request" => {
                 found.code_owner_review |=
                     parameters["require_code_owner_review"].as_bool() == Some(true);
+                found.stale_approvals_dismissed |=
+                    parameters["dismiss_stale_reviews_on_push"].as_bool() == Some(true);
             }
             _ => continue,
         }
@@ -560,7 +574,9 @@ pub fn check<G: GitHub>(
     let review_gaps = review_gaps(gh, &repo, branch, &found, admin);
     Ok(Clearance {
         default_branch: branch.to_string(),
-        required_checks: found.required.into_iter().map(|(c, _)| c).collect(),
+        required_checks: found.required.iter().map(|(c, _)| c.clone()).collect(),
+        required: found.required,
+        stale_approvals_dismissed: found.stale_approvals_dismissed,
         review_gaps,
         repository: repo,
     })

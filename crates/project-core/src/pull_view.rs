@@ -175,7 +175,7 @@ fn skips_test(line: &str, in_test_file: bool) -> bool {
 }
 
 /// The flags of one page of `pulls/{n}/files`, and how many text files came without a diff.
-fn file_flags(files: &[Value], flags: &mut Vec<Flag>) -> usize {
+pub fn file_flags(files: &[Value], flags: &mut Vec<Flag>) -> usize {
     let mut unread = 0;
     for f in files {
         let text = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default();

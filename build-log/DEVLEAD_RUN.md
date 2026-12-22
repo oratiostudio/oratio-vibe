@@ -36,6 +36,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C3 Job worktree, branch and cleanup | merged | #83 | branch queue/job-worktrees; launches nothing |
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
 | C4 Merge loop | merged | #90 | branch queue/merge-loop; the owner approved the AGENTS.md wording for its writes; nothing calls the loop; not run against real GitHub |
+| C7 Auto-merge | waiting for the owner | - | branch queue/auto-merge; needs new AGENTS.md wording (turning auto-merge on and off), do not merge before that; not run against real GitHub |
 | Format the Rust code and check it in CI | merged | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 | D1 App to runner link over a local socket | merged | #89 | branch queue/runner-socket; status only when merged, the controls came with D3; Windows pipe built and tested by CI only |
 | D2 Live tab | merged | #91 | branch queue/live-tab; the merge loop (#90) calls feed::run_recorded, but no command runs the loop yet; not run against real GitHub or clicked through in the desktop app |
@@ -50,7 +51,11 @@ None yet.
 
 ## Operational checklist
 
-None yet.
+C7 auto-merge (owner):
+- Approve or reject the AGENTS.md wording in the C7 pull request.
+- Set up an independent code and security review check with its own app; make it required; it must report failure, never neutral or skipped, when it does not approve.
+- In the ruleset: require code-owner review, dismiss stale approvals on push, bind every required check to its app, no bypass for the runner's identity.
+- Extend CODEOWNERS to cover the review paths of spec section 7.1.
 
 ## Ready for the next queue
 
