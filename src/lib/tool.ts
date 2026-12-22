@@ -56,7 +56,8 @@ const subscribe = (cb: () => void) => {
 
 /** Re-renders when either setting changes, in this window or another. */
 export function useTool(path: string) {
-  const key = useSyncExternalStore(subscribe, () => `${globalTool()}|${projectTool(path) ?? ""}`);
+  const read = () => `${globalTool()}|${projectTool(path) ?? ""}`;
+  const key = useSyncExternalStore(subscribe, read, read);
   const [g, pr] = key.split("|");
   const global = g as ToolId;
   const own = (pr || null) as ToolId | null;

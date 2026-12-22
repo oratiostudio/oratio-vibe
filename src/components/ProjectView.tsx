@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { itemView, matchesQuery, worktreeText } from "../lib/board";
+import { isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
-import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, worktreeLine, wtName } from "../lib/format";
+import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
@@ -17,12 +19,14 @@ import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
 type Tab = "board" | "flow" | "git" | "worktrees" | "code" | "run";
 
-export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh }: {
-  p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean;
+export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
+  p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("board");
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
   const [wts, setWts] = useState<{ list: WorktreeInfo[]; liveError: string | null; live: boolean } | null>(null);
   const [wtErr, setWtErr] = useState<string | null>(null);
@@ -36,10 +40,16 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   }, [p, wantLive]);
   const none = p.items.length === 0;
 
-  const build = useCallback((pal: Palette) => flowCode(p, pal, sel), [p, sel]);
+  // No selection mark in the diagram: the details cover it, and redrawing would drop the box focus returns to.
+  const build = useCallback((pal: Palette) => flowCode(p, pal, null), [p]);
   const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
 
   const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
+
+  // Previous and Next walk the board column the item sits in, as filtered by the search.
+  const picked = tab === "board" && sel?.t === "item" ? p.items.find((i) => i.id === sel.id) : undefined;
+  const column = picked && itemsIn(p, picked.state).filter((i) => matchesQuery(i, query, masked)).map((i) => i.id);
+  const cardOf = () => (sel?.t === "item" ? document.querySelector<HTMLElement>(`.icard[data-item="${CSS.escape(sel.id)}"]`) : null);
 
   return (
     <div className="pv">
@@ -73,7 +83,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
           {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}
         </UnderlineNav>
 
-        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} />}
+        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
         {tab === "flow" && (
           <div className="box">
             <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
@@ -85,44 +95,62 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
         {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
         {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} />}
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} masked={masked} column={column} returnTo={cardOf} />}
     </div>
   );
 }
 
 const PAGE = 8;
 
-function Board({ p, sel, onSel, wts }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void; wts: WorktreeInfo[] }) {
+export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
+  p: Project; sel: Sel | null; onSel: (s: Sel) => void; wts: WorktreeInfo[]; query: string; onQuery: (q: string) => void; masked: boolean;
+}) {
   const [more, setMore] = useState<Partial<Record<State, boolean>>>({});
   const [doneOpen, setDoneOpen] = useState(false);
+  const searching = query.trim() !== "";
+  const lanes = LANES.map((s) => {
+    const total = itemsIn(p, s);
+    return { s, total: total.length, all: total.filter((i) => matchesQuery(i, query, masked)) };
+  });
+  const found = lanes.reduce((n, l) => n + l.all.length, 0);
   return (
-    <div className="board">
-      {LANES.map((s) => {
-        const all = itemsIn(p, s);
-        const m = STATE_META[s];
-        const collapsed = s === "done" && !doneOpen;
-        const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
-        return (
-          <section key={s} className={`lane ${m.lane}`} aria-label={m.label}>
-            <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{all.length}</span></h2>
-            {all.length === 0 && <p className="muted small">Nothing here.</p>}
-            {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
-            {list.map((i) => <Card key={i.id} i={i} p={p} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
-            {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
-          </section>
-        );
-      })}
-    </div>
+    <>
+      <div className="boardsearch" role="search">
+        <input type="search" aria-label="Search the board by id, title or section" placeholder="Search by id, title or section" value={query} spellCheck={false}
+          onChange={(e) => onQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") onQuery(""); }} />
+        {searching && <button type="button" className="act" onClick={() => onQuery("")}>Clear search</button>}
+        <span className="muted small" role="status">{searching ? `${found} of ${p.items.length} items match` : ""}</span>
+      </div>
+      <div className="board">
+        {lanes.map(({ s, total, all }) => {
+          const m = STATE_META[s];
+          const collapsed = s === "done" && !doneOpen;
+          const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
+          return (
+            <section key={s} className={`lane ${m.lane}`} aria-label={m.label}>
+              <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{searching ? `${all.length} of ${total}` : total}</span></h2>
+              {all.length === 0 && <p className="muted small">{searching && total > 0 ? "No matches." : "Nothing here."}</p>}
+              {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
+              {list.map((i) => <Card key={i.id} i={i} p={p} masked={masked} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
+              {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
-function Card({ i, p, on, onSel, wt }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo }) {
+function Card({ i, p, on, onSel, wt, masked }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
+  const v = itemView(i, masked);
   return (
-    <button className={`icard${on ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>
-      <span className="itext">{i.text}</span>
-      <span className="imeta">{i.section || i.file}{open.length > 0 && <b className="prtag"> ⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
-      {wt && <span className="imeta wtline">{worktreeLine(wt)}</span>}
+    <button className={`icard${on ? " on" : ""}`} data-item={i.id} title={v.section ? `${v.full}\n${v.section}` : v.full} onClick={() => onSel({ t: "item", id: i.id })}>
+      <span className="itext">{v.tag && <span className="idtag">{v.tag}</span>} {v.rest}</span>
+      {(v.short || open.length > 0) && (
+        <span className="imeta isec"><span>{v.short}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
+      )}
+      {wt && <span className="imeta wtline">{worktreeText(wt, masked)}</span>}
     </button>
   );
 }

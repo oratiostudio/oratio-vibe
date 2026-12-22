@@ -22,13 +22,15 @@ across projects at the top.
 ![Overview, light](docs/screenshots/overview.png)
 ![Overview, dark](docs/screenshots/overview-dark.png)
 
-**Board**: the same project as four lanes. Clicking a card opens its details, with the file and line it came from and the
-Open in VS Code and Open in Claude buttons.
+**Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
+Clicking a card opens its details in a large dialog, with the file and line it came from, the Open in VS Code, Open in
+Claude and Copy prompt buttons, and Previous and Next within the column. With **Hide private** on, a private repository's
+cards and details are masked.
 
 ![Board](docs/screenshots/board.png)
 
 **Flow**: the project as a Mermaid diagram (lanes, items, the pull requests they cite). Every box is clickable and opens the
-same details panel.
+same details dialog.
 
 ![Flow, dark](docs/screenshots/flow-dark.png)
 
@@ -76,8 +78,8 @@ written to the project until you click the button.
 | View | Shows |
 |---|---|
 | Home | Snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. Below them, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). Click a group or a card to show only its repositories and work items; click it again or **Show all** to go back. **Open** on a card goes to the project page. |
-| Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
-| Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
+| Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
+| Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |

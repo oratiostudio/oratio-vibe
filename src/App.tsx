@@ -95,7 +95,7 @@ export default function App() {
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
-              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
+              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : view === "org" ? (
               <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
             ) : view === "timeline" ? (
