@@ -9,7 +9,8 @@ the impact you expect. You'll get an acknowledgement, and we'll coordinate a fix
 ## Scope
 
 Project Explorer runs on your machine, reads local folders and git repositories by calling the `git` CLI, optionally asks
-`gh` for open pull requests, and can start VS Code, a Terminal running `claude`, or your browser. Issues of particular interest:
+`gh` for open pull requests, and can start VS Code, a Terminal running `claude`, or your browser. The repository also holds a
+separate binary, the [lead runner](#the-lead-runner-project-runner), which is off by default. Issues of particular interest:
 
 - a way to make the app write to a repository, or run a command other than the fixed ones it uses;
 - command or argument injection through repository data (branch names, file paths, roadmap text, commit messages) into the
@@ -21,10 +22,15 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - a manifest (`.agentic/project.toml`) that is read from outside its repository, a path in it that escapes the repository, or text in it that reaches a command or the webview;
 - item text, headings, pull request titles or ledger item names of a private or unknown-visibility repository reaching an MCP answer, the command line or an exported report without the owner's per-repository switch;
 - a Mermaid label (repository name, link label, item text) that runs code or breaks out of the diagram;
+- a way to turn the lead runner on without the owner writing `runner.json`, or to make it push another branch, merge, leak
+  its token, or keep auto-merge on where its conditions do not hold;
+- a way for a job's agent, or another user of the machine, to drive the runner through its socket, database or settings;
 - weaknesses in the build/release pipeline.
 
 ## How the project defends itself
 
+- The points below are about the app, the command line and the MCP server unless they name the runner, which has
+  [its own section](#the-lead-runner-project-runner).
 - The scanner only runs `git` and `gh` query commands and reads files. The one exception is the Run tab's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
@@ -129,3 +135,42 @@ Project Explorer runs on your machine, reads local folders and git repositories 
 - All third-party GitHub Actions are pinned to full commit SHAs, and workflows request least-privilege tokens.
 - Release builds are not code-signed yet. Every release file carries a GitHub build-provenance attestation; see
   "Verify a download" in the README.
+
+## The lead runner (`project-runner`)
+
+Design and threat model: [docs/specs/lead-runner.md](docs/specs/lead-runner.md), section 7. Setup, commands and settings are
+in the [README](README.md#lead-runner-project-runner). The app still starts no unattended session.
+
+**State of this version.** No command starts the merge loop and nothing approves a job, so the binary launches no agent and
+writes to no repository. The agent adapters have not been run against real tools and the GitHub calls have not been run
+against real GitHub: everything below about them is what the code and its tests do, not what has been seen in use.
+
+- **Off by default.** Only a `runner.json` you write turns it on, for the repositories it lists. A missing, malformed or
+  partly understood file means off. It is not in the release downloads.
+- **Writes** are limited to what [AGENTS.md](AGENTS.md) lists: its own data folder, clones and worktrees; the push of a job's
+  `queue/` branch (never forced, never one that changes `.github/workflows/` or `.github/actions/`); opening that pull
+  request; and, per repository opt-in, turning GitHub auto-merge on and off. It has no merge, comment or label call.
+- **The token** is yours to create. It is read from standard input, stored in the OS keychain and handed to the runner's own
+  `gh` and `git` processes through their environment, never as an argument, and never to an agent. Limit it to the listed
+  repositories, with no administration or workflow permission; the runner does not check its scopes. The event feed and the
+  cleanup check after a squash merge use `gh`'s own sign-in instead.
+- **The agent** started by the merge loop is Claude Code only (the others have no tool allowlist and are refused). It gets
+  file tools and no shell, a short environment with no token, isolated `gh` and git settings, project hooks, settings and MCP
+  servers off, and deny rules for credential places and the runner's own files. **There is no operating system sandbox
+  then**, only the tool's own permissions: an agent that is not contained may reach the keychain or your own logins, and
+  required review on the default branch is the barrier.
+- **Repository code still runs in CI** on the pushed branch before you review it. The check before a job refuses workflow
+  jobs that would hand that code a secret or write permission unless you accept them by name or gate them behind a required
+  approval. It reads workflow files strictly but is not a proof.
+- **Limits** on tokens, estimated dollars, turns and minutes, and a global stop, apply to every turn started through the
+  runner. Usage arrives after it is spent, so a limit can be overshot.
+- **The local link** is a Unix socket or named pipe for your user only, with a per-start secret. A program running as you and
+  not sandboxed can read that secret, and can edit `runner.db`, the settings and the audit log; the log is evidence, not
+  tamper-proof.
+- **Auto-merge** is off per repository until you name a review check and its app. It needs the protections the README lists,
+  is withdrawn only while the merge loop runs, and cannot tell that your reviewer is independent. Turn it off on GitHub if the
+  runner is not running.
+- **Attribution is reporting only.** The Agents view's guesses from trailers and branch names, which anyone can type, grant
+  no trust and drive no scheduling.
+- **The GitHub Actions mode** ([docs/github-actions-mode.md](docs/github-actions-mode.md)) puts an API key in a CI job; use it
+  on private repositories only. It has not been run on GitHub.
