@@ -72,7 +72,7 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
    - the version mentioned in `docs/PROGRAMME_COST_DESIGN.md` and the README, if either names one
 
    Check with `grep -rn "0.1.2" --include=*.json --include=*.toml .` (using the old number) that nothing was missed.
-4. **Run the full local gate:** `npm run build`, `npm test`, `cargo clippy --workspace --all-targets -- -D warnings`.
+4. **Run the full local gate:** `npm run build`, `npm test`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`.
 5. **Merge that commit through a pull request**, then tag the merge commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 6. **Wait for the `Release` workflow** (desktop builds for macOS, Linux and Windows, then the four CLI archives) and open the
    draft release. Confirm every platform's installer and every CLI archive and its `.sha256` file are attached.
