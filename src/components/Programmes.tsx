@@ -56,7 +56,7 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
     <section aria-label="Project groups">
       <h2 className="h2">Project groups</h2>
       {error && <Flash variant="danger">{error}</Flash>}
-      {list.length === 0 && !editing && <p className="muted small">A project group lets you see their spend, stuck work and open decisions together.</p>}
+      {list.length === 0 && !editing && <p className="muted small">Group projects to see their spend, stuck work and open decisions together.</p>}
       <div className="grid">
         {rolls.map((r, ix) => (
           <div key={r.programme.name} className="card programme">

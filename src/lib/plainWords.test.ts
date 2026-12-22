@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AuditLog } from "../components/AuditLog";
 import { LiveLanes } from "../components/LiveLanes";
 import { AgentBadge } from "../components/ui";
+import { api } from "./api";
 import { stateMark } from "./live";
 import { LEDGER_META } from "./run";
 
@@ -17,6 +18,11 @@ describe("plain words", () => {
     expect(badge(true)).toContain("Uses AI agents");
     expect(badge(false)).toContain("No AI agents seen");
     expect(badge(true) + badge(false)).not.toMatch(/agentic|plain repo/i);
+  });
+
+  it("uses the same words where the desktop app is needed", async () => {
+    await expect(api.saveProgrammes([])).rejects.toThrow("Saving project groups needs the desktop app");
+    await expect(api.manifestStarter("/x", false)).rejects.toThrow("Drafting the project file needs the desktop app");
   });
 
   it("calls a parked job set aside", () => {

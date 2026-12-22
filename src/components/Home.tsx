@@ -52,7 +52,7 @@ export function Home({ slots, scanning, programmes: prog, hidePrivate = false, l
     <div className="home">
       <section className="strip" aria-label="Snapshot">
         <Stat n={totals.projects} label="projects" />
-        <Stat n={totals.agentic} label="use AI agents" />
+        <Stat n={totals.agentic} label="with AI agents" />
         <Stat n={totals.now} label="in progress" tone="now" />
         <Stat n={totals.blocked} label="blocked" tone="blocked" />
         <Stat n={totals.prs} label="open PRs" />
