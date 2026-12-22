@@ -1139,6 +1139,20 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    /// The names installed copies depend on: the identifier keys the data folder, and the upgrade code lets the MSI
+    /// replace an install made before the app was renamed.
+    #[test]
+    fn the_bundle_keeps_what_installed_copies_depend_on() {
+        let c: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(c["identifier"], project_core::exposure::APP_IDENTIFIER);
+        assert_eq!(
+            c["bundle"]["windows"]["wix"]["upgradeCode"],
+            "8713b331-9e9d-512d-ba8d-f3b19e37da9e"
+        );
+        assert_eq!(c["bundle"]["publisher"], c["productName"]);
+    }
+
     #[test]
     fn worktree_launchers_refuse_folders_that_are_not_worktrees_of_the_project() {
         let t = tempfile::tempdir().unwrap();

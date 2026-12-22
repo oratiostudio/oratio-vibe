@@ -25,6 +25,7 @@
     }
   },
   "bundle": {
+    "publisher": "Oratio Vibe",
     "active": true,
     "targets": "all",
     "icon": [
