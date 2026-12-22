@@ -23,7 +23,8 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i63] Opt-in gh read for remote repositories (spec 6) | merged | PR #73 | app only; CLI and MCP do not read remote repos yet |
 | [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | merged | PR #76 | Docs only; covers #71 to #75 as merged |
-| [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
+| [i81]-[i87] Spec phases 1-7 | merged | | ticked in the spec with the matching items above |
+| [i88] Spec phase 8 | parked | | waits with [i64] on a worktree-explorer release |
 | A1 Spec docs/specs/lead-runner.md | merged | #77 | branch queue/runner-spec; project runner queue approved 2026-12-21 |
 | [A2] Agent fingerprint survey with anonymised fixtures | merged | #79 | branch queue/agent-fingerprints |
 | B1 project-core::agents classifier | merged | #81 | branch queue/agent-classifier; pure, no caller yet |
@@ -36,16 +37,16 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C3 Job worktree, branch and cleanup | merged | #83 | branch queue/job-worktrees; launches nothing |
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
 | C4 Merge loop | merged | #90 | branch queue/merge-loop; the owner approved the AGENTS.md wording for its writes; nothing calls the loop; not run against real GitHub |
-| C7 Auto-merge | in review | #98 | branch queue/auto-merge; the owner approved the AGENTS.md wording (turning auto-merge on and off); nothing calls the loop; not run against real GitHub |
+| C7 Auto-merge | merged | #98 | branch queue/auto-merge; the owner approved the AGENTS.md wording (turning auto-merge on and off); nothing calls the loop; not run against real GitHub |
 | Format the Rust code and check it in CI | merged | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 | D1 App to runner link over a local socket | merged | #89 | branch queue/runner-socket; status only when merged, the controls came with D3; Windows pipe built and tested by CI only |
 | D2 Live tab | merged | #91 | branch queue/live-tab; the merge loop (#90) calls feed::run_recorded, but no command runs the loop yet; not run against real GitHub or clicked through in the desktop app |
 | C5 Job limits and global stop | merged | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
 | D4 Runner usage in cost, forecast and programme views | merged | #92 | branch queue/runner-costs; the merge loop (#90) records usage through C5, but no command runs it yet; not clicked through in the desktop app |
 | C8 Codex adapter | merged | #94 | branch queue/codex-adapter; fake codex only, no Codex installed so the real CLI is unverified; the merge loop (#90) refuses it |
-| C9 Generic ACP adapter | in review | #97 | branch queue/acp-adapter; fake agent only, so no real ACP agent is verified; the merge loop refuses it (no tool allowlist) |
+| C9 Generic ACP adapter | merged | #97 | branch queue/acp-adapter; fake agent only, so no real ACP agent is verified; the merge loop refuses it (no tool allowlist) |
 | D3 Runner start, pause and stop controls and audit log | merged | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
-| E1 Docs for the GitHub Actions mode | in review | #96 | branch queue/actions-docs; docs and an example workflow under docs/; shell steps tried locally with a fake gh; never run on GitHub |
+| E1 Docs for the GitHub Actions mode | merged | #96 | branch queue/actions-docs; docs and an example workflow under docs/; shell steps tried locally with a fake gh; never run on GitHub |
 
 ## Decisions asked
 

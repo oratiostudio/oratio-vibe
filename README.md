@@ -7,6 +7,9 @@ word (never colour alone), and detail only opens when you click.
 
 It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
 
+The repository also holds a separate program, the [lead runner](#lead-runner-project-runner), meant to work through approved items
+unattended. It is off by default, the app does not install or start it, and in this version it starts no agent.
+
 ## Screenshots
 
 Taken against a small throwaway demo set (five made-up projects: an agentic API with open pull requests, a mobile app,
@@ -77,6 +80,7 @@ written to the project until you click the button.
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
+| Live | Switch to Live at the top. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
 | Org view | Switch from Projects to Org view at the top. One page per org: Needs you, Blocked, In flight, Next up, then the repository map. See [Org view and map](#org-view-and-map). |
 | Timeline | Switch to Timeline at the top and pick a project: percent done over time from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
 | Agents | Switch to Agents at the top. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
@@ -110,6 +114,130 @@ The app starts nothing unattended and changes a project only when you click *Cre
 worktree cleanup for that project and confirm a removal. The session runs under your own login and approval prompts. Cleanup goes through
 [worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
 [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
+
+## Lead runner (`project-runner`)
+
+A separate binary that is meant to take an approved item to a pull request, follow it, and start the next one after you merge
+and the default branch is green. Design: [docs/specs/lead-runner.md](docs/specs/lead-runner.md). It never merges.
+
+**What works today, and what does not.**
+
+- **Nothing in the binary starts the merge loop.** The loop (worktrees, agent turns, push, pull request, auto-merge) is library
+  code exercised by tests. No command runs it, so `project-runner` launches no agent and writes to no repository.
+- **No command or button approves a job.** The app's approve message is refused as unsupported, so the job list stays empty.
+- **The agent adapters have not been run against real tools.** Claude Code's flags were checked against its help and
+  documentation but no session was run; the Codex and ACP adapters have only met fake programs.
+- **The GitHub calls have not been run against real GitHub.**
+
+It is not in the release downloads. Build it with `cargo build --release -p project-runner`. It uses `git` and the `gh` command.
+
+| Command | What it does |
+|---|---|
+| `project-runner status`, `jobs` | Whether it is on, with which repositories and pauses; its jobs |
+| `project-runner token set`, `status`, `delete` | Stores the GitHub token (read from standard input), says whether one is stored, deletes it |
+| `project-runner check owner/name` | Reads from GitHub whether a job could start there, and which gaps in the review path would keep auto-merge off |
+| `project-runner serve` | Answers the app over a local socket (a named pipe on Windows) until you stop it |
+| `project-runner stop`, `resume` | Sets and lifts the global stop; works with the runner on or off |
+| `project-runner export` | Rewrites the runner's ledger files in the app's data folder |
+
+### Turn it on
+
+It is off unless you write `runner.json` in the app's data folder yourself; nothing creates or changes that file. The folder is
+`~/Library/Application Support/dev.project-explorer.app` on macOS, `$XDG_DATA_HOME/dev.project-explorer.app` (by default
+`~/.local/share/...`) on Linux and `%APPDATA%\dev.project-explorer.app` on Windows. The smallest file that turns it on for a repository:
+
+```json
+{ "enabled": true, "repositories": ["owner/name"] }
+```
+
+| Key | Meaning |
+|---|---|
+| `enabled`, `repositories` | The switch and the allow-list (at most 100) |
+| `limits` | Per job, over every attempt and further turn: `tokens` (default 2000000), `usd` (10, an estimate), `turns` (100), `minutes` (60). None can be switched off |
+| `acknowledged` | Workflow jobs whose exposure you accept, per repository: `{"owner/name": ["ci.yml:audit"]}` |
+| `pull_request_checks` | Required checks that only run on pull requests: `{"owner/name": ["e2e"]}` |
+| `reviewers` | The account whose review comments start a further turn: `{"owner/name": "login"}`. Leave it off for the token's own account |
+| `auto_merge` | Lets the runner ask GitHub to auto-merge, per repository (below) |
+
+Every repository named in another key must be in `repositories`. An unknown key, a bad value or a file over 64 KiB means off.
+The last five keys are optional.
+
+### Token and protections you set up
+
+You create the token; the runner never does. Pipe it into `project-runner token set` from a password manager's command line
+tool. It is kept in the OS keychain (service `project-explorer-runner`; without a keychain service nothing can start). The
+design asks for a token limited to the listed repositories, with write access to contents and pull requests, read access to
+checks, and no administration or workflow permission. The runner does not check the token's scopes, and the exact set it needs
+is unconfirmed until it is run against real GitHub. It also reads commit statuses, workflow files, rulesets and environments.
+
+`project-runner check` refuses a repository unless:
+
+- it is listed and a token is stored;
+- its default branch requires at least one check (ruleset or branch protection), and one of them has run on the latest commit;
+- every workflow job that a push or pull request could trigger, and that has a secret, a write permission, unstated
+  permissions, a non-standard runner, a reusable workflow or something unreadable, is either listed in `acknowledged` or waits
+  in an environment with required reviewers.
+
+Before you let it run anything, require a review on the default branch and code-owner review for `.github/`, `AGENTS.md`,
+`CLAUDE.md`, `prompts/`, `.claude/`, `.mcp.json`, `.codex/` and `.cursor/`. The runner's check does not require either for a
+job to start; they are your barrier against an agent that is not contained.
+
+### What it may write
+
+This is the library's limit, set in [AGENTS.md](AGENTS.md); today no command reaches the repository or GitHub parts.
+
+- **In the app's data folder:** its database (`runner.db`), its own clones and job worktrees, scratch and lock files, ledger
+  files, the socket's `control/` folder, `stop` and `paused/` files. Never a checkout you work in.
+- **In those clones:** clone and fetch, add job worktrees on `queue/` branches, commit what the agent left, and remove finished
+  worktrees and branches through `worktree-core`.
+- **The agent** edits files in its job's worktree. It is given no token of the runner's and may not push. `AGENTS.md` allows it
+  some git and owner-allowed commands; the merge loop gives it no shell at all.
+- **On GitHub:** push the job's `queue/` branch (never another, never forced, never one that changes `.github/workflows/` or
+  `.github/actions/`), open its pull request against the default branch, and, only where you turned it on, turn auto-merge on
+  and off. It never merges, comments or labels.
+- **In the OS keychain:** the token you store.
+
+### Controls and audit log
+
+The app's **Live** tab works while `project-runner serve` runs. **Stop all** and **Lift the global stop** set the global stop:
+no agent turn starts and a running one is ended and its job parked. **Pause** and **Resume** hold one repository; a running
+turn finishes. **Stop** parks one job and **Queue again** requeues it. None of them starts an agent. If `serve` is not running,
+`project-runner stop` still works.
+
+The **Audit log** on that tab shows the newest 100 entries from the runner's database: job changes, your stops and pauses, and,
+written before the action, each push, pull request and auto-merge request. The database refuses edits to the log, which guards
+against mistakes, not against a program running as you.
+
+### Auto-merge and its limits
+
+Off for every repository until you name it:
+
+```json
+"auto_merge": { "owner/name": { "review_check": "security review", "review_app": 123, "method": "squash" } }
+```
+
+`review_check` is the required check of an independent code and security reviewer that you set up, `review_app` the id of the
+app that alone reports it, and `method` is `squash` (default), `merge` or `rebase`. The runner only asks GitHub to merge, and
+only while all of these hold:
+
+- rulesets require code-owner review and dismiss approvals on a new push, and `CODEOWNERS` names an owner for each path above
+  (by that exact pattern or `*`, with no line without owners);
+- every required check is bound to an app; the review app is not GitHub Actions and reports no other required check;
+- the token's identity is not an admin and is in no bypass list, and the lists can be read (GitHub may hide them from a
+  non-admin, and then auto-merge stays off);
+- the default branch is green and has no merge queue, the repository is not paused or stopped, the head is the runner's own
+  push, and a named reviewer has nothing unhandled;
+- the pull request does not edit known build, check or instruction files or appear to remove or skip a test.
+
+The test check reads file names and diff lines, so a test weakened only by added lines passes it: the independent review is the
+barrier. Requests are withdrawn only while the merge loop runs; `project-runner stop` alone, a runner that is turned off, or a
+repository removed from the list withdraws nothing. Then turn auto-merge off on GitHub yourself. GitHub counts a `neutral` or
+`skipped` required check as passed, so your reviewer must report `failure` when it does not approve.
+
+### GitHub Actions instead
+
+For private repositories only, a workflow can chain the items in CI: see [docs/github-actions-mode.md](docs/github-actions-mode.md).
+It does not use `project-runner`, and the example has not been run on GitHub.
 
 ## The manifest
 
@@ -173,6 +301,7 @@ Reading is the only default. The scanner runs `git` query commands with `GIT_OPT
 Nothing writes to a repository except the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
+The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.
 
 **Repositories that are not checked out are off by default.** In the Org view you can turn on, per org and only while "GitHub PRs" is on,
 reading the manifest and tracker files of repositories the org links to but that are not on disk. The app runs
@@ -213,6 +342,7 @@ Cost tracking is optional, off for every project, and about figures that are com
   "GitHub PRs" on, the `gh` command asks GitHub about pull requests and issues and, for a ledger with cost columns, whether
   the repository is private. The manifest is read from disk, not fetched. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
   if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
+  The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" on the Run tab
   removes all of them and says what it removed.
@@ -290,8 +420,10 @@ npm test                      # vitest + cargo test --workspace
 ```
 crates/project-core   scanner: discovery, agent detection, tracker parsing, git/gh queries (no I/O beyond reads)
 crates/project-cli    `scan` and `mcp` commands
+crates/project-runner the lead runner, a separate binary that is off by default
+crates/runner-link    the local socket between the app and the runner
 src-tauri             Tauri shell: scan commands plus the VS Code / Claude / URL launchers
-src/                  React UI (Home, Board, Flow, Detail)
+src/                  React UI (Home, Board, Flow, Detail, Live and more)
 ```
 
 `project-core` shells out to `git` and `gh` (and, for the Run tab's Sessions list, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
