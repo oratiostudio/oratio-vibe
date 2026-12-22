@@ -37,7 +37,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
 | Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 | D1 App to runner link over a local socket | in review | #89 | branch queue/runner-socket; status only, the four controls are refused until D3; Windows pipe built and tested by CI only |
-| D4 Runner usage in cost, forecast and programme views | in review | PRNUM | branch queue/runner-costs; nothing records usage until the merge loop calls it; not clicked through in the desktop app |
+| D4 Runner usage in cost, forecast and programme views | in review | #92 | branch queue/runner-costs; nothing records usage until the merge loop calls it; not clicked through in the desktop app |
 
 ## Decisions asked
 
