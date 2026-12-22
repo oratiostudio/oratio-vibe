@@ -2238,6 +2238,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "worktree-core",
 ]
 
 [[package]]

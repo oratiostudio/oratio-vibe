@@ -114,9 +114,21 @@ pub fn stale_reason(branch: &Branch, wt: Option<&WorktreeInfo>, now: i64) -> Opt
     None
 }
 
-/// An agent-named branch (`claude/…`, `codex/…`) whose name carries at least two significant words of the item and nothing else.
+/// The lead runner's job branches. Their names end in the job and attempt (`-j3a1`), which is not part of the item.
+const RUNNER_PREFIX: &str = "queue/";
+
+fn without_job_tag(rest: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match rest.rsplit_once('-') {
+        Some((words, tag)) if tag.strip_prefix('j').and_then(|t| t.split_once('a')).is_some_and(|(j, a)| digits(j) && digits(a)) => words,
+        _ => rest,
+    }
+}
+
+/// An agent-named branch (`claude/…`, `codex/…`, `queue/…`) whose name carries at least two significant words of the item and nothing else.
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
-    let Some(rest) = AGENT_PREFIXES.iter().find_map(|pre| branch.strip_prefix(pre)) else { return false };
+    let runner = branch.strip_prefix(RUNNER_PREFIX).map(without_job_tag);
+    let Some(rest) = runner.or_else(|| AGENT_PREFIXES.iter().find_map(|pre| branch.strip_prefix(pre))) else { return false };
     let (bw, item_words) = (words(rest), words(&it.text));
     bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
 }
@@ -324,6 +336,17 @@ pub(crate) mod tests {
 
     fn branch(name: &str) -> Branch {
         Branch { name: name.into(), is_default: false, current: false, ahead: 1, behind: 0, last_commit_ts: 0, last_subject: String::new(), status: "active".into(), pr: None, worktree: None }
+    }
+
+    #[test]
+    fn a_runner_job_branch_claims_its_item() {
+        let it = item(1, "Add the export screen", State::Todo, vec![]);
+        assert!(branch_names_item("queue/add-the-export-screen-j12a1", &it));
+        assert!(branch_names_item("queue/export-screen", &it));
+        assert!(!branch_names_item("queue/export-j1a1", &it), "one word is not enough");
+        assert!(!branch_names_item("queue/export-screen-j100", &it), "not a job and attempt tag");
+        assert!(!branch_names_item("claude/export-screen-j1a1", &it), "the tag is the runner's alone");
+        assert!(!branch_names_item("feature/export-screen", &it));
     }
 
     fn ids(q: &Queue) -> Vec<&str> {

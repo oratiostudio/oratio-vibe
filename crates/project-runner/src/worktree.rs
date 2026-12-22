@@ -1,0 +1,740 @@
+//! The runner's own clone of an enabled repository, one worktree and `queue/` branch per job, and cleanup
+//! after the merge (`docs/specs/lead-runner.md`, phase C3).
+//!
+//! **This is the only place the runner writes to a repository, and only to repositories it made itself**,
+//! under the app's data folder. It is never given the path of a checkout the owner works in.
+//!
+//! Code from a repository must not run while the runner handles it:
+//! - every git call made here ignores the system and global configuration (so no filter, hook path, URL
+//!   rewrite or credential helper of the machine applies; Git LFS files stay pointers) and every `GIT_*`
+//!   variable;
+//! - hooks and fsmonitor are switched off on each call, and the clone is made without hook templates;
+//! - the clone's configuration, attributes and hooks are sealed when it is made and compared before every
+//!   later use. On any difference nothing more is run there. The seal is a file beside the clone: an agent
+//!   that is not contained runs as the same user and could rewrite both.
+//! - submodules are never initialised, and nothing is copied into a worktree (no `.env`).
+//!
+//! Removal goes through `worktree_core::actions`, which proves safety again itself and switches hooks off,
+//! but reads the machine's global configuration. Nothing is forced.
+
+use crate::settings::Enabled;
+use crate::state::State;
+use crate::store::Job;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use worktree_core::actions::{self, ActionResult};
+use worktree_core::{git, proc};
+
+const PREFIX: &str = "queue/";
+const MAX_WORDS: usize = 6;
+const MAX_SLUG: usize = 48;
+const CLONE_TIME: Duration = Duration::from_secs(600);
+const GIT_TIME: Duration = Duration::from_secs(300);
+const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+/// Files of the clone's git folder that can change what a git command does there.
+const SEALED: &[&str] = &[
+    "config",
+    "config.worktree",
+    "commondir",
+    "shallow",
+    "info/attributes",
+    "info/grafts",
+    "objects/info/alternates",
+];
+
+/// Why nothing, or nothing more, was done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+fn refuse<T>(why: impl Into<String>) -> Result<T, Refused> {
+    Err(Refused(why.into()))
+}
+
+/// A worktree made for one attempt of a job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobWorktree {
+    /// The runner's clone.
+    pub clone: PathBuf,
+    pub path: PathBuf,
+    pub branch: String,
+    /// The default branch it started from, and that commit.
+    pub default_branch: String,
+    pub base: String,
+}
+
+/// What cleanup did with one of a job's branches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleaned {
+    pub branch: String,
+    /// No worktree is left for it.
+    pub worktree_removed: bool,
+    pub branch_removed: bool,
+    /// Why something was left, in `worktree-core`'s words where it refused.
+    pub kept: Option<String>,
+    /// Commands that restore what was removed.
+    pub undo: Vec<String>,
+}
+
+/// Where the clone comes from. Outside tests only [`Origin::github`] exists.
+struct Origin {
+    url: String,
+    protocol: &'static str,
+}
+
+impl Origin {
+    fn github(repository: &str) -> Origin {
+        Origin {
+            url: format!("https://github.com/{repository}.git"),
+            protocol: "https",
+        }
+    }
+}
+
+/// The branch words of an item: plain words only, never its text as it stands. `queue.rs` reads a `queue/`
+/// branch as a claim when these are words of the item, and needs at least two.
+fn slug(item_text: &str) -> Option<String> {
+    let lower = item_text.to_lowercase();
+    let mut out = String::new();
+    let mut words = 0;
+    for w in lower.split(|c: char| !c.is_alphanumeric()) {
+        if words == MAX_WORDS {
+            break;
+        }
+        if w.len() < 3
+            || !w.bytes().all(|b| b.is_ascii_alphanumeric())
+            || out.len() + w.len() + 1 > MAX_SLUG
+        {
+            continue;
+        }
+        if words > 0 {
+            out.push('-');
+        }
+        out.push_str(w);
+        words += 1;
+    }
+    (words >= 2).then_some(out)
+}
+
+/// Is `name` the slug of one of this job's attempts?
+fn is_of_job(name: &str, job: i64) -> bool {
+    name.rsplit_once('-')
+        .and_then(|(words, tag)| Some((words, tag.strip_prefix(&format!("j{job}a"))?)))
+        .is_some_and(|(words, attempt)| {
+            !attempt.is_empty()
+                && attempt.bytes().all(|b| b.is_ascii_digit())
+                && !words.is_empty()
+                && words
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// The path as git spells it: resolved, forward slashes, no Windows verbatim prefix.
+fn shown(p: &Path) -> String {
+    git::norm_path(p)
+}
+
+fn command(dir: &Path, protocol: &str) -> Result<Command, Refused> {
+    let bin = project_core::git::find_bin("git")
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| Refused("git was not found".into()))?;
+    let mut c = Command::new(bin);
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+            c.env_remove(k);
+        }
+    }
+    let hooks = format!("core.hooksPath={NULL_DEVICE}");
+    let attributes = format!("core.attributesFile={NULL_DEVICE}");
+    c.arg("-C").arg(shown(dir));
+    for setting in [
+        hooks.as_str(),
+        attributes.as_str(),
+        "core.fsmonitor=false",
+        "core.pager=cat",
+        "credential.helper=",
+        "gc.auto=0",
+        "maintenance.auto=false",
+        "submodule.recurse=false",
+    ] {
+        c.args(["-c", setting]);
+    }
+    c.env("GIT_CONFIG_GLOBAL", NULL_DEVICE)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ALLOW_PROTOCOL", protocol)
+        .env("LC_ALL", "C");
+    git::hide_window(&mut c);
+    Ok(c)
+}
+
+/// Run git with a time limit; standard output on success.
+fn run(dir: &Path, protocol: &str, args: &[&str], limit: Duration) -> Result<String, Refused> {
+    let name = args.first().copied().unwrap_or_default();
+    let fail = |why: String| Refused(format!("git {name}: {why}"));
+    let mut child = command(dir, protocol)?
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| fail(e.to_string()))?;
+    fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = r.read_to_end(&mut b);
+            b
+        })
+    }
+    let out = drain(child.stdout.take().expect("piped"));
+    let err = drain(child.stderr.take().expect("piped"));
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
+            other => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(fail(match other {
+                    Err(e) => e.to_string(),
+                    _ => "timed out".into(),
+                }));
+            }
+        }
+    };
+    let (out, err) = (
+        out.join().unwrap_or_default(),
+        err.join().unwrap_or_default(),
+    );
+    if status.success() {
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&err);
+        Err(fail(err.trim().lines().next().unwrap_or("failed").into()))
+    }
+}
+
+/// A folder of the runner's: made if missing, refused if it is a link or not a folder.
+fn folder(parent: &Path, name: &str) -> Result<PathBuf, Refused> {
+    let p = parent.join(name);
+    match fs::create_dir(&p) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => {
+            return refuse(format!("cannot create {}: {e}", p.display()))
+        }
+        _ => {}
+    }
+    real_folder(&p)?;
+    Ok(p)
+}
+
+/// Not a symlink, and on Windows not a junction either: the folder resolves to where its parent says it is.
+fn real_folder(p: &Path) -> Result<(), Refused> {
+    let meta = fs::symlink_metadata(p)
+        .map_err(|e| Refused(format!("cannot read {}: {e}", p.display())))?;
+    let in_place = !cfg!(windows)
+        || match (p.parent(), p.file_name()) {
+            (Some(parent), Some(name)) => {
+                shown(p).eq_ignore_ascii_case(&shown(&PathBuf::from(shown(parent)).join(name)))
+            }
+            _ => false,
+        };
+    if meta.file_type().is_dir() && in_place {
+        Ok(())
+    } else {
+        refuse(format!("{} is a link or not a folder", p.display()))
+    }
+}
+
+fn exists(p: &Path) -> Result<bool, Refused> {
+    match fs::symlink_metadata(p) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => refuse(format!("cannot read {}: {e}", p.display())),
+    }
+}
+
+/// `data_dir/<top>/<owner>`, and the repository's name within it.
+fn place<'a>(
+    data_dir: &Path,
+    top: &str,
+    repository: &'a str,
+) -> Result<(PathBuf, &'a str), Refused> {
+    if !data_dir.is_absolute() {
+        return refuse("the app data folder is not an absolute path");
+    }
+    let parts = repository
+        .split_once('/')
+        .filter(|_| crate::settings::repository(repository).as_deref() == Some(repository));
+    // Windows drops a trailing dot, which would give two repositories one folder.
+    let Some((owner, name)) = parts.filter(|(_, n)| !n.ends_with('.')) else {
+        return refuse("the repository name cannot be used as a folder name");
+    };
+    fs::create_dir_all(data_dir)
+        .map_err(|e| Refused(format!("cannot create the app data folder: {e}")))?;
+    let data = PathBuf::from(shown(data_dir));
+    Ok((folder(&folder(&data, top)?, owner)?, name))
+}
+
+/// A hash of everything in the clone that steers a git command.
+fn fingerprint(clone: &Path) -> Result<String, Refused> {
+    let dot_git = clone.join(".git");
+    real_folder(clone)?;
+    real_folder(&dot_git)?;
+    let mut h = Sha256::new();
+    let mut add = |name: &str, path: &Path| -> Result<(), Refused> {
+        h.update((name.len() as u64).to_le_bytes());
+        h.update(name.as_bytes());
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => h.update([0]),
+            Ok(m) if m.is_file() && m.len() <= 1 << 20 => {
+                let bytes = fs::read(path)
+                    .map_err(|e| Refused(format!("cannot read the clone's {name}: {e}")))?;
+                h.update([1]);
+                h.update((bytes.len() as u64).to_le_bytes());
+                h.update(&bytes);
+            }
+            _ => return refuse(format!("the clone's {name} is not a plain file")),
+        }
+        Ok(())
+    };
+    for name in SEALED {
+        add(name, &dot_git.join(name))?;
+    }
+    let hooks = dot_git.join("hooks");
+    if exists(&hooks)? {
+        real_folder(&hooks)?;
+        let mut names = fs::read_dir(&hooks)
+            .and_then(|d| {
+                d.map(|e| e.map(|e| e.file_name()))
+                    .collect::<std::io::Result<Vec<_>>>()
+            })
+            .map_err(|e| Refused(format!("cannot read the clone's hooks: {e}")))?;
+        names.sort();
+        for n in names {
+            add(&format!("hooks/{}", n.to_string_lossy()), &hooks.join(&n))?;
+        }
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The runner's clone, its seal checked. No git command runs in it before this.
+fn open_clone(dir: &Path, name: &str) -> Result<PathBuf, Refused> {
+    let clone = dir.join(name);
+    let seal = fs::read_to_string(dir.join(format!("{name}~seal")))
+        .map_err(|_| Refused("the runner's clone has no readable seal".into()))?;
+    if fingerprint(&clone)? != seal {
+        return refuse(
+            "the clone's configuration or hooks changed since it was made; nothing more is run in it",
+        );
+    }
+    Ok(clone)
+}
+
+fn make_clone(dir: &Path, name: &str, origin: &Origin) -> Result<PathBuf, Refused> {
+    let clone = dir.join(name);
+    if exists(&clone)? {
+        return open_clone(dir, name);
+    }
+    // `~` is not allowed in a repository name, so these cannot be another repository's clone.
+    let new = format!("{name}~new-{}", std::process::id());
+    let tmp = dir.join(&new);
+    if exists(&tmp)? {
+        return refuse(format!("{} is left from an earlier try", tmp.display()));
+    }
+    run(
+        dir,
+        origin.protocol,
+        &[
+            "clone",
+            "--quiet",
+            "--no-checkout",
+            "--template=",
+            "--config",
+            "core.autocrlf=false",
+            "--config",
+            "core.longpaths=true",
+            "--",
+            &origin.url,
+            &new,
+        ],
+        CLONE_TIME,
+    )?;
+    // The seal is written first, so a clone is never in place without one.
+    fs::write(dir.join(format!("{name}~seal")), fingerprint(&tmp)?)
+        .map_err(|e| Refused(format!("cannot seal the clone: {e}")))?;
+    fs::rename(&tmp, &clone).map_err(|e| Refused(format!("cannot place the clone: {e}")))?;
+    Ok(clone)
+}
+
+/// Bring the clone up to date and return the default branch and its commit. The clone's HEAD is left
+/// detached there, so no local branch is "current" and git compares merged branches with up to date work.
+fn update(clone: &Path, origin: &Origin) -> Result<(String, String), Refused> {
+    let git = |args: &[&str]| run(clone, origin.protocol, args, GIT_TIME);
+    git(&[
+        "fetch",
+        "--quiet",
+        "--prune",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "origin",
+    ])?;
+    git(&["remote", "set-head", "origin", "--auto"])?;
+    let head = git(&["symbolic-ref", "refs/remotes/origin/HEAD"])?;
+    let default = head
+        .trim()
+        .strip_prefix("refs/remotes/origin/")
+        .ok_or_else(|| Refused("the default branch is unknown".into()))?
+        .to_string();
+    let commit = git(&[
+        "rev-parse",
+        "--verify",
+        &format!("refs/remotes/origin/{default}^{{commit}}"),
+    ])?
+    .trim()
+    .to_string();
+    git(&["update-ref", "--no-deref", "HEAD", &commit])?;
+    Ok((default, commit))
+}
+
+fn has_ref(clone: &Path, origin: &Origin, name: &str) -> Result<bool, Refused> {
+    let out = run(
+        clone,
+        origin.protocol,
+        &["for-each-ref", "--format=%(refname)", name],
+        GIT_TIME,
+    )?;
+    Ok(out.lines().any(|l| l == name))
+}
+
+/// A fresh worktree on a new `queue/` branch from the up to date default branch, for the job's current
+/// attempt. `item_text` only chooses the branch's words; the caller checks it against the approval.
+pub fn create(
+    enabled: &Enabled,
+    data_dir: &Path,
+    job: &Job,
+    item_text: &str,
+) -> Result<JobWorktree, Refused> {
+    let origin = Origin::github(&job.repository);
+    create_from(enabled, data_dir, job, item_text, &origin)
+}
+
+fn create_from(
+    enabled: &Enabled,
+    data_dir: &Path,
+    job: &Job,
+    item_text: &str,
+    origin: &Origin,
+) -> Result<JobWorktree, Refused> {
+    if !enabled.allows(&job.repository) {
+        return refuse("the repository is not on the runner's list");
+    }
+    if job.state != State::Launching || job.id <= 0 || job.attempts == 0 {
+        return refuse("a worktree is made only for a job that is launching");
+    }
+    let Some(words) = slug(item_text) else {
+        return refuse("the item has fewer than two plain words to name a branch after");
+    };
+    let slug = format!("{words}-j{}a{}", job.id, job.attempts);
+    let branch = format!("{PREFIX}{slug}");
+
+    let (clones, name) = place(data_dir, "runner-clones", &job.repository)?;
+    let (trees, _) = place(data_dir, "runner-worktrees", &job.repository)?;
+    let path = folder(&trees, name)?.join(&slug);
+    if exists(&path)? {
+        return refuse(format!("{} already exists", path.display()));
+    }
+    let clone = make_clone(&clones, name, origin)?;
+    let (default_branch, base) = update(&clone, origin)?;
+    for r in [
+        format!("refs/heads/{branch}"),
+        format!("refs/remotes/origin/{branch}"),
+    ] {
+        if has_ref(&clone, origin, &r)? {
+            return refuse(format!("the branch {branch} already exists"));
+        }
+    }
+    // --no-track keeps the clone's configuration as sealed.
+    run(
+        &clone,
+        origin.protocol,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--no-track",
+            "-b",
+            &branch,
+            "--",
+            &shown(&path),
+            &base,
+        ],
+        CLONE_TIME,
+    )?;
+    Ok(JobWorktree {
+        clone,
+        path,
+        branch,
+        default_branch,
+        base,
+    })
+}
+
+/// The worktree's `.git` still leads to the clone and back, and no repository is checked out inside it. A
+/// `.git` that was replaced would bring its own configuration to the next git command.
+fn check_worktree(clone: &Path, path: &Path, origin: &Origin) -> Result<(), Refused> {
+    let bad = || {
+        Refused(format!(
+            "{} is no longer a plain worktree of the runner's clone",
+            path.display()
+        ))
+    };
+    real_folder(path)?;
+    let dot_git = path.join(".git");
+    if !fs::symlink_metadata(&dot_git).map_err(|_| bad())?.is_file() {
+        return Err(bad());
+    }
+    let text = fs::read_to_string(&dot_git).map_err(|_| bad())?;
+    let admin = PathBuf::from(text.trim_end().strip_prefix("gitdir: ").ok_or_else(bad)?);
+    let inside = shown(&clone.join(".git").join("worktrees"));
+    let admin_is_ours =
+        admin.is_absolute() && Path::new(&shown(&admin)).parent() == Some(Path::new(&inside));
+    let back = fs::read_to_string(admin.join("gitdir")).map_err(|_| bad())?;
+    let common = fs::read_to_string(admin.join("commondir")).map_err(|_| bad())?;
+    if !admin_is_ours
+        || shown(Path::new(back.trim_end())) != shown(&dot_git)
+        || common.trim_end() != "../.."
+    {
+        return Err(bad());
+    }
+    // git status goes into a checked out submodule and obeys its configuration.
+    let index = run(path, origin.protocol, &["ls-files", "-s", "-z"], GIT_TIME)?;
+    for entry in index.split('\0').filter(|e| e.starts_with("160000 ")) {
+        let Some((_, sub)) = entry.split_once('\t') else {
+            return Err(bad());
+        };
+        if exists(&path.join(sub).join(".git"))? {
+            return refuse(format!("{} has a checked out submodule", path.display()));
+        }
+    }
+    Ok(())
+}
+
+/// The names of the job's attempts that still have a folder or a branch.
+fn attempts_of(
+    clone: &Path,
+    trees: &Path,
+    job: i64,
+    origin: &Origin,
+) -> Result<BTreeSet<String>, Refused> {
+    let branches = run(
+        clone,
+        origin.protocol,
+        &["for-each-ref", "--format=%(refname)", "refs/heads/queue/"],
+        GIT_TIME,
+    )?;
+    let mut names: BTreeSet<String> = branches
+        .lines()
+        .filter_map(|l| l.strip_prefix("refs/heads/queue/"))
+        .map(str::to_string)
+        .collect();
+    let unlisted = |e: std::io::Error| Refused(format!("cannot list worktrees: {e}"));
+    for e in fs::read_dir(trees).map_err(unlisted)? {
+        names.insert(
+            e.map_err(unlisted)?
+                .file_name()
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    names.retain(|n| is_of_job(n, job));
+    Ok(names)
+}
+
+/// A squash or rebase merge of several commits leaves the worktree "not pushed" or "not merged" to git, so
+/// `remove_worktree` refuses it. Then GitHub is the proof: the worktree lets go of its branch without
+/// changing a file, `worktree-core` deletes the branch only if a merged pull request has exactly its tip,
+/// and only then does the worktree move to the default branch, where it can be removed as usual.
+fn settle_by_pr(
+    clone: &Path,
+    path: &Path,
+    branch: &str,
+    default_commit: &str,
+    origin: &Origin,
+) -> Result<Option<ActionResult>, Refused> {
+    let snap = git::snapshot(&shown(clone)).map_err(Refused)?;
+    let Some(w) = snap
+        .worktrees
+        .iter()
+        .find(|w| git::norm_path(Path::new(&w.path)) == shown(path))
+    else {
+        return Ok(None);
+    };
+    // Both statuses come after the checks for uncommitted and conflicted files.
+    let clean = matches!(w.status.as_str(), "NEEDS PUSH" | "NEEDS MERGE");
+    let ours = w.branch.as_deref() == Some(branch) || w.detached;
+    if !clean || !ours || w.is_main || w.locked.is_some() || !git::ignored_files(&w.path).is_empty()
+    {
+        return Ok(None);
+    }
+    // Where programs cannot be listed (Windows), the runner has nobody to ask, so the worktree stays.
+    let in_use = |p: &str| !proc::active(&[p.to_string()]).is_ok_and(|l| l.is_empty());
+    if !proc::available() || in_use(&w.path) {
+        return Ok(None);
+    }
+    let git = |args: &[&str]| run(path, origin.protocol, args, GIT_TIME);
+    let tip = |rev: &str| git(&["rev-parse", "--verify", rev]);
+    if tip("HEAD")? != tip(&format!("refs/heads/{branch}"))? {
+        return Ok(None);
+    }
+    git(&["checkout", "--quiet", "--detach"])?;
+    let deleted = actions::delete_branch_merged_by_pr(&shown(clone), branch);
+    if deleted.ok {
+        git(&[
+            "checkout",
+            "--quiet",
+            "--no-overwrite-ignore",
+            "--detach",
+            default_commit,
+        ])?;
+    } else {
+        git(&["checkout", "--quiet", branch, "--"])?;
+    }
+    Ok(Some(deleted))
+}
+
+/// After a merge: remove the job's worktrees and branches that `worktree-core` proves safe to remove, and say
+/// why the others were left.
+pub fn clean_up(enabled: &Enabled, data_dir: &Path, job: &Job) -> Result<Vec<Cleaned>, Refused> {
+    let origin = Origin::github(&job.repository);
+    clean_up_from(enabled, data_dir, job, &origin)
+}
+
+fn clean_up_from(
+    enabled: &Enabled,
+    data_dir: &Path,
+    job: &Job,
+    origin: &Origin,
+) -> Result<Vec<Cleaned>, Refused> {
+    if !enabled.allows(&job.repository) {
+        return refuse("the repository is not on the runner's list");
+    }
+    let settled = matches!(
+        job.state,
+        State::Merged | State::Done | State::NeedsDecision
+    );
+    if !job.merged || !settled || job.id <= 0 {
+        return refuse("cleanup runs only after the job's pull request was merged");
+    }
+    let (clones, name) = place(data_dir, "runner-clones", &job.repository)?;
+    let (trees, _) = place(data_dir, "runner-worktrees", &job.repository)?;
+    let trees = folder(&trees, name)?;
+    if !exists(&clones.join(name))? {
+        return Ok(Vec::new());
+    }
+    let clone = open_clone(&clones, name)?;
+    let (_, default_commit) = update(&clone, origin)?;
+
+    let mut out = Vec::new();
+    for slug in attempts_of(&clone, &trees, job.id, origin)? {
+        out.push(clean_attempt(
+            &clone,
+            &trees.join(&slug),
+            format!("{PREFIX}{slug}"),
+            &default_commit,
+            origin,
+        )?);
+    }
+    Ok(out)
+}
+
+fn clean_attempt(
+    clone: &Path,
+    path: &Path,
+    branch: String,
+    default_commit: &str,
+    origin: &Origin,
+) -> Result<Cleaned, Refused> {
+    let repo = shown(clone);
+    let full = format!("refs/heads/{branch}");
+    let mut done = Cleaned {
+        branch: branch.clone(),
+        worktree_removed: false,
+        branch_removed: false,
+        kept: None,
+        undo: Vec::new(),
+    };
+    let present = exists(path)?;
+    if present {
+        if let Err(why) = check_worktree(clone, path, origin) {
+            done.kept = Some(why.0);
+            return Ok(done);
+        }
+    }
+    let listed = run(
+        clone,
+        origin.protocol,
+        &["worktree", "list", "--porcelain"],
+        GIT_TIME,
+    )?;
+    let target = shown(path);
+    let registered = listed
+        .lines()
+        .filter_map(|l| l.strip_prefix("worktree "))
+        .any(|w| git::norm_path(Path::new(w)) == target);
+    if present || registered {
+        // Never acknowledge an unavailable process check: only a person can.
+        let mut removed = actions::remove_worktree(&repo, &target, false);
+        if !removed.ok && present && has_ref(clone, origin, &full)? {
+            match settle_by_pr(clone, path, &branch, default_commit, origin)? {
+                Some(r) if r.ok => {
+                    done.branch_removed = true;
+                    done.undo.extend(r.undo);
+                    removed = actions::remove_worktree(&repo, &target, false);
+                }
+                Some(r) => done.kept = Some(r.message),
+                None => {}
+            }
+        }
+        if !removed.ok {
+            done.kept.get_or_insert(removed.message);
+            return Ok(done);
+        }
+        done.undo.extend(removed.undo);
+    }
+    done.worktree_removed = true;
+    if !has_ref(clone, origin, &full)? {
+        done.branch_removed = true;
+        return Ok(done);
+    }
+    let mut r = actions::delete_branch(&repo, &branch);
+    if !r.ok {
+        r = actions::delete_branch_merged_by_pr(&repo, &branch);
+    }
+    if r.ok {
+        done.branch_removed = true;
+        done.undo.extend(r.undo);
+    } else {
+        done.kept = Some(r.message);
+    }
+    Ok(done)
+}
+
+#[cfg(test)]
+#[path = "worktree_tests.rs"]
+mod tests;
