@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, worktreeText } from "../lib/board";
+import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, SyncIcon } from "@primer/octicons-react";
@@ -290,7 +290,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
       {draft === null && !draftErr && open && <p className="muted small">Reading…</p>}
       {draft !== null && (
         <>
-          <pre className="starterbox" tabIndex={0}>{draft}</pre>
+          <ManifestDraft draft={draft} masked={masked} />
           <div className="actions">
             <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
           </div>
@@ -298,4 +298,10 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
       )}
     </details>
   );
+}
+
+/** The draft lists tracker file paths, and a spec file is named after its feature, so a masked page does not draw it. */
+export function ManifestDraft({ draft, masked }: { draft: string; masked: boolean }) {
+  if (masked) return <p className="muted small">🔒 {UNLOCK} to read the draft. Copying it still copies the real file names.</p>;
+  return <pre className="starterbox" tabIndex={0}>{draft}</pre>;
 }

@@ -40,6 +40,9 @@ export const UNLOCK = "Turn off “Hide private”";
 /** An error from a read can quote a branch, a path or a row, so a masked view says only that it failed. */
 export const errorText = (error: string, masked: boolean): string => (masked ? "could not be read" : error);
 
+/** What a launch button reports. A failure can quote a path or a branch, so a masked view says only that it failed. */
+export const actionText = (msg: { ok: boolean; text: string }, masked: boolean): string => (masked && !msg.ok ? "That did not work." : msg.text);
+
 /** A card's worktree line. A worktree is named after its task, so a masked one is not named. */
 export const worktreeText = (w: WorktreeInfo, masked: boolean): string => (masked ? "in a private worktree" : worktreeLine(w));
 

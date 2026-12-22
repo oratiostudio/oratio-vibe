@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { CleanupHidden } from "../components/Cleanup";
 import { BudgetLine } from "../components/CostPanel";
 import { Detail } from "../components/Detail";
-import { CodeTodos, Git, ProjectView, Worktrees } from "../components/ProjectView";
+import { CodeTodos, Git, ManifestDraft, ProjectView, Worktrees } from "../components/ProjectView";
 import { ChangedNote, HoldList, LedgerRows, Queue, RunnerJobs, SessionList } from "../components/RunView";
 import { manifestNote } from "./adopter";
+import { actionText } from "./board";
 import { flowCode } from "./flow";
 import type { Palette } from "./mermaid";
 import type { Item, LedgerRow, Project, Session, WorktreeInfo } from "./types";
@@ -102,6 +103,18 @@ describe("Run tab", () => {
   it("masks costly items in the budget", () => {
     const merged = [1, 1, 1, 9].map((cost, n) => ({ ...rows[0], item: `llama ${n}`, status: "merged" as const, cost }));
     masks((masked) => render(BudgetLine, { projectPath: "/r/vault", ledger: null, rec: null, combined: merged, masked }));
+  });
+});
+
+describe("details actions and the draft project file", () => {
+  it("does not quote a path or branch when a launch fails", () => {
+    const failed = { ok: false, text: "docs/llama.md: No such file or directory" };
+    expect(actionText(failed, false)).toBe(failed.text);
+    expect(actionText(failed, true)).toBe("That did not work.");
+    expect(actionText({ ok: true, text: "Opened in VS Code" }, true)).toBe("Opened in VS Code");
+  });
+  it("does not draw the draft, which lists tracker file names", () => {
+    masks((masked) => render(ManifestDraft, { draft: 'path = "docs/specs/llama.md"', masked }));
   });
 });
 
