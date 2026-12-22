@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NeedsYou } from "../components/NeedsYou";
+import { homeNeeds, unreadPulls } from "./needs";
+import type { Item, Pr, Project, State, TrackerKind } from "./types";
+
+const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
+  ({ id, text, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: id, rowId });
+const tracked = (kind: TrackerKind, i: Item) => ({ kind, item: i });
+const pr = (number: number, title: string, o: Partial<Pr> = {}): Pr => ({ number, title, branch: "b", isDraft: false, url: "u", updatedAt: "", author: "me", ...o });
+function proj(name: string, o: Partial<Project> & { pub?: boolean } = {}): Project {
+  const { pub, ...rest } = o;
+  return {
+    path: `/r/${name}`, name, git: true, githubDir: false, agentic: true, signals: [], branch: "main", defaultBranch: "main", dirty: 0,
+    remote: null, lastCommitTs: 0, worktrees: 1, items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 }, percent: 0, codeTodos: [],
+    codeTodoTotal: 0, sources: [], branches: [], prs: [], gh: "ok", queue: { ready: [], onHold: [] }, leadPrompt: null, ledgers: [],
+    manifest: pub ? { state: "valid", value: { schema: 1, org: null, visibility: "public", trackers: [], links: [] } } : { state: "absent" },
+    tracked: [], noTracker: false, ...rest,
+  };
+}
+const render = (projects: Project[], over: Partial<Parameters<typeof NeedsYou>[0]> = {}) =>
+  renderToStaticMarkup(createElement(NeedsYou, { projects, reading: 0, failed: 0, useGh: true, hidePrivate: false, onOpen: () => {}, ...over }));
+
+const secret = () => proj("vault", {
+  tracked: [tracked("decisions", item("t0", "Q7 Decide the zebra price", "todo", "Q7")), tracked("owner", item("t1", "Buy the walrus domain"))],
+  items: [item("i0", "Ship llama export, blocked by the otter review", "blocked"), item("i1", "Get a certificate for the yak"), item("i2", "Answer the open question on ibex")],
+  queue: { ready: [], onHold: [{ id: "i0", reason: "marked blocked" }, { id: "i1", reason: "needs a person or an account (certificate)" }, { id: "i2", reason: "cites an open question" }] },
+  prs: [pr(4, "Add the gecko flag"), pr(5, "Draft moose", { isDraft: true }), pr(6, "Bump", { author: "dependabot" }), pr(7, "Bump2", { branch: "renovate/x" })],
+});
+
+describe("home needs", () => {
+  it("splits decisions, approvals, reviews and blocked work across projects, each row once", () => {
+    const n = homeNeeds([secret(), proj("web", { pub: true, prs: [pr(9, "Fix nav")] })]);
+    expect(n.decisions.map((r) => r.id)).toEqual(["t0", "i2"]);
+    expect(n.approvals.map((r) => r.id)).toEqual(["t1", "i1"]);
+    expect(n.blocked.map((r) => [r.id, r.note])).toEqual([["i0", "blocked by: the otter review"]]);
+    expect(n.reviews.map((r) => `${r.project} ${r.rowId}`)).toEqual(["vault PR #4", "web PR #9"]);
+  });
+  it("puts the most urgent first across orgs", () => {
+    const a = proj("a", { remote: "git@github.com:aaa/a.git", tracked: [tracked("decisions", item("t0", "P2 later"))] });
+    const b = proj("b", { remote: "git@github.com:zzz/b.git", tracked: [tracked("decisions", item("t0", "P0 now"))] });
+    expect(homeNeeds([a, b]).decisions.map((r) => r.project)).toEqual(["b", "a"]);
+  });
+  it("counts projects whose pull requests could not be read", () => {
+    expect(unreadPulls([proj("a", { gh: "no-gh" }), proj("b", { gh: "error: x" }), proj("c", { gh: "no-remote" }), proj("d", { gh: "off" })])).toBe(2);
+  });
+});
+
+describe("Needs you on Home", () => {
+  it("shows the four groups with their text", () => {
+    const html = render([secret()]);
+    for (const s of ["decisions", "approvals and owner actions", "pull requests to review", "blocked", "zebra", "walrus", "PR #4 Add the gecko flag", "blocked by: the otter review", "ROADMAP.md:1"]) expect(html).toContain(s);
+    expect(html).not.toContain("moose");
+  });
+  it("masks everything read from a private project's text under Hide private, and only that", () => {
+    const html = render([secret(), proj("web", { pub: true, prs: [pr(9, "Fix nav")] })], { hidePrivate: true });
+    for (const s of ["zebra", "walrus", "llama", "otter", "yak", "certificate", "ibex", "gecko", "ROADMAP.md"]) expect(html).not.toContain(s);
+    expect(html).toContain("Q7 — Private item");
+    expect(html).toContain("PR #4 — Private item");
+    expect(html).toContain("PR #9 Fix nav");
+  });
+  it("folds long groups after five rows", () => {
+    const html = render([proj("a", { prs: [1, 2, 3, 4, 5, 6, 7].map((n) => pr(n, `t${n}`)) })]);
+    expect(html).toContain("2 more");
+  });
+  it("disables a repository that is not checked out", () => {
+    expect(render([proj("far", { path: "remote:o/far", tracked: [tracked("owner", item("t0", "Sign"))] })])).toContain("disabled");
+  });
+  it("says nothing needs you only when everything was read", () => {
+    expect(render([proj("a")])).toContain("Nothing needs you: no open decisions");
+    for (const over of [{ reading: 2 }, { failed: 1 }, { useGh: false }]) {
+      const html = render([proj("a")], over);
+      expect(html).toContain("in what has been read so far");
+      expect(html).not.toContain("Nothing needs you: no");
+    }
+    expect(render([proj("a", { gh: "error: x" })])).toContain("could not be read for 1 project");
+    expect(render([], { reading: 3 })).toContain("Reading projects");
+    expect(render([proj("a")], { useGh: false })).toContain("GitHub PRs is off");
+  });
+});

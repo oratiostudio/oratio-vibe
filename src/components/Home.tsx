@@ -5,6 +5,7 @@ import type { Project } from "../lib/types";
 import { activityScore, ago, needsAttention } from "../lib/format";
 import { AgentBadge, Bar, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
+import { NeedsYou } from "./NeedsYou";
 import { isPrivate, shown as maskText } from "../lib/org";
 import { warningsFor } from "../lib/useLinks";
 import type { LinkReport } from "../lib/types";
@@ -14,7 +15,7 @@ const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Agentic"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, needSlots = slots, useGh = true, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
@@ -30,7 +31,7 @@ export function Home({ slots, scanning, programmes: prog, hidePrivate = false, l
   const flight = useMemo(() => {
     const rows: { p: Project; text: string; id?: string; kind: "item" | "pr" }[] = [];
     for (const p of loaded) {
-      for (const pr of p.prs.filter((x) => !BOT.test(x.author) && !BOT.test(x.branch)).slice(0, 3)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
+      for (const pr of p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch)).slice(0, 3)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
       for (const it of p.items.filter((i) => i.state === "partial").slice(0, 3)) rows.push({ p, text: it.text, id: it.id, kind: "item" });
     }
     return rows.slice(0, 8);
@@ -50,6 +51,14 @@ export function Home({ slots, scanning, programmes: prog, hidePrivate = false, l
 
   return (
     <div className="home">
+      {(all.length > 0 || scanning) && (
+        <NeedsYou
+          projects={Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : []))}
+          reading={scanning ? pending : 0} failed={all.filter(([, s]) => s.error).length}
+          useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
+        />
+      )}
+
       <section className="strip" aria-label="Snapshot">
         <Stat n={totals.projects} label="projects" />
         <Stat n={totals.agentic} label="agentic" />
