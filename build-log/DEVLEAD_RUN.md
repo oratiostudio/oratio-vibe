@@ -37,7 +37,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
 | Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 | D1 App to runner link over a local socket | in review | #89 | branch queue/runner-socket; status only, the four controls are refused until D3; Windows pipe built and tested by CI only |
-| C5 Job limits and global stop | in review | #PRNUM | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
+| C5 Job limits and global stop | in review | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
 
 ## Decisions asked
 
