@@ -67,7 +67,15 @@ fn nothing_but_server_names_leaves_the_mcp_file() {
     assert_eq!(
         names,
         [
-            ("painter", Availability::Missing),
+            // Windows does not count a path without a drive as absolute, so it cannot be told there
+            (
+                "painter",
+                if cfg!(windows) {
+                    Availability::Unknown
+                } else {
+                    Availability::Missing
+                }
+            ),
             ("remote", Availability::Unknown),
             ("spaced", Availability::Unknown),
         ]
@@ -139,7 +147,8 @@ fn missing_is_said_only_when_it_can_be_told() {
     assert_eq!(at(Some("git")), Availability::Found);
     assert_eq!(at(Some("painter-server")), Availability::Missing);
     assert_eq!(at(Some("./bin/server")), Availability::Found);
-    assert_eq!(at(Some("/nowhere/at/all")), Availability::Missing);
+    let gone = t.path().join("nowhere").display().to_string();
+    assert_eq!(at(Some(&gone)), Availability::Missing);
     for unsure in [
         None,
         Some("npx"),
@@ -147,7 +156,7 @@ fn missing_is_said_only_when_it_can_be_told() {
         Some("${HOME}/server"),
         Some("~/server"),
         Some("bin/other"),
-        Some("/nowhere/at all"),
+        Some(&*format!("{gone} at all")),
         Some("//server.example/share/tool"),
         Some(r"\\server.example\share\tool"),
     ] {
