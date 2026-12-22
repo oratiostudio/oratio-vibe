@@ -416,9 +416,8 @@ fn the_requests_and_environment() {
     let env: Vec<(String, String)> =
         serde_json::from_str(&fs::read_to_string(spec.worktree.join("env.json")).unwrap()).unwrap();
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-    for k in secrets {
-        assert_eq!(get(k), None, "{k} reached the agent");
-    }
+    let passed_on = secrets.iter().filter(|k| get(k).is_some()).count();
+    assert_eq!(passed_on, 0, "variables that must not reach the agent did");
     assert_eq!(get("GIT_ALLOW_PROTOCOL"), Some("file"));
     assert!(Path::new(get("GH_CONFIG_DIR").unwrap()).starts_with(&spec.scratch));
 }
