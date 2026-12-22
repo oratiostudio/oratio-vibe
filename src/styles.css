@@ -402,12 +402,66 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; display: block; overflow-x: auto; }
 .agents th, .agents td { border: 1px solid var(--borderColor-default); padding: 4px 8px; text-align: left; }
 .agents caption { text-align: left; }
-.timeline-chart { display: block; width: 100%; max-width: 760px; height: auto; margin: 8px 0; }
-.timeline-chart .grid { stroke: var(--borderColor-muted); stroke-width: 1; }
-.timeline-chart .line { fill: none; stroke: var(--fgColor-accent); stroke-width: 2; stroke-linejoin: round; }
-.timeline-chart circle { fill: var(--fgColor-accent); stroke: var(--bgColor-default); stroke-width: 2; }
-.timeline-chart .hit { fill: transparent; stroke: none; }
-.timeline-chart text { fill: var(--fgColor-muted); font-size: 11px; }
+/* Timeline: header row, figures, a grid of charts that follows the view's width, tables. */
+.tl { container-type: inline-size; }
+.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tl-head h2 { margin: 0; font-size: var(--font-title); line-height: 1.2; letter-spacing: -.02em; }
+.tl-head select, .tl-head button { min-height: var(--target); }
+.tl-head select { max-width: 100%; }
+.tl-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 6px 0 18px; }
+.tl-about summary { cursor: pointer; color: var(--fgColor-accent); }
+.tl-about p { max-width: 70ch; margin: 6px 0 0; }
+.tl-figures { display: flex; flex-wrap: wrap; gap: 16px 40px; margin: 0 0 20px; }
+.tl-figures dt { font-size: var(--font-sub); color: var(--fgColor-muted); }
+.tl-figures dd { display: flex; flex-direction: column; margin: 0; }
+.tl-figures dd b { font-size: var(--font-title); line-height: 1.2; }
+.tl-figures dd span { font-size: 12px; color: var(--fgColor-muted); }
+.tl-figures .bad b, .tl-figures .bad dd span { color: var(--fgColor-danger); }
+.tl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@container (min-width: 760px) {
+  .tl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tl-card.wide, .tl-card.full { grid-column: 1 / -1; }
+}
+@container (min-width: 1300px) {
+  .tl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tl-card.wide { grid-column: span 2; }
+}
+.tl-card { display: flex; flex-direction: column; min-width: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); }
+.tl-card h3 { margin: 0 0 4px; font-size: 14px; }
+.tl-note, .tl-read { margin: 0 0 6px; font-size: 12px; color: var(--fgColor-muted); }
+.tl-read { margin: 4px 0 0; min-height: 2.8em; font-variant-numeric: tabular-nums; }
+.tl-empty { margin: auto 0; padding: 24px 0; color: var(--fgColor-muted); }
+.tl-plot { border-radius: 6px; touch-action: pan-y; }
+.tl-plot:focus-visible, .tl-scroll:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 2px; }
+.tl-plot svg { display: block; max-width: 100%; }
+.tl-plot text { fill: var(--fgColor-muted); font-size: 11px; }
+.tl-plot .grid { stroke: var(--borderColor-muted); stroke-width: 1; }
+.tl-plot .base { stroke: var(--borderColor-default); stroke-width: 1; }
+.tl-plot .cross { stroke: var(--fgColor-muted); stroke-width: 1; pointer-events: none; }
+.tl-plot .ref { stroke: var(--fgColor-muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.tl-plot .line { fill: none; stroke: var(--fgColor-accent); stroke-width: 2; stroke-linejoin: round; }
+.tl-plot .dot-mark { fill: var(--fgColor-accent); stroke: var(--surface); stroke-width: 2; }
+.tl-plot .column { fill: var(--fgColor-accent); }
+.tl-plot .column.on { fill: var(--fgColor-default); }
+.tl-plot .area { stroke: var(--surface); stroke-width: 1.5; }
+.s-done { fill: var(--fgColor-success); }
+.s-partial { fill: var(--fgColor-accent); }
+.s-todo { fill: color-mix(in srgb, var(--fgColor-muted) 35%, var(--surface)); }
+.s-blocked { fill: var(--fgColor-danger); }
+.hatch { fill: var(--surface); }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 12px; }
+.tl-legend li { display: flex; align-items: center; gap: 6px; }
+.tl-bars { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content; gap: 8px 12px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--font-sub); }
+.tl-bars li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.tl-bars .track i { display: block; height: 14px; border-radius: 0 4px 4px 0; background: var(--fgColor-accent); }
+.tl-scroll { max-height: 420px; overflow: auto; margin-top: 24px; }
+.tl-table { width: 100%; border-collapse: collapse; font-size: var(--font-sub); font-variant-numeric: tabular-nums; }
+.tl-wide { overflow-x: auto; margin-top: 24px; }
+.tl-scroll th, .tl-scroll td { white-space: nowrap; }
+.tl-wide tbody th { min-width: 220px; }
+.tl-table caption { text-align: left; font-size: 14px; font-weight: 600; padding-bottom: 6px; }
+.tl-table th, .tl-table td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--borderColor-muted); }
+.tl-table thead th { position: sticky; top: 0; background: var(--bgColor-default); color: var(--fgColor-muted); font-weight: 600; }
 
 /* Live tab: one lane per runner job. */
 .lanes { display: grid; gap: 12px; }

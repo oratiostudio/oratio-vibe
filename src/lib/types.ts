@@ -127,7 +127,12 @@ export interface TimelineItem {
   conflict: boolean; commitsUnread: boolean;
 }
 /** `status` is ok | no-history | no-tracker | remote-only | partial-clone | error: ... ; `github` is as in RepoActivity. */
-export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean }
+/** A merged pull request. `mergedSince` set means the list was cut, and earlier merges can be missing. */
+export interface TimelineMerge { number: number; mergedAt: number; leadTimeSecs: number | null }
+export interface Timeline {
+  status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean;
+  merged: TimelineMerge[]; mergedSince: number | null;
+}
 
 /** What the lead runner answers over its local socket (`crates/runner-link`). */
 export interface LiveTokens { input: number; output: number; cacheCreation: number; cacheRead: number }

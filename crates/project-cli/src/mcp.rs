@@ -1269,6 +1269,7 @@ mod tests {
         );
         RepoActivity {
             older_pulls: false,
+            pulls_since: None,
             github: "ok".into(),
             agents: vec![AgentSummary {
                 agent: Agent::Claude,

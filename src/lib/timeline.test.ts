@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TimelineTables } from "../components/TimelineTables";
-import { CHART, pinProject, progressLine, timelineNotes } from "./timeline";
+import { agentCounts, changeText, durationUnit, MAX_WEEKS, median, percentChange, perWeek, pinProject, ticks, timelineNotes, weekStart } from "./timeline";
+import { TimelineView } from "../components/TimelineView";
 import type { Timeline, TimelineItem, TimelinePoint } from "./types";
 
 const DAY = 86400;
@@ -14,23 +15,45 @@ const item = (over: Partial<TimelineItem> = {}): TimelineItem => ({
   source: "pulls", agents: [{ agent: "claude", role: "authored", confidence: "high" }], conflict: false, commitsUnread: false, ...over,
 });
 const timeline = (over: Partial<Timeline> = {}): Timeline => ({
-  status: "ok", points: [point(0, 0, 4), point(DAY, 1, 3), point(4 * DAY, 4, 0)], done: [item()], limited: false, incomplete: false, github: "ok", pullsLimited: false, ...over,
+  status: "ok", points: [point(0, 0, 4), point(DAY, 1, 3), point(4 * DAY, 4, 0)], done: [item()], limited: false, incomplete: false, github: "ok", pullsLimited: false,
+  merged: [{ number: 7, mergedAt: DAY, leadTimeSecs: 7200 }, { number: 8, mergedAt: 4 * DAY, leadTimeSecs: null }], mergedSince: null, ...over,
 });
 const render = (t: Timeline, isPrivate = false, hidePrivate = false) =>
-  renderToStaticMarkup(createElement(TimelineTables, { timeline: t, isPrivate, hidePrivate }));
+  renderToStaticMarkup(createElement(TimelineTables, { timeline: t, isPrivate, hidePrivate, now: 9 * DAY }));
 
-describe("progressLine", () => {
-  it("places days by time and holds progress until the next change", () => {
-    const { dots, path } = progressLine(timeline().points);
-    expect([dots[0].x, dots[2].x]).toEqual([CHART.left, CHART.width - CHART.right]);
-    expect(dots[1].x - dots[0].x).toBeCloseTo((dots[2].x - dots[0].x) / 4, 0);
-    expect(dots[0].y).toBeGreaterThan(dots[2].y);
-    expect(path).toBe(`M${dots[0].x} ${dots[0].y}H${dots[1].x}V${dots[1].y}H${dots[2].x}V${dots[2].y}`);
-    expect(dots[1].label).toBe("1970-01-02: 25% done, 1 of 4 items finished");
+// 1970-01-01 was a Thursday, so these days start in the week of Monday 1969-12-29.
+const NOW = 9 * DAY;
+
+describe("figures", () => {
+  it("says how percent done moved, over 7 days or since the first day", () => {
+    const points = timeline().points;
+    expect(percentChange(points, NOW)).toBe("+75 points in 7 days");
+    expect(percentChange(points, 30 * DAY)).toBe("No change in 7 days");
+    expect(percentChange(points, 4 * DAY)).toBe("+100 points since 1970-01-01");
+    expect(percentChange([point(0, 1, 1)], DAY)).toBe("No earlier day to compare");
   });
-  it("draws one day without dividing by zero", () => {
-    expect(progressLine([point(0, 1, 1)]).dots[0].x).toBeGreaterThan(CHART.left);
-    expect(progressLine([])).toEqual({ dots: [], path: "" });
+  it("counts weeks from Monday and keeps the empty ones", () => {
+    expect(weekStart(0)).toBe(-3 * DAY);
+    expect(weekStart(4 * DAY)).toBe(4 * DAY);
+    expect(perWeek([DAY, DAY, 18 * DAY], 0, 18 * DAY).map((w) => w.count)).toEqual([2, 0, 0, 1]);
+    expect(perWeek([], 0, 700 * DAY)).toHaveLength(MAX_WEEKS);
+  });
+  it("starts axes at zero with whole steps", () => {
+    expect(ticks(0)).toEqual([0, 1]);
+    expect(ticks(3)).toEqual([0, 1, 2, 3]);
+    expect(ticks(37)).toEqual([0, 10, 20, 30, 40]);
+    expect([median([]), median([5, 1, 3]), median([1, 2])]).toEqual([null, 3, 1.5]);
+    expect([durationUnit(600).word, durationUnit(5 * 3600).word, durationUnit(5 * DAY).word]).toEqual(["min", "h", "d"]);
+  });
+  it("describes the change from the row before", () => {
+    const [a, b] = timeline().points;
+    expect(changeText(a, undefined)).toBe("First day read");
+    expect(changeText(b, a)).toBe("+1 done, +25 points");
+    expect(changeText(a, a)).toBe("No change in these figures");
+  });
+  it("groups finished items by authoring agent, unknown last", () => {
+    const rows = agentCounts([item(), item(), item({ agents: [] }), item({ agents: [], source: "none" }), item({ agents: [], source: "none" }), item({ conflict: true })]);
+    expect(rows).toEqual([{ name: "Claude", count: 2 }, { name: "More than one author", count: 1 }, { name: "Unknown", count: 3 }]);
   });
 });
 
@@ -72,5 +95,51 @@ describe("TimelineTables", () => {
     const html = render(timeline(), true, true);
     expect(html).not.toContain("secret row");
     expect(html).toContain("Q7 — ");
+  });
+  it("shows the progress table and the figures without opening anything", () => {
+    const html = render(timeline());
+    for (const t of ["Progress by day", "Change since previous row", "+1 done, +25 points", "+75 points in 7 days", "Pull requests merged", "in the last 30 days", "Median time to merge"]) expect(html).toContain(t);
+    expect(html).not.toContain("Progress as a table");
+  });
+  it("gives each chart an accessible name, a legend and a value to read", () => {
+    const html = render(timeline());
+    for (const n of ["Percent done over time", "Items by status over time", "Items finished per week", "Pull requests merged per week", "Time to merge of 1 pull request, median 2 h"]) {
+      expect(html).toContain(`aria-label="${n}. `);
+    }
+    for (const t of ["Partly done</li>", "Blocked</li>", "1970-01-05: 4 done, 0 partly done, 0 to do, 0 blocked", "#7, merged 1970-01-02: 2 h to merge", "Claude</span>", "Week of 1970-01-05: 0 items finished so far"]) expect(html).toContain(t);
+  });
+  it("says why a chart is empty instead of drawing it", () => {
+    const html = render(timeline({ points: [], done: [], merged: [], github: "off" }));
+    expect(html).not.toContain("tl-plot");
+    expect(html).not.toContain("tl-figures");
+    for (const t of ["no task list history to draw", "No finished item has a finish date yet", "GitHub PRs is off. Turn it on"]) expect(html).toContain(t);
+  });
+  it("says when the weekly charts leave older weeks out", () => {
+    expect(render(timeline())).not.toContain("The last 26 weeks");
+    const old = renderToStaticMarkup(createElement(TimelineTables, { timeline: timeline(), isPrivate: false, hidePrivate: false, now: 400 * DAY }));
+    expect(old).toContain("The last 26 weeks");
+  });
+  it("says when merges are only whole from a date, and counts from there", () => {
+    const html = render(timeline({ mergedSince: 2 * DAY }));
+    expect(html).toContain("this starts on 1970-01-03");
+    expect(html).toContain("since 1970-01-03");
+    expect(html).toContain("Week of 1970-01-05: 1 merge so far");
+  });
+  it("keeps a private repository's text out of the whole view, tooltips and tables included", () => {
+    const html = render(timeline({ github: "error: secret/path", done: [item(), item({ line: 4 })] }), true, true);
+    expect(html).not.toContain("secret");
+  });
+});
+
+describe("TimelineView header", () => {
+  const slots = (names: string[]) => Object.fromEntries(names.map((n) => [n, { data: { path: n, name: n } }])) as never;
+  const head = (names: string[]) => renderToStaticMarkup(createElement(TimelineView, { slots: slots(names), useGh: false, hidePrivate: false }));
+  it("puts the project picker beside the title, before Read again", () => {
+    const html = head(["alpha", "beta"]);
+    const at = ["<h2>Timeline</h2>", 'aria-label="Project"', "Read again", "About these figures"].map((s) => html.indexOf(s));
+    expect(at.every((n, i) => n >= 0 && (!i || n > at[i - 1]))).toBe(true);
+  });
+  it("names the only project without a picker", () => {
+    expect(head(["alpha"])).toContain("<strong>alpha</strong>");
   });
 });
