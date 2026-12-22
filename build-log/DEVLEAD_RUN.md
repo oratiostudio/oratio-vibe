@@ -27,6 +27,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | A1 Spec docs/specs/lead-runner.md | merged | #77 | branch queue/runner-spec; project runner queue approved 2026-12-21 |
 | [A2] Agent fingerprint survey with anonymised fixtures | in review | #79 | branch queue/agent-fingerprints |
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
+| C1 project-runner crate | in review | #80 | branch queue/project-runner; off by default, launches nothing |
 
 ## Decisions asked
 
