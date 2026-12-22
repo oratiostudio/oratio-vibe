@@ -49,6 +49,7 @@ fn activity(pulls: Vec<PullRecord>) -> RepoActivity {
         unknown: Default::default(),
         conflicts: 0,
         limited: false,
+        older_pulls: false,
     }
 }
 
@@ -251,4 +252,182 @@ fn only_paths_inside_the_project_are_read() {
     assert!(!safe("../ROADMAP.md"));
     assert!(!safe("/etc/ROADMAP.md"));
     assert!(!safe(""));
+}
+
+#[test]
+fn correcting_the_wording_of_a_finished_row_keeps_its_date() {
+    let t = repo();
+    let r = t.path();
+    commit(
+        r,
+        T0,
+        "- [ ] Build the login pgae\n- [x] Release 1.2 notes\n",
+        "a",
+    );
+    commit(
+        r,
+        T0 + DAY,
+        "- [x] Build the login pgae\n",
+        &format!("tick\n\n{CLAUDE}"),
+    );
+    commit(r, T0 + 9 * DAY, "- [x] Build the login page\n", "typo");
+    let got = read(&scan(r), &activity(vec![]));
+    let d = &got.done[0];
+    assert_eq!((d.done_at, d.open_secs), (Some(T0 + DAY), Some(DAY)));
+    assert_eq!(d.agents[0].agent, Agent::Claude);
+}
+
+#[test]
+fn a_repeated_row_id_does_not_swap_history() {
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "- [ ] C1 runner crate\n", "a");
+    commit(r, T0 + DAY, "- [x] C1 runner crate\n", "b");
+    commit(
+        r,
+        T0 + 4 * DAY,
+        "- [ ] C1 follow-up\n- [x] C1 runner crate\n",
+        "c",
+    );
+    let got = read(&scan(r), &activity(vec![]));
+    assert_eq!(got.done.len(), 1);
+    assert_eq!(got.done[0].done_at, Some(T0 + DAY));
+    assert_eq!(got.done[0].open_secs, Some(DAY));
+}
+
+#[test]
+fn a_tracker_that_arrives_ticked_dates_nothing() {
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "- [ ] Stay here\n", "a");
+    std::fs::write(
+        r.join("TODO.md"),
+        "- [x] Imported long ago\n- [ ] Imported open\n",
+    )
+    .unwrap();
+    commit(r, T0 + DAY, "- [ ] Stay here\n", "import");
+    std::fs::write(
+        r.join("TODO.md"),
+        "- [x] Imported long ago\n- [x] Imported open\n",
+    )
+    .unwrap();
+    commit(r, T0 + 2 * DAY, "- [ ] Stay here\n", "tick");
+    let got = read(&scan(r), &activity(vec![]));
+    let old = item(&got, "Imported long ago");
+    assert_eq!((old.done_at, old.source), (None, Source::None));
+    let open = item(&got, "Imported open");
+    assert_eq!((open.done_at, open.open_secs), (Some(T0 + 2 * DAY), None));
+}
+
+#[test]
+fn a_tick_merged_from_a_branch_is_read_from_the_commit_that_made_it() {
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "- [ ] Ship the thing\n", "plan");
+    git(r, T0, &["checkout", "-q", "-b", "work"]);
+    commit(
+        r,
+        T0 + DAY,
+        "- [x] Ship the thing\n",
+        &format!("tick\n\n{CLAUDE}"),
+    );
+    commit(
+        r,
+        T0 + DAY,
+        "- [x] Ship the thing\n\nA note.\n",
+        "note by hand",
+    );
+    git(r, T0, &["checkout", "-q", "main"]);
+    git(
+        r,
+        T0 + 2 * DAY,
+        &["merge", "-q", "--no-ff", "work", "-m", "merge"],
+    );
+    let got = read(&scan(r), &activity(vec![]));
+    assert_eq!(got.done[0].source, Source::Commit);
+    assert_eq!(got.done[0].agents[0].agent, Agent::Claude);
+}
+
+#[test]
+fn lead_time_needs_every_cited_pull_request() {
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "- [ ] Two pulls (PR #7, PR #8)\n", "a");
+    commit(r, T0 + DAY, "- [x] Two pulls (PR #7, PR #8)\n", "b");
+    let p = scan(r);
+    let seven = pull(7, PullState::Merged, T0 + DAY, 3600, Agent::Cursor);
+    let mut eight = pull(8, PullState::Merged, T0 + DAY, 60, Agent::Cursor);
+    let got = read(&p, &activity(vec![seven.clone(), eight.clone()]));
+    assert_eq!(got.done[0].lead_time_secs, Some(3600));
+    eight.lead_time_secs = None;
+    let got = read(&p, &activity(vec![seven.clone(), eight]));
+    assert_eq!(got.done[0].lead_time_secs, None);
+
+    // #8 is older than the pull requests read
+    let mut cut = activity(vec![seven]);
+    assert!(!read(&p, &cut).pulls_limited);
+    cut.older_pulls = true;
+    let got = read(&p, &cut);
+    assert!(got.pulls_limited);
+    assert_eq!(got.done[0].lead_time_secs, None);
+}
+
+#[test]
+fn a_cut_history_does_not_say_since_when_a_row_was_open() {
+    let t = three_days();
+    let got = read_bounded(&scan(t.path()), &activity(vec![]), 2);
+    assert_eq!(item(&got, "Write the export tool").open_secs, None);
+}
+
+#[test]
+fn a_commit_dated_early_does_not_go_back_in_time() {
+    let t = repo();
+    let r = t.path();
+    commit(
+        r,
+        T0 + 2 * DAY,
+        "- [ ] One thing\n- [ ] Another thing\n",
+        "a",
+    );
+    commit(r, T0, "- [x] One thing\n- [ ] Another thing\n", "skewed");
+    commit(
+        r,
+        T0 + 2 * DAY,
+        "- [x] One thing\n- [x] Another thing\n",
+        "c",
+    );
+    let got = read(&scan(r), &activity(vec![]));
+    assert_eq!(got.points.len(), 1);
+    assert_eq!(item(&got, "One thing").done_at, Some(T0 + 2 * DAY));
+}
+
+#[test]
+fn a_partial_clone_is_not_fetched_into() {
+    let t = three_days();
+    git(t.path(), T0, &["config", "uploadpack.allowFilter", "true"]);
+    let into = tempfile::tempdir().unwrap();
+    let source = t.path().to_string_lossy().replace('\\', "/");
+    let url = format!("file:///{}", source.trim_start_matches('/'));
+    git(
+        into.path(),
+        T0,
+        &["clone", "-q", "--filter=blob:none", &url, "c"],
+    );
+    let clone = into.path().join("c");
+    let packs = || {
+        std::fs::read_dir(clone.join(".git/objects/pack"))
+            .unwrap()
+            .count()
+    };
+    let before = packs();
+    let got = read(&scan(&clone), &activity(vec![]));
+    assert_eq!(packs(), before, "reading wrote to the repository");
+    assert!(got.incomplete);
+    // what was ticked while a version was missing is not dated
+    assert!(got.done.iter().all(|d| d.done_at.is_none()));
+
+    assert!(would_fetch(&clone, "git version 2.44.0"));
+    assert!(would_fetch(&clone, "unreadable"));
+    assert!(!would_fetch(&clone, "git version 2.45.0"));
+    assert!(!would_fetch(t.path(), "git version 2.31.0"));
 }

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TimelineTables } from "../components/TimelineTables";
-import { CHART, progressLine, timelineNotes } from "./timeline";
+import { CHART, pinProject, progressLine, timelineNotes } from "./timeline";
 import type { Timeline, TimelineItem, TimelinePoint } from "./types";
 
 const DAY = 86400;
@@ -14,7 +14,7 @@ const item = (over: Partial<TimelineItem> = {}): TimelineItem => ({
   source: "pulls", agents: [{ agent: "claude", role: "authored", confidence: "high" }], conflict: false, commitsUnread: false, ...over,
 });
 const timeline = (over: Partial<Timeline> = {}): Timeline => ({
-  status: "ok", points: [point(0, 0, 4), point(DAY, 1, 3), point(4 * DAY, 4, 0)], done: [item()], limited: false, incomplete: false, github: "ok", ...over,
+  status: "ok", points: [point(0, 0, 4), point(DAY, 1, 3), point(4 * DAY, 4, 0)], done: [item()], limited: false, incomplete: false, github: "ok", pullsLimited: false, ...over,
 });
 const render = (t: Timeline, isPrivate = false, hidePrivate = false) =>
   renderToStaticMarkup(createElement(TimelineTables, { timeline: t, isPrivate, hidePrivate }));
@@ -43,6 +43,20 @@ describe("timelineNotes", () => {
   });
 });
 
+describe("notes and picking", () => {
+  it("says when older pull requests were not read, and why a partial clone is not", () => {
+    expect(timelineNotes(timeline({ pullsLimited: true }), false)[0]).toContain("no lead time");
+    const partial = timelineNotes(timeline({ status: "partial-clone", incomplete: true }), false);
+    expect(partial).toHaveLength(1);
+    expect(partial[0]).toContain("partial clone");
+  });
+  it("stays on the first project seen while a scan adds earlier ones", () => {
+    expect(pinProject(null, [])).toBeNull();
+    expect(pinProject(null, ["b"])).toBe("b");
+    expect(pinProject("b", ["a", "b"])).toBe("b");
+  });
+});
+
 describe("TimelineTables", () => {
   it("shows the agent with confidence in words, where it was read and the lead time", () => {
     const html = render(timeline());
@@ -51,7 +65,7 @@ describe("TimelineTables", () => {
   it("says unknown, and when the finish date was not seen", () => {
     const html = render(timeline({ done: [item({ agents: [], source: "none", doneAt: null, pulls: [], leadTimeSecs: null })] }));
     expect(html).toContain("Unknown");
-    expect(html).toContain("Before the history read");
+    expect(html).toContain("Not seen");
   });
   it("masks a private repository's rows while Hide private is on", () => {
     expect(render(timeline(), true, false)).toContain("secret row");

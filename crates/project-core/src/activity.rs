@@ -108,6 +108,9 @@ pub struct RepoActivity {
     pub conflicts: u32,
     /// More pull requests or commits exist than were read.
     pub limited: bool,
+    /// The pull request list was cut at [`MAX_PULLS`], so an older one can be missing.
+    #[serde(skip)]
+    pub older_pulls: bool,
 }
 
 impl RepoActivity {
@@ -525,11 +528,13 @@ fn read_with(
     // a repository that is not checked out has no folder, so nothing is run for it
     let local = !p.remote_only && p.git;
     let (mut pulls, mut limited) = (vec![], false);
+    let mut older_pulls = false;
     let github = match (off, local.then(|| slug(root)).flatten()) {
         (Some(why), _) => why.to_string(),
         (None, None) => "no-remote".to_string(),
         (None, Some(slug)) => match github_pulls(fetch, &slug, deadline) {
             Ok((found, complete, more)) => {
+                older_pulls = found.len() >= MAX_PULLS;
                 pulls = found;
                 limited = more;
                 if complete { "ok" } else { "partial" }.to_string()
@@ -545,7 +550,10 @@ fn read_with(
         (vec![], vec![])
     };
     limited |= commits.len() >= MAX_LOCAL_COMMITS;
-    assemble(&p.items, github, limited, pulls, commits, branches)
+    RepoActivity {
+        older_pulls,
+        ..assemble(&p.items, github, limited, pulls, commits, branches)
+    }
 }
 
 #[derive(Default)]
@@ -723,6 +731,7 @@ fn assemble(
         unknown,
         conflicts,
         limited,
+        older_pulls: false,
     }
 }
 

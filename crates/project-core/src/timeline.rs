@@ -19,8 +19,16 @@ use std::path::{Component, Path};
 pub const MAX_HISTORY: usize = 300;
 /// As the scanner: a larger tracker file is not read.
 const MAX_FILE_BYTES: usize = 600_000;
-/// A row reworded as it was ticked is matched by its start, when that is at least this long.
+/// A reworded row is matched by its start or by its likeness, when it is at least this long.
 const MIN_PREFIX: usize = 12;
+/// How alike (percent of shared letter pairs) a reworded row must be to the one that went.
+const SIMILAR: u32 = 80;
+/// Beyond this many old and new unmatched rows multiplied, only rows with an equal id or text are matched.
+const MAX_PAIRS: usize = 20_000;
+/// Commits of a merged branch looked at to find the one that ticked a row.
+const MAX_BRANCH_COMMITS: &str = "50";
+/// The first git that obeys `GIT_NO_LAZY_FETCH`.
+const NO_LAZY_FETCH_SINCE: (u32, u32) = (2, 45);
 
 /// The tracker as it stood after the last change of one day (UTC).
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -52,7 +60,8 @@ pub struct DoneItem {
     pub row_id: Option<String>,
     pub file: String,
     pub line: u32,
-    /// When the row turned done. `None` when it was already done in the oldest version read.
+    /// When the row turned done. `None` when that was not seen: already done in the oldest version read or in a tracker
+    /// file that arrived with it ticked, or ticked while the file could not be read.
     pub done_at: Option<i64>,
     /// From the row first being recorded unfinished to done. Not the time spent working on it.
     pub open_secs: Option<i64>,
@@ -71,7 +80,7 @@ pub struct DoneItem {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Timeline {
-    /// `ok` | `no-history` | `no-tracker` | `remote-only` | `error: ...`
+    /// `ok` | `no-history` | `no-tracker` | `remote-only` | `partial-clone` | `error: ...`
     pub status: String,
     /// Oldest first.
     pub points: Vec<Point>,
@@ -83,11 +92,14 @@ pub struct Timeline {
     pub incomplete: bool,
     /// [`RepoActivity::github`] of the pull request data used.
     pub github: String,
+    /// A finished row cites a number that may be a pull request older than those read.
+    pub pulls_limited: bool,
 }
 
 struct Row {
     item: Item,
-    ident: String,
+    /// [`key`] of the text.
+    key: String,
     added: Option<i64>,
     done_at: Option<i64>,
     done_sha: Option<String>,
@@ -100,11 +112,8 @@ struct Commit {
     changed: Vec<(String, bool)>,
 }
 
-/// What a row is known by across versions: its row id, or its text without the pull request mentions added on ticking.
-fn ident(item: &Item) -> String {
-    if let Some(id) = &item.row_id {
-        return format!("#{id}");
-    }
+/// The text a row is known by across versions: without the pull request mentions added on ticking.
+fn key(item: &Item) -> String {
     let mut out = String::new();
     let mut rest = item.text.as_str();
     // drop bracketed groups that cite a pull request
@@ -203,73 +212,214 @@ fn history(root: &Path, files: &[String], max: usize) -> Result<(Vec<Commit>, bo
     let more = commits.len() > max;
     commits.truncate(max);
     commits.reverse();
+    // a commit dated before the one it follows counts at that one's time, so days stay in order
+    let mut latest = i64::MIN;
+    for c in &mut commits {
+        latest = latest.max(c.ts);
+        c.ts = latest;
+    }
     Ok((commits, more))
 }
 
+/// Share of the letter pairs two texts have in common, in percent.
+fn likeness(a: &str, b: &str) -> u32 {
+    fn pairs(s: &str) -> Vec<(char, char)> {
+        let mut v: Vec<_> = s.chars().zip(s.chars().skip(1)).collect();
+        v.sort_unstable();
+        v
+    }
+    let (a, b) = (pairs(a), pairs(b));
+    let (mut i, mut j, mut shared) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => (i, j, shared) = (i + 1, j + 1, shared + 1),
+        }
+    }
+    (200 * shared / (a.len() + b.len()).max(1)) as u32
+}
+
+/// The numbers in a text: "release 1.2" and "release 1.3" are different rows however alike.
+fn numbers(s: &str) -> Vec<&str> {
+    s.split(|c: char| !c.is_ascii_digit())
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// How well a new row continues an old one that no row of the same file and text continues: higher is better.
+fn pairing(old: &Row, item: &Item, new: &str, fuzzy: bool) -> Option<(u8, u32)> {
+    let same_file = old.item.file == item.file;
+    if old.key == new {
+        return Some((3, 0));
+    }
+    match (&old.item.row_id, &item.row_id) {
+        // an id can repeat in a list, so the most alike row takes it
+        (Some(a), Some(b)) if a == b => {
+            Some((2, likeness(&old.key, new) + u32::from(same_file) * 101))
+        }
+        (Some(_), Some(_)) => None,
+        _ if !same_file || old.key.len().min(new.len()) < MIN_PREFIX => None,
+        _ if new.starts_with(&old.key) || old.key.starts_with(new) => Some((1, 0)),
+        // a finished row is not reopened by a row that only looks like it
+        _ if !fuzzy || (old.item.state == State::Done && item.state != State::Done) => None,
+        _ => Some((0, likeness(&old.key, new)))
+            .filter(|(_, l)| *l >= SIMILAR && numbers(&old.key) == numbers(new)),
+    }
+}
+
+/// What a version of the tracker does not show about its rows.
+#[derive(Default)]
+struct Unseen {
+    /// Files first read here, and whether that leaves the age of their open rows unknown too.
+    arrived: BTreeMap<String, bool>,
+    /// Files whose previous version could not be read.
+    gap: BTreeSet<String>,
+}
+
 /// Match the rows of a new version to the ones before it, and date what turned done.
-fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, first: bool) -> Vec<Row> {
+fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen) -> Vec<Row> {
     let mut old: Vec<Option<Row>> = before.into_iter().map(Some).collect();
     let mut exact: HashMap<(String, String), Vec<usize>> = HashMap::new();
     for (n, r) in old.iter().enumerate().rev() {
         if let Some(r) = r {
             exact
-                .entry((r.item.file.clone(), r.ident.clone()))
+                .entry((r.item.file.clone(), r.key.clone()))
                 .or_default()
                 .push(n);
         }
     }
-    let idents: Vec<String> = items.iter().map(ident).collect();
+    let keys: Vec<String> = items.iter().map(key).collect();
     let mut found: Vec<Option<Row>> = items
         .iter()
-        .zip(&idents)
-        .map(|(i, id)| {
-            let n = exact.get_mut(&(i.file.clone(), id.clone()))?.pop()?;
+        .zip(&keys)
+        .map(|(i, k)| {
+            let n = exact.get_mut(&(i.file.clone(), k.clone()))?.pop()?;
             old[n].take()
         })
         .collect();
-    // then a row moved to another tracker file, or reworded by adding to it
-    for ((item, id), slot) in items.iter().zip(&idents).zip(&mut found) {
-        if slot.is_some() {
-            continue;
+    // then a row moved to another tracker file, or reworded: best pairs first
+    let new_left: Vec<usize> = (0..items.len()).filter(|&n| found[n].is_none()).collect();
+    let old_left: Vec<usize> = (0..old.len()).filter(|&n| old[n].is_some()).collect();
+    let fuzzy = new_left.len().saturating_mul(old_left.len()) <= MAX_PAIRS;
+    let mut pairs = vec![];
+    for &n in &new_left {
+        for &o in &old_left {
+            let score = old[o]
+                .as_ref()
+                .and_then(|r| pairing(r, &items[n], &keys[n], fuzzy));
+            if let Some(score) = score {
+                pairs.push((std::cmp::Reverse(score), n, o));
+            }
         }
-        *slot = old
-            .iter_mut()
-            .find(|o| {
-                o.as_ref().is_some_and(|r| {
-                    let reworded = r.item.file == item.file
-                        && r.ident.len().min(id.len()) >= MIN_PREFIX
-                        && (id.starts_with(&r.ident) || r.ident.starts_with(id.as_str()));
-                    r.ident == *id || reworded
-                })
-            })
-            .and_then(Option::take);
+    }
+    pairs.sort_unstable();
+    for (_, n, o) in pairs {
+        if found[n].is_none() {
+            found[n] = old[o].take();
+        }
     }
     items
         .into_iter()
-        .zip(idents)
+        .zip(keys)
         .zip(found)
-        .map(|((item, ident), was)| {
+        .map(|((item, key), was)| {
             let done = item.state == State::Done;
             let was_done = was.as_ref().is_some_and(|r| r.item.state == State::Done);
+            let arrived = was
+                .is_none()
+                .then(|| unseen.arrived.get(&item.file))
+                .flatten();
+            let gap = unseen.gap.contains(&item.file);
             let added = match &was {
                 Some(r) => r.added,
-                None => (!done).then_some(commit.ts),
+                None => (!done && !gap && arrived != Some(&true)).then_some(commit.ts),
             };
             let (done_at, done_sha) = match was {
                 Some(r) if done && was_done => (r.done_at, r.done_sha),
-                // in the oldest version read, when it was ticked is not known
-                _ if done && !first => (Some(commit.ts), Some(commit.sha.clone())),
+                // a row that arrives ticked with its file, or after a gap, was ticked at a time not known
+                _ if done && !gap && arrived.is_none() => {
+                    (Some(commit.ts), Some(commit.sha.clone()))
+                }
                 _ => (None, None),
             };
             Row {
                 item,
-                ident,
+                key,
                 added,
                 done_at,
                 done_sha,
             }
         })
         .collect()
+}
+
+/// The commit that ticked a row that landed with `sha`: for a merge, the one on the merged branch.
+fn ticking_commit(
+    root: &Path,
+    p: &Project,
+    sha: &str,
+    row: &Row,
+    versions: &mut HashMap<(String, String), Vec<Item>>,
+) -> String {
+    let range = format!("{sha}^1..{sha}^2");
+    let spec = format!(":(literal){}", row.item.file);
+    // fails for a commit with one parent
+    let branch = git::run(
+        root,
+        &[
+            "log",
+            "--topo-order",
+            "--no-show-signature",
+            "--format=%H",
+            "-n",
+            MAX_BRANCH_COMMITS,
+            &range,
+            "--",
+            &spec,
+        ],
+    )
+    .unwrap_or_default();
+    let mut ticked = None;
+    // newest first, for as long as the row is still ticked
+    for commit in branch.lines() {
+        let items = versions
+            .entry((commit.to_string(), row.item.file.clone()))
+            .or_insert_with(|| read_version(root, p, commit, &row.item.file).unwrap_or_default());
+        let done = items.iter().any(|i| {
+            i.state == State::Done
+                && (key(i) == row.key || i.row_id.is_some() && i.row_id == row.item.row_id)
+        });
+        if !done {
+            break;
+        }
+        ticked = Some(commit.to_string());
+    }
+    ticked.unwrap_or_else(|| sha.to_string())
+}
+
+/// The rows of one tracker file as of one commit, or `None` when it cannot be read.
+fn read_version(root: &Path, p: &Project, sha: &str, path: &str) -> Option<Vec<Item>> {
+    let text = git::run(root, &["cat-file", "blob", &format!("{sha}:{path}")]).ok()?;
+    (text.len() <= MAX_FILE_BYTES).then(|| parse_file(p, path, &text))
+}
+
+/// A partial clone read with a git that cannot be told not to fetch: reading its history would write to it.
+fn would_fetch(root: &Path, git_version: &str) -> bool {
+    let promisor = git::run(
+        root,
+        &[
+            "config",
+            "--get-regexp",
+            r"^(remote\..*\.promisor|extensions\.partialclone)$",
+        ],
+    )
+    .is_ok_and(|s| !s.trim().is_empty());
+    let version = git_version.split_whitespace().nth(2).and_then(|v| {
+        let mut parts = v.split('.');
+        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+    });
+    promisor && version.is_none_or(|v: (u32, u32)| v < NO_LAZY_FETCH_SINCE)
 }
 
 fn commit_classification(root: &Path, sha: &str) -> Option<Classification> {
@@ -292,23 +442,36 @@ fn commit_classification(root: &Path, sha: &str) -> Option<Classification> {
     Some(classify(Kind::Commit, &s))
 }
 
+/// The row cites a number that may be a pull request too old to have been read.
+fn cites_unread(row: &Row, activity: &RepoActivity) -> bool {
+    activity.older_pulls
+        && row
+            .item
+            .refs
+            .iter()
+            .any(|n| activity.pulls.iter().all(|p| p.number != *n))
+}
+
 fn done_item(
     row: &Row,
     activity: &RepoActivity,
-    commit: impl FnOnce(&str) -> Option<Classification>,
+    commit: impl FnOnce(&Row) -> Option<Classification>,
 ) -> DoneItem {
     let cited: Vec<_> = activity
         .pulls
         .iter()
         .filter(|p| p.state == PullState::Merged && row.item.refs.contains(&p.number))
         .collect();
+    // every cited pull request must be there, or the time is shorter than the truth
     let first = cited
         .iter()
-        .filter_map(|p| Some(p.merged_at? - p.lead_time_secs?))
-        .min();
+        .map(|p| Some(p.merged_at? - p.lead_time_secs?))
+        .collect::<Option<Vec<_>>>()
+        .and_then(|starts| starts.into_iter().min())
+        .filter(|_| !cites_unread(row, activity));
     let last = cited.iter().filter_map(|p| p.merged_at).max();
     let (source, found) = if cited.is_empty() {
-        match row.done_sha.as_deref().and_then(commit) {
+        match commit(row) {
             Some(c) => (Source::Commit, c),
             None => (Source::None, Classification::default()),
         }
@@ -347,6 +510,7 @@ fn empty(status: String, activity: &RepoActivity) -> Timeline {
         limited: false,
         incomplete: false,
         github: activity.github.clone(),
+        pulls_limited: false,
     }
 }
 
@@ -367,6 +531,13 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
         return empty("no-history".into(), activity);
     }
     let root = Path::new(&p.path);
+    let version = git::run(root, &["--version"]).unwrap_or_default();
+    if would_fetch(root, &version) {
+        return Timeline {
+            incomplete: true,
+            ..empty("partial-clone".into(), activity)
+        };
+    }
     let (commits, more) = match history(root, &files, max) {
         Ok(found) => found,
         Err(e) => return empty(format!("error: {e}"), activity),
@@ -380,6 +551,7 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
     let mut versions: BTreeMap<String, Vec<Item>> = BTreeMap::new();
     let mut rows: Vec<Row> = vec![];
     let mut points: Vec<Point> = vec![];
+    let mut unread: BTreeSet<String> = BTreeSet::new();
     for (n, commit) in commits.iter().enumerate() {
         // the oldest version read needs every file; after it only what changed
         let changed: Vec<(String, bool)> = if n == 0 {
@@ -398,34 +570,46 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
                 Ok(out) => out.lines().map(|l| (l.to_string(), false)).collect(),
                 Err(_) => {
                     incomplete = true;
+                    unread.extend(files.iter().cloned());
                     vec![]
                 }
             }
         } else {
             commit.changed.clone()
         };
+        let mut unseen = Unseen::default();
         for (path, deleted) in changed {
             if !files.contains(&path) {
                 continue;
             }
             if deleted {
                 versions.remove(&path);
+                unread.remove(&path);
                 continue;
             }
-            match git::run(
-                root,
-                &["cat-file", "blob", &format!("{}:{path}", commit.sha)],
-            ) {
-                Ok(text) if text.len() <= MAX_FILE_BYTES => {
-                    let items = parse_file(p, &path, &text);
-                    versions.insert(path, items);
-                }
+            let Some(items) = read_version(root, p, &commit.sha, &path) else {
                 // keep the last version that could be read
-                _ => incomplete = true,
+                incomplete = true;
+                unread.insert(path);
+                continue;
+            };
+            if unread.remove(&path) {
+                unseen.gap.insert(path.clone());
             }
+            if versions.get(&path).is_none_or(Vec::is_empty) {
+                // a file that turns up with ticked rows is an older list renamed or imported; and a cut history
+                // does not show since when the rows of its oldest version were there
+                let age_unknown = if n == 0 {
+                    more || shallow
+                } else {
+                    items.iter().any(|i| i.state == State::Done)
+                };
+                unseen.arrived.insert(path.clone(), age_unknown);
+            }
+            versions.insert(path, items);
         }
         let items: Vec<Item> = versions.values().flatten().cloned().collect();
-        rows = advance(rows, items, commit, n == 0);
+        rows = advance(rows, items, commit, &unseen);
         let mut counts = Counts::default();
         for r in &rows {
             match r.item.state {
@@ -449,13 +633,15 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
         }
     }
     let mut seen: HashMap<String, Option<Classification>> = HashMap::new();
-    let mut done: Vec<DoneItem> = rows
-        .iter()
-        .filter(|r| r.item.state == State::Done)
+    let mut branch_versions = HashMap::new();
+    let finished = || rows.iter().filter(|r| r.item.state == State::Done);
+    let mut done: Vec<DoneItem> = finished()
         .map(|r| {
-            done_item(r, activity, |sha| {
-                seen.entry(sha.to_string())
-                    .or_insert_with(|| commit_classification(root, sha))
+            done_item(r, activity, |r| {
+                let landed = r.done_sha.as_deref()?;
+                let sha = ticking_commit(root, p, landed, r, &mut branch_versions);
+                seen.entry(sha)
+                    .or_insert_with_key(|sha| commit_classification(root, sha))
                     .clone()
             })
         })
@@ -468,6 +654,7 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
         limited: more || shallow,
         incomplete,
         github: activity.github.clone(),
+        pulls_limited: finished().any(|r| cites_unread(r, activity)),
     }
 }
 

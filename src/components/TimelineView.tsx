@@ -5,6 +5,7 @@ import type { Timeline } from "../lib/types";
 import { api } from "../lib/api";
 import { isPrivate } from "../lib/org";
 import { latestReads } from "../lib/agents";
+import { pinProject } from "../lib/timeline";
 import { TimelineTables } from "./TimelineTables";
 
 type Read = { timeline?: Timeline; error?: string };
@@ -13,7 +14,9 @@ type Read = { timeline?: Timeline; error?: string };
 export function TimelineView({ slots, useGh, hidePrivate }: { slots: Record<string, Slot>; useGh: boolean; hidePrivate: boolean }) {
   const projects = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])).sort((a, b) => a.name.localeCompare(b.name)), [slots]);
   const [path, setPath] = useState<string | null>(null);
-  const current = projects.find((p) => p.path === path) ?? projects[0];
+  const pinned = pinProject(path, projects.map((p) => p.path));
+  if (pinned !== path) setPath(pinned);
+  const current = projects.find((p) => p.path === pinned) ?? projects[0];
 
   const [reads, setReads] = useState<Record<string, Read>>({});
   const [round, setRound] = useState(0);

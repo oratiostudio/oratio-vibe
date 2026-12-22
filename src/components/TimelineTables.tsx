@@ -55,7 +55,7 @@ export function TimelineTables({ timeline: t, isPrivate, hidePrivate }: { timeli
           <tbody>
             {t.done.map((i) => (
               <tr key={`${i.file}:${i.line}`}>
-                <td>{i.doneAt === null ? "Before the history read" : day(i.doneAt)}</td>
+                <td>{i.doneAt === null ? "Not seen" : day(i.doneAt)}</td>
                 <th scope="row">{itemText(i, isPrivate, hidePrivate)}</th>
                 <td>
                   {i.agents.length === 0 ? "Unknown" : i.agents.map((a) => {

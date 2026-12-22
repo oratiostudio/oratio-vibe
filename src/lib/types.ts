@@ -125,4 +125,4 @@ export interface TimelineItem {
   conflict: boolean; commitsUnread: boolean;
 }
 /** `status` is ok | no-history | no-tracker | remote-only | error: ... ; `github` is as in RepoActivity. */
-export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string }
+export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean }
