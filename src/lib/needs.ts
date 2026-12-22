@@ -1,4 +1,4 @@
-import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, type OrgRow } from "./org";
+import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, visibilityOf, type OrgRow } from "./org";
 import type { Project } from "./types";
 
 /** One row of the Home screen's "Needs you": an org row, with what the screen may say about it. */
@@ -39,7 +39,7 @@ export function homeNeeds(projects: Project[]): HomeNeeds {
     for (const pr of p.prs) {
       if (pr.isDraft || BOT.test(pr.author) || BOT.test(pr.branch)) continue;
       // The number stands in for a row id, so it stays visible when the title is masked.
-      out.reviews.push({ project: p.name, path: p.path, private: isPrivate(p), text: pr.title, rowId: `PR #${pr.number}`, file: "", line: 0, blocks: [] });
+      out.reviews.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: pr.title, rowId: `PR #${pr.number}`, file: "", line: 0, blocks: [] });
     }
   }
   out.decisions.sort(byUrgency);

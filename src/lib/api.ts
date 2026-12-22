@@ -68,8 +68,8 @@ export const api = {
   /** The folder reports are written to. */
   exportsDir: (): Promise<string> => (isDesktop ? invoke<string>("exports_dir_cmd") : needsDesktop("Exporting")),
   /** Write an unencrypted CSV or Markdown report and resolve to its full path. */
-  exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null, includeCost: boolean): Promise<string> =>
-    isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget, includeCost }) : needsDesktop("Exporting"),
+  exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null, includeCost: boolean, useGh: boolean): Promise<string> =>
+    isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget, includeCost, useGh }) : needsDesktop("Exporting"),
   appendAdopterSnippet: (project: string): Promise<string> => (isDesktop ? invoke<string>("append_adopter_snippet", { project }) : needsDesktop("Adding to AGENTS.md")),
   manifestStarter: (project: string, useGh: boolean): Promise<string> => (isDesktop ? invoke<string>("manifest_starter_cmd", { project, useGh }) : needsDesktop("Drafting the project file")),
   createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),

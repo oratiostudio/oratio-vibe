@@ -88,6 +88,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         no_tracker: false,
         remote_only: false,
         remote_visibility: Default::default(),
+        github_visibility: Default::default(),
         share_private_items: false,
     };
 
@@ -180,6 +181,9 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         read_code_todos(&root, &mut p);
     }
     if is_git && opts.use_gh {
+        if let Some(remote) = &p.remote {
+            p.github_visibility = crate::visibility::github_visibility(remote);
+        }
         read_prs(&root, &mut p);
         read_issues(&root, &mut p);
     }

@@ -229,13 +229,9 @@ impl Gh<'_> {
         )
     }
 
-    fn private(&self, slug: &str) -> Result<Visibility, String> {
-        let out = self.get(&format!("repos/{slug}"), Some(".private"))?;
-        Ok(if out.trim() == "false" {
-            Visibility::Public
-        } else {
-            Visibility::Private
-        })
+    fn visibility(&self, slug: &str) -> Result<Visibility, String> {
+        let out = self.get(&format!("repos/{slug}"), Some(".visibility"))?;
+        Ok(crate::visibility::parse_visibility(&out))
     }
 
     fn file(&self, slug: &str, path: &str, cap: u64) -> Fetched {
@@ -387,7 +383,7 @@ pub fn read_enabled(
 fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
     let (owner, name) = split_repo(slug)?;
     // the first call also proves the person can read the repository
-    let vis = gh.private(slug).ok()?;
+    let mut vis = gh.visibility(slug).ok()?;
 
     let mut mstate = match gh.file(slug, manifest::MANIFEST_PATH, MAX_MANIFEST_BYTES) {
         Fetched::Text(t) => manifest::parse(&t),
@@ -395,8 +391,12 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
         Fetched::Absent => ManifestState::Absent,
         Fetched::Failed => return None,
     };
+    // gh's word, which the manifest can only tighten; an answer gh did not give stays unknown whatever the file says
+    if vis != Visibility::Unknown {
+        vis = crate::visibility::combined(&mstate, vis);
+    }
     if let ManifestState::Valid(m) = &mut mstate {
-        // the repository is in this org because of where it lives, whatever its own file claims; visibility is gh's word
+        // the repository is in this org because of where it lives, whatever its own file claims
         m.org = Some(org.to_string());
         m.visibility = vis;
     }
@@ -528,12 +528,12 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
             fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
             Fake { dir, bin }
         }
-        fn repo(&self, slug: &str, private: &str) {
+        fn repo(&self, slug: &str, visibility: &str) {
             fs::write(
                 self.dir
                     .path()
                     .join(format!("{}.private", slug.replace('/', "__"))),
-                format!("{private}\n"),
+                format!("{visibility}\n"),
             )
             .unwrap();
         }
@@ -656,7 +656,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
 
     fn full_fake() -> Fake {
         let f = Fake::new();
-        f.repo("acme/api", "true");
+        f.repo("acme/api", "private");
         f.file("acme/api", ".agentic/project.toml", MANIFEST);
         f.file("acme/api", "ROADMAP.md", "# Plan\n- [x] one\n- [ ] two\n");
         f.file(
@@ -728,7 +728,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
         assert_eq!(links::org_of(p), "acme");
         // every call is `api --method GET repos/acme/api...`, nothing else
         let calls = f.calls();
-        assert_eq!(calls[0], "api --method GET repos/acme/api --jq .private");
+        assert_eq!(calls[0], "api --method GET repos/acme/api --jq .visibility");
         assert!(
             calls
                 .iter()
@@ -748,10 +748,12 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
     #[test]
     fn only_a_clear_public_answer_is_public() {
         for (answer, want) in [
-            ("false", Visibility::Public),
-            ("true", Visibility::Private),
-            ("null", Visibility::Private),
-            ("", Visibility::Private),
+            // the fake's manifest says public, which cannot open a repository gh will not confirm
+            ("PUBLIC", Visibility::Public),
+            ("PRIVATE", Visibility::Private),
+            ("INTERNAL", Visibility::Internal),
+            ("null", Visibility::Unknown),
+            ("", Visibility::Unknown),
         ] {
             let f = full_fake();
             f.repo("acme/api", answer);
@@ -770,10 +772,10 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
     fn the_cap_on_repositories_and_the_other_orgs_rule() {
         let f = Fake::new();
         for n in ["a", "b", "c"] {
-            f.repo(&format!("acme/{n}"), "true");
+            f.repo(&format!("acme/{n}"), "private");
             f.file(&format!("acme/{n}"), "ROADMAP.md", "- [ ] item\n");
         }
-        f.repo("other/x", "false");
+        f.repo("other/x", "public");
         f.file("other/x", "ROADMAP.md", "- [ ] item\n");
         let (data, locals) = setup(&["acme/a", "acme/b", "acme/c", "other/x"]);
         set_org(data.path(), "acme", true).unwrap();
@@ -796,7 +798,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
     #[test]
     fn a_file_over_the_size_limit_is_skipped_and_a_folder_is_not_a_tracker() {
         let f = Fake::new();
-        f.repo("acme/api", "true");
+        f.repo("acme/api", "private");
         f.file(
             "acme/api",
             "ROADMAP.md",
@@ -886,7 +888,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
         }
         // a hostile manifest in a remote repository names bad trackers; they are dropped before any call
         let f = Fake::new();
-        f.repo("acme/api", "true");
+        f.repo("acme/api", "private");
         let m = "schema = 1\n[[trackers]]\npath = \".hidden/x.md\"\nkind = \"owner\"\n[[trackers]]\npath = \"a b%2e.md\"\nkind = \"owner\"\n[[trackers]]\npath = \"docs/good.md\"\nkind = \"owner\"\n";
         f.file("acme/api", ".agentic/project.toml", m);
         let (data, locals) = setup(&["acme/api", "acme/.."]);
@@ -917,7 +919,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
     #[test]
     fn failure_and_timeout_leave_a_placeholder() {
         let f = full_fake();
-        f.repo("acme/slow", "true");
+        f.repo("acme/slow", "private");
         f.file("acme/slow", "ROADMAP.md", "- [ ] item\n");
         f.slow("acme/slow");
         let (data, locals) = setup(&["acme/slow", "acme/gone", "acme/api"]);
@@ -948,7 +950,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
     #[test]
     fn a_budget_that_runs_out_mid_repository_reports_it_as_skipped_and_is_not_cached() {
         let f = full_fake();
-        f.repo("acme/slow", "true");
+        f.repo("acme/slow", "private");
         f.slow("acme/slow");
         let (data, locals) = setup(&["acme/slow"]);
         set_org(data.path(), "acme", true).unwrap();

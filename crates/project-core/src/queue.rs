@@ -564,6 +564,7 @@ pub(crate) mod tests {
             no_tracker: false,
             remote_only: false,
             remote_visibility: Default::default(),
+            github_visibility: Default::default(),
             share_private_items: false,
         }
     }

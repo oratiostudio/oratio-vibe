@@ -806,13 +806,14 @@ fn exports_dir_cmd(app: tauri::AppHandle) -> Result<String, String> {
 /// Write an unencrypted CSV or Markdown report of a ledger into the exports folder and return its full path. `include_cost` false writes the
 /// usage-only report (tokens and minutes, no cost column, total or budget). The Markdown report also carries the latest run record's figures. Like the other commands it does not check the opt-in; the interface does.
 #[tauri::command]
-fn export_report_cmd(
+async fn export_report_cmd(
     app: tauri::AppHandle,
     project: String,
     path: String,
     format: String,
     budget: Option<f64>,
     include_cost: bool,
+    use_gh: bool,
 ) -> Result<String, String> {
     let dir = project_dir(&project)?;
     let fmt = Format::parse(&format).ok_or("format must be csv or markdown")?;
@@ -832,9 +833,11 @@ fn export_report_cmd(
         &runs_dir(&app)?,
         &launch::strip_verbatim(&dir.to_string_lossy()),
     );
-    // Item names and notes are the repository's text. A report of a private or unknown-visibility repository leaves them out unless
-    // the owner turned on "share private items" for it (spec 8.3). Checked here, not only in the interface, and it fails closed.
-    let open = project_core::share::root_text_open(&dir, Some(&data_dir(&app)?));
+    // Item names and notes are the repository's text. A report of a private, internal or unknown-visibility repository leaves them out
+    // unless the owner turned on "share private items" for it (spec 8.3). Checked here, not only in the interface, and it fails closed.
+    let (root, data) = (dir.clone(), data_dir(&app)?);
+    let open =
+        blocking(move || project_core::share::root_text_open(&root, Some(&data), use_gh)).await?;
     let body = export::render(
         fmt,
         &name,

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
-import { isRemote, shown } from "../lib/org";
+import { isRemote, privacyLabel, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 import type { RemoteState } from "../lib/useRemote";
 
@@ -45,7 +45,7 @@ function Row({ r, kind, review, hide, onOpen }: { r: NeedRow; kind: Kind; review
       <span className={`kind ${kind.tone}`}><span aria-hidden="true">{kind.glyph}</span> {kind.label}</span>
       <div className="hbody">
         <span className="htitle">{text}</span>
-        <span className="hsub">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 private</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}</span>
+        <span className="hsub">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 {privacyLabel(r.visibility)}</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}</span>
         {!masked && r.file && <span className="hsub">{r.file}{r.line ? `:${r.line}` : ""}</span>}
         {r.blocks.length > 0 && <span className="hsub">Blocks {r.blocks.length}: {r.blocks.slice(0, 3).map((b) => b.project).join(", ")}{r.blocks.length > 3 ? "…" : ""}</span>}
       </div>

@@ -47,7 +47,7 @@ Add or update a test for every behaviour you change.
   the existing ones: the markdown that triggers it, and the items you expect (and, for a row that must stay out, that it does). If the
   change needs a new tracker kind or manifest key, it is a spec change first.
 - **Anything that returns item text is covered by a private-vs-public test.** The MCP server, the command line and exports must withhold
-  item text, headings, pull request titles and ledger item names for a repository that is private or of unknown visibility, unless its
+  item text, headings, pull request titles and ledger item names for a repository that is private, internal or of unknown visibility, unless its
   per-repository share switch is on. A new tool, command or export field needs a test with one public and one private fixture repository
   (see `crates/project-cli/src/mcp.rs` and `crates/project-core/src/share.rs` for how the existing ones do it) that shows the private text is absent from
   the output and the public text is present. Counts, row ids, hashes, priority and `file:line` may go out.

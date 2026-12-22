@@ -8,7 +8,7 @@ import { verdictOf } from "../lib/format";
 import { MermaidView } from "./MermaidView";
 import { readPalette } from "../lib/mermaid";
 import { drillDown, edgeNumber, edgeText, linkKey, orgMap } from "../lib/orgmap";
-import { blocked, groupByOrg, isRemote, LOCAL_ORG, inFlight, linksFor, linkText, needsYou, nextUp, shown, withEvidence, type OrgRow } from "../lib/org";
+import { blocked, groupByOrg, isRemote, LOCAL_ORG, inFlight, linksFor, linkText, needsYou, nextUp, privacyLabel, shown, withEvidence, type OrgRow } from "../lib/org";
 
 interface Props { slots: Record<string, Slot>; remote: Remote; useGh: boolean; links: LinkReport; themeTick: number; hidePrivate: boolean; onOpen: (path: string, itemId?: string) => void }
 
@@ -30,7 +30,7 @@ function RowButton({ r, hide, onOpen, note, evidence }: { r: OrgRow; hide: boole
   return (
     <li>
       <button disabled={remote} title={remote ? "Not checked out: there is no folder to open" : undefined} onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>
-        <span className="proj">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 private</>}{r.priority && <> · {r.priority}</>}</span>
+        <span className="proj">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 {privacyLabel(r.visibility)}</>}{r.priority && <> · {r.priority}</>}</span>
         <span className="txt">{text}</span>
         {!masked && <span className="muted small">{r.file}{r.line ? `:${r.line}` : ""}</span>}
         {note && <span className="muted small">{note}</span>}

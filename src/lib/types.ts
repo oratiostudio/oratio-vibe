@@ -9,9 +9,10 @@ export interface Item {
 }
 export type TrackerKind = "roadmap" | "owner" | "decisions" | "in-flight" | "procedure";
 export interface TrackedItem { kind: TrackerKind; item: Item }
+export type Visibility = "public" | "private" | "internal" | "unknown";
 export type ManifestState =
   | { state: "absent" }
-  | { state: "valid"; value: { schema: number; org?: string | null; role?: string | null; visibility: "public" | "private" | "unknown"; trackers: { path: string; kind: TrackerKind }[]; links: { to: string; type: string; what: string; docs: string[] }[] } }
+  | { state: "valid"; value: { schema: number; org?: string | null; role?: string | null; visibility: Visibility; trackers: { path: string; kind: TrackerKind }[]; links: { to: string; type: string; what: string; docs: string[] }[] } }
   | { state: "invalid"; value: string };
 export interface Branch {
   name: string; isDefault: boolean; current: boolean; ahead: number; behind: number;
@@ -31,7 +32,9 @@ export interface Project {
   worktreeDetail?: WorktreeInfo[];
   manifest?: ManifestState; tracked?: TrackedItem[]; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
-  remoteOnly?: boolean; remoteVisibility?: "public" | "private" | "unknown";
+  remoteOnly?: boolean; remoteVisibility?: Visibility;
+  /** What GitHub said about a checked-out repository; "unknown" when it was not asked or could not confirm. */
+  githubVisibility?: Visibility;
 }
 export interface RemoteRead { projects: Project[]; skipped: string[]; unreadable: string[] }
 export interface WorktreeInfo {

@@ -17,6 +17,7 @@ use crate::ledger::Ledger;
 use crate::links;
 use crate::manifest::{self, Visibility};
 use crate::model::{Item, Project};
+use crate::visibility;
 use std::path::{Path, PathBuf};
 
 /// Shown in place of text that is withheld.
@@ -42,11 +43,19 @@ pub fn apply(projects: &mut [Project], data_dir: Option<&Path>) {
     }
 }
 
-/// Is the item text of the project at `root` open? Reads its manifest. No manifest or an unreadable one is closed unless
-/// sharing is on.
-pub fn root_text_open(root: &Path, data_dir: Option<&Path>) -> bool {
-    let public = matches!(&manifest::read(root), manifest::ManifestState::Valid(m) if m.visibility == Visibility::Public);
-    public || exposure::share_enabled(data_dir, root)
+/// Is the item text of the project at `root` open? Shared by the owner, or public by the same rule as everywhere else:
+/// its manifest and, with `use_gh`, what GitHub says. Without a confirmed "public" it is closed.
+pub fn root_text_open(root: &Path, data_dir: Option<&Path>, use_gh: bool) -> bool {
+    if exposure::share_enabled(data_dir, root) {
+        return true;
+    }
+    let github = if use_gh && root.join(".git").exists() {
+        crate::git::run(root, &["remote", "get-url", "origin"])
+            .map_or(Visibility::Unknown, |u| visibility::github_visibility(&u))
+    } else {
+        Visibility::Unknown
+    };
+    visibility::combined(&manifest::read(root), github) == Visibility::Public
 }
 
 /// A hold reason that does not quote a row. Claims name a pull request or a branch, which are not item text; every other reason
@@ -282,16 +291,42 @@ mod tests {
             mk("priv", Some("private")),
             mk("none", None),
         );
-        assert!(root_text_open(&pubr, Some(&data)) && root_text_open(&pubr, None));
+        assert!(root_text_open(&pubr, Some(&data), false) && root_text_open(&pubr, None, false));
         assert!(
-            !root_text_open(&privr, Some(&data))
-                && !root_text_open(&none, Some(&data))
-                && !root_text_open(&none, None)
+            !root_text_open(&privr, Some(&data), false)
+                && !root_text_open(&none, Some(&data), false)
+                && !root_text_open(&none, None, false)
         );
         exposure::set_share(&data, privr.to_str().unwrap(), true).unwrap();
-        assert!(root_text_open(&privr, Some(&data)) && !root_text_open(&none, Some(&data)));
+        assert!(
+            root_text_open(&privr, Some(&data), false)
+                && !root_text_open(&none, Some(&data), false)
+        );
         std::fs::write(exposure::share_file(&data), "{").unwrap();
-        assert!(!root_text_open(&privr, Some(&data)), "malformed means off");
+        assert!(
+            !root_text_open(&privr, Some(&data), false),
+            "malformed means off"
+        );
+    }
+
+    #[test]
+    fn githubs_answer_opens_and_closes_item_text() {
+        let text = |p: &Project| serde_json::to_string(&for_output(p)).unwrap();
+        let mut p = private_project();
+        // a manifest "private" holds against GitHub "public"
+        p.github_visibility = Visibility::Public;
+        assert!(!text(&p).contains("secret"));
+        // no manifest: GitHub alone confirms it
+        p.manifest = manifest::ManifestState::Absent;
+        assert!(text(&p).contains("launch the secret thing"));
+        for v in [
+            Visibility::Private,
+            Visibility::Internal,
+            Visibility::Unknown,
+        ] {
+            p.github_visibility = v;
+            assert!(!text(&p).contains("secret"), "{v:?}");
+        }
     }
 
     #[test]

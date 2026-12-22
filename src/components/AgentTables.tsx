@@ -1,7 +1,9 @@
 import type { RepoActivity } from "../lib/types";
 import { AGENT_NAMES, CONFIDENCE, leadTime, rollUp, shownPull, sourceNote } from "../lib/agents";
 
-export interface AgentRepo { path: string; project: string; private: boolean; activity?: RepoActivity; error?: string }
+import { privacyLabel } from "../lib/org";
+import type { Visibility } from "../lib/types";
+export interface AgentRepo { path: string; project: string; private: boolean; visibility?: Visibility; activity?: RepoActivity; error?: string }
 
 function Confidence({ level }: { level: keyof typeof CONFIDENCE }) {
   const c = CONFIDENCE[level];
@@ -42,7 +44,7 @@ export function AgentTables({ repos, hidePrivate }: { repos: AgentRepo[]; hidePr
         const note = a && sourceNote(a);
         return (
           <details className="band" key={r.path} open={!!a && a.agents.length > 0}>
-            <summary><b>{r.project}</b>{r.private && <> · 🔒 private</>}{!a && !r.error && <span className="muted"> · reading…</span>}</summary>
+            <summary><b>{r.project}</b>{r.private && <> · 🔒 {privacyLabel(r.visibility ?? "private")}</>}{!a && !r.error && <span className="muted"> · reading…</span>}</summary>
             {r.error && <p className="small">⚠ {masked ? "Could not be read" : r.error}</p>}
             {note && <p className="muted small">⚠ {note}</p>}
             {a && a.agents.length > 0 && (

@@ -1,7 +1,7 @@
 import type { LinkReport, Project, RepoLink } from "./types";
 import type { Palette } from "./mermaid";
 import { label } from "./flow";
-import { blocked, isPrivate, linkText, needsYou } from "./org";
+import { blocked, isPrivate, linkText, needsYou, privacyLabel, visibilityOf } from "./org";
 
 /** Past this many boxes, repositories with no links collapse into one "N unlinked" box (spec 7). */
 export const MAX_BOXES = 12;
@@ -84,7 +84,7 @@ export function orgMap(orgProjects: Project[], all: Project[], report: LinkRepor
     const h = held.filter((r) => r.path === p.path).length;
     if (n || h) lines.push(`${n ? `✋ ${n} need you` : ""}${n && h ? " · " : ""}${h ? `⛔ ${h} blocked` : ""}`);
     const priv = isPrivate(p);
-    if (priv) lines.push("🔒 private");
+    if (priv) lines.push(`🔒 ${privacyLabel(visibilityOf(p))}`);
     L.push(`  ${id}["${lines.join("<br/>")}"]:::${priv ? "priv" : "pub"}`);
   }
   if (unlinked > 0) {

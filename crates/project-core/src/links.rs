@@ -117,19 +117,13 @@ fn label(p: &Project) -> String {
     slug_of(p).unwrap_or_else(|| p.name.clone())
 }
 
+/// The one answer to "who can see this repository" (see `visibility::combined`).
 pub fn visibility_of(p: &Project) -> Visibility {
-    // a repository read through gh is as visible as gh says; unknown is private
+    // a repository read through gh was combined with its manifest when it was read
     if p.remote_only {
-        return if p.remote_visibility == Visibility::Public {
-            Visibility::Public
-        } else {
-            Visibility::Private
-        };
+        return p.remote_visibility;
     }
-    match &p.manifest {
-        ManifestState::Valid(m) => m.visibility,
-        _ => Visibility::Unknown,
-    }
+    crate::visibility::combined(&p.manifest, p.github_visibility)
 }
 
 fn rows(p: &Project) -> impl Iterator<Item = &Item> {
@@ -158,16 +152,26 @@ pub fn build(projects: &[Project]) -> LinkReport {
             }
             let target = by_slug.get(&l.to.to_lowercase()).map(|&i| &projects[i]);
             if let Some(t) = target {
-                if visibility_of(t) == Visibility::Private && m.visibility != Visibility::Private {
-                    let own_vis = if m.visibility == Visibility::Public {
-                        "public"
-                    } else {
-                        "unknown-visibility"
+                let (mine, theirs) = (visibility_of(p), visibility_of(t));
+                // a repository read through gh that would not say is not public either
+                let hidden = matches!(theirs, Visibility::Private | Visibility::Internal)
+                    || (t.remote_only && theirs == Visibility::Unknown);
+                let same_audience = mine == Visibility::Private
+                    || (mine == Visibility::Internal && theirs == Visibility::Internal);
+                if hidden && !same_audience {
+                    let own_vis = match mine {
+                        Visibility::Public => "public",
+                        Visibility::Internal => "internal",
+                        _ => "unknown-visibility",
+                    };
+                    let word = match theirs {
+                        Visibility::Internal => "internal",
+                        _ => "private",
                     };
                     report.warnings.push(LinkWarning {
                         project: p.path.clone(),
                         kind: WarningKind::PrivateTarget,
-                        message: format!("This {own_vis} manifest names the private repository {}. Remove it here and declare the link from the private side.", l.to),
+                        message: format!("This {own_vis} manifest names the {word} repository {}. Remove it here and declare the link from the private side.", l.to),
                     });
                 }
             }
@@ -426,6 +430,36 @@ mod tests {
             what: "decisions".into(),
             docs: docs.iter().map(|d| d.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn what_github_says_decides_who_a_named_repository_is_hidden_from() {
+        let warned = |own: Visibility, theirs: Visibility| {
+            let l = ManifestLink {
+                to: "acme/decisions".into(),
+                kind: LinkType::DependsOn,
+                what: String::new(),
+                docs: vec![],
+            };
+            let mut a = proj("web", "acme", Visibility::Public, vec![l]);
+            a.github_visibility = own;
+            let mut b = proj("decisions", "acme", Visibility::Public, vec![]);
+            b.github_visibility = theirs;
+            build(&[a, b]).warnings.pop().map(|w| w.message)
+        };
+        use Visibility::{Internal, Private, Public};
+        assert!(warned(Public, Private)
+            .unwrap()
+            .contains("public manifest names the private"));
+        assert!(warned(Public, Internal)
+            .unwrap()
+            .contains("public manifest names the internal"));
+        assert!(warned(Internal, Private)
+            .unwrap()
+            .contains("internal manifest"));
+        assert_eq!(warned(Internal, Internal), None);
+        assert_eq!(warned(Private, Private), None);
+        assert_eq!(warned(Public, Public), None);
     }
 
     #[test]

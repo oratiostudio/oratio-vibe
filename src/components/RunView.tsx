@@ -468,7 +468,7 @@ function Progress({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean;
       {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} masked={masked} />}
       {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} masked={masked} />}
       <TokenBudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} />
-      {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} masked={masked} />}
+      {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} masked={masked} useGh={useGh} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} masked={masked} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
       {runnerErr && <p className="muted small">Could not read the background runner's figures{!masked && `: ${runnerErr}`}</p>}

@@ -48,6 +48,8 @@ pub enum Role {
 pub enum Visibility {
     Public,
     Private,
+    /// Visible to a whole organisation or enterprise, not to everyone. Treated as private.
+    Internal,
     #[default]
     Unknown,
 }

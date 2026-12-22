@@ -29,7 +29,7 @@ across projects at the top.
 **Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
 Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
 mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
-the column. With **Hide private** on, every tab of a private (or unknown-visibility) repository's page is masked, as are its cards
+the column. With **Hide private** on, every tab of a private, internal or unknown-visibility repository's page is masked, as are its cards
 and details; cleanup can be reviewed and run only with it off, and Copy prompt and the launch buttons still send the real text.
 
 ![Board](docs/screenshots/board.png)
@@ -273,7 +273,7 @@ does not parse is reported on the project card and treated as absent, never gues
 schema = 1
 org = "acme"                      # optional; default is the owner in the remote URL
 role = "code"                     # code | decisions | docs | infra | other
-visibility = "public"             # public | private; anything else, or no manifest, is "unknown"
+visibility = "public"             # public | private | internal; left out, it is "unknown"
 
 [[trackers]]                      # files to read as trackers, beyond the names found automatically
 path = "OWNER_ACTIONS.md"
@@ -293,7 +293,7 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
 - **Limits.** The file is read only if it is a regular file (not a symlink) of at most 64 KiB; at most 40 trackers, 100 links and 20 docs per
   link; tracker and `docs` paths must be relative paths inside the repository; `to` must look like `owner/name`.
 - **Visibility.** `visibility` decides what MCP, the command line and exports may return (see [Private repositories](#private-repositories-and-what-leaves-the-machine)).
-  A repository without a manifest, or whose manifest does not say `public`, counts as private for that purpose.
+  It is combined with what GitHub says; without a confirmed `public` from either, the repository counts as private.
 - **Which way links point.** A committed manifest is as public as its repository, so the private side should declare the link (a private
   decisions repository says `informs = acme/api`; the public `acme/api` says nothing about it). The app does not enforce this: it warns on the
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
@@ -333,7 +333,7 @@ reading the manifest and tracker files of repositories the org links to but that
 `gh api --method GET repos/<owner>/<name>` (privacy) and `.../contents/<path>` with an argument list (no shell), a strict `owner/name`,
 and only `.agentic/project.toml`, the standard tracker names (`ROADMAP.md`, `BACKLOG.md`, ...) and `.md` files the manifest names. At most 20
 repositories per org and scan, files up to 200 kB, 12 s per call, results cached for ten minutes. Such a repository is shown as
-"remote, not checked out" (items and links only), its visibility is what `gh` says (anything unclear counts as private), and one that cannot
+"remote, not checked out" (items and links only), its visibility is what `gh` says, tightened by its manifest (anything unclear is unknown and masked), and one that cannot
 be read stays a placeholder. The setting lives in the app's data folder; nothing is written to any repository.
 
 ### Worktrees and guarded cleanup
@@ -394,7 +394,12 @@ session or by you) or estimated; dollar amounts are approximate and say which pr
 
 ### Private repositories and what leaves the machine
 
-For a repository whose visibility is private or unknown (no manifest, or one that does not say `public`), the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
+Visibility combines the manifest with GitHub. With **GitHub PRs** on (or without `--no-gh`), `gh repo view` is asked who can see each
+repository with a github.com remote, and the answer is reused for five minutes. A repository is public only when nothing says otherwise:
+GitHub's private or internal overrides a manifest `public`, a manifest `private` overrides GitHub's public, and an invalid manifest
+stays unknown. When GitHub cannot confirm, the manifest alone decides. Privacy badges read private, internal or visibility unknown.
+
+For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
 
 Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org, are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 

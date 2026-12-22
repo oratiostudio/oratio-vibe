@@ -125,7 +125,9 @@ pub fn manifest_starter(p: &Project, visibility: &str) -> String {
     }
     out.push_str("# role = \"code\"      # code | decisions | docs | infra | other\n");
     match visibility {
-        "public" | "private" => out.push_str(&format!("visibility = {}\n", q(visibility))),
+        "public" | "private" | "internal" => {
+            out.push_str(&format!("visibility = {}\n", q(visibility)))
+        }
         _ => out
             .push_str("# visibility = \"private\"   # public | private: not known here, set it\n"),
     }

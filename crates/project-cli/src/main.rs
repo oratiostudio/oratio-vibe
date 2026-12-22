@@ -105,7 +105,7 @@ fn ledger_for_output(
     }
     if !root
         .as_ref()
-        .is_some_and(|r| project_core::share::root_text_open(r, data))
+        .is_some_and(|r| project_core::share::root_text_open(r, data, use_gh))
     {
         project_core::share::redact_ledger(&mut l);
     }
@@ -138,8 +138,8 @@ USAGE
   project-cli deps [NAME] [--root ROOT] [--json] [--no-gh]  links between repositories, declared and inferred
   project-cli mcp  [ROOT] [--no-gh]            run an MCP server on stdio (for Claude)
 
-A private or unknown-visibility repository gives counts, row ids, hashes, priority and file:line, not item text, unless the
-owner turned on 'share private items' for it in the app.
+A private, internal or unknown-visibility repository gives counts, row ids, hashes, priority and file:line, not item text,
+unless the owner turned on 'share private items' for it in the app. Without --no-gh, GitHub is asked who can see each one.
 
 ROOT defaults to $PROJECT_EXPLORER_ROOT, then ~/GitHub, then $HOME."
     );

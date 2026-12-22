@@ -323,7 +323,7 @@ export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; p
 
 /** Write an unencrypted CSV or Markdown report of the ledger. The usage-only report (tokens and minutes) is always offered; the full report with
  *  cost only when `full` (cost tracking on and the notice allowed exports). Never while amounts are hidden. */
-export function ExportPanel({ projectPath, ledgerPath, full, masked }: { projectPath: string; ledgerPath: string; full: boolean; masked: boolean }) {
+export function ExportPanel({ projectPath, ledgerPath, full, masked, useGh }: { projectPath: string; ledgerPath: string; full: boolean; masked: boolean; useGh: boolean }) {
   const A = useAmounts();
   const [dir, setDir] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -331,7 +331,7 @@ export function ExportPanel({ projectPath, ledgerPath, full, masked }: { project
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (open) api.exportsDir().then(setDir, (e) => setErr(String((e as Error)?.message ?? e))); }, [open]);
   const go = async (format: "csv" | "markdown", includeCost: boolean) => {
-    try { setDone(await api.exportReport(projectPath, ledgerPath, format, includeCost ? getBudget(localStorage, projectPath) : null, includeCost)); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
+    try { setDone(await api.exportReport(projectPath, ledgerPath, format, includeCost ? getBudget(localStorage, projectPath) : null, includeCost, useGh)); setErr(null); } catch (e) { setErr(String((e as Error)?.message ?? e)); }
   };
   if (A.hidden) return <p className="muted small">Exporting is off while amounts are hidden.</p>;
   return (

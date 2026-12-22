@@ -3,7 +3,7 @@ import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Timeline } from "../lib/types";
 import { api } from "../lib/api";
-import { isPrivate } from "../lib/org";
+import { isPrivate, privacyLabel, visibilityOf } from "../lib/org";
 import { latestReads } from "../lib/agents";
 import { pinProject } from "../lib/timeline";
 import { TimelineTables } from "./TimelineTables";
@@ -46,7 +46,7 @@ export function TimelineView({ slots, useGh, hidePrivate }: { slots: Record<stri
             {projects.map((p) => <Select.Option key={p.path} value={p.path}>{p.name}</Select.Option>)}
           </Select>
         ) : <strong>{current.name}</strong>}
-        {priv && <span className="muted small">🔒 private</span>}
+        {priv && <span className="muted small">🔒 {privacyLabel(visibilityOf(current))}</span>}
         <Button onClick={() => setRound((n) => n + 1)}>Read again</Button>
       </div>
       <div className="tl-about muted small">
