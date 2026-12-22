@@ -152,6 +152,18 @@ A new crate and binary, `project-runner`, off by default and enabled per reposit
 - **Pause.** The runner stops launching when the default branch is red, a job needs a decision in that repository, two
   attempts at a job have failed, or the owner presses stop. The reason is stored and shown.
 
+**As built (C5, limits and global stop).** `runner.json` takes `limits` (`tokens`, `usd`, `turns`, `minutes`; defaults
+2000000, 10, 100 and 60), which cover a whole job over every attempt and fix turn. A value out of range turns the runner
+off; no limit can be switched off. Every agent turn goes through `supervise::run_turn`: it refuses a job that has used up
+a limit, lowers the turn's time and dollar ceilings to what is left, checks tokens, turns and estimated dollars as usage
+arrives (about one message of overshoot), writes the counters during the turn, and moves a job over a limit to `needs
+decision`. Turns are the model messages the runner counts. Each turn is charged the higher of the agent's own estimate
+and the owner's price table, on top of the turns before it; a turn that ended without the agent's estimate blocks further
+turns until there is a price table. The global stop is
+`project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
+is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
+built, and the socket's `stop` control is still phase D3.
+
 ### 4.4 Agent adapters
 
 One trait: start a job, stream events, stop, report usage and session id.
@@ -205,13 +217,30 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
   private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app.
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
+**As built (D2).** The app's Live tab asks the socket for `live` every 5 s while it is open: the 20 jobs that matter most,
+each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
+report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
+command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and
+removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
+The flags are hints from file names and diff lines. The stop and pause buttons come with D3.
+
 **As built (D1).** `crates/runner-link` holds the protocol, the client the app uses and the transport; `project-runner
 serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
 socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
 they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
-the next start replaces them. Only `status` is answered: the four control messages are
+the next start replaces them. Only `status` and `live` are answered: the four control messages are
 checked and refused as unsupported until D3. C4 denies agents the `control/` folder (not the whole data folder, which
 also holds the job clones) and, before a turn, makes it closed to other users, as `serve` does.
+
+**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it, but no
+command runs the loop yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
+into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
+building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure: the
+dollar counter the runner's database keeps to enforce limits (C5) is not exported, and "delete every cost record" does
+not clear it. The app prices the tokens at the newest price table's blended price, only with cost tracking on. The Run tab and programme roll-up add these figures to
+budgets, token budgets and forecasts; a pull request the session ledger already lists is not counted again. The CSV and
+Markdown exports still cover the session ledger only. `get_jobs` and `project-cli jobs` read the same files, under the
+run ledger's two switches. The app reads the files, not the socket, so figures show while `serve` is not running.
 
 ## 5. How a merge starts the next job
 
@@ -228,7 +257,12 @@ laptop catches up.
 
 ### 5.1 As built (phase C4)
 
-`project-runner::merge_loop` is this flow as a library. No command runs it until the limits of phase C5 are in.
+`project-runner::merge_loop` is this flow as a library. No command runs it yet.
+
+- Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
+  recorded in the live feed (D2). The loop adds no usage of its own.
+- The global stop, the settings and the job's ownership are looked at again before the commit, the push and the
+  pull request. A stop there parks the job; a parked job with an open pull request is the owner's to finish.
 
 - When a merge is first seen, the default branch is read again, so its colour is never the one from before the
   merge.
@@ -260,7 +294,7 @@ laptop catches up.
 - Review text is cut to a fixed size; what does not fit is read for a later turn. Anyone with write access to the
   repository can edit a reviewer's comments, and so change what the agent reads.
 - The agent is denied the database, the settings, the local socket's `control/` folder (phase D1) and what the
-  runner keeps for other jobs, named one by one as they are when the turn starts. The list grows with the jobs a repository has had, and is passed to the agent as
+  runner keeps for other jobs (their clones, worktrees, scratch folders and the exported ledgers), named one by one as they are when the turn starts. The list grows with the jobs a repository has had, and is passed to the agent as
   a command line argument, which the system limits.
 - Review comments under "Changes requested" or "Comment" and line comments are read; plain conversation comments are not.
 - The stored token is in the OS keychain and may be within reach of an agent that is not contained. Required

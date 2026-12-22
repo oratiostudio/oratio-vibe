@@ -36,8 +36,11 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C3 Job worktree, branch and cleanup | merged | #83 | branch queue/job-worktrees; launches nothing |
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
 | C4 Merge loop | in review | #90 | branch queue/merge-loop; needs the owner's AGENTS.md wording for push and pull request writes; nothing calls the loop; not run against real GitHub |
-| Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
+| Format the Rust code and check it in CI | merged | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 | D1 App to runner link over a local socket | merged | #89 | branch queue/runner-socket; status only, the four controls are refused until D3; Windows pipe built and tested by CI only |
+| D2 Live tab | merged | #91 | branch queue/live-tab; the merge loop (#90) calls feed::run_recorded, but no command runs the loop yet; not run against real GitHub or clicked through in the desktop app |
+| C5 Job limits and global stop | merged | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
+| D4 Runner usage in cost, forecast and programme views | merged | #92 | branch queue/runner-costs; the merge loop (#90) records usage through C5, but no command runs it yet; not clicked through in the desktop app |
 
 ## Decisions asked
 

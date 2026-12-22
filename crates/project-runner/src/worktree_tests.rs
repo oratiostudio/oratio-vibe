@@ -1403,3 +1403,22 @@ fn a_forged_cache_or_object_does_not_get_a_branch_pushed() {
     assert!(why.starts_with("git fsck:"), "{why}");
     assert!(git(&world.remote, &["branch", "--list", "queue/*"]).is_empty());
 }
+
+#[test]
+fn nothing_is_committed_or_pushed_under_the_global_stop_or_when_turned_off() {
+    let world = World::new();
+    let (job, w) = world.building();
+    fs::write(w.path.join("new.md"), "work\n").unwrap();
+    let refused = |world: &World| {
+        let why = world.publish(&job, &w).unwrap_err().0;
+        assert!(why.contains("nothing is written"), "{why}");
+        assert_eq!(git(&w.path, &["rev-parse", "HEAD"]), w.base, "no commit");
+        assert!(git(&world.remote, &["branch", "--list", &w.branch]).is_empty());
+    };
+    crate::stop::stop(&world.data).unwrap();
+    refused(&world);
+    crate::stop::resume(&world.data).unwrap();
+    // The settings are read again, not taken from the pass that started the turn.
+    fs::write(settings::settings_file(&world.data), r#"{"enabled":false}"#).unwrap();
+    refused(&world);
+}

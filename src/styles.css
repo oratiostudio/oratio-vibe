@@ -192,3 +192,11 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .timeline-chart circle { fill: var(--fgColor-accent); stroke: var(--bgColor-default); stroke-width: 2; }
 .timeline-chart .hit { fill: transparent; stroke: none; }
 .timeline-chart text { fill: var(--fgColor-muted); font-size: 11px; }
+
+/* Live tab: one lane per runner job. */
+.lanes { display: grid; gap: 12px; }
+.lane { border: 1px solid var(--borderColor-default); border-radius: 10px; padding: 10px 14px; overflow-wrap: anywhere; }
+.lane h3 { font-size: 14px; margin: 0 0 6px; }
+.lane p { margin: 4px 0; }
+.lane .badges { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; padding: 0; margin: 4px 0; }
+.lane .feed { list-style: none; padding: 0; margin: 4px 0; font-family: var(--fontStack-monospace); }

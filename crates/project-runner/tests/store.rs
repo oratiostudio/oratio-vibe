@@ -1,3 +1,4 @@
+use project_runner::adapter::Tokens;
 use project_runner::settings::{settings_file, Off};
 use project_runner::state::{DecisionReason, Event, FailReason, State};
 use project_runner::store::{database_file, Approval, Error, Job, Store};
@@ -502,7 +503,7 @@ fn reopening_keeps_the_schema_version_and_the_jobs() {
     let version: i64 = raw(d.path())
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     assert_eq!(
         Store::open(d.path()).unwrap().job(id).unwrap().state,
         State::Queued
@@ -905,4 +906,125 @@ fn an_idle_older_runner_cannot_judge_a_job_a_newer_one_took_over() {
         assert_eq!(count(d.path(), "run_locks"), 1);
         assert_eq!(state_of(&new, id), State::ChecksRunning);
     }
+}
+
+fn turn(input: u64, output: u64, cache_creation: u64, cache_read: u64) -> Tokens {
+    Tokens {
+        input,
+        output,
+        cache_creation,
+        cache_read,
+    }
+}
+
+/// A usage row for the job's latest run, as a supervised turn leaves it.
+fn spend(data_dir: &Path, job_id: i64, t: Tokens) {
+    raw(data_dir)
+        .execute(
+            "INSERT INTO usage (run_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, updated_at)
+             SELECT id, ?2, ?3, ?4, ?5, 0 FROM runs WHERE job_id = ?1 ORDER BY attempt DESC LIMIT 1
+             ON CONFLICT (run_id) DO UPDATE SET
+               input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3,
+               cache_creation_tokens = cache_creation_tokens + ?4, cache_read_tokens = cache_read_tokens + ?5",
+            [job_id, t.input as i64, t.output as i64, t.cache_creation as i64, t.cache_read as i64],
+        )
+        .unwrap();
+}
+
+#[test]
+fn usage_adds_up_over_turns_and_attempts() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    assert!(s.usage().unwrap().is_empty());
+
+    // Launching at 100, the pull request at 190: 90 seconds of agent time.
+    launch(&mut s, id, 100).unwrap();
+    s.apply(id, Event::AgentStarted, 110).unwrap();
+    // A turn that has reported nothing yet is not a zero.
+    spend(d.path(), id, turn(0, 0, 0, 0));
+    assert!(s.usage().unwrap().is_empty());
+    spend(d.path(), id, turn(10, 20, 30, 1000));
+    s.apply(id, Event::PrOpened { number: 5 }, 190).unwrap();
+    // Waiting for checks and review is not agent time; a fix turn is.
+    s.apply(id, Event::ChecksStarted, 200).unwrap();
+    fix(&mut s, id, "one", 1000).unwrap();
+    spend(d.path(), id, turn(1, 2, 3, 4));
+    // An attempt that failed still spent what it spent.
+    s.apply(id, Event::Fail(FailReason::ChecksFailed), 1030)
+        .unwrap();
+
+    let u = s.usage().unwrap();
+    assert_eq!(u.len(), 1);
+    assert_eq!(
+        (u[0].job_id, u[0].tokens, u[0].cache_read, u[0].seconds),
+        (id, Some(66), Some(1004), Some(120))
+    );
+}
+
+#[test]
+fn the_ledger_export_is_read_back_by_project_core() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    let waiting = queue(&mut s, "o/b", "two");
+    let read = |repo: &str| {
+        project_core::runner_ledger::read(d.path(), repo)
+            .unwrap()
+            .unwrap()
+    };
+    // written as soon as a job is approved
+    let l = read("o/b");
+    assert_eq!((l.rows.len(), l.rows[0].status.as_str()), (1, "queued"));
+    assert_eq!((l.rows[0].tokens, l.rows[0].minutes), (None, None));
+
+    launch(&mut s, id, 100).unwrap();
+    assert_eq!(read("o/a").status.as_deref(), Some("running"));
+    s.apply(id, Event::AgentStarted, 100).unwrap();
+    spend(d.path(), id, turn(1000, 200, 300, 9999));
+    s.apply(id, Event::PrOpened { number: 5 }, 250).unwrap();
+
+    let l = read("o/a");
+    let r = &l.rows[0];
+    assert_eq!(
+        (r.item.as_str(), r.status.as_str(), r.pr),
+        ("i1", "inReview", Some(5))
+    );
+    assert_eq!((r.tokens, r.minutes, r.cost), (Some(1500), Some(2.5), None));
+    assert_eq!(r.note, format!("job {id}"));
+    s.apply(id, Event::Merged, 300).unwrap();
+    s.apply(id, Event::DefaultGreen, 300).unwrap();
+    assert_eq!(read("o/a").status.as_deref(), Some("finished"));
+    assert_eq!(read("o/a").rows[0].status, "merged");
+
+    // one file per repository, and rewriting them gives the same
+    let files = project_runner::ledger_export::write(&s, d.path()).unwrap();
+    assert_eq!(files.len(), 2);
+    let text = fs::read_to_string(&files[0]).unwrap();
+    assert!(!text.contains("one") && !text.contains('$'), "{text}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&files[0]).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    s.apply(waiting, Event::Park, 301).unwrap();
+    assert_eq!(read("o/b").rows[0].status, "parked");
+    // nothing is left behind by the replace
+    assert_eq!(
+        fs::read_dir(project_core::runner_ledger::ledger_dir(d.path()))
+            .unwrap()
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn a_recovered_attempt_counts_agent_time_only_to_its_last_heartbeat() {
+    let (_d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    launch(&mut s, id, 100).unwrap();
+    s.apply(id, Event::AgentStarted, 100).unwrap();
+    s.heartbeat(id, 160).unwrap();
+    // noticed a day later
+    assert_eq!(s.recover_stale(1000, 90_000, |_| true).unwrap(), [id]);
+    assert_eq!(s.usage().unwrap()[0].seconds, Some(60));
 }

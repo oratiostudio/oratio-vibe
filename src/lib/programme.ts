@@ -1,9 +1,10 @@
-import type { Ledger, OnHold, Programme, Project, RunRecord } from "./types";
-import { ledgerTotals } from "./run";
+import type { Ledger, OnHold, PriceTable, Programme, Project, RunRecord } from "./types";
+import { ledgerTotals, plusRunner } from "./run";
+import { mergeRunner } from "./runnerUsage";
 
 export type LogKind = "decision" | "blocked" | "parked";
 /** One line of the decision and risk log. `ageSecs` is how long the file it came from has been unchanged: rows carry no date. */
-export interface LogEntry { project: string; path: string; kind: LogKind; text: string; ageSecs: number | null; source: "ledger" | "roadmap" }
+export interface LogEntry { project: string; path: string; kind: LogKind; text: string; ageSecs: number | null; source: "ledger" | "roadmap" | "runner" }
 
 export interface Rollup {
   programme: Programme;
@@ -31,11 +32,15 @@ export function rollup(
   costOn: (path: string) => boolean,
   showAmounts: boolean,
   now: number,
+  runner: Record<string, Ledger | null | undefined> = {},
+  price: PriceTable | null = null,
 ): Rollup {
   const log: LogEntry[] = [];
   const missing: string[] = [];
   let found = 0, costProjects = 0;
   let spend: number | null = null;
+  // two checkouts of one repository share the runner's ledger, which counts once, against the ledgers of both
+  const shared = new Map<string, { project: string; path: string; jobs: Ledger["rows"]; session: Ledger["rows"]; cost: boolean }>();
   for (const path of prog.projects) {
     const p = projects[path];
     if (!p) { missing.push(path); continue; }
@@ -48,15 +53,32 @@ export function rollup(
         if (kind) log.push({ project: p.name, path, kind, text: r.item, ageSecs: age, source: "ledger" });
       }
     }
+    const session = ls.flatMap((l) => l.rows);
+    const theirs = runner[path];
+    if (theirs) {
+      const s = shared.get(theirs.path) ?? { project: p.name, path, jobs: theirs.rows, session: [], cost: false };
+      s.session.push(...session);
+      s.cost ||= costOn(path);
+      shared.set(theirs.path, s);
+    }
     for (const it of p.items.filter((i) => i.state === "blocked" && i.kind !== "codeTodo")) {
       log.push({ project: p.name, path, kind: "blocked", text: it.text, ageSecs: null, source: "roadmap" });
     }
     if (costOn(path)) {
       costProjects++;
       const fromLedgers = ls.map((l) => ledgerTotals(l.rows).cost).filter((c): c is number => c !== null);
-      const cost = fromLedgers.length ? fromLedgers.reduce((a, b) => a + b, 0) : runs[path]?.actual?.cost ?? null;
-      if (cost !== null) spend = (spend ?? 0) + cost;
+      const own = fromLedgers.length ? fromLedgers.reduce((a, b) => a + b, 0) : runs[path]?.actual?.cost ?? null;
+      if (own !== null) spend = (spend ?? 0) + own;
     }
+  }
+  for (const { project, path, jobs, session, cost } of shared.values()) {
+    for (const r of jobs) {
+      if (r.pr !== null && session.some((s) => s.pr === r.pr)) continue;
+      const kind: LogKind | null = r.status === "needsDecision" ? "decision" : r.status === "blocked" ? "blocked" : r.status === "parked" ? "parked" : null;
+      if (kind) log.push({ project, path, kind, text: r.item, ageSecs: null, source: "runner" });
+    }
+    const added = cost ? plusRunner(null, session, mergeRunner(session, jobs, price), "cost") : null;
+    if (added !== null) spend = (spend ?? 0) + added;
   }
   log.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (b.ageSecs ?? -1) - (a.ageSecs ?? -1) || a.project.localeCompare(b.project));
   const decisions = log.filter((e) => e.kind === "decision");

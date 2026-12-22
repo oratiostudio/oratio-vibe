@@ -6,27 +6,34 @@
 //! **The runner never merges.** Its writes outside its own database and folders are two: the push of a job's
 //! `queue/` branch ([`crate::worktree`]) and the opening of its pull request ([`crate::publish`]).
 //!
-//! **Nothing calls this yet.** The `project-runner` binary has no command that runs it: no real job may be
-//! launched before the limits of phase C5 are in (spec section 7).
+//! Every agent turn goes through [`supervise::run_turn`], which holds it to the job's limits and the
+//! global stop, records its usage and sends heartbeats, and is recorded in the live [`feed`]. The stop is
+//! looked at again before each write that reaches outside the runner: commit, push and pull request.
+//!
+//! **Nothing calls this yet.** The `project-runner` binary has no command that runs it.
 //!
 //! GitHub is read again on every pass that does anything; the event feed only says when to look. Text from
 //! GitHub (check names, review comments) goes to the agent as delimited data and is never stored.
 
 use crate::adapter::{
-    Adapter, AgentEvent, Error as AgentFailed, JobSpec, Outcome, StopFlag, Timeouts,
+    Adapter, AgentEvent, Capabilities, Containment, Error as AgentFailed, JobSpec, Outcome, Report,
+    StopFlag, Timeouts,
 };
 use crate::credentials::{CredentialStore, Token};
+use crate::feed;
 use crate::github::{GitHub, Reply};
 use crate::preflight::{self, json, plain_branch, segment, Required, MAX_PAGES, PAGE};
 use crate::publish::{self, NewPullRequest};
 use crate::settings::{self, Enabled};
 use crate::state::{DecisionReason, Event, FailReason, State, MAX_ATTEMPTS};
 use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
+use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
 use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
 use project_core::parse;
 use project_core::queue::{branch_names_item, build_queue_with, unfinished_dependency};
+use project_core::runner_ledger::ledger_dir;
 use project_core::starter::STARTER_LEAD_PATH;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -37,7 +44,6 @@ use std::time::Instant;
 const RECONCILE_SECS: i64 = 300;
 /// An agent turn whose runner was silent this long, and is gone, has failed.
 const STALE_SECS: i64 = 300;
-const HEARTBEAT_SECS: u64 = 30;
 /// The most further turns one job gets, whatever asks for them.
 const MAX_FIX_TURNS: usize = 4;
 const MAX_FEEDBACK: usize = 6000;
@@ -183,6 +189,34 @@ impl Feed for EventFeed {
             },
             Err(_) => Signal::Changed,
         }
+    }
+}
+
+/// An adapter whose turns are recorded in the job's live feed. The feed is for display only: the usage
+/// that is counted is what [`supervise::run_turn`] writes.
+struct Recorded<'a> {
+    adapter: &'a (dyn Adapter + Sync),
+    data_dir: &'a Path,
+    job: &'a Job,
+}
+
+impl Adapter for Recorded<'_> {
+    fn name(&self) -> &'static str {
+        self.adapter.name()
+    }
+    fn capabilities(&self) -> Capabilities {
+        self.adapter.capabilities()
+    }
+    fn containment(&self) -> Containment {
+        self.adapter.containment()
+    }
+    fn run(
+        &self,
+        spec: &JobSpec,
+        stop: &StopFlag,
+        sink: &mut dyn FnMut(&AgentEvent),
+    ) -> Result<Report, AgentFailed> {
+        feed::run_recorded(self.adapter, self.data_dir, self.job, spec, stop, sink)
     }
 }
 
@@ -381,6 +415,7 @@ pub fn deny_read(data_dir: &Path, job: &Job) -> Vec<PathBuf> {
         settings::settings_file(data_dir),
         database.clone(),
         runner_link::control_dir(data_dir),
+        ledger_dir(data_dir),
     ];
     for suffix in ["-journal", "-wal", "-shm"] {
         let mut name = database.clone().into_os_string();
@@ -454,7 +489,7 @@ pub type Connect<'a> = dyn Fn(Token) -> Option<Box<dyn GitHub>> + 'a;
 pub struct Runner<'a> {
     pub data_dir: PathBuf,
     pub config: Config,
-    pub adapter: &'a dyn Adapter,
+    pub adapter: &'a (dyn Adapter + Sync),
     pub credentials: &'a dyn CredentialStore,
     pub connect: &'a Connect<'a>,
     pub workspace: &'a dyn Workspace,
@@ -1275,7 +1310,7 @@ impl Runner<'_> {
         found: &Approved,
         feedback: Option<&str>,
     ) -> store::Result<()> {
-        let done = self.run_turn(pass, repo, job, worktree, found, feedback);
+        let done = self.supervised(pass, repo, job, worktree, found, feedback);
         if done.is_err() {
             let _ = pass
                 .store
@@ -1284,7 +1319,7 @@ impl Runner<'_> {
         done
     }
 
-    fn run_turn(
+    fn supervised(
         &self,
         pass: &mut Pass,
         repo: &Repo,
@@ -1317,32 +1352,50 @@ impl Runner<'_> {
             max_usd: self.config.max_usd,
             accept_not_contained: self.config.accept_not_contained,
         };
-        let store = &mut *pass.store;
-        let (now, started) = (pass.now, Instant::now());
-        let mut beat = 0;
-        let mut sink = |_: &AgentEvent| {
-            let elapsed = started.elapsed().as_secs();
-            if elapsed >= beat + HEARTBEAT_SECS {
-                beat = elapsed;
-                // After `recover_pr` this can answer `NotHolder`, which does not mean the run was
-                // replaced. What the turn reports is checked when it is applied.
-                let _ = store.heartbeat(job.id, now + elapsed as i64);
-            }
+        let recorded = Recorded {
+            adapter: self.adapter,
+            data_dir: &self.data_dir,
+            job,
         };
-        let report = self.adapter.run(&spec, pass.stop, &mut sink);
-        pass.now += i64::try_from(started.elapsed().as_secs()).unwrap_or(0);
-        let event = match report {
-            Ok(r) => match r.outcome {
+        let (base, started) = (pass.now, Instant::now());
+        let clock =
+            move || base.saturating_add(i64::try_from(started.elapsed().as_secs()).unwrap_or(0));
+        let end = supervise::run_turn(
+            pass.store,
+            job.id,
+            &recorded,
+            spec,
+            pass.stop,
+            &mut |_| {},
+            &clock,
+        );
+        pass.now = clock();
+        let event = match end {
+            Ok(TurnEnd::Finished(r)) => match r.outcome {
                 Outcome::Succeeded => return self.publish(pass, repo, job, worktree),
-                Outcome::LimitHit => Event::NeedsDecision(DecisionReason::LimitHit),
                 Outcome::Stopped => Event::Park,
                 _ => Event::Fail(FailReason::AgentError),
             },
+            // The job is already moved on.
+            Ok(TurnEnd::LimitHit(..)) => {
+                pass.note(&repo.name, Some(job.id), "a job limit was reached");
+                return Ok(());
+            }
+            Ok(TurnEnd::Stopped(_)) => {
+                pass.note(&repo.name, Some(job.id), "stopped, so the job is parked");
+                return Ok(());
+            }
+            Ok(TurnEnd::Superseded(_)) => {
+                pass.note(&repo.name, Some(job.id), "the job was moved on elsewhere");
+                return Ok(());
+            }
+            Err(supervise::Error::Store(e)) => return Err(e),
             Err(e) => {
                 pass.note(&repo.name, Some(job.id), e.to_string());
                 match e {
                     // Trying again would be refused again.
-                    AgentFailed::NotContained(_) => {
+                    supervise::Error::CannotEnforce(_)
+                    | supervise::Error::Adapter(AgentFailed::NotContained(_)) => {
                         Event::NeedsDecision(DecisionReason::CannotContinue)
                     }
                     _ => Event::Fail(FailReason::SetupError),
@@ -1351,6 +1404,27 @@ impl Runner<'_> {
         };
         pass.apply(job, event);
         Ok(())
+    }
+
+    /// Asked before each step that writes outside the runner. A stop or a runner turned off parks the job;
+    /// a job that another process moved on is left alone. The answer doubles as a heartbeat.
+    fn may_write(&self, pass: &mut Pass, repo: &Repo, job: &Job) -> store::Result<bool> {
+        if pass.stop.is_stopped() || supervise::halted(&self.data_dir, &repo.name) {
+            pass.apply(job, Event::Park);
+            return Ok(false);
+        }
+        match pass.store.heartbeat(job.id, pass.now) {
+            Ok(()) => Ok(true),
+            Err(store::Error::NotHolder) => {
+                pass.note(
+                    &repo.name,
+                    Some(job.id),
+                    "the job was moved on elsewhere, so nothing more is written",
+                );
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Pushes the branch and, for a first turn, opens the pull request. Both are audited first.
@@ -1363,9 +1437,7 @@ impl Runner<'_> {
     ) -> store::Result<()> {
         let failed = Event::Fail(FailReason::AgentError);
         // The turn may have taken hours: the owner may have stopped or turned the runner off since.
-        let on = settings::load(&self.data_dir).is_ok_and(|e| e.allows(&repo.name));
-        if !on || pass.stop.is_stopped() {
-            pass.apply(job, Event::Park);
+        if !self.may_write(pass, repo, job)? {
             return Ok(());
         }
         // A further turn: the pull request must still be as the runner left it, or the push could put
@@ -1390,6 +1462,10 @@ impl Runner<'_> {
                 }
             }
         }
+        // Reading the pull request takes time too.
+        if !self.may_write(pass, repo, job)? {
+            return Ok(());
+        }
         pass.store.audit_write(job.id, "push branch", pass.now)?;
         let pushed = self.workspace.publish(
             &pass.enabled,
@@ -1402,7 +1478,10 @@ impl Runner<'_> {
             Ok(head) => head,
             Err(why) => {
                 pass.note(&repo.name, Some(job.id), why.0);
-                pass.apply(job, failed);
+                // A stop that arrived during the commit or the push is not a failed attempt.
+                if self.may_write(pass, repo, job)? {
+                    pass.apply(job, failed);
+                }
                 return Ok(());
             }
         };
@@ -1425,6 +1504,9 @@ impl Runner<'_> {
         let number = match number {
             Some(n) => n,
             None => {
+                if !self.may_write(pass, repo, job)? {
+                    return Ok(());
+                }
                 pass.store
                     .audit_write(job.id, "open pull request", pass.now)?;
                 let request = NewPullRequest {

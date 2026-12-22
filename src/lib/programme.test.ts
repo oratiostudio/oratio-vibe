@@ -41,6 +41,30 @@ describe("programme roll-up", () => {
   });
 });
 
+describe("programme roll-up with the lead runner", () => {
+  const prog = { name: "P", projects: ["/a", "/a2"], budgetUsd: 100 };
+  const projects = { "/a": proj("a"), "/a2": proj("a2") };
+  const jobs = ledger([row("i1", "needsDecision", { tokens: 1_000_000, minutes: 1 }), row("i2", "merged", { pr: 9, tokens: 500_000 })]);
+  const price = { version: 1, perMillionTokens: 10, perHour: 0, updated: "d" } as never;
+  const session = { "/a": [ledger([row("done", "merged", { pr: 9, cost: 3, tokens: 1 })])] };
+
+  it("adds runner spend and decisions once per repository, and prices nothing with cost tracking off", () => {
+    const r = rollup(prog, projects, session, {}, () => true, true, NOW, { "/a": jobs, "/a2": jobs }, price);
+    expect(r).toMatchObject({ spend: 13, remaining: 87, decisions: 1 });
+    expect(r.log).toMatchObject([{ project: "a", text: "i1", source: "runner" }]);
+    expect(rollup(prog, projects, session, {}, () => false, true, NOW, { "/a": jobs }, price)).toMatchObject({ spend: null, decisions: 1 });
+    expect(rollup(prog, projects, session, {}, () => true, true, NOW, { "/a": jobs })).toMatchObject({ spend: 3 });
+  });
+
+  it("keeps runner spend when only the second checkout tracks cost, and matches pull requests across checkouts", () => {
+    const both = { "/a": jobs, "/a2": jobs };
+    // cost tracking on for /a2 only: $10 for i1, $5 for i2
+    expect(rollup(prog, projects, {}, {}, (p) => p === "/a2", true, NOW, both, price)).toMatchObject({ spend: 15 });
+    // the second checkout's ledger lists pull request 9 with its own $3
+    expect(rollup(prog, projects, { "/a2": session["/a"] }, {}, () => true, true, NOW, both, price)).toMatchObject({ spend: 13 });
+  });
+});
+
 describe("cross-project holds", () => {
   const p = proj("app", { queue: { ready: [{ id: "i0", hash: "h" }, { id: "i1", hash: "h" }], onHold: [{ id: "i2", reason: "marked blocked" }] } });
   it("moves held ids from ready to on hold and never un-holds", () => {

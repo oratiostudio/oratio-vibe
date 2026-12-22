@@ -8,6 +8,7 @@ use crate::store::Approval;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TOKEN: &str = "test_token_0000000000000000";
@@ -23,20 +24,22 @@ fn sha(n: u32) -> String {
 /// Answers by the whole endpoint, then without its query; anything not set is a 404.
 #[derive(Clone, Default)]
 struct Hub(
-    Rc<RefCell<HashMap<String, Reply>>>,
+    Arc<Mutex<HashMap<String, Reply>>>,
     /// Once the first endpoint has been read, the second answers with the body.
-    Rc<RefCell<Vec<(String, String, String)>>>,
+    Arc<Mutex<Vec<(String, String, String)>>>,
 );
 
 impl Hub {
     fn set(&self, endpoint: &str, body: impl Into<String>) {
         self.0
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .insert(endpoint.to_string(), Reply::Ok(body.into()));
     }
     fn fail(&self, endpoint: &str) {
         self.0
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .insert(endpoint.to_string(), Reply::Unreadable);
     }
     fn checks(&self, commit: &str, conclusion: &str) {
@@ -66,14 +69,14 @@ impl Hub {
 impl GitHub for Hub {
     fn get(&self, endpoint: &str) -> Reply {
         let path = endpoint.split('?').next().unwrap();
-        let all = self.0.borrow();
+        let all = self.0.lock().unwrap();
         let reply = all
             .get(endpoint)
             .or_else(|| all.get(path))
             .cloned()
             .unwrap_or(Reply::NotFound);
         drop(all);
-        self.1.borrow_mut().retain(|(read, set, body)| {
+        self.1.lock().unwrap().retain(|(read, set, body)| {
             let now = read == path;
             if now {
                 self.set(set, body.clone());
@@ -120,6 +123,8 @@ struct Ws {
     calls: RefCell<Vec<String>>,
     pushed: Cell<u32>,
     refuse_push: Cell<bool>,
+    /// The global stop appears while the push is under way.
+    stop_on_push: Cell<bool>,
     opened: RefCell<Vec<NewPullRequest>>,
 }
 
@@ -166,6 +171,9 @@ impl Workspace for Ws {
         if self.refuse_push.get() {
             return Err(Refused("no".into()));
         }
+        if self.stop_on_push.get() {
+            crate::stop::stop(&self.root).unwrap();
+        }
         self.calls.borrow_mut().push("push".into());
         self.pushed.set(self.pushed.get() + 1);
         Ok(sha(100 + self.pushed.get()))
@@ -189,11 +197,28 @@ impl Workspace for Ws {
     }
 }
 
+/// What happens during a turn, as the owner might act meanwhile.
+type Meanwhile = Box<dyn Fn() + Send>;
+
+/// Runs on the supervisor's thread, so it is shared through locks.
 struct Agent {
-    /// Run during the turn, as the owner might act meanwhile.
-    meanwhile: RefCell<Option<Box<dyn Fn()>>>,
-    outcome: Cell<Outcome>,
-    jobs: RefCell<Vec<JobSpec>>,
+    meanwhile: Mutex<Option<Meanwhile>>,
+    outcome: Mutex<Outcome>,
+    /// Reported by each turn.
+    usage: Mutex<Tokens>,
+    jobs: Mutex<Vec<JobSpec>>,
+}
+
+impl Agent {
+    fn meanwhile(&self, act: impl Fn() + Send + 'static) {
+        *self.meanwhile.lock().unwrap() = Some(Box::new(act));
+    }
+    fn outcome(&self, outcome: Outcome) {
+        *self.outcome.lock().unwrap() = outcome;
+    }
+    fn turn(&self, n: usize) -> JobSpec {
+        self.jobs.lock().unwrap()[n].clone()
+    }
 }
 
 impl Adapter for Agent {
@@ -202,9 +227,9 @@ impl Adapter for Agent {
     }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            usage: false,
-            estimated_cost: false,
-            dollar_limit: false,
+            usage: true,
+            estimated_cost: true,
+            dollar_limit: true,
             turn_limit: false,
             tool_allowlist: false,
             sandbox: false,
@@ -222,16 +247,17 @@ impl Adapter for Agent {
         _: &StopFlag,
         sink: &mut dyn FnMut(&AgentEvent),
     ) -> Result<Report, AgentFailed> {
-        self.jobs.borrow_mut().push(job.clone());
-        if let Some(act) = self.meanwhile.borrow().as_ref() {
+        self.jobs.lock().unwrap().push(job.clone());
+        if let Some(act) = self.meanwhile.lock().unwrap().as_ref() {
             act();
         }
-        sink(&AgentEvent::Usage(Tokens::default()));
+        let usage = *self.usage.lock().unwrap();
+        sink(&AgentEvent::Usage(usage));
         Ok(Report {
-            outcome: self.outcome.get(),
+            outcome: *self.outcome.lock().unwrap(),
             session_id: None,
-            usage: Tokens::default(),
-            estimated_usd: None,
+            usage,
+            estimated_usd: Some(0.01),
             duration: Duration::ZERO,
             turns: 1,
             steps: 0,
@@ -256,6 +282,7 @@ struct World {
     credentials: FakeStore,
     signal: Rc<Cell<Signal>>,
     now: i64,
+    cancel: StopFlag,
 }
 
 impl World {
@@ -271,13 +298,15 @@ impl World {
             tmp,
             hub: repository(),
             agent: Agent {
-                meanwhile: RefCell::default(),
-                outcome: Cell::new(Outcome::Succeeded),
-                jobs: RefCell::default(),
+                meanwhile: Mutex::default(),
+                outcome: Mutex::new(Outcome::Succeeded),
+                usage: Mutex::default(),
+                jobs: Mutex::default(),
             },
             credentials,
             signal: Rc::new(Cell::new(Signal::Changed)),
             now: 1000,
+            cancel: StopFlag::default(),
         };
         w.settings("");
         w
@@ -335,11 +364,11 @@ impl World {
             feed: &mut feed,
             seen: BTreeMap::new(),
         };
-        runner.tick(store, self.now, &StopFlag::default()).unwrap()
+        runner.tick(store, self.now, &self.cancel).unwrap()
     }
 
     fn turns(&self) -> usize {
-        self.agent.jobs.borrow().len()
+        self.agent.jobs.lock().unwrap().len()
     }
 
     /// The first job, launched and with its pull request 7 at the pushed commit.
@@ -366,7 +395,7 @@ fn paused(s: &Store) -> Option<String> {
 fn a_launch_pushes_and_opens_one_pull_request_and_audits_both_first() {
     let mut w = World::new();
     let (mut s, id) = w.opened();
-    let spec = w.agent.jobs.borrow()[0].clone();
+    let spec = w.agent.turn(0);
     assert_eq!(spec.item_text, ITEM);
     assert_eq!(spec.lead_prompt, PROMPT);
     assert_eq!(spec.feedback, None);
@@ -390,7 +419,7 @@ fn a_launch_pushes_and_opens_one_pull_request_and_audits_both_first() {
 fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
     let mut w = World::new();
     w.opened();
-    let denied = w.agent.jobs.borrow()[0].deny_read.clone();
+    let denied = w.agent.turn(0).deny_read.clone();
     let data = w.tmp.path();
     for name in [
         "runner.json",
@@ -404,9 +433,7 @@ fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
     }
     let clone = data.join("runner-clones").join("o").join("a").join("j1");
     assert!(denied.iter().all(|d| !clone.starts_with(d)));
-    assert!(!w.agent.jobs.borrow()[0]
-        .scratch
-        .starts_with(data.join("runner.db")));
+    assert!(!w.agent.turn(0).scratch.starts_with(data.join("runner.db")));
     assert!(data.join("control").is_dir());
     // Made as `serve` needs it, so the app reads "not running", not "cannot be trusted".
     assert!(matches!(
@@ -440,7 +467,7 @@ fn the_agent_is_denied_what_the_runner_keeps_for_other_jobs() {
         std::fs::create_dir_all(at(path)).unwrap();
     }
     w.opened();
-    let denied = w.agent.jobs.borrow()[0].deny_read.clone();
+    let denied = w.agent.turn(0).deny_read.clone();
     for path in others {
         assert!(denied.contains(&at(path)), "{path}");
     }
@@ -482,7 +509,7 @@ fn a_merge_seen_after_the_default_branch_was_read_waits_for_the_new_head() {
     w.hub.pull(7, 101, "closed", true);
     w.hub.checks(&sha(2), "null");
     // The merge lands between the two reads.
-    w.hub.1.borrow_mut().push((
+    w.hub.1.lock().unwrap().push((
         "repos/o/a/pulls/7".into(),
         "repos/o/a/branches/main".into(),
         format!(r#"{{"protected":true,"commit":{{"sha":"{}"}}}}"#, sha(2)),
@@ -544,7 +571,7 @@ fn a_failing_check_gets_one_further_turn_and_a_second_failure_pauses() {
     w.hub.checks(&sha(101), r#""failure""#);
     w.tick(&mut s);
     assert_eq!(w.turns(), 2);
-    let why = w.agent.jobs.borrow()[1].feedback.clone().unwrap();
+    let why = w.agent.turn(1).feedback.clone().unwrap();
     assert!(why.contains("test"), "{why}");
     assert_eq!(w.ws.called("resume"), 1);
     // The same pull request, not another one.
@@ -589,8 +616,8 @@ fn nothing_is_pushed_when_the_pull_request_changed_during_a_further_turn() {
         let (mut s, id) = w.opened();
         w.hub.checks(&sha(101), r#""failure""#);
         let hub = w.hub.clone();
-        *w.agent.meanwhile.borrow_mut() =
-            Some(Box::new(move || hub.pull(7, head, pull_state, false)));
+        w.agent
+            .meanwhile(move || hub.pull(7, head, pull_state, false));
         w.tick(&mut s);
         assert_eq!((w.turns(), w.ws.called("push")), (2, 1));
         assert_eq!(state(&s, id), State::NeedsDecision);
@@ -625,7 +652,7 @@ fn review_comments_that_do_not_fit_are_kept_for_a_later_turn() {
         ),
     );
     w.tick(&mut s);
-    let first = w.agent.jobs.borrow()[1].feedback.clone().unwrap();
+    let first = w.agent.turn(1).feedback.clone().unwrap();
     assert!(first.contains("Please rework") && !first.contains("yyy"));
     assert_eq!(s.marks(id, Mark::Line).unwrap(), ["1"]);
 
@@ -633,7 +660,7 @@ fn review_comments_that_do_not_fit_are_kept_for_a_later_turn() {
     w.hub.checks(&sha(102), r#""success""#);
     w.tick(&mut s);
     assert_eq!(w.turns(), 3);
-    let second = w.agent.jobs.borrow()[2].feedback.clone().unwrap();
+    let second = w.agent.turn(2).feedback.clone().unwrap();
     assert!(second.contains("yyy") && !second.contains("Please rework"));
     assert_eq!(s.marks(id, Mark::Line).unwrap(), ["1", "2"]);
 }
@@ -676,7 +703,7 @@ fn only_the_named_reviewers_new_comments_start_a_turn() {
     );
     w.tick(&mut s);
     assert_eq!(w.turns(), 2);
-    let why = w.agent.jobs.borrow()[1].feedback.clone().unwrap();
+    let why = w.agent.turn(1).feedback.clone().unwrap();
     assert!(why.contains("On a.rs: Rename it"), "{why}");
     assert_eq!(s.marks(id, Mark::Line).unwrap(), ["5"]);
 
@@ -692,7 +719,7 @@ fn a_first_failure_is_tried_again_and_the_second_pauses() {
     let mut w = World::new();
     let mut s = w.store();
     let id = w.approve(&mut s, ITEM);
-    w.agent.outcome.set(Outcome::AgentError);
+    w.agent.outcome(Outcome::AgentError);
     w.tick(&mut s);
     assert_eq!(state(&s, id), State::Failed);
     w.tick(&mut s);
@@ -723,7 +750,7 @@ fn limits_and_stops_from_the_agent_are_recorded() {
         let mut w = World::new();
         let mut s = w.store();
         let id = w.approve(&mut s, ITEM);
-        w.agent.outcome.set(outcome);
+        w.agent.outcome(outcome);
         w.tick(&mut s);
         assert_eq!(state(&s, id), to);
         assert_eq!(w.ws.called("push"), 0);
@@ -744,7 +771,8 @@ fn the_repository_check_runs_before_every_launch() {
 
     w.hub
         .0
-        .borrow_mut()
+        .lock()
+        .unwrap()
         .remove("repos/o/a/contents/.github/workflows");
     w.tick(&mut s);
     w.hub.checks(&sha(101), r#""failure""#);
@@ -995,9 +1023,9 @@ fn turning_the_runner_off_during_a_turn_stops_the_push() {
     let mut s = w.store();
     let id = w.approve(&mut s, ITEM);
     let file = settings::settings_file(w.tmp.path());
-    *w.agent.meanwhile.borrow_mut() = Some(Box::new(move || {
+    w.agent.meanwhile(move || {
         std::fs::write(&file, r#"{"enabled":false}"#).unwrap();
-    }));
+    });
     w.tick(&mut s);
     assert_eq!(state(&s, id), State::Parked);
     assert_eq!(w.ws.called("push"), 0);
@@ -1010,4 +1038,97 @@ fn the_event_feed_waits_between_polls_and_treats_a_failed_read_as_a_change() {
     feed.options.gh = Some(std::env::temp_dir().join("no-such-gh-program"));
     assert_eq!(feed.poll(REPO, 1000), Signal::Changed);
     assert_eq!(feed.poll(REPO, 1001), Signal::Wait);
+}
+
+#[test]
+fn the_global_stop_during_a_turn_parks_the_job_before_anything_is_written() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    let data = w.tmp.path().to_path_buf();
+    w.agent.meanwhile(move || crate::stop::stop(&data).unwrap());
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Parked);
+    assert_eq!(w.ws.called("push"), 0);
+    assert!(w.ws.opened.borrow().is_empty());
+
+    // Nothing is launched while it lasts.
+    let second = w.approve(&mut s, SECOND);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, second)), (1, State::Queued));
+}
+
+#[test]
+fn a_stop_that_arrives_during_the_push_opens_no_pull_request() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.ws.stop_on_push.set(true);
+    w.tick(&mut s);
+    assert_eq!(w.ws.called("push"), 1);
+    assert!(w.ws.opened.borrow().is_empty());
+    assert_eq!(state(&s, id), State::Parked);
+    let audit = s.audit().unwrap();
+    assert!(!audit.iter().any(|a| a.action == "open pull request"));
+}
+
+#[test]
+fn the_callers_own_stop_ends_the_turn_and_writes_nothing() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    let cancel = w.cancel.clone();
+    w.agent.meanwhile(move || cancel.stop());
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Parked);
+    assert_eq!(w.ws.called("push"), 0);
+}
+
+#[test]
+fn each_turns_usage_is_counted_once_and_the_feed_is_recorded() {
+    let mut w = World::new();
+    *w.agent.usage.lock().unwrap() = Tokens {
+        input: 100,
+        output: 10,
+        ..Default::default()
+    };
+    let (mut s, id) = w.opened();
+    let spent = s.spent(id).unwrap();
+    assert_eq!(
+        (spent.tokens.input, spent.turns, spent.unpriced_turns),
+        (100, 1, 0)
+    );
+    assert_eq!(spent.charged_usd_micros, 10_000);
+
+    w.hub.checks(&sha(101), r#""failure""#);
+    w.tick(&mut s);
+    let spent = s.spent(id).unwrap();
+    assert_eq!(
+        (spent.tokens.input, spent.tokens.output, spent.turns),
+        (200, 20, 2)
+    );
+    assert_eq!(spent.charged_usd_micros, 20_000);
+    let feed = crate::feed::read(w.tmp.path(), &s.job(id).unwrap()).unwrap();
+    assert_eq!(
+        (feed.tokens.input, feed.outcome.as_deref()),
+        (200, Some("succeeded"))
+    );
+    // The dollar ceiling handed to the second turn is what the first one left.
+    assert_eq!(w.agent.turn(1).max_usd, Some(9.99));
+}
+
+#[test]
+fn a_job_over_its_limit_needs_a_decision_and_nothing_is_pushed() {
+    let mut w = World::new();
+    w.settings(r#","limits":{"tokens":50}"#);
+    *w.agent.usage.lock().unwrap() = Tokens {
+        input: 100,
+        ..Default::default()
+    };
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::NeedsDecision);
+    assert_eq!(w.ws.called("push"), 0);
+    assert_eq!(paused(&s).unwrap(), Pause::NeedsDecision.reason());
 }

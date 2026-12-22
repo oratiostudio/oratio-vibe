@@ -1,8 +1,8 @@
 //! Agent adapters (lead runner spec, section 4.4): run one job, stream what happens, stop it, and
 //! report the session id, usage, estimated cost and duration.
 //!
-//! Only [`crate::merge_loop`] calls an adapter, and nothing calls that yet: no real job may be launched
-//! before the limits of phase C5 are in (spec section 7).
+//! Only [`crate::merge_loop`] calls an adapter, through [`crate::supervise`], which enforces the job's
+//! limits and the global stop (phase C5). **Nothing in the binary calls the loop yet.**
 //!
 //! Events and reports carry tool names, file paths and numbers, never file contents, command output
 //! or message text.
@@ -113,6 +113,8 @@ pub enum AgentEvent {
     },
     /// The running total so far.
     Usage(Tokens),
+    /// Model messages so far. The runner counts these against the job's turn limit.
+    Turn(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

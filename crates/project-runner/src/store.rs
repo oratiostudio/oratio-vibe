@@ -8,6 +8,8 @@
 //!   prompt, no agent output, no file contents, no credentials.
 //! - A database that is corrupt, altered, foreign or newer than this build is refused.
 
+use crate::adapter::Tokens;
+use crate::limits::Spent;
 use crate::settings::{self, Off};
 use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State};
 use rusqlite::types::Type;
@@ -15,7 +17,7 @@ use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -114,6 +116,10 @@ CREATE TRIGGER approvals_no_replace BEFORE INSERT ON approvals
   WHEN EXISTS (SELECT 1 FROM approvals WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
 "#,
     r#"
+ALTER TABLE usage ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage ADD COLUMN unpriced_turns INTEGER NOT NULL DEFAULT 0;
+"#,
+    r#"
 CREATE TABLE marks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   job_id INTEGER NOT NULL REFERENCES jobs(id),
@@ -151,6 +157,8 @@ pub enum Error {
     CannotReapprove,
     /// The tracker row or the dev-lead prompt is not what the owner last approved.
     ApprovalChanged,
+    /// The owner's global stop is on (see [`crate::stop`]).
+    Stopped,
     /// An agent turn goes through [`Store::launch`] or [`Store::request_fix`], which check the approval.
     ApprovalNotChecked,
     /// This process does not own the job's open run, or another runner has replaced it.
@@ -178,6 +186,7 @@ impl std::fmt::Display for Error {
             Error::ApprovalChanged => {
                 f.write_str("the item or the prompt changed since the owner approved it")
             }
+            Error::Stopped => f.write_str("the owner's global stop is on"),
             Error::ApprovalNotChecked => f.write_str("starting an agent must check the approval"),
             Error::NotHolder => f.write_str("this process does not hold the job's run"),
             Error::Invalid(what) => write!(f, "not a valid {what}"),
@@ -259,6 +268,18 @@ pub struct AuditEntry {
     pub repository: String,
     pub to: State,
     pub reason: Option<String>,
+}
+
+/// What a job's agent turns used, summed over its attempts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobUsage {
+    pub job_id: i64,
+    /// Input, output and cache creation, as budgets count them. `None` when no turn reported.
+    pub tokens: Option<u64>,
+    pub cache_read: Option<u64>,
+    /// Time spent launching or building, not waiting for checks or a review. A turn still under way is
+    /// not counted, and a recovered one only up to its last heartbeat.
+    pub seconds: Option<u64>,
 }
 
 /// The open run of a job that may have been left behind.
@@ -757,6 +778,7 @@ impl Store {
         let job = load_job(&tx, id)?;
         record(&tx, &job, "approve", None, State::Queued, None, None, now)?;
         tx.commit()?;
+        self.export();
         Ok(id)
     }
 
@@ -795,6 +817,7 @@ impl Store {
             now,
         )?;
         tx.commit()?;
+        self.export();
         Ok(())
     }
 
@@ -914,6 +937,7 @@ impl Store {
         }
         let job = transition(&tx, &self.holder, job_id, Event::PrFound { number }, now)?;
         tx.commit()?;
+        self.export();
         Ok(job)
     }
 
@@ -933,6 +957,10 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Looked at inside the transaction, as late as it can be.
+        if event.starts_an_agent() && crate::stop::is_stopped(&self.data_dir) {
+            return Err(Error::Stopped);
+        }
         if let Some((file, item, prompt)) = approved {
             if !matches_approval(&tx, job_id, file, item, prompt)? {
                 return Err(Error::ApprovalChanged);
@@ -975,6 +1003,7 @@ impl Store {
         if event.starts_an_agent() {
             self.held.insert(job_id);
         }
+        self.export();
         Ok(job)
     }
 
@@ -1042,6 +1071,9 @@ impl Store {
                 tx.commit()?;
                 recovered.push(run.job_id);
             }
+        }
+        if !recovered.is_empty() {
+            self.export();
         }
         Ok(recovered)
     }
@@ -1121,6 +1153,153 @@ impl Store {
             )
             .optional()?
             .ok_or(Error::NoSuchJob)
+    }
+
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// What all the job's turns have used so far, over every attempt.
+    pub fn spent(&self, job_id: i64) -> Result<Spent> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(SUM(u.input_tokens),0), COALESCE(SUM(u.output_tokens),0),
+             COALESCE(SUM(u.cache_creation_tokens),0), COALESCE(SUM(u.cache_read_tokens),0),
+             COALESCE(SUM(u.turns),0), COALESCE(SUM(u.duration_ms),0),
+             COALESCE(SUM(u.estimated_usd_micros),0), COALESCE(SUM(u.unpriced_turns),0)
+             FROM usage u JOIN runs r ON r.id = u.run_id WHERE r.job_id = ?1",
+            [job_id],
+            |r| {
+                // The counters are never negative unless edited by hand.
+                let n = |i| r.get::<_, i64>(i).map(|v| u64::try_from(v).unwrap_or(0));
+                Ok(Spent {
+                    tokens: Tokens {
+                        input: n(0)?,
+                        output: n(1)?,
+                        cache_creation: n(2)?,
+                        cache_read: n(3)?,
+                    },
+                    turns: n(4)?,
+                    duration: Duration::from_millis(n(5)?),
+                    charged_usd_micros: n(6)?,
+                    unpriced_turns: r.get(7)?,
+                })
+            },
+        )?)
+    }
+
+    /// The id of the job's open run, if this process holds it.
+    pub(crate) fn held_run(&self, job_id: i64) -> Result<i64> {
+        self.conn
+            .query_row(
+                "SELECT id FROM runs WHERE job_id = ?1 AND holder = ?2 AND ended_at IS NULL",
+                params![job_id, self.holder],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotHolder)
+    }
+
+    /// Adds to a run's counters. Spent is spent, so this is accepted for a run that has since ended or
+    /// been taken over; adding, not overwriting, means neither side can lose the other's figures.
+    pub(crate) fn add_usage(&mut self, run_id: i64, add: &Spent, now: i64) -> Result<()> {
+        // SQLite's integers are signed.
+        let n = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let t = add.tokens;
+        self.conn.execute(
+            "INSERT INTO usage (run_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
+             turns, duration_ms, estimated_usd_micros, unpriced_turns, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,MAX(?9,0),?10)
+             ON CONFLICT(run_id) DO UPDATE SET
+             input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3,
+             cache_creation_tokens = cache_creation_tokens + ?4, cache_read_tokens = cache_read_tokens + ?5,
+             turns = turns + ?6, duration_ms = duration_ms + ?7,
+             estimated_usd_micros = COALESCE(estimated_usd_micros,0) + ?8,
+             unpriced_turns = MAX(unpriced_turns + ?9, 0), updated_at = ?10",
+            params![
+                run_id,
+                n(t.input),
+                n(t.output),
+                n(t.cache_creation),
+                n(t.cache_read),
+                n(add.turns),
+                n(u64::try_from(add.duration.as_millis()).unwrap_or(u64::MAX)),
+                n(add.charged_usd_micros),
+                add.unpriced_turns,
+                now
+            ],
+        )?;
+        // Time alone changes nothing in the ledger files.
+        if t != Tokens::default() {
+            self.export();
+        }
+        Ok(())
+    }
+
+    /// The agent tool's session id of a run.
+    pub(crate) fn set_session(&mut self, run_id: i64, session_id: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE runs SET session_id = ?2 WHERE id = ?1",
+            params![run_id, session_id],
+        )?;
+        Ok(())
+    }
+
+    /// Tokens and agent time of every job that has either.
+    pub fn usage(&self) -> Result<Vec<JobUsage>> {
+        let mut all: BTreeMap<i64, JobUsage> = BTreeMap::new();
+        fn entry(all: &mut BTreeMap<i64, JobUsage>, job_id: i64) -> &mut JobUsage {
+            all.entry(job_id).or_insert(JobUsage {
+                job_id,
+                tokens: None,
+                cache_read: None,
+                seconds: None,
+            })
+        }
+        let mut q = self.conn.prepare(
+            "SELECT r.job_id, SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens), SUM(u.cache_read_tokens)
+             FROM usage u JOIN runs r ON r.id = u.run_id GROUP BY r.job_id
+             HAVING SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens) > 0",
+        )?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let e = entry(&mut all, r.get(0)?);
+            e.tokens = Some(r.get::<_, i64>(1)?.max(0) as u64);
+            e.cache_read = Some(r.get::<_, i64>(2)?.max(0) as u64);
+        }
+        // A recovered attempt stopped at some unknown time before it was noticed: count only up to its
+        // last heartbeat, not the hours the runner was gone.
+        let mut q = self.conn.prepare(
+            "SELECT e.job_id, e.at, e.to_state, CASE WHEN e.reason = ?1 THEN
+               (SELECT r.heartbeat_at FROM runs r WHERE r.job_id = e.job_id AND r.ended_at = e.at
+                ORDER BY r.attempt DESC LIMIT 1) END
+             FROM job_events e ORDER BY e.job_id, e.id",
+        )?;
+        let mut rows = q.query([FailReason::RunnerStopped.code()])?;
+        // The job whose agent is at work, and since when.
+        let mut since: Option<(i64, i64)> = None;
+        while let Some(r) = rows.next()? {
+            let (job, at): (i64, i64) = (r.get(0)?, r.get(1)?);
+            let working = matches!(state_col(r.get(2)?)?, State::Launching | State::Building);
+            match since {
+                Some((j, start)) if j == job => {
+                    if !working {
+                        let e = entry(&mut all, job);
+                        let end = r.get::<_, Option<i64>>(3)?.map_or(at, |beat| beat.min(at));
+                        let spent = end.saturating_sub(start).max(0) as u64;
+                        e.seconds = Some(e.seconds.unwrap_or(0).saturating_add(spent));
+                        since = None;
+                    }
+                }
+                _ => since = working.then_some((job, at)),
+            }
+        }
+        Ok(all.into_values().collect())
+    }
+
+    /// Keeps the ledger files in step. The database is the record, so a file that cannot be written only
+    /// leaves the view stale; `project-runner export` reports why.
+    fn export(&self) {
+        let _ = crate::ledger_export::write(self, &self.data_dir);
     }
 
     pub fn job(&self, id: i64) -> Result<Job> {
@@ -1204,5 +1383,34 @@ mod tests {
         assert_eq!(store.pauses().unwrap().len(), 1);
         store.set_pause("o/a", None, 3).unwrap();
         assert!(store.pauses().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_database_without_the_new_counters_is_migrated() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=1;"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(version(&conn).unwrap(), MIGRATIONS.len());
+        conn.prepare("SELECT duration_ms, unpriced_turns FROM usage")
+            .unwrap();
+    }
+
+    #[test]
+    fn a_database_from_before_the_merge_loop_gains_its_tables() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch(MIGRATIONS[1]).unwrap();
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=2;"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(version(&conn).unwrap(), MIGRATIONS.len());
+        conn.prepare("SELECT reason FROM pauses").unwrap();
+        conn.prepare("SELECT value FROM marks").unwrap();
     }
 }

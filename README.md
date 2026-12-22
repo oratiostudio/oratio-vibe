@@ -306,6 +306,7 @@ project-cli queue ~/GitHub           # the work queue of each project: ready in 
 project-cli ledger path/to/RUN.md    # read a run ledger (add --json)
 project-cli org [NAME]               # the org view as text: needs you, blocked, in flight, next up (add --json)
 project-cli deps [NAME]              # links between repositories, declared and inferred (add --json)
+project-cli jobs ~/GitHub            # the lead runner's jobs, per project
 project-cli mcp ~/GitHub             # MCP server on stdio
 ```
 
@@ -327,6 +328,7 @@ Tools, all read-only (each carries `readOnlyHint`):
 | `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
 | `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
 | `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason); its run ledger's progress |
+| `get_jobs` | The lead runner's jobs for a project's repository: state, pull request, tokens and agent minutes. Figures and item ids follow the same switches as a run ledger. It cannot approve, start or stop anything |
 | `get_agents` | Which coding agent works where, per repository and org: pull requests, commits, branches and lead time, with confidence in words. Reporting only |
 | `get_org` | Orgs found; for one org its repositories (role, visibility, counts) and the four band totals |
 | `whats_needed_from_owner` | Open owner and decision rows for an org or project, with id, priority and what each blocks |
@@ -342,7 +344,7 @@ How an answer behaves:
 - **Freshness.** Every answer carries `scannedAt`. Scans are reused for 60 s; pass `refresh=true` to scan again.
 - **Stable references.** Rows carry `file:line`, a text hash and their row id when they have one; `get_item` takes a hash or a row id.
 - **Helpful errors.** An unknown project or org name returns the closest names.
-- Cost, token and minute figures are left out of `get_run_ledger` and `project-cli ledger --json` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server has no write tools.
+- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server has no write tools.
 
 Any MCP client that starts a stdio server works. In a client's JSON config (adjust the two paths):
 

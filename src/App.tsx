@@ -13,6 +13,7 @@ import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
 import { AgentsView } from "./components/AgentsView";
 import { TimelineView } from "./components/TimelineView";
+import { LiveView } from "./components/LiveView";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
 import { useRemote, withRemote } from "./lib/useRemote";
@@ -96,6 +97,11 @@ export default function App() {
                 <ViewSwitch view={view} setView={setView} />
                 <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
               </>
+            ) : view === "live" ? (
+              <>
+                <ViewSwitch view={view} setView={setView} />
+                <LiveView slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
+              </>
             ) : view === "agents" ? (
               <>
                 <ViewSwitch view={view} setView={setView} />
@@ -111,7 +117,7 @@ export default function App() {
   );
 }
 
-const VIEWS = ["projects", "org", "agents", "timeline"] as const;
+const VIEWS = ["projects", "org", "live", "agents", "timeline"] as const;
 type View = (typeof VIEWS)[number];
 
 function ViewSwitch({ view, setView }: { view: View; setView: (v: View) => void }) {
@@ -119,6 +125,7 @@ function ViewSwitch({ view, setView }: { view: View; setView: (v: View) => void 
     <SegmentedControl aria-label="View" onChange={(i) => setView(VIEWS[i])}>
       <SegmentedControl.Button selected={view === "projects"}>Projects</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "org"}>Org view</SegmentedControl.Button>
+      <SegmentedControl.Button selected={view === "live"}>Live</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "agents"}>Agents</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "timeline"}>Timeline</SegmentedControl.Button>
     </SegmentedControl>

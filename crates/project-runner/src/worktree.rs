@@ -820,8 +820,13 @@ pub(crate) fn publish_from(
     if git(&["symbolic-ref", "HEAD"])?.trim() != full {
         return refuse("the worktree is no longer on the job's branch");
     }
+    let go_on = || match crate::supervise::halted(data_dir, &job.repository) {
+        true => refuse("stopped or turned off, so nothing is written"),
+        false => Ok(()),
+    };
     let changed = git(&["status", "--porcelain", "--ignore-submodules=all"])?;
     if !changed.is_empty() {
+        go_on()?;
         git(&["add", "--all"])?;
         let name = format!("user.name={}", identity.name);
         let email = format!("user.email={}", identity.email);
@@ -879,6 +884,8 @@ pub(crate) fn publish_from(
     }
     let refspec = format!("{head}:{full}");
     let push = ["push", "--quiet", "--", &origin.url, &refspec];
+    // The checks above can take long.
+    go_on()?;
     remote(&clone, origin, &push, CLONE_TIME)?;
     Ok(head)
 }

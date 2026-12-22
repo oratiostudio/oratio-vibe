@@ -1,18 +1,20 @@
 //! What the runner answers on the app's local socket (`runner-link`, phase D1).
 //!
-//! Only `status` is answered. `approve`, `start`, `pause` and `stop` are checked and then refused as
+//! Only the reads `status` and `live` are answered. `approve`, `start`, `pause` and `stop` are checked and then refused as
 //! unsupported, so nothing here changes a job or starts anything (the controls are phase D3).
 
-use crate::settings;
 use crate::state::State;
 use crate::store::{is_unsafe_to_show, Job, Store};
-use runner_link::{JobSummary, Refusal, Reply, Request, Server};
+use crate::{feed, settings};
+use runner_link::{JobSummary, LiveJob, Refusal, Reply, Request, Server, MAX_REPLY};
 use std::cmp::Reverse;
 use std::path::Path;
 use std::time::Duration;
 
 /// The most jobs that are reported.
 const MAX_JOBS: usize = 200;
+/// The most jobs with their feeds in one answer.
+const MAX_LIVE_JOBS: usize = 20;
 /// Shorter than the time the app waits, so a locked database is answered with a refusal.
 const DATABASE_WAIT: Duration = Duration::from_secs(2);
 
@@ -39,6 +41,7 @@ fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
     let numbered = |job: i64| (job > 0).then_some(()).ok_or(Refusal::Invalid);
     match request {
         Request::Status {} => return status(data_dir),
+        Request::Live {} => return live(data_dir),
         Request::Approve {
             repository,
             item_id,
@@ -55,9 +58,9 @@ fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
     Err(Refusal::Unsupported)
 }
 
-/// At most [`MAX_JOBS`], in id order. Running jobs are kept first, then other unfinished ones, then done
+/// At most `max`, in id order. Running jobs are kept first, then other unfinished ones, then done
 /// ones; the newest of each.
-fn reported(mut jobs: Vec<Job>) -> Vec<Job> {
+fn reported(mut jobs: Vec<Job>, max: usize) -> Vec<Job> {
     jobs.sort_by_key(|j| {
         let rank = match j.state {
             s if s.is_running() => 0,
@@ -66,12 +69,12 @@ fn reported(mut jobs: Vec<Job>) -> Vec<Job> {
         };
         (rank, Reverse(j.id))
     });
-    jobs.truncate(MAX_JOBS);
+    jobs.truncate(max);
     jobs.sort_by_key(|j| j.id);
     jobs
 }
 
-fn status(data_dir: &Path) -> Result<Reply, Refusal> {
+fn read_jobs(data_dir: &Path) -> Result<(Vec<Job>, u32), Refusal> {
     let read = || -> crate::store::Result<_> {
         Ok(
             match Store::open_read_only_within(data_dir, DATABASE_WAIT)? {
@@ -80,30 +83,71 @@ fn status(data_dir: &Path) -> Result<Reply, Refusal> {
             },
         )
     };
-    let (jobs, running) = read().map_err(|_| Refusal::Unavailable)?;
-    let left_out = jobs.len().saturating_sub(MAX_JOBS);
-    // The database can be edited by hand, so nothing from it reaches the app able to steer the display.
-    let shown = |s: String| {
-        s.chars()
-            .take(200)
-            .map(|c| if is_unsafe_to_show(c) { '?' } else { c })
-            .collect()
-    };
+    read().map_err(|_| Refusal::Unavailable)
+}
+
+/// The database can be edited by hand, so nothing from it reaches the app able to steer the display.
+fn shown(s: &str) -> String {
+    s.chars()
+        .take(200)
+        .map(|c| if is_unsafe_to_show(c) { '?' } else { c })
+        .collect()
+}
+
+fn summary(j: &Job) -> JobSummary {
+    JobSummary {
+        id: j.id,
+        repository: shown(&j.repository),
+        item_id: shown(&j.item_id),
+        state: j.state.code().to_string(),
+        pr: j.pr.map(|p| p.number),
+        updated_at: j.updated_at,
+    }
+}
+
+fn status(data_dir: &Path) -> Result<Reply, Refusal> {
+    let (jobs, running) = read_jobs(data_dir)?;
+    let truncated = jobs.len() > MAX_JOBS;
     Ok(Reply::Status {
-        jobs: reported(jobs)
-            .into_iter()
-            .map(|j| JobSummary {
-                id: j.id,
-                repository: shown(j.repository),
-                item_id: shown(j.item_id),
-                state: j.state.code().to_string(),
-                pr: j.pr.map(|p| p.number),
-                updated_at: j.updated_at,
-            })
-            .collect(),
+        jobs: reported(jobs, MAX_JOBS).iter().map(summary).collect(),
         running,
-        truncated: left_out > 0,
+        truncated,
     })
+}
+
+fn live(data_dir: &Path) -> Result<Reply, Refusal> {
+    let (jobs, running) = read_jobs(data_dir)?;
+    let truncated = jobs.len() > MAX_LIVE_JOBS;
+    let jobs = reported(jobs, MAX_LIVE_JOBS)
+        .iter()
+        .map(|j| LiveJob {
+            job: summary(j),
+            created_at: j.created_at,
+            feed: feed::read(data_dir, j),
+        })
+        .collect();
+    Ok(fitted(jobs, running, truncated))
+}
+
+/// Long paths can fill more than one answer holds, so the oldest steps go first.
+fn fitted(mut jobs: Vec<LiveJob>, running: u32, truncated: bool) -> Reply {
+    let mut keep = feed::MAX_STEPS;
+    loop {
+        let reply = Reply::Live {
+            jobs: jobs.clone(),
+            running,
+            truncated,
+        };
+        let fits = serde_json::to_vec(&reply).is_ok_and(|b| b.len() <= MAX_REPLY);
+        if fits || keep == 0 {
+            return reply;
+        }
+        keep /= 2;
+        for f in jobs.iter_mut().filter_map(|j| j.feed.as_mut()) {
+            let extra = f.steps.len().saturating_sub(keep);
+            f.steps.drain(..extra);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -202,7 +246,12 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         };
-        let ids = |jobs: Vec<Job>| reported(jobs).iter().map(|j| j.id).collect::<Vec<_>>();
+        let ids = |jobs: Vec<Job>| {
+            reported(jobs, MAX_JOBS)
+                .iter()
+                .map(|j| j.id)
+                .collect::<Vec<_>>()
+        };
         let newer = 3..3 + MAX_JOBS as i64;
 
         // Newer queued jobs push out a parked one, never a running one.
@@ -232,6 +281,60 @@ mod tests {
 
         let reply = runner_link::request(d.path(), &Request::Status {}).unwrap();
         assert_eq!(reply, refused(Refusal::Unavailable));
+    }
+
+    #[test]
+    fn live_reports_what_the_adapter_said_over_the_socket() {
+        let d = folder(Some(ON));
+        let mut store = Store::open(d.path()).unwrap();
+        approve(&mut store, 1);
+        approve(&mut store, 2);
+        let jobs = store.jobs().unwrap();
+        crate::feed::tests::play(d.path(), &jobs[0], 3);
+
+        let server = bind(d.path()).unwrap();
+        let dir = d.path().to_path_buf();
+        std::thread::spawn(move || server.serve(move |r| handle(&dir, r)));
+        let reply = runner_link::request(d.path(), &Request::Live {}).unwrap();
+        assert!(!serde_json::to_string(&reply).unwrap().contains("item text"));
+        let Reply::Live {
+            jobs,
+            running,
+            truncated,
+        } = reply
+        else {
+            panic!("not live")
+        };
+        assert_eq!((jobs.len(), running, truncated), (2, 0, false));
+        let feed = jobs[0].feed.as_ref().unwrap();
+        assert_eq!((feed.step_count, feed.steps.len()), (3, 3));
+        assert_eq!(feed.session_id.as_deref(), Some("s"));
+        assert!(jobs[1].feed.is_none());
+    }
+
+    #[test]
+    fn a_full_live_answer_fits_the_link() {
+        let d = folder(Some(ON));
+        let mut store = Store::open(d.path()).unwrap();
+        for n in 0..=MAX_LIVE_JOBS {
+            approve(&mut store, n);
+        }
+        // Back slashes double in length when written as JSON.
+        for job in store.jobs().unwrap() {
+            crate::feed::tests::play_path(d.path(), &job, feed::MAX_STEPS, &"\\".repeat(300));
+        }
+        let reply = handle(d.path(), Request::Live {});
+        assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_REPLY);
+        let Reply::Live {
+            jobs, truncated, ..
+        } = reply
+        else {
+            panic!("not live")
+        };
+        assert_eq!((jobs.len(), truncated), (MAX_LIVE_JOBS, true));
+        assert!(jobs
+            .iter()
+            .all(|j| j.feed.as_ref().is_some_and(|f| !f.steps.is_empty())));
     }
 
     #[test]

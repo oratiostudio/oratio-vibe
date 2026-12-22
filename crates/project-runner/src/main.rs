@@ -7,13 +7,15 @@ use project_runner::credentials::{read_token, CredentialStore, Keychain};
 use project_runner::github::Gh;
 use project_runner::preflight;
 use project_runner::settings::{self, Off};
+use project_runner::stop;
 use project_runner::store::{database_file, is_unsafe_to_show, Store};
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "usage: project-runner <status|jobs|serve|check owner/name|token set|token status|token delete>
+    "usage: project-runner <status|jobs|export|serve|stop|resume|check owner/name|token set|token status|token delete>
+`stop` halts every job and starts none until `resume`.
 `token set` reads the token from standard input, never from an argument.";
 
 fn main() -> ExitCode {
@@ -29,6 +31,8 @@ fn main() -> ExitCode {
         ["token", action @ ("set" | "status" | "delete")] => return token(action),
         ["check", repository] => return check(repository),
         ["serve"] => return serve(),
+        ["export"] => return export(),
+        [action @ ("stop" | "resume")] => return global_stop(action),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -50,6 +54,25 @@ fn main() -> ExitCode {
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("{message}");
     ExitCode::FAILURE
+}
+
+/// Works whether the runner is on or off.
+fn global_stop(action: &str) -> ExitCode {
+    let Some(dir) = project_core::exposure::data_dir() else {
+        return fail("There is no app data folder.");
+    };
+    let done = if action == "stop" {
+        stop::stop(&dir).map(|()| "Stopped. No job starts until `project-runner resume`.")
+    } else {
+        stop::resume(&dir).map(|()| "The global stop is off.")
+    };
+    match done {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(format!("The global stop could not be changed: {e}")),
+    }
 }
 
 fn token(action: &str) -> ExitCode {
@@ -135,12 +158,33 @@ fn serve() -> ExitCode {
     }
 }
 
+/// Rewrites the ledger files the app reads. They are also written after every change.
+fn export() -> ExitCode {
+    let Some(dir) = project_core::exposure::data_dir() else {
+        return fail("The runner is off: there is no app data folder.");
+    };
+    let written = Store::open(&dir).and_then(|s| project_runner::ledger_export::write(&s, &dir));
+    match written {
+        Ok(files) if files.is_empty() => println!("No jobs."),
+        Ok(files) => {
+            for f in files {
+                println!("{}", f.display());
+            }
+        }
+        Err(e) => return fail(e),
+    }
+    ExitCode::SUCCESS
+}
+
 /// The database can be edited by hand, so nothing from it reaches the terminal able to steer it.
 fn shown(s: &str) -> String {
     s.replace(is_unsafe_to_show, "?")
 }
 
 fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
+    if !list && stop::is_stopped(dir) {
+        println!("The global stop is on: no job starts until `project-runner resume`.");
+    }
     let file = settings::settings_file(dir);
     let enabled = match settings::load(dir) {
         Ok(e) => e,
