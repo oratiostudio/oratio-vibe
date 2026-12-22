@@ -2,8 +2,8 @@
 //! worktree and the merge loop (`docs/specs/lead-runner.md`, phases C1, C3 and C4).
 //!
 //! **Nothing here launches an agent on its own, and the `project-runner` binary launches none and writes to
-//! no repository.** Its only network use is `gh` GET queries in the check before a job ([`preflight`], phase
-//! C6). Library writes go to the runner's own database in the app's data folder, to the OS keychain when the
+//! no repository.** Its only network use is `gh` GET queries: in the check before a job ([`preflight`], phase
+//! C6) and to read the item and prompt the owner approves ([`approve`]). Library writes go to the runner's own database in the app's data folder, to the OS keychain when the
 //! owner stores the token, to the runner's own clones and job worktrees in that folder ([`worktree`], which
 //! also runs git over the network) and, from [`merge_loop`], two writes to GitHub: the push of a job's
 //! `queue/` branch and the opening of its pull request ([`publish`]). Nothing merges. `serve` also keeps its
@@ -16,6 +16,7 @@
 //! [`merge_loop`] nor [`adapter`].
 
 pub mod adapter;
+pub mod approve;
 pub mod auto_merge;
 pub mod control;
 pub mod credentials;

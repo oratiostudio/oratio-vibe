@@ -23,11 +23,21 @@ pub enum Request {
     Live {},
     /// The latest entries of the audit log. Reads only.
     Audit {},
-    /// The control messages. None of them starts an agent. `approve` is not answered yet.
+    /// The unfinished items of a tracker file on a listed repository's default branch, so that the owner
+    /// can read one before approving it. Reads GitHub only.
+    Candidates {
+        repository: String,
+        file: String,
+    },
+    /// The control messages. None of them starts an agent.
+    /// `approve` queues one item. `digest` is the one `candidates` gave with the text the owner read:
+    /// an item or prompt that has changed since is refused.
     #[serde(rename_all = "camelCase")]
     Approve {
         repository: String,
+        file: String,
         item_id: String,
+        digest: String,
     },
     /// Puts a stopped job back in the queue.
     Start {
@@ -54,7 +64,7 @@ impl Request {
     pub fn is_control(&self) -> bool {
         !matches!(
             self,
-            Request::Status {} | Request::Live {} | Request::Audit {}
+            Request::Status {} | Request::Live {} | Request::Audit {} | Request::Candidates { .. }
         )
     }
 
@@ -103,6 +113,30 @@ pub enum Reply {
     },
     /// The control message took effect.
     Done {},
+    /// What `candidates` found.
+    Candidates {
+        repository: String,
+        file: String,
+        /// The default branch it was read from.
+        branch: String,
+        /// SHA-256 of the dev-lead prompt an approval would bind to.
+        prompt: String,
+        items: Vec<Candidate>,
+        /// Later items were left out.
+        truncated: bool,
+    },
+}
+
+/// One unfinished tracker row. Its text is in the answer only, never in the runner's records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub item_id: String,
+    pub text: String,
+    pub line: u32,
+    pub section: String,
+    /// `None` when the text cannot be shown in full as it is, so the item cannot be approved.
+    pub digest: Option<String>,
 }
 
 /// One entry of the runner's audit log: fixed codes, ids and a repository name.
@@ -134,6 +168,14 @@ pub enum Refusal {
     Unavailable,
     /// There is no such job, or its state does not allow it.
     NotPossible,
+    /// No usable token is stored in the OS keychain.
+    NoToken,
+    /// The tracker file or the dev-lead prompt could not be read from the default branch.
+    Unreadable,
+    /// The item or the prompt is no longer what the owner was shown.
+    Changed,
+    /// The item already has a job that is not done.
+    Duplicate,
 }
 
 /// One job, without any item text.
@@ -213,13 +255,18 @@ mod tests {
         assert_eq!(parse(r#"{"type":"status"}"#), Some(Request::Status {}));
         assert_eq!(parse(r#"{"type":"live"}"#), Some(Request::Live {}));
         assert_eq!(
-            parse(r#"{"type":"approve","repository":"o/n","itemId":"i1"}"#),
+            parse(
+                r#"{"type":"approve","repository":"o/n","file":"ROADMAP.md","itemId":"i1","digest":"ab"}"#
+            ),
             Some(Request::Approve {
                 repository: "o/n".into(),
-                item_id: "i1".into()
+                file: "ROADMAP.md".into(),
+                item_id: "i1".into(),
+                digest: "ab".into()
             })
         );
         for text in [
+            r#"{"type":"candidates","repository":"o/n","file":"ROADMAP.md"}"#,
             r#"{"type":"start","job":1}"#,
             r#"{"type":"pause","repository":"o/n"}"#,
             r#"{"type":"stop","job":1}"#,
@@ -237,6 +284,10 @@ mod tests {
             (r#"{"type":"status"}"#, false),
             (r#"{"type":"live"}"#, false),
             (r#"{"type":"audit"}"#, false),
+            (
+                r#"{"type":"candidates","repository":"o/n","file":"a.md"}"#,
+                false,
+            ),
             (r#"{"type":"stop","job":1}"#, true),
             (r#"{"type":"resumeAll"}"#, true),
         ] {
@@ -267,6 +318,10 @@ mod tests {
             r#"{"type":"stop","job":1,"force":true}"#,
             r#"{"type":"start","job":1.5}"#,
             r#"{"type":"approve","repository":"o/n","item_id":"i1"}"#,
+            // An approval names what was read.
+            r#"{"type":"approve","repository":"o/n","itemId":"i1"}"#,
+            r#"{"type":"approve","repository":"o/n","file":"a.md","itemId":"i1"}"#,
+            r#"{"type":"candidates","repository":"o/n"}"#,
         ] {
             assert_eq!(parse(text), None, "{text}");
         }

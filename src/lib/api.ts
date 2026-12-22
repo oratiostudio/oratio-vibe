@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerControl, RunnerControlReply, PullView } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -122,6 +122,9 @@ export const api = {
     isDesktop
       ? invoke<RunnerAudit>("runner_audit_cmd")
       : fetch("/mock/audit.json").then((r) => (r.ok ? (r.json() as Promise<RunnerAudit>) : Promise.reject(new Error("The audit log needs the desktop app (npm run tauri dev)")))),
+  /** The unfinished items of a tracker file on the default branch, for the owner to read before approving one. */
+  runnerCandidates: (repository: string, file: string): Promise<RunnerCandidates> =>
+    isDesktop ? invoke<RunnerCandidates>("runner_candidates_cmd", { repository, file }) : needsDesktop("Approving an item"),
   /** One owner control of the lead runner. None of them launches an agent. */
   runnerControl: (request: RunnerControl): Promise<RunnerControlReply> =>
     isDesktop ? invoke<RunnerControlReply>("runner_control_cmd", { request }) : needsDesktop("The runner's controls"),

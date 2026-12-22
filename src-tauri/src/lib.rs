@@ -148,6 +148,22 @@ async fn runner_audit_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, S
     .await?
 }
 
+/// The unfinished items of a tracker file, read from the default branch by the lead runner, for the owner to
+/// read before approving one. Reads only.
+#[tauri::command]
+async fn runner_candidates_cmd(
+    app: tauri::AppHandle,
+    repository: String,
+    file: String,
+) -> Result<runner_link::Reply, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || {
+        let request = runner_link::Request::Candidates { repository, file };
+        runner_link::request(&dir, &request).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
 /// One of the owner's controls of the lead runner, sent over its local socket. The app changes nothing
 /// itself, and the runner launches nothing for any of them.
 #[tauri::command]
@@ -1111,6 +1127,7 @@ pub fn run() {
             runner_ledger_cmd,
             runner_live_cmd,
             runner_audit_cmd,
+            runner_candidates_cmd,
             runner_control_cmd,
             runner_pull_cmd
         ])

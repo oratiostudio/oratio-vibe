@@ -449,7 +449,7 @@ fn plain(s: &str, max: usize) -> bool {
 
 /// The one spelling of a path inside the repository, with `/` between the parts, so another spelling
 /// of the same file cannot pass the duplicate check. `None` for anything else.
-fn relative(s: &str) -> Option<String> {
+pub(crate) fn relative(s: &str) -> Option<String> {
     let s = s.replace('\\', "/");
     let ok = plain(&s, 300)
         && s.split('/').all(|p| !matches!(p, "" | "." | ".."))

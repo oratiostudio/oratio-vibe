@@ -124,7 +124,7 @@ and the default branch is green. Design: [docs/specs/lead-runner.md](docs/specs/
 
 - **Nothing in the binary starts the merge loop.** The loop (worktrees, agent turns, push, pull request, auto-merge) is library
   code exercised by tests. No command runs it, so `project-runner` launches no agent and writes to no repository.
-- **No command or button approves a job.** The app's approve message is refused as unsupported, so the job list stays empty.
+- **You can approve a job, and it then waits.** Approval queues one tracker item ([below](#approve-an-item)); nothing starts it.
 - **The agent adapters have not been run against real tools.** Claude Code's flags were checked against its help and
   documentation but no session was run; the Codex and ACP adapters have only met fake programs.
 - **The GitHub calls have not been run against real GitHub.**
@@ -134,6 +134,7 @@ It is not in the release downloads. Build it with `cargo build --release -p proj
 | Command | What it does |
 |---|---|
 | `project-runner status`, `jobs` | Whether it is on, with which repositories and pauses; its jobs |
+| `project-runner approve owner/name` | Lists the unfinished items on the default branch; with an item id, shows it and queues it once you confirm ([below](#approve-an-item)) |
 | `project-runner token set`, `status`, `delete` | Stores the GitHub token (read from standard input), says whether one is stored, deletes it |
 | `project-runner check owner/name` | Reads from GitHub whether a job could start there, and which gaps it finds in the review path would keep auto-merge off (not every auto-merge condition) |
 | `project-runner serve` | Answers the app over a local socket (a named pipe on Windows) until you stop it |
@@ -182,6 +183,21 @@ is unconfirmed until it is run against real GitHub. It also reads commit statuse
 Before you let it run anything, require a review on the default branch and code-owner review for `.github/`, `AGENTS.md`,
 `CLAUDE.md`, `prompts/`, `.claude/`, `.mcp.json`, `.codex/` and `.cursor/`. The runner's check does not require either for a
 job to start; they are your barrier against an agent that is not contained.
+
+### Approve an item
+
+Approval needs the runner on, the repository in `repositories` and a stored token. The item and the dev-lead prompt
+(`prompts/dev-lead.md`) are read from the default branch on GitHub, not from your checkout.
+
+- **In the app:** on the **Live** tab, open **Approve an item**, choose the repository and tracker file (`ROADMAP.md` by
+  default), **Read items**, **Approve…**, then **Approve and queue**. `project-runner serve` must be running.
+- **On the command line:** `project-runner approve owner/name` lists the items; `project-runner approve owner/name i3` shows
+  one and asks you to type `approve`. It refuses without a terminal. Add `--file path.md` for another tracker.
+
+The approval records a SHA-256 of the item text with its file, and of the prompt. If the item or the prompt changed since you
+read it, approving is refused; if it changes later, the job waits for your decision. Only the row itself is bound, not the
+lines under it, and not the targets of its links. A row longer than 240 characters, or with hidden characters, cannot be
+approved. An item with a job that is not done cannot be approved twice. Each approval is in the audit log.
 
 ### What it may write
 

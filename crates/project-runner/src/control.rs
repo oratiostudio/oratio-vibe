@@ -1,18 +1,20 @@
 //! What the runner answers on the app's local socket (`runner-link`, phase D1).
 //!
 //! The reads are `status`, `live` and `audit`. The controls (phase D3) park a job, queue a stopped one
-//! again, pause or resume a repository and set or lift the global stop. **None of them launches an
-//! agent**, and `approve` is checked and then refused as unsupported. What the owner does is written to
+//! again, pause or resume a repository, set or lift the global stop, and approve one item
+//! ([`crate::approve`], with `candidates` to read it first). **None of them launches an agent.** What the owner does is written to
 //! the audit log: before the change when it lets more happen, after it when it stops something, so a
 //! database that cannot be written never keeps the owner from stopping.
 
+use crate::credentials::{CredentialStore, Keychain, Token};
+use crate::github::{Gh, GitHub};
 use crate::state::{Event, State};
 use crate::store::{self, is_unsafe_to_show, Job, Store};
-use crate::{feed, settings, stop};
+use crate::{approve, feed, settings, stop};
 use runner_link::{AuditRecord, JobSummary, LiveJob, Refusal, Reply, Request, Server, MAX_REPLY};
 use std::cmp::Reverse;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The most jobs that are reported.
 const MAX_JOBS: usize = 200;
@@ -22,6 +24,8 @@ const MAX_LIVE_JOBS: usize = 20;
 const MAX_AUDIT: usize = 100;
 /// Shorter than the time the app waits, so a locked database is answered with a refusal.
 const DATABASE_WAIT: Duration = Duration::from_secs(2);
+/// All of one request's GitHub reads, for the same reason.
+const GITHUB_WAIT: Duration = Duration::from_millis(3500);
 
 /// Opens the socket, only if the settings file turns the runner on.
 pub fn bind(data_dir: &Path) -> Result<Server, String> {
@@ -31,10 +35,28 @@ pub fn bind(data_dir: &Path) -> Result<Server, String> {
 
 /// The settings are read for every request, so turning the runner off takes effect at once.
 pub fn handle(data_dir: &Path, request: Request) -> Reply {
-    answer(data_dir, request).unwrap_or_else(|reason| Reply::Refused { reason })
+    handle_with(data_dir, request, &Keychain, |token| {
+        Gh::find(token).map(|gh| gh.until(Instant::now() + GITHUB_WAIT))
+    })
 }
 
-fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
+/// [`handle`] with the stored token and GitHub given, for tests.
+fn handle_with<G: GitHub>(
+    data_dir: &Path,
+    request: Request,
+    credentials: &dyn CredentialStore,
+    connect: impl FnOnce(Token) -> Option<G>,
+) -> Reply {
+    answer(data_dir, request, credentials, connect)
+        .unwrap_or_else(|reason| Reply::Refused { reason })
+}
+
+fn answer<G: GitHub>(
+    data_dir: &Path,
+    request: Request,
+    credentials: &dyn CredentialStore,
+    connect: impl FnOnce(Token) -> Option<G>,
+) -> Result<Reply, Refusal> {
     // Stopping works with the runner on or off, as `project-runner stop` does.
     if request == (Request::StopAll {}) {
         stop::stop(data_dir).map_err(|_| Refusal::Unavailable)?;
@@ -54,16 +76,34 @@ fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
         Request::Status {} => return status(data_dir),
         Request::Live {} => return live(data_dir, &enabled),
         Request::Audit {} => return audit(data_dir),
+        Request::Candidates { repository, file } => {
+            let found = approve::candidates(&enabled, &repository, &file, credentials, connect)?;
+            return Ok(fitted(Reply::Candidates {
+                repository: found.repository,
+                file: found.file,
+                branch: found.branch,
+                prompt: found.prompt,
+                items: found.items,
+                truncated: found.truncated,
+            }));
+        }
         Request::Approve {
             repository,
+            file,
             item_id,
+            digest,
         } => {
-            listed(&repository)?;
-            let ok = !item_id.trim().is_empty()
-                && item_id.len() <= 64
-                && !item_id.chars().any(is_unsafe_to_show);
-            ok.then_some(()).ok_or(Refusal::Invalid)?;
-            return Err(Refusal::Unsupported);
+            approve::approve(
+                || Store::open_within(data_dir, DATABASE_WAIT),
+                &enabled,
+                &repository,
+                &file,
+                &item_id,
+                &digest,
+                credentials,
+                connect,
+                now(),
+            )?;
         }
         Request::Pause { repository } => {
             let name = listed(&repository)?;
@@ -235,8 +275,24 @@ fn live(data_dir: &Path, enabled: &settings::Enabled) -> Result<Reply, Refusal> 
     }))
 }
 
-/// Long paths can fill more than one answer holds, so the oldest steps go first.
+/// Long paths or item texts can fill more than one answer holds, so the oldest steps, or the last items,
+/// go first.
 fn fitted(mut reply: Reply) -> Reply {
+    if let Reply::Candidates { .. } = reply {
+        while !serde_json::to_vec(&reply).is_ok_and(|b| b.len() <= MAX_REPLY) {
+            let Reply::Candidates {
+                items, truncated, ..
+            } = &mut reply
+            else {
+                break;
+            };
+            if items.pop().is_none() {
+                break;
+            }
+            *truncated = true;
+        }
+        return reply;
+    }
     let mut keep = feed::MAX_STEPS;
     loop {
         let fits = serde_json::to_vec(&reply).is_ok_and(|b| b.len() <= MAX_REPLY);
@@ -454,9 +510,11 @@ mod tests {
         approve(&mut store, 1);
         let before = (store.jobs().unwrap(), store.latest_audit(99).unwrap());
 
-        let approval = |repository: &str, item_id: &str| Request::Approve {
+        let approval = |repository: &str, file: &str| Request::Approve {
             repository: repository.into(),
-            item_id: item_id.into(),
+            file: file.into(),
+            item_id: "i0".into(),
+            digest: "0".repeat(64),
         };
         let pause = |repository: &str| Request::Pause {
             repository: repository.into(),
@@ -465,11 +523,10 @@ mod tests {
             repository: repository.into(),
         };
         for (request, reason) in [
-            (approval("O/A", "i2"), Refusal::Unsupported),
-            (approval("o/b", "i2"), Refusal::NotEnabled),
-            (approval("o/a", " "), Refusal::Invalid),
-            (approval("o/a", "a\u{1b}b"), Refusal::Invalid),
-            (approval("o/a", &"x".repeat(65)), Refusal::Invalid),
+            (approval("o/b", "ROADMAP.md"), Refusal::NotEnabled),
+            (approval("../a", "ROADMAP.md"), Refusal::Invalid),
+            (approval("o/a", "../ROADMAP.md"), Refusal::Invalid),
+            (approval("o/a", "secrets.env"), Refusal::Invalid),
             (pause("o/b"), Refusal::NotEnabled),
             (pause("../a"), Refusal::Invalid),
             (resume("o/b"), Refusal::NotEnabled),
@@ -491,6 +548,84 @@ mod tests {
             before
         );
         assert!(!d.path().join("paused").exists());
+    }
+
+    #[test]
+    fn the_app_reads_an_item_and_approves_it_without_launching() {
+        use crate::approve::tests::{keys, Hub};
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let ask = |request| handle_with(d.path(), request, &keys(), |_| Some(hub.clone()));
+
+        let Reply::Candidates { items, branch, .. } = ask(Request::Candidates {
+            repository: "o/a".into(),
+            file: "ROADMAP.md".into(),
+        }) else {
+            panic!("no candidates")
+        };
+        assert_eq!(branch, "main");
+        let request = Request::Approve {
+            repository: "o/a".into(),
+            file: "ROADMAP.md".into(),
+            item_id: items[0].item_id.clone(),
+            digest: items[0].digest.clone().unwrap(),
+        };
+        assert_eq!(ask(request.clone()), Reply::Done {});
+        assert_eq!(ask(request), refused(Refusal::Duplicate));
+        let store = Store::open(d.path()).unwrap();
+        assert_eq!(store.job(1).unwrap().state, State::Queued);
+        assert_eq!(store.running().unwrap(), 0);
+        assert_eq!(
+            actions(d.path()),
+            [(
+                "approve".to_string(),
+                Some(1),
+                Some("o/a".to_string()),
+                Some("queued".to_string())
+            )]
+        );
+    }
+
+    #[test]
+    fn an_approval_with_the_runner_off_reads_nothing() {
+        for settings_text in [None, Some(r#"{"enabled":false}"#)] {
+            let d = folder(settings_text);
+            let request = Request::Candidates {
+                repository: "o/a".into(),
+                file: "ROADMAP.md".into(),
+            };
+            let reply = handle_with(
+                d.path(),
+                request,
+                &crate::approve::tests::keys(),
+                |_| -> Option<crate::approve::tests::Hub> { panic!("GitHub was asked") },
+            );
+            assert_eq!(reply, refused(Refusal::Off));
+        }
+    }
+
+    #[test]
+    fn a_long_listing_is_cut_to_fit() {
+        let item = runner_link::Candidate {
+            item_id: "i0".into(),
+            text: "x".repeat(MAX_REPLY / 10),
+            line: 1,
+            section: String::new(),
+            digest: None,
+        };
+        let reply = fitted(Reply::Candidates {
+            repository: "o/a".into(),
+            file: "ROADMAP.md".into(),
+            branch: "main".into(),
+            prompt: String::new(),
+            items: vec![item; 20],
+            truncated: false,
+        });
+        assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_REPLY);
+        assert!(matches!(
+            reply,
+            Reply::Candidates { truncated: true, ref items, .. } if !items.is_empty()
+        ));
     }
 
     /// Action, job, repository and state.

@@ -202,5 +202,6 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .lanes + details, .orgview > .lane { margin-bottom: 12px; margin-top: 12px; }
 .lane .controls button { border: 1px solid var(--borderColor-default); border-radius: 6px; background: var(--bgColor-muted); padding: 2px 10px; cursor: pointer; }
 .lane .controls button:disabled { cursor: default; opacity: 0.6; }
+.lane .links button, .lane .controls input, .lane .controls select { border: 1px solid var(--borderColor-default); border-radius: 6px; background: var(--bgColor-muted); color: inherit; padding: 2px 8px; }
 .lane .badges { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; padding: 0; margin: 4px 0; }
 .lane .feed { list-style: none; padding: 0; margin: 4px 0; font-family: var(--fontStack-monospace); }

@@ -1,9 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ApprovalConfirm, ApprovalList } from "../components/ApproveItem";
 import { LiveLanes, RunnerControls, type Lane } from "../components/LiveLanes";
 import { AuditLog } from "../components/AuditLog";
-import { doneNote, duration, elapsed, emptyNote, estimateText, jobControls, privateRepository, pullKey, refusedNote, settled, stateMark, tokenText } from "./live";
+import { doneNote, duration, elapsed, emptyNote, estimateText, jobControls, listingNote, privateRepository, pullKey, refusedNote, settled, stateMark, tokenText } from "./live";
 import type { LiveJob, Project, PullView, RunnerControl } from "./types";
 
 const job = (over: Partial<LiveJob["job"]> = {}, feed: Partial<LiveJob["feed"]> | null = {}): LiveJob => ({
@@ -165,5 +166,46 @@ describe("runner controls", () => {
     const html = renderToStaticMarkup(createElement(AuditLog, { entries, truncated: true, masked: () => true }));
     for (const s of ["stop all", "all", "Failed", "agent error", "o/a · 🔒", "Older entries are not shown"]) expect(html).toContain(s);
     expect(renderToStaticMarkup(createElement(AuditLog, { entries: [], truncated: false, masked: () => false }))).toContain("empty");
+  });
+});
+
+describe("approving an item", () => {
+  const item = { itemId: "i1", text: "Add the export button", line: 4, section: "Plan", digest: "d1" };
+  const listing = {
+    type: "candidates" as const, repository: "o/a", file: "ROADMAP.md", branch: "main", prompt: "abcdef0123456789",
+    items: [item, { ...item, itemId: "i2", line: 5, digest: null }], truncated: true,
+  };
+
+  it("only chooses from the list, and offers nothing for a row that cannot be shown", () => {
+    const chosen: string[] = [];
+    const found = clicked(createElement(ApprovalList, { listing, onChoose: (i) => chosen.push(i.itemId), busy: false }));
+    expect(found).toHaveLength(1);
+    expect(chosen).toEqual(["i1"]);
+    const html = renderToStaticMarkup(createElement(ApprovalList, { listing, onChoose: () => {}, busy: false }));
+    expect(html).toContain("Cannot be approved");
+    expect(html).toContain("Later items are not shown");
+  });
+
+  it("shows the whole row and what it binds to, and sends the approval only on confirm", () => {
+    const sent: RunnerControl[] = [];
+    let cancelled = 0;
+    const props = { listing, item, onConfirm: (c: RunnerControl) => sent.push(c), onCancel: () => { cancelled++; }, busy: false };
+    const html = renderToStaticMarkup(createElement(ApprovalConfirm, props));
+    for (const s of ["Add the export button", "o/a", "ROADMAP.md line 4 on main", "abcdef012345", "Nothing starts it yet"]) expect(html).toContain(s);
+    expect(sent).toEqual([]);
+    const [approve, cancel] = buttons(createElement(ApprovalConfirm, props));
+    cancel.click();
+    expect([cancelled, sent.length]).toEqual([1, 0]);
+    approve.click();
+    expect(sent).toEqual([{ type: "approve", repository: "o/a", file: "ROADMAP.md", itemId: "i1", digest: "d1" }]);
+    expect(buttons(createElement(ApprovalConfirm, { ...props, busy: true })).every((b) => b.disabled)).toBe(true);
+  });
+
+  it("says what happened", () => {
+    const approve: RunnerControl = { type: "approve", repository: "o/a", file: "ROADMAP.md", itemId: "i1", digest: "d1" };
+    expect(refusedNote(approve, { type: "refused", reason: "changed" })).toMatch(/^Approve o\/a: .*changed since you read it/);
+    expect(doneNote(approve, null)).toMatch(/Nothing starts it yet/);
+    expect(listingNote({ type: "refused", reason: "noToken" })).toMatch(/token set/);
+    expect(listingNote({ type: "refused", reason: "invalid" })).toMatch(/Markdown file/);
   });
 });
