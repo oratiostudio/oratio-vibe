@@ -133,7 +133,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] D2 Live tab: runner jobs, agent telemetry, checks and test flags (PR #91)
 - [x] C8 Codex adapter, tested against a fake codex only, depends on C2 (PR #94)
 - [ ] C8 follow-up: confirm the Codex adapter's flags, sandbox settings, events and token fields against an installed Codex
-- [x] C9 Generic ACP adapter, tested against a fake agent only and refused by the merge loop, depends on C2
+- [x] C9 Generic ACP adapter, tested against a fake agent only and refused by the merge loop, depends on C2 (PR #97)
 - [ ] C9 follow-up: confirm the ACP adapter's messages and token fields against an installed agent
 - [x] D3 Start, pause and stop controls for the runner in the app, with the audit log on screen (PR #95)
 - [ ] D3 follow-up: approve-queue control in the app, depends on C4
