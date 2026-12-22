@@ -75,7 +75,7 @@ impl World {
     }
 
     fn clones(&self) -> PathBuf {
-        self.data.join("runner-clones").join("owner")
+        self.data.join("runner-clones").join("owner").join("name")
     }
 
     fn trees(&self) -> PathBuf {
@@ -174,7 +174,7 @@ fn a_job_gets_a_fresh_worktree_from_the_up_to_date_default_branch() {
     let first = w.create(&launching()).unwrap();
     assert_eq!(first.branch, format!("queue/{SLUG}"));
     assert_eq!(first.default_branch, "main");
-    assert_eq!(first.clone, w.clones().join("name"));
+    assert_eq!(first.clone, w.clones().join("j1"));
     assert_eq!(first.path, w.trees().join(SLUG));
     assert_eq!(
         fs::read_to_string(first.path.join("a.txt")).unwrap(),
@@ -194,7 +194,7 @@ fn a_job_gets_a_fresh_worktree_from_the_up_to_date_default_branch() {
         .unwrap();
     assert_eq!(second.base, git(&w.remote, &["rev-parse", "main"]));
     assert!(second.path.join("b.md").exists());
-    open_clone(&w.clones(), "name").unwrap();
+    open_clone(&w.clones(), "j1").unwrap();
 }
 
 #[test]
@@ -231,10 +231,199 @@ fn clean_start_checks_refuse() {
     assert!(why.contains("already exists"), "{why}");
     assert!(!taken.exists());
     git(&w.remote, &["branch", "-D", &branch]);
-    git(&w.clones().join("name"), &["branch", &branch, "HEAD"]);
+    git(&w.clones().join("j1"), &["branch", &branch, "HEAD"]);
     let why = w.create(&launching()).unwrap_err().0;
     assert!(why.contains("already exists"), "{why}");
     assert!(!taken.exists());
+}
+
+#[test]
+fn an_old_git_is_refused() {
+    for ok in [
+        "git version 2.32.0\n",
+        "git version 2.50.1 (Apple Git-155)",
+        "git version 3.0.0",
+    ] {
+        new_enough(ok).unwrap();
+    }
+    for old in [
+        "git version 2.31.9",
+        "git version 1.99.0",
+        "git version 2",
+        "nonsense",
+    ] {
+        assert!(new_enough(old).unwrap_err().0.contains("2.32"), "{old}");
+    }
+}
+
+#[test]
+fn only_small_plain_files_are_read() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("f");
+    fs::write(&file, "gitdir: x").unwrap();
+    assert_eq!(read_small(&file).as_deref(), Some("gitdir: x"));
+    fs::write(&file, "x".repeat(SMALL as usize + 1)).unwrap();
+    assert_eq!(read_small(&file), None);
+    assert_eq!(read_small(t.path()), None);
+    #[cfg(unix)]
+    {
+        let link = t.path().join("l");
+        std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+        assert_eq!(read_small(&link), None);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_keeps_bytes_that_are_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let p = path_of(b"sub\xff").unwrap();
+    assert_eq!(p.as_os_str().as_bytes(), b"sub\xff");
+}
+
+#[test]
+fn a_failed_clone_leaves_nothing_that_blocks_the_next_try() {
+    let w = World::new();
+    let gone = Origin {
+        url: shown(&w.data.join("no-such-repository")),
+        protocol: "file",
+    };
+    assert!(create_from(&w.enabled, &w.data, &launching(), ITEM, &gone).is_err());
+    assert_eq!(fs::read_dir(w.clones()).unwrap().count(), 0);
+    // nor does what an interrupted try left behind
+    fs::create_dir(w.clones().join(format!("j1~new-{}", std::process::id()))).unwrap();
+    w.create(&launching()).unwrap();
+}
+
+/// A gitlink in the index with a repository checked out at it.
+fn add_submodule(dir: &Path, name: &Path) {
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let o = Command::new("git")
+        .current_dir(dir)
+        .args(["update-index", "--add", "--cacheinfo", "160000", &head])
+        .arg(name)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    fs::create_dir(dir.join(name)).unwrap();
+    git(&dir.join(name), &["init", "-q"]);
+}
+
+#[test]
+fn a_checked_out_submodule_stops_cleanup() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    add_submodule(&made.path, Path::new("sub"));
+    let out = w.clean(&merged()).unwrap();
+    assert!(
+        !out[0].worktree_removed && !out[0].branch_removed,
+        "{out:?}"
+    );
+    let why = out[0].kept.as_deref().unwrap();
+    assert!(why.contains("submodule"), "{why}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_submodule_with_a_non_utf8_name_is_seen() {
+    use std::os::unix::ffi::OsStrExt;
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    add_submodule(
+        &made.path,
+        Path::new(std::ffi::OsStr::from_bytes(b"sub\xff")),
+    );
+    let why = check_worktree(&made.clone, &made.path, &w.origin())
+        .unwrap_err()
+        .0;
+    assert!(why.contains("submodule"), "{why}");
+}
+
+/// `worktree-core` runs `git status` in every worktree of a clone, so one bad attempt keeps them all.
+#[cfg(unix)]
+#[test]
+fn code_in_another_attempts_worktree_never_runs_during_cleanup() {
+    for kind in ["replaced .git", "submodule", "stranger"] {
+        let w = World::new();
+        let first = w.create(&launching()).unwrap();
+        let second = w
+            .create(&Job {
+                attempts: 2,
+                ..launching()
+            })
+            .unwrap();
+        w.work(&second, 1);
+        w.merge(&second);
+        let marker = w.data.with_file_name("ran");
+        let clean = format!("echo x >> '{}'; cat", marker.display());
+        let hostile = match kind {
+            "replaced .git" => {
+                fs::remove_file(first.path.join(".git")).unwrap();
+                git(&first.path, &["init", "-q"]);
+                first.path.clone()
+            }
+            "submodule" => {
+                add_submodule(&first.path, Path::new("sub"));
+                first.path.join("sub")
+            }
+            _ => {
+                let elsewhere = w.data.with_file_name("elsewhere");
+                let shown = shown(&elsewhere);
+                git(
+                    &first.clone,
+                    &["worktree", "add", "-q", "--detach", &shown, &first.base],
+                );
+                fs::remove_file(elsewhere.join(".git")).unwrap();
+                git(&elsewhere, &["init", "-q"]);
+                elsewhere
+            }
+        };
+        git(&hostile, &["config", "filter.evil.clean", &clean]);
+        fs::write(hostile.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+        fs::write(hostile.join("x.txt"), "x\n").unwrap();
+        git(&hostile, &["-c", "filter.evil.clean=cat", "add", "."]);
+        // a changed time makes git status run the filter again
+        fs::write(hostile.join("x.txt"), "y\n").unwrap();
+        let _ = fs::remove_file(&marker);
+
+        let out = w.clean(&merged()).unwrap();
+        assert!(!marker.exists(), "{kind}");
+        assert!(
+            out.iter().all(|c| !c.worktree_removed && !c.branch_removed),
+            "{kind} {out:?}"
+        );
+        assert!(out.iter().all(|c| c.kept.is_some()), "{kind} {out:?}");
+        assert!(second.path.exists(), "{kind}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_running_in_any_worktree_keeps_them_all() {
+    let w = World::new();
+    let first = w.create(&launching()).unwrap();
+    let second = w
+        .create(&Job {
+            attempts: 2,
+            ..launching()
+        })
+        .unwrap();
+    w.work(&second, 1);
+    w.merge(&second);
+    let mut running = Command::new("sleep")
+        .arg("60")
+        .current_dir(&first.path)
+        .spawn()
+        .unwrap();
+    let out = w.clean(&merged());
+    let _ = running.kill();
+    let _ = running.wait();
+    let out = out.unwrap();
+    assert!(
+        out.iter().all(|c| !c.worktree_removed && !c.branch_removed),
+        "{out:?}"
+    );
+    assert!(second.path.exists());
 }
 
 #[cfg(unix)]
@@ -277,7 +466,7 @@ fn a_changed_config_or_an_added_hook_stops_all_further_use() {
                 fs::create_dir_all(dot_git.join("info")).unwrap();
                 fs::write(dot_git.join("info/attributes"), "* filter=x\n").unwrap();
             }
-            _ => fs::remove_file(w.clones().join("name~seal")).unwrap(),
+            _ => fs::remove_file(w.clones().join("j1~seal")).unwrap(),
         }
         let again = w.create(&Job {
             attempts: 2,
@@ -436,33 +625,52 @@ fn a_hostile_global_config_runs_nothing_at_checkout() {
     assert!(!marker.exists());
 }
 
+/// Runs the test in a child with a fake `gh` first on `PATH`; in the child, gives the file it answers from.
+#[cfg(unix)]
+fn fake_gh(test: &str) -> Option<PathBuf> {
+    if std::env::var_os("RUNNER_TEST_CHILD").is_some() {
+        return Some(PathBuf::from(std::env::var_os("RUNNER_TEST_GH").unwrap()));
+    }
+    let t = tempfile::tempdir().unwrap();
+    let answer = t.path().join("answer.json");
+    let gh = format!("#!/bin/sh\ncat '{}'\n", answer.display());
+    write_program(&t.path().join("gh"), &gh);
+    let mut path = t.path().as_os_str().to_owned();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    in_child(
+        test,
+        &[("PATH", path), ("RUNNER_TEST_GH", answer.into_os_string())],
+    );
+    None
+}
+
+#[cfg(unix)]
+fn squash_merge(w: &World, made: &JobWorktree) {
+    git(&w.remote, &["merge", "-q", "--squash", &made.branch]);
+    git(&w.remote, &["commit", "-qm", "squashed"]);
+}
+
+#[cfg(unix)]
+fn pr(head: &str) -> String {
+    format!(r#"[{{"number":5,"headRefOid":"{head}","baseRefName":"main"}}]"#)
+}
+
 /// A squash merge of two commits, with a fake `gh` that reports the merged pull request's head.
 #[cfg(unix)]
 #[test]
 fn a_squash_merge_is_cleaned_up_only_with_the_pull_request_as_proof() {
-    if std::env::var_os("RUNNER_TEST_CHILD").is_none() {
-        let t = tempfile::tempdir().unwrap();
-        let answer = t.path().join("answer.json");
-        let gh = format!("#!/bin/sh\ncat '{}'\n", answer.display());
-        write_program(&t.path().join("gh"), &gh);
-        let mut path = t.path().as_os_str().to_owned();
-        path.push(":");
-        path.push(std::env::var_os("PATH").unwrap_or_default());
-        return in_child(
-            "a_squash_merge_is_cleaned_up_only_with_the_pull_request_as_proof",
-            &[("PATH", path), ("RUNNER_TEST_GH", answer.into_os_string())],
-        );
-    }
+    let Some(answer) = fake_gh("a_squash_merge_is_cleaned_up_only_with_the_pull_request_as_proof")
+    else {
+        return;
+    };
     if !proc::available() {
         return;
     }
-    let answer = PathBuf::from(std::env::var_os("RUNNER_TEST_GH").unwrap());
     let w = World::new();
     let made = w.create(&launching()).unwrap();
     w.work(&made, 2);
-    git(&w.remote, &["merge", "-q", "--squash", &made.branch]);
-    git(&w.remote, &["commit", "-qm", "squashed"]);
-    let pr = |head: &str| format!(r#"[{{"number":5,"headRefOid":"{head}","baseRefName":"main"}}]"#);
+    squash_merge(&w, &made);
 
     // the pull request merged another commit: nothing goes, and the worktree is back on its branch
     fs::write(&answer, pr(&"f".repeat(40))).unwrap();
@@ -480,4 +688,71 @@ fn a_squash_merge_is_cleaned_up_only_with_the_pull_request_as_proof() {
     assert!(out[0].worktree_removed && out[0].branch_removed, "{out:?}");
     assert!(!made.path.exists());
     assert_eq!(branches(&made.clone), "");
+}
+
+/// The default branch now tracks a file that is ignored build output in the worktree, so the worktree
+/// cannot move there after the branch was deleted.
+#[cfg(unix)]
+#[test]
+fn a_failed_move_to_the_default_branch_puts_the_branch_back() {
+    let Some(answer) = fake_gh("a_failed_move_to_the_default_branch_puts_the_branch_back") else {
+        return;
+    };
+    if !proc::available() {
+        return;
+    }
+    let w = World::new();
+    fs::write(w.remote.join(".gitignore"), ".env\ntarget/\n").unwrap();
+    git(&w.remote, &["commit", "-qam", "ignores build output"]);
+    let made = w.create(&launching()).unwrap();
+    w.work(&made, 2);
+    squash_merge(&w, &made);
+    fs::create_dir(w.remote.join("target")).unwrap();
+    fs::write(w.remote.join("target/out"), "tracked").unwrap();
+    git(&w.remote, &["add", "-f", "target/out"]);
+    git(&w.remote, &["commit", "-qm", "tracks a build file"]);
+    fs::create_dir(made.path.join("target")).unwrap();
+    fs::write(made.path.join("target/out"), "built").unwrap();
+    fs::write(&answer, pr(&git(&made.path, &["rev-parse", "HEAD"]))).unwrap();
+
+    let out = w.clean(&merged()).unwrap();
+    assert!(
+        !out[0].worktree_removed && !out[0].branch_removed,
+        "{out:?}"
+    );
+    assert!(
+        out[0].kept.as_deref().unwrap().starts_with("git checkout"),
+        "{out:?}"
+    );
+    assert!(branches(&made.clone).contains(SLUG));
+    let head = git(&made.path, &["symbolic-ref", "--short", "HEAD"]);
+    assert_eq!(head, made.branch);
+
+    fs::remove_dir_all(made.path.join("target")).unwrap();
+    let out = w.clean(&merged()).unwrap();
+    assert!(out[0].worktree_removed && out[0].branch_removed, "{out:?}");
+    assert!(!out[0].undo.is_empty());
+}
+
+/// As a runner killed between deleting the branch and moving the worktree would leave it.
+#[cfg(unix)]
+#[test]
+fn a_detached_worktree_without_its_branch_is_still_cleaned_up() {
+    let Some(answer) = fake_gh("a_detached_worktree_without_its_branch_is_still_cleaned_up") else {
+        return;
+    };
+    if !proc::available() {
+        return;
+    }
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    w.work(&made, 2);
+    squash_merge(&w, &made);
+    fs::write(&answer, pr(&git(&made.path, &["rev-parse", "HEAD"]))).unwrap();
+    git(&made.path, &["checkout", "-q", "--detach"]);
+    git(&made.clone, &["branch", "-q", "-D", &made.branch]);
+
+    let out = w.clean(&merged()).unwrap();
+    assert!(out[0].worktree_removed && out[0].branch_removed, "{out:?}");
+    assert!(!made.path.exists());
 }

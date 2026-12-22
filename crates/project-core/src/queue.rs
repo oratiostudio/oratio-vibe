@@ -87,7 +87,8 @@ fn claim_by(p: &Project, it: &Item) -> Option<Claim> {
             return Some(Claim { reason: format!("claimed by branch {}", b.name), branch: Some(b.name.clone()) });
         }
     }
-    None
+    // The runner's branches are not in this checkout, so their age is unknown and they never read as stale.
+    p.runner_branches.iter().find(|b| branch_names_item(b, it)).map(|b| Claim { reason: format!("claimed by branch {b}"), branch: None })
 }
 
 /// A branch claim goes stale after this many days without a commit.
@@ -325,7 +326,7 @@ pub(crate) mod tests {
         Project {
             path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
             default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, worktree_detail: vec![], items, counts: Counts::default(),
-            percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], gh: "off".into(),
+            percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], runner_branches: vec![], gh: "off".into(),
             queue: Queue::default(), lead_prompt: None, ledgers: vec![], manifest: Default::default(), tracked: vec![], no_tracker: false, remote_only: false, remote_visibility: Default::default(), share_private_items: false,
         }
     }
@@ -336,6 +337,13 @@ pub(crate) mod tests {
 
     fn branch(name: &str) -> Branch {
         Branch { name: name.into(), is_default: false, current: false, ahead: 1, behind: 0, last_commit_ts: 0, last_subject: String::new(), status: "active".into(), pr: None, worktree: None }
+    }
+
+    #[test]
+    fn a_branch_only_the_runner_has_holds_its_item() {
+        let mut p = project(vec![item(0, "Add the export screen", State::Todo, vec![])]);
+        p.runner_branches = vec!["queue/add-the-export-screen-j1a1".into()];
+        assert_eq!(why(&build_queue(&p), "i0"), "claimed by branch queue/add-the-export-screen-j1a1");
     }
 
     #[test]

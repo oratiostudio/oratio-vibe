@@ -61,6 +61,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         sources: vec![],
         branches: vec![],
         prs: vec![],
+        runner_branches: vec![],
         gh: "off".into(),
         queue: Default::default(),
         lead_prompt: None,
@@ -75,6 +76,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
 
     if is_git {
         read_git(&root, &mut p, &mut signals);
+        read_runner_branches(&root, &mut p, crate::exposure::data_dir().as_deref());
     }
 
     // trackers: files found by name, plus the ones the manifest lists. A path in the manifest wins over the name rule.
@@ -297,6 +299,41 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
     }
 }
 
+const MAX_RUNNER_BRANCHES: usize = 200;
+
+/// The lead runner builds in its own clone, so its branches are not among this checkout's. Read the ones it pushed, and the
+/// names of its job worktrees (`runner-worktrees/<owner>/<name>/<branch words>` in the app's data folder) for those it has
+/// not. Only names are read, and nothing runs in the runner's folders.
+fn read_runner_branches(root: &Path, p: &mut Project, data_dir: Option<&Path>) {
+    let unmerged = p
+        .default_branch
+        .as_ref()
+        .map(|d| format!("refs/remotes/origin/{d}"))
+        .filter(|r| git::run(root, &["rev-parse", "--verify", "--quiet", r]).is_ok())
+        .map(|r| format!("--no-merged={r}"));
+    let mut args = vec!["for-each-ref", "--format=%(refname:strip=3)"];
+    args.extend(unmerged.as_deref());
+    args.push("refs/remotes/origin/queue");
+    let mut found: Vec<String> = git::run(root, &args).map(|o| o.lines().map(String::from).collect()).unwrap_or_default();
+
+    // The runner keys its folders by the lower-cased repository name.
+    let repository = p.remote.as_deref().and_then(crate::links::remote_slug).map(|s| s.to_ascii_lowercase());
+    if let (Some(data), Some((owner, name))) = (data_dir, repository.as_deref().and_then(|r| r.split_once('/'))) {
+        if ![owner, name].iter().any(|part| matches!(*part, "." | "..")) {
+            let trees = data.join("runner-worktrees").join(owner).join(name);
+            for entry in fs::read_dir(trees).into_iter().flatten().flatten() {
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    found.push(format!("queue/{}", entry.file_name().to_string_lossy()));
+                }
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found.truncate(MAX_RUNNER_BRANCHES);
+    p.runner_branches = found;
+}
+
 fn read_code_todos(root: &Path, p: &mut Project) {
     let args = [
         "grep", "-n", "-I", "-E", r"(^|[^A-Za-z])(TODO|FIXME|HACK)[:( ]", "--", ".",
@@ -444,6 +481,40 @@ mod tests {
     fn git(dir: &Path, args: &[&str]) {
         let ok = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").status().unwrap().success();
         assert!(ok, "git {args:?}");
+    }
+
+    #[test]
+    fn the_runners_branches_claim_without_being_local() {
+        let t = tempfile::tempdir().unwrap();
+        let (repo, data) = (t.path().join("repo"), t.path().join("data"));
+        fs::create_dir_all(&repo).unwrap();
+        let sh = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["-c", "user.name=t", "-c", "user.email=t@e.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        sh(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        sh(&["update-ref", "refs/remotes/origin/queue/merged-long-ago-j1a1", "HEAD"]);
+        sh(&["commit", "-q", "--allow-empty", "-m", "work"]);
+        sh(&["update-ref", "refs/remotes/origin/queue/add-export-screen-j2a1", "HEAD"]);
+        fs::create_dir_all(data.join("runner-worktrees/owner/name/fix-login-form-j3a1")).unwrap();
+        fs::write(data.join("runner-worktrees/owner/name/not-a-folder"), "").unwrap();
+
+        let mut p = Project { default_branch: Some("main".into()), remote: Some("git@github.com:Owner/Name.git".into()), ..Default::default() };
+        read_runner_branches(&repo, &mut p, Some(&data));
+        assert_eq!(p.runner_branches, ["queue/add-export-screen-j2a1", "queue/fix-login-form-j3a1"]);
+        // without the app data folder, or for another repository, only the pushed ones
+        p.remote = Some("https://github.com/owner/other".into());
+        read_runner_branches(&repo, &mut p, Some(&data));
+        assert_eq!(p.runner_branches, ["queue/add-export-screen-j2a1"]);
     }
 
     #[test]

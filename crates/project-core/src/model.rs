@@ -123,6 +123,9 @@ pub struct Project {
     pub sources: Vec<String>,
     pub branches: Vec<Branch>,
     pub prs: Vec<Pr>,
+    /// `queue/` branch names the lead runner works on: its job worktrees, and those pushed to the remote. Claims only.
+    #[serde(default)]
+    pub runner_branches: Vec<String>,
     /// ok | off | no-remote | no-gh | error: ...
     pub gh: String,
     /// The work queue built from the items above (see `queue`).
