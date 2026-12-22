@@ -1,0 +1,52 @@
+import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, type OrgRow } from "./org";
+import type { Project } from "./types";
+
+/** One row of the Home screen's "Needs you": an org row, with what the screen may say about it. */
+export interface NeedRow extends OrgRow {
+  /** Why it waits or what blocks it. Read from the item's text, so it is masked with the text. */
+  note?: string;
+}
+
+export interface HomeNeeds { decisions: NeedRow[]; approvals: NeedRow[]; reviews: NeedRow[]; blocked: NeedRow[] }
+
+const BOT = /dependabot|renovate/i;
+const OPEN_QUESTION = "cites an open question";
+/** Listed under Blocked, so not repeated as something to approve. */
+const MARKED_BLOCKED = "marked blocked";
+
+const prio = (r: OrgRow) => (r.priority ? Number(r.priority[1]) : 9);
+const byUrgency = (a: OrgRow, b: OrgRow) => prio(a) - prio(b) || b.blocks.length - a.blocks.length;
+
+/**
+ * What waits for the owner across every project, from what the scan already read. Org by org, as in the org view,
+ * so a row id is only matched inside its own org.
+ */
+export function homeNeeds(projects: Project[]): HomeNeeds {
+  const out: HomeNeeds = { decisions: [], approvals: [], reviews: [], blocked: [] };
+  for (const [, group] of groupByOrg(projects)) {
+    const decisionRows = new Set(group.flatMap((p) => (p.tracked ?? []).filter((t) => t.kind === "decisions").map((t) => `${p.path}\n${t.item.id}`)));
+    for (const r of needsYou(group)) {
+      if (r.why === MARKED_BLOCKED) continue;
+      const decision = r.why === OPEN_QUESTION || decisionRows.has(`${r.path}\n${r.id}`);
+      (decision ? out.decisions : out.approvals).push({ ...r, note: r.why });
+    }
+    for (const g of blocked(group)) out.blocked.push(...g.rows.map((r) => ({ ...r, note: blockerOf(r.text) ? `blocked by: ${g.by}` : g.by })));
+  }
+  for (const p of projects) {
+    for (const pr of p.prs) {
+      if (pr.isDraft || BOT.test(pr.author) || BOT.test(pr.branch)) continue;
+      // The number stands in for a row id, so it stays visible when the title is masked.
+      out.reviews.push({ project: p.name, path: p.path, private: isPrivate(p), text: pr.title, rowId: `PR #${pr.number}`, file: "", line: 0, blocks: [] });
+    }
+  }
+  out.decisions.sort(byUrgency);
+  out.approvals.sort(byUrgency);
+  out.blocked.sort(byUrgency);
+  return out;
+}
+
+/** Projects whose pull requests were asked for and could not be read, so an empty list does not mean none. */
+export const unreadPulls = (projects: Project[]): number => projects.filter((p) => p.gh === "no-gh" || p.gh.startsWith("error")).length;
+
+/** Checkouts scanned while "GitHub PRs" was off: nothing was asked until the next scan. A folder without git is never asked. */
+export const unaskedPulls = (projects: Project[]): number => projects.filter((p) => p.git && p.gh === "off").length;
