@@ -120,6 +120,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] B1 project-core::agents: classify PRs, commits and branches by agent with confidence (PR #81)
 - [x] B3 Read-only GitHub event feed with ETag polling (PR #78)
 - [x] C1 project-runner crate: SQLite store, job state machine, run lock, audit log (PR #80)
+- [x] C2 Agent adapter trait, fake adapter and Claude Code headless adapter (PR #82)
 - [x] C3 Job worktree and branch creation, clean-start checks, cleanup via worktree-core (PR #83)
 
 ## Related work and follow-ups

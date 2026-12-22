@@ -2232,12 +2232,14 @@ dependencies = [
 name = "project-runner"
 version = "0.2.0"
 dependencies = [
+ "libc",
  "project-core",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "windows-sys 0.61.2",
  "worktree-core",
 ]
 

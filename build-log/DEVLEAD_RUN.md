@@ -29,6 +29,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | B1 project-core::agents classifier | merged | #81 | branch queue/agent-classifier; pure, no caller yet |
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
+| C2 Agent adapters | merged | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
 | C3 Job worktree, branch and cleanup | in review | #83 | branch queue/job-worktrees; launches nothing |
 
 ## Decisions asked
