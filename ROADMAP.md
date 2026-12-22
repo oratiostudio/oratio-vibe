@@ -128,6 +128,8 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [~] C5 Enforced limits per job and global stop (PR #93)
 - [ ] C5 follow-up: settings screen for the job limits and the global stop
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
+- [~] C8 Codex adapter, tested against a fake codex only, depends on C2 (PR #94)
+- [ ] C8 follow-up: confirm the Codex adapter's flags, sandbox settings, events and token fields against an installed Codex
 - [~] D1 App to runner link over a local socket (PR #89)
 - [~] D2 Live tab: runner jobs, agent telemetry, checks and test flags (PR #91)
 - [~] D3 Start, pause and stop controls for the runner in the app, with the audit log on screen (PR #95)
