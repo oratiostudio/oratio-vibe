@@ -157,8 +157,9 @@ A new crate and binary, `project-runner`, off by default and enabled per reposit
 off; no limit can be switched off. Every agent turn goes through `supervise::run_turn`: it refuses a job that has used up
 a limit, lowers the turn's time and dollar ceilings to what is left, checks tokens, turns and estimated dollars as usage
 arrives (about one message of overshoot), writes the counters during the turn, and moves a job over a limit to `needs
-decision`. Turns are the model messages the runner counts. Dollars are the higher of the agent's own estimate and the
-owner's price table; a turn that ended with neither blocks further turns until there is a price table. The global stop is
+decision`. Turns are the model messages the runner counts. Each turn is charged the higher of the agent's own estimate
+and the owner's price table, on top of the turns before it; a turn that ended without the agent's estimate blocks further
+turns until there is a price table. The global stop is
 `project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
 is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
 built, and the socket's `stop` control is still phase D3.

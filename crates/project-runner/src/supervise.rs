@@ -102,6 +102,12 @@ fn price_table(data_dir: &Path) -> Option<PriceTable> {
         .cloned()
 }
 
+/// A turn's tokens at the price table, or nothing without one. A turn is charged at least this, on top
+/// of the turns before it.
+fn charge(tokens: &Tokens, prices: Option<&PriceTable>) -> u64 {
+    prices.map_or(0, |p| micros(tokens.estimate_usd(p)))
+}
+
 /// What a turn has used and what of it is written down.
 #[derive(Default)]
 struct Tally {
@@ -125,7 +131,7 @@ impl Tally {
             },
             turns: s.turns.saturating_sub(w.turns),
             duration: s.duration.saturating_sub(w.duration),
-            reported_usd_micros: s.reported_usd_micros.saturating_sub(w.reported_usd_micros),
+            charged_usd_micros: s.charged_usd_micros.saturating_sub(w.charged_usd_micros),
             unpriced_turns: s.unpriced_turns - w.unpriced_turns,
         }
     }
@@ -153,7 +159,7 @@ fn plus(a: Spent, b: Spent) -> Spent {
         },
         turns: a.turns.saturating_add(b.turns),
         duration: a.duration.saturating_add(b.duration),
-        reported_usd_micros: a.reported_usd_micros.saturating_add(b.reported_usd_micros),
+        charged_usd_micros: a.charged_usd_micros.saturating_add(b.charged_usd_micros),
         unpriced_turns: a.unpriced_turns + b.unpriced_turns,
     }
 }
@@ -281,6 +287,7 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
                     let this = Spent {
                         tokens,
                         turns,
+                        charged_usd_micros: charge(&tokens, prices),
                         unpriced_turns: 1,
                         ..Default::default()
                     };
@@ -314,7 +321,10 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
             );
             let mut session = None;
             match &event {
-                Some(AgentEvent::Usage(t)) => tally.seen.tokens = *t,
+                Some(AgentEvent::Usage(t)) => {
+                    tally.seen.tokens = *t;
+                    tally.seen.charged_usd_micros = charge(t, prices.as_ref());
+                }
                 Some(AgentEvent::Turn(n)) => tally.seen.turns = *n,
                 Some(AgentEvent::Started { session_id, .. }) => session = Some(session_id.clone()),
                 _ => {}
@@ -356,8 +366,9 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
             tally.seen.tokens = r.usage;
             tally.seen.turns = tally.seen.turns.max(r.turns);
             tally.seen.duration = tally.seen.duration.max(r.duration);
+            tally.seen.charged_usd_micros = charge(&r.usage, prices.as_ref());
             if let Some(usd) = r.estimated_usd.filter(|u| u.is_finite() && *u >= 0.0) {
-                tally.seen.reported_usd_micros = micros(usd);
+                tally.seen.charged_usd_micros = micros(usd).max(charge(&r.usage, prices.as_ref()));
                 tally.seen.unpriced_turns = 0;
             }
         }
@@ -370,12 +381,13 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
     }
 
     let at = now();
-    match (why.get().copied(), failed) {
-        (Some(Why::Lost), Some(store::Error::NotHolder | store::Error::Illegal(_))) => {
+    match failed {
+        // Whatever else ended the turn, the job is someone else's now.
+        Some(store::Error::NotHolder | store::Error::Illegal(_)) => {
             return Ok(TurnEnd::Superseded(report.ok()));
         }
-        (_, Some(e)) => return Err(e.into()),
-        _ => {}
+        Some(e) => return Err(e.into()),
+        None => {}
     }
     let report = match report {
         Ok(r) => Some(r),

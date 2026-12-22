@@ -220,7 +220,7 @@ fn a_turn_within_limits_is_counted_and_left_to_the_caller() {
     let spent = s.spent(id).unwrap();
     assert_eq!((spent.tokens.input, spent.turns), (30, 1));
     assert_eq!(
-        (spent.reported_usd_micros, spent.unpriced_turns),
+        (spent.charged_usd_micros, spent.unpriced_turns),
         (500_000, 0)
     );
 
@@ -232,7 +232,7 @@ fn a_turn_within_limits_is_counted_and_left_to_the_caller() {
     assert!(given[0].0 == Duration::from_secs(300) && given[1].0 < given[0].0);
     let spent = s.spent(id).unwrap();
     assert_eq!((spent.tokens.input, spent.turns), (60, 2));
-    assert_eq!(spent.reported_usd_micros, 1_000_000);
+    assert_eq!(spent.charged_usd_micros, 1_000_000);
 }
 
 #[test]
@@ -477,4 +477,45 @@ fn counters_are_written_while_the_turn_runs_and_a_failed_start_costs_nothing() {
     assert!(matches!(end, Err(Error::Adapter(_))));
     assert_eq!(s.spent(id).unwrap().unpriced_turns, 0);
     assert_eq!(state(&s, id), State::Launching);
+}
+
+#[test]
+fn a_running_turn_is_charged_on_top_of_what_earlier_turns_reported() {
+    // 1000 dollars a million tokens, far less than the first turn's own figure says it cost.
+    let (d, mut s, id) = setup(r#"{"usd":1}"#);
+    fs::write(
+        d.path().join("prices.json"),
+        r#"[{"version":1,"perMillionTokens":1000,"perHour":0,"updated":""}]"#,
+    )
+    .unwrap();
+    let mut first = agent(vec![started(), used(10)], Then::End(Outcome::Succeeded));
+    first.usd = Some(0.8);
+    assert!(matches!(turn(&mut s, id, &first), Ok(TurnEnd::Finished(_))));
+    fix_turn(&mut s, id);
+    // Half a dollar more, from an agent that takes no dollar limit of its own.
+    let mut second = agent(vec![used(500)], Then::Hang);
+    second.can.dollar_limit = false;
+    let end = turn(&mut s, id, &second).unwrap();
+    assert!(
+        matches!(end, TurnEnd::LimitHit(Limit::Dollars, Some(_))),
+        "{end:?}"
+    );
+    assert_eq!(s.spent(id).unwrap().charged_usd_micros, 1_300_000);
+}
+
+#[test]
+fn a_job_parked_elsewhere_after_a_limit_fired_is_left_alone() {
+    let (d, mut s, id) = setup(r#"{"tokens":100}"#);
+    let a = agent(vec![started(), used(101)], Then::Hang);
+    let mut park = |event: &AgentEvent| {
+        if matches!(event, AgentEvent::Started { .. }) {
+            Store::open(d.path())
+                .unwrap()
+                .apply(id, Event::Park, 9)
+                .unwrap();
+        }
+    };
+    let end = run_turn(&mut s, id, &a, spec(), &mut park, &|| 3).unwrap();
+    assert!(matches!(end, TurnEnd::Superseded(_)), "{end:?}");
+    assert_eq!(state(&s, id), State::Parked);
 }

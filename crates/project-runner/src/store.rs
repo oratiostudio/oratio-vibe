@@ -1043,7 +1043,7 @@ impl Store {
                     },
                     turns: n(4)?,
                     duration: Duration::from_millis(n(5)?),
-                    reported_usd_micros: n(6)?,
+                    charged_usd_micros: n(6)?,
                     unpriced_turns: r.get(7)?,
                 })
             },
@@ -1086,7 +1086,7 @@ impl Store {
                 n(t.cache_read),
                 n(add.turns),
                 n(u64::try_from(add.duration.as_millis()).unwrap_or(u64::MAX)),
-                n(add.reported_usd_micros),
+                n(add.charged_usd_micros),
                 add.unpriced_turns,
                 now
             ],

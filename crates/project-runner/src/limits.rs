@@ -75,22 +75,23 @@ pub struct Spent {
     pub tokens: Tokens,
     pub turns: u64,
     pub duration: Duration,
-    /// The sum of the agent tool's own estimates.
-    pub reported_usd_micros: u64,
+    /// What the turns were charged: for each, the higher of the agent tool's own estimate and its
+    /// tokens at the price table of the time.
+    pub charged_usd_micros: u64,
     /// Agent turns that ended, or are still running, without such an estimate.
     pub unpriced_turns: i64,
 }
 
 impl Spent {
-    /// The estimated dollars: the higher of the tool's figures and the tokens at the owner's price
+    /// The estimated dollars: the higher of the turns' charges and all the tokens at the owner's price
     /// table. `None` when a turn has no figure and there is no table to price it with.
     pub fn usd_micros(&self, prices: Option<&PriceTable>) -> Option<u64> {
         match prices {
             Some(p) => Some(
-                self.reported_usd_micros
+                self.charged_usd_micros
                     .max(micros(self.tokens.estimate_usd(p))),
             ),
-            None => (self.unpriced_turns == 0).then_some(self.reported_usd_micros),
+            None => (self.unpriced_turns == 0).then_some(self.charged_usd_micros),
         }
     }
 }
@@ -214,7 +215,7 @@ mod tests {
             ),
             (
                 Spent {
-                    reported_usd_micros: 1_000_000,
+                    charged_usd_micros: 1_000_000,
                     ..none
                 },
                 Limit::Dollars,
@@ -230,7 +231,7 @@ mod tests {
     #[test]
     fn dollars_take_the_higher_figure_and_unknown_is_not_zero() {
         let mut s = tokens(50);
-        s.reported_usd_micros = 10;
+        s.charged_usd_micros = 10;
         // 50 tokens at 1000 dollars a million.
         assert_eq!(s.usd_micros(Some(&price(1000.0))), Some(50_000));
         assert_eq!(s.usd_micros(Some(&price(0.0))), Some(10));
