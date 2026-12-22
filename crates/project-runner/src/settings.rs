@@ -4,15 +4,22 @@
 //! ```json
 //! { "enabled": true, "repositories": ["owner/name"] }
 //! ```
+//!
+//! `repositories` is the allow-list. `acknowledged` (optional) names workflow jobs whose exposure the
+//! owner accepts, per listed repository (see [`crate::preflight`]):
+//! `"acknowledged": { "owner/name": ["ci.yml:audit"] }`
 
+use crate::store::is_unsafe_to_show;
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 const MAX_BYTES: u64 = 64 * 1024;
 const MAX_REPOSITORIES: usize = 100;
+/// The longest workflow file name or job id, in bytes.
+pub(crate) const MAX_NAME: usize = 255;
 
 pub fn settings_file(data_dir: &Path) -> PathBuf {
     data_dir.join("runner.json")
@@ -24,12 +31,16 @@ struct Raw {
     enabled: bool,
     #[serde(default)]
     repositories: Vec<String>,
+    #[serde(default)]
+    acknowledged: BTreeMap<String, Vec<String>>,
 }
 
 /// Proof that the settings file turned the runner on. Only [`load`] makes one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Enabled {
     repositories: BTreeSet<String>,
+    /// `(repository, "file.yml:job")`.
+    acknowledged: BTreeSet<(String, String)>,
 }
 
 impl Enabled {
@@ -40,6 +51,12 @@ impl Enabled {
     /// `repository` must already be in the form [`repository`] returns.
     pub fn allows(&self, repository: &str) -> bool {
         self.repositories.contains(repository)
+    }
+
+    /// Whether the owner accepted what the job `file.yml:job` of this repository exposes.
+    pub fn acknowledged(&self, repository: &str, job: &str) -> bool {
+        self.acknowledged
+            .contains(&(repository.to_string(), job.to_string()))
     }
 }
 
@@ -79,6 +96,22 @@ pub fn repository(s: &str) -> Option<String> {
     (owner_ok && name_ok).then(|| s.to_ascii_lowercase())
 }
 
+/// `file.yml:job`. No wildcard: each job is named. A file name may hold spaces and the like.
+fn acknowledged_job(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(file, job)| {
+        let file_ok = file.len() <= MAX_NAME
+            && (file.ends_with(".yml") || file.ends_with(".yaml"))
+            && !file.contains(['/', '\\', '*'])
+            && !file.chars().any(is_unsafe_to_show);
+        let job_ok = !job.is_empty()
+            && job.len() <= MAX_NAME
+            && job
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        file_ok && job_ok
+    })
+}
+
 pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
     let path = settings_file(data_dir);
     let meta = fs::metadata(&path).map_err(|e| {
@@ -116,10 +149,26 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
         .map(|r| repository(r))
         .collect::<Option<BTreeSet<_>>>()
         .ok_or(Off::Malformed)?;
+    // Only for listed repositories, so a misspelt one is noticed.
+    let mut acknowledged = BTreeSet::new();
+    for (name, jobs) in raw.acknowledged {
+        let name = repository(&name)
+            .filter(|n| repositories.contains(n))
+            .ok_or(Off::Malformed)?;
+        for job in jobs {
+            if !acknowledged_job(&job) {
+                return Err(Off::Malformed);
+            }
+            acknowledged.insert((name.clone(), job));
+        }
+    }
     if !raw.enabled {
         return Err(Off::Disabled);
     }
-    Ok(Enabled { repositories })
+    Ok(Enabled {
+        repositories,
+        acknowledged,
+    })
 }
 
 #[cfg(test)]
@@ -174,6 +223,29 @@ mod tests {
     #[test]
     fn a_byte_order_mark_is_accepted() {
         assert!(load_text("\u{feff}{\"enabled\":true}").is_ok());
+    }
+
+    #[test]
+    fn acknowledged_jobs_are_named_one_by_one() {
+        let text = |ack: &str| {
+            format!(r#"{{"enabled":true,"repositories":["O/a"],"acknowledged":{ack}}}"#)
+        };
+        let on = load_text(&text(r#"{"o/A":["ci.yml:audit"]}"#)).unwrap();
+        assert!(on.acknowledged("o/a", "ci.yml:audit"));
+        assert!(!on.acknowledged("o/a", "ci.yml:other"));
+        assert!(load_text(&text(r#"{"o/a":["my ci (v2).yaml:audit"]}"#)).is_ok());
+        for ack in [
+            r#"{"o/b":["ci.yml:audit"]}"#,
+            r#"{"o/a":["ci.yml"]}"#,
+            r#"{"o/a":["ci.yml:*"]}"#,
+            r#"{"o/a":["audit:ci.yml"]}"#,
+            r#"["ci.yml:audit"]"#,
+            r#"{"o/a":["a/ci.yml:audit"]}"#,
+            r#"{"o/a":["ci.yml:au dit"]}"#,
+            r#"{"o/a":["c\u001bi.yml:audit"]}"#,
+        ] {
+            assert_eq!(load_text(&text(ack)), Err(Off::Malformed), "{ack}");
+        }
     }
 
     #[test]
