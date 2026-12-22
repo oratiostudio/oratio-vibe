@@ -32,7 +32,11 @@ impl Format {
 
 /// A CSV cell. Quoted when needed, and a cell that a spreadsheet would read as a formula gets a leading apostrophe.
 pub fn csv_cell(s: &str) -> String {
-    let guarded = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
+    let guarded = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
     if guarded.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", guarded.replace('"', "\"\""))
     } else {
@@ -47,9 +51,17 @@ fn num(v: Option<f64>) -> String {
 /// `include_cost` false gives the usage-only report: no cost column and no dollar figure, only tokens and minutes.
 /// The CSV stays one table of the ledger's rows; run-record figures are carried by the Markdown report only.
 pub fn render_csv(l: &Ledger, include_cost: bool) -> String {
-    let mut o = String::from(if include_cost { "item,status,pr,tokens,minutes,cost,note\n" } else { "item,status,pr,tokens,minutes,note\n" });
+    let mut o = String::from(if include_cost {
+        "item,status,pr,tokens,minutes,cost,note\n"
+    } else {
+        "item,status,pr,tokens,minutes,note\n"
+    });
     for r in &l.rows {
-        let mut cells = vec![csv_cell(&r.item), csv_cell(&r.raw_status), r.pr.map(|n| n.to_string()).unwrap_or_default()];
+        let mut cells = vec![
+            csv_cell(&r.item),
+            csv_cell(&r.raw_status),
+            r.pr.map(|n| n.to_string()).unwrap_or_default(),
+        ];
         cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
         cells.push(num(r.minutes));
         if include_cost {
@@ -77,7 +89,11 @@ fn label(p: Provenance) -> &'static str {
 /// One run-record figure as lines: tokens first, then the four classes, then minutes, then (full report only) cost.
 fn figure_lines(title: &str, f: &CostFigure, include_cost: bool) -> Vec<String> {
     let lab = label(f.provenance);
-    let mark = if f.provenance == Provenance::Estimated { "~" } else { "" };
+    let mark = if f.provenance == Provenance::Estimated {
+        "~"
+    } else {
+        ""
+    };
     let mut v = Vec::new();
     let mut count = |name: &str, n: Option<u64>| {
         if let Some(n) = n {
@@ -113,14 +129,29 @@ fn run_totals(run: &RunRecord, include_cost: bool) -> String {
         return String::new();
     }
     let mut o = format!("\n## Run totals\n\nLatest run record, {}. Each figure carries its own label; `~` marks an estimate.\n\n{}\n", md_cell(&run.created), lines.join("\n"));
-    let has_amount = run.actual.iter().chain(run.planned.iter()).any(|f| f.cost.is_some());
+    let has_amount = run
+        .actual
+        .iter()
+        .chain(run.planned.iter())
+        .any(|f| f.cost.is_some());
     if let (true, true, Some(t)) = (include_cost, has_amount, &run.price_table) {
-        o.push_str(&format!("\nAmounts use price table v{}, {}.\n", t.version, md_cell(&t.updated)));
+        o.push_str(&format!(
+            "\nAmounts use price table v{}, {}.\n",
+            t.version,
+            md_cell(&t.updated)
+        ));
     }
     o
 }
 
-pub fn render_markdown(project: &str, l: &Ledger, run: Option<&RunRecord>, budget: Option<f64>, generated: &str, include_cost: bool) -> String {
+pub fn render_markdown(
+    project: &str,
+    l: &Ledger,
+    run: Option<&RunRecord>,
+    budget: Option<f64>,
+    generated: &str,
+    include_cost: bool,
+) -> String {
     let what = if include_cost { "Cost" } else { "Usage" };
     let mut o = format!("# {what} report: {}\n\n> **{UNENCRYPTED}**\n\nLedger: `{}`. Generated {generated}. Ledger figures are as the session wrote them (reported).\n\n", md_cell(project), md_cell(&l.path));
     if include_cost {
@@ -129,7 +160,11 @@ pub fn render_markdown(project: &str, l: &Ledger, run: Option<&RunRecord>, budge
         o.push_str("| Item | Status | PR | Tokens | Minutes | Note |\n| --- | --- | --- | --- | --- | --- |\n");
     }
     for r in &l.rows {
-        let mut cells = vec![md_cell(&r.item), md_cell(&r.raw_status), r.pr.map(|n| format!("#{n}")).unwrap_or_default()];
+        let mut cells = vec![
+            md_cell(&r.item),
+            md_cell(&r.raw_status),
+            r.pr.map(|n| format!("#{n}")).unwrap_or_default(),
+        ];
         cells.push(r.tokens.map(|n| n.to_string()).unwrap_or_default());
         cells.push(num(r.minutes));
         if include_cost {
@@ -145,7 +180,15 @@ pub fn render_markdown(project: &str, l: &Ledger, run: Option<&RunRecord>, budge
         if known {
             o.push_str(&format!("- Spend (reported): ${total:.2}\n"));
             if let Some(b) = budget {
-                o.push_str(&format!("- Budget: ${b:.2}\n- {}: ${:.2}\n", if b >= total { "Remaining" } else { "Over budget by" }, (b - total).abs()));
+                o.push_str(&format!(
+                    "- Budget: ${b:.2}\n- {}: ${:.2}\n",
+                    if b >= total {
+                        "Remaining"
+                    } else {
+                        "Over budget by"
+                    },
+                    (b - total).abs()
+                ));
             }
         } else {
             o.push_str("- No cost figures are recorded in this ledger.\n");
@@ -154,10 +197,16 @@ pub fn render_markdown(project: &str, l: &Ledger, run: Option<&RunRecord>, budge
         let tokens: Vec<u64> = l.rows.iter().filter_map(|r| r.tokens).collect();
         let minutes: Vec<f64> = l.rows.iter().filter_map(|r| r.minutes).collect();
         if !tokens.is_empty() {
-            o.push_str(&format!("- Tokens (reported): {}\n", tokens.iter().sum::<u64>()));
+            o.push_str(&format!(
+                "- Tokens (reported): {}\n",
+                tokens.iter().sum::<u64>()
+            ));
         }
         if !minutes.is_empty() {
-            o.push_str(&format!("- Minutes (reported): {}\n", minutes.iter().sum::<f64>()));
+            o.push_str(&format!(
+                "- Minutes (reported): {}\n",
+                minutes.iter().sum::<f64>()
+            ));
         }
         if tokens.is_empty() && minutes.is_empty() {
             o.push_str("- No token or minute figures are recorded in this ledger.\n");
@@ -195,9 +244,26 @@ pub fn render(
 
 /// File-name safe: letters, digits and dashes only.
 fn slug(s: &str) -> String {
-    let t: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-    let t = t.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
-    if t.is_empty() { "project".into() } else { t }
+    let t: String = s
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let t = t
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if t.is_empty() {
+        "project".into()
+    } else {
+        t
+    }
 }
 
 pub fn exports_dir(data_dir: &Path) -> PathBuf {
@@ -205,18 +271,30 @@ pub fn exports_dir(data_dir: &Path) -> PathBuf {
 }
 
 /// Write one report into the exports folder and return its full path. Never overwrites: the name carries the time.
-pub fn write_report(data_dir: &Path, project: &str, format: Format, content: &str, secs: i64) -> Result<PathBuf, String> {
+pub fn write_report(
+    data_dir: &Path,
+    project: &str,
+    format: Format,
+    content: &str,
+    secs: i64,
+) -> Result<PathBuf, String> {
     let dir = exports_dir(data_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = dir.join(format!("{}-cost-{secs}.{}", slug(project), format.ext()));
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     std::io::Write::write_all(&mut f, content.as_bytes()).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
 /// Delete every exported report. Returns how many files were removed.
 pub fn clear(data_dir: &Path) -> usize {
-    let Ok(rd) = fs::read_dir(exports_dir(data_dir)) else { return 0 };
+    let Ok(rd) = fs::read_dir(exports_dir(data_dir)) else {
+        return 0;
+    };
     let mut n = 0;
     for e in rd.flatten() {
         let p = e.path();
@@ -270,12 +348,23 @@ mod tests {
         let c = render_csv(&ledger(), true);
         let lines: Vec<&str> = c.lines().collect();
         assert_eq!(lines[0], "item,status,pr,tokens,minutes,cost,note");
-        assert!(lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","), "{}", lines[1]);
-        assert!(lines[1].contains(",4,1500,30,2.5,\"said \"\"ok\"\", twice\""), "{}", lines[1]);
+        assert!(
+            lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[1].contains(",4,1500,30,2.5,\"said \"\"ok\"\", twice\""),
+            "{}",
+            lines[1]
+        );
         assert_eq!(csv_cell("plain"), "plain");
         assert_eq!(csv_cell("a,b"), "\"a,b\"");
         for bad in ["=1+1", "+1", "-1", "@x", "\tx"] {
-            assert!(csv_cell(bad).starts_with("'") || csv_cell(bad).starts_with("\"'"), "{bad}");
+            assert!(
+                csv_cell(bad).starts_with("'") || csv_cell(bad).starts_with("\"'"),
+                "{bad}"
+            );
         }
     }
 
@@ -286,9 +375,11 @@ mod tests {
         assert!(m.contains("- Spend (reported): $3.50"));
         assert!(m.contains("- Remaining: $6.50"));
         assert_eq!(md_cell("a|b\nc"), "a\\|b c");
-        assert!(render_markdown("p", &ledger(), None, Some(2.0), "d", true).contains("- Over budget by: $1.50"));
+        assert!(render_markdown("p", &ledger(), None, Some(2.0), "d", true)
+            .contains("- Over budget by: $1.50"));
         let none = parse_ledger("L.md", "| Item | Status |\n|---|---|\n| A | queued |\n");
-        assert!(render_markdown("p", &none, None, Some(5.0), "d", true).contains("No cost figures are recorded"));
+        assert!(render_markdown("p", &none, None, Some(5.0), "d", true)
+            .contains("No cost figures are recorded"));
     }
 
     #[test]
@@ -296,8 +387,16 @@ mod tests {
         let c = render_csv(&ledger(), false);
         let lines: Vec<&str> = c.lines().collect();
         assert_eq!(lines[0], "item,status,pr,tokens,minutes,note");
-        assert!(lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","), "{}", lines[1]);
-        assert!(lines[1].ends_with(",4,1500,30,\"said \"\"ok\"\", twice\""), "{}", lines[1]);
+        assert!(
+            lines[1].starts_with("\"'=HYPERLINK(\"\"x\"\")\","),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[1].ends_with(",4,1500,30,\"said \"\"ok\"\", twice\""),
+            "{}",
+            lines[1]
+        );
         assert_eq!(lines[2], "B,building,,,,");
         assert!(!c.contains("2.5") && !c.contains('$'), "{c}");
     }
@@ -307,10 +406,20 @@ mod tests {
         let m = render_markdown("my app", &ledger(), None, Some(10.0), "2026-12-15", false);
         assert!(m.contains(UNENCRYPTED));
         assert!(m.contains("| Item | Status | PR | Tokens | Minutes | Note |"));
-        assert!(!m.contains("Cost") && !m.contains('$') && !m.contains("Budget") && !m.contains("Spend"), "{m}");
-        assert!(m.contains("- Tokens (reported): 1500\n") && m.contains("- Minutes (reported): 30\n"), "{m}");
+        assert!(
+            !m.contains("Cost")
+                && !m.contains('$')
+                && !m.contains("Budget")
+                && !m.contains("Spend"),
+            "{m}"
+        );
+        assert!(
+            m.contains("- Tokens (reported): 1500\n") && m.contains("- Minutes (reported): 30\n"),
+            "{m}"
+        );
         let none = parse_ledger("L.md", "| Item | Status |\n|---|---|\n| A | queued |\n");
-        assert!(render_markdown("p", &none, None, None, "d", false).contains("No token or minute figures"));
+        assert!(render_markdown("p", &none, None, None, "d", false)
+            .contains("No token or minute figures"));
     }
 
     #[test]
@@ -322,7 +431,16 @@ mod tests {
     }
 
     fn fig(tokens: u64, cost: Option<f64>, provenance: Provenance) -> CostFigure {
-        CostFigure { tokens: Some(tokens), minutes: Some(12.0), cost, provenance, input: None, output: None, cache_creation: None, cache_read: None }
+        CostFigure {
+            tokens: Some(tokens),
+            minutes: Some(12.0),
+            cost,
+            provenance,
+            input: None,
+            output: None,
+            cache_creation: None,
+            cache_read: None,
+        }
     }
 
     fn record(actual: Option<CostFigure>, planned: Option<CostFigure>, table: bool) -> RunRecord {
@@ -334,7 +452,16 @@ mod tests {
         r.actual = actual;
         r.planned = planned;
         if table {
-            r.price_table = Some(crate::prices::PriceTable { version: 3, per_million_tokens: 5.0, per_hour: 40.0, updated: "2026-12-01".into(), per_million_input: None, per_million_output: None, per_million_cache_creation: None, per_million_cache_read: None });
+            r.price_table = Some(crate::prices::PriceTable {
+                version: 3,
+                per_million_tokens: 5.0,
+                per_hour: 40.0,
+                updated: "2026-12-01".into(),
+                per_million_input: None,
+                per_million_output: None,
+                per_million_cache_creation: None,
+                per_million_cache_read: None,
+            });
         }
         r
     }
@@ -344,15 +471,27 @@ mod tests {
         let mut a = fig(1500, Some(2.0), Provenance::Measured);
         a.input = Some(1000);
         a.output = Some(500);
-        let r = record(Some(a), Some(fig(2000, Some(3.0), Provenance::Estimated)), true);
+        let r = record(
+            Some(a),
+            Some(fig(2000, Some(3.0), Provenance::Estimated)),
+            true,
+        );
         let m = render_markdown("p", &ledger(), Some(&r), None, "d", true);
         assert!(m.contains("## Run totals"), "{m}");
-        let at = m.find("Actual tokens (measured): 1500").expect("actual tokens");
-        let ai = m.find("Actual input tokens (measured): 1000").expect("input");
+        let at = m
+            .find("Actual tokens (measured): 1500")
+            .expect("actual tokens");
+        let ai = m
+            .find("Actual input tokens (measured): 1000")
+            .expect("input");
         let am = m.find("Actual minutes (measured): 12").expect("minutes");
         let ac = m.find("Actual cost (measured): $2.00").expect("cost");
         assert!(at < ai && ai < am && am < ac, "{m}");
-        assert!(m.contains("Planned tokens (estimated): ~2000") && m.contains("Planned cost (estimated): ~$3.00"), "{m}");
+        assert!(
+            m.contains("Planned tokens (estimated): ~2000")
+                && m.contains("Planned cost (estimated): ~$3.00"),
+            "{m}"
+        );
         assert!(m.contains("Amounts use price table v3, 2026-12-01."), "{m}");
         assert!(m.contains("(reported)."), "ledger line stays reported");
         assert!(!m.contains("not measured"));
@@ -362,23 +501,48 @@ mod tests {
     fn usage_only_run_totals_never_carry_a_cost_or_price() {
         let r = record(Some(fig(1500, Some(2.0), Provenance::Measured)), None, true);
         let m = render_markdown("p", &ledger(), Some(&r), Some(10.0), "d", false);
-        assert!(m.contains("Actual tokens (measured): 1500") && m.contains("Actual minutes (measured): 12"), "{m}");
-        assert!(!m.contains('$') && !m.contains("price table") && !m.contains("cost"), "{m}");
+        assert!(
+            m.contains("Actual tokens (measured): 1500")
+                && m.contains("Actual minutes (measured): 12"),
+            "{m}"
+        );
+        assert!(
+            !m.contains('$') && !m.contains("price table") && !m.contains("cost"),
+            "{m}"
+        );
     }
 
     #[test]
     fn the_price_version_needs_an_amount_and_a_stored_table() {
         let tokens_only = record(Some(fig(1500, None, Provenance::Measured)), None, true);
-        assert!(!render_markdown("p", &ledger(), Some(&tokens_only), None, "d", true).contains("price table"));
-        let no_table = record(Some(fig(1500, Some(2.0), Provenance::Reported)), None, false);
+        assert!(
+            !render_markdown("p", &ledger(), Some(&tokens_only), None, "d", true)
+                .contains("price table")
+        );
+        let no_table = record(
+            Some(fig(1500, Some(2.0), Provenance::Reported)),
+            None,
+            false,
+        );
         let m = render_markdown("p", &ledger(), Some(&no_table), None, "d", true);
-        assert!(m.contains("Actual cost (reported): $2.00") && !m.contains("price table"), "{m}");
+        assert!(
+            m.contains("Actual cost (reported): $2.00") && !m.contains("price table"),
+            "{m}"
+        );
     }
 
     #[test]
     fn no_run_record_or_an_empty_one_means_no_section() {
         assert!(!render_markdown("p", &ledger(), None, None, "d", true).contains("Run totals"));
-        assert!(!render_markdown("p", &ledger(), Some(&record(None, None, true)), None, "d", true).contains("Run totals"));
+        assert!(!render_markdown(
+            "p",
+            &ledger(),
+            Some(&record(None, None, true)),
+            None,
+            "d",
+            true
+        )
+        .contains("Run totals"));
     }
 
     #[test]
@@ -386,7 +550,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let p = write_report(t.path(), "My App!", Format::Csv, "x", 100).unwrap();
         assert_eq!(p, t.path().join("exports").join("my-app-cost-100.csv"));
-        assert!(write_report(t.path(), "My App!", Format::Csv, "y", 100).is_err(), "never overwrites");
+        assert!(
+            write_report(t.path(), "My App!", Format::Csv, "y", 100).is_err(),
+            "never overwrites"
+        );
         write_report(t.path(), "../../etc", Format::Markdown, "z", 5).unwrap();
         assert!(t.path().join("exports/etc-cost-5.md").exists());
         assert_eq!(clear(t.path()), 2);

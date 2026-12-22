@@ -15,7 +15,17 @@ pub struct Found {
     pub via_worktree: bool,
 }
 
-const SKIP: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "__pycache__", "venv", "Library", "Pods"];
+const SKIP: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "__pycache__",
+    "venv",
+    "Library",
+    "Pods",
+];
 const MAX_DEPTH: usize = 3;
 
 fn norm(p: &Path) -> PathBuf {
@@ -23,7 +33,9 @@ fn norm(p: &Path) -> PathBuf {
 }
 
 fn name_of(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.to_string_lossy().into_owned())
 }
 
 /// Find every folder under `root` (depth 3) that has `.git` or `.github`.
@@ -44,7 +56,10 @@ pub fn discover(root: &str) -> Result<Vec<Found>, String> {
         let mut via = false;
         // `.git` as a file means a linked worktree (or submodule): report its main repo instead.
         if git_path.is_file() {
-            if let Ok(common) = git::run(&dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+            if let Ok(common) = git::run(
+                &dir,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            ) {
                 let common = PathBuf::from(common.trim());
                 if common.file_name().map(|n| n == ".git").unwrap_or(false) {
                     if let Some(parent) = common.parent() {
@@ -79,7 +94,11 @@ fn walk(dir: &Path, depth: usize, hits: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut kids: Vec<PathBuf> = rd
         .flatten()
-        .filter(|e| e.file_type().map(|t| t.is_dir() && !t.is_symlink()).unwrap_or(false))
+        .filter(|e| {
+            e.file_type()
+                .map(|t| t.is_dir() && !t.is_symlink())
+                .unwrap_or(false)
+        })
         .map(|e| e.path())
         .collect();
     kids.sort();

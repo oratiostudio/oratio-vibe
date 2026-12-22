@@ -24,11 +24,18 @@ fn data_dir_from(allow_override: bool, env: &dyn Fn(&str) -> Option<String>) -> 
     }
     let home = var("HOME");
     if cfg!(target_os = "macos") {
-        home.map(|h| Path::new(&h).join("Library/Application Support").join(APP_IDENTIFIER))
+        home.map(|h| {
+            Path::new(&h)
+                .join("Library/Application Support")
+                .join(APP_IDENTIFIER)
+        })
     } else if cfg!(windows) {
         var("APPDATA").map(|a| Path::new(&a).join(APP_IDENTIFIER))
     } else {
-        var("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.map(|h| Path::new(&h).join(".local/share"))).map(|d| d.join(APP_IDENTIFIER))
+        var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home.map(|h| Path::new(&h).join(".local/share")))
+            .map(|d| d.join(APP_IDENTIFIER))
     }
 }
 
@@ -49,14 +56,20 @@ pub fn share_file(data_dir: &Path) -> PathBuf {
 }
 
 fn load_file(file: &Path) -> Vec<String> {
-    fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn set_file(data_dir: &Path, file: &Path, project: &str, on: bool) -> Result<(), String> {
     if project.trim().is_empty() || project.chars().any(|c| c.is_control()) {
         return Err("not a project folder".into());
     }
-    let mut list: Vec<String> = load_file(file).into_iter().filter(|p| p != project).collect();
+    let mut list: Vec<String> = load_file(file)
+        .into_iter()
+        .filter(|p| p != project)
+        .collect();
     if on {
         list.push(project.to_string());
     }
@@ -65,7 +78,11 @@ fn set_file(data_dir: &Path, file: &Path, project: &str, on: bool) -> Result<(),
         return Ok(());
     }
     fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    fs::write(file, serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    fs::write(
+        file,
+        serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 fn listed(list: &[String], project: &Path) -> bool {
@@ -127,7 +144,10 @@ pub fn enabled(data_dir: Option<&Path>, project: &Path) -> bool {
 /// The nearest folder at or above `file` that has a `.git`, the project a ledger file belongs to.
 pub fn project_root_of(file: &Path) -> Option<PathBuf> {
     let abs = fs::canonicalize(file).ok()?;
-    abs.ancestors().skip(1).find(|d| d.join(".git").exists()).map(Path::to_path_buf)
+    abs.ancestors()
+        .skip(1)
+        .find(|d| d.join(".git").exists())
+        .map(Path::to_path_buf)
 }
 
 /// Remove the list. Returns how many projects it held.
@@ -151,9 +171,19 @@ mod tests {
         };
         assert_eq!(data_dir_from(true, &env), Some(PathBuf::from("/tmp/fake")));
         let real = data_dir_from(false, &env).unwrap();
-        assert!(real.ends_with(APP_IDENTIFIER) && !real.starts_with("/tmp/fake"), "{}", real.display());
+        assert!(
+            real.ends_with(APP_IDENTIFIER) && !real.starts_with("/tmp/fake"),
+            "{}",
+            real.display()
+        );
         // an empty override still means "no folder" where it is allowed, and is ignored where it is not
-        let empty = |k: &str| if k == "PROJECT_EXPLORER_DATA" { Some(String::new()) } else { env(k) };
+        let empty = |k: &str| {
+            if k == "PROJECT_EXPLORER_DATA" {
+                Some(String::new())
+            } else {
+                env(k)
+            }
+        };
         assert_eq!(data_dir_from(true, &empty), None);
         assert_eq!(data_dir_from(false, &empty), Some(real));
     }
@@ -167,7 +197,11 @@ mod tests {
     #[test]
     fn off_unless_the_project_is_listed_and_fails_closed() {
         let t = tempfile::tempdir().unwrap();
-        let (data, a, b) = (t.path().join("data"), project(t.path(), "a"), project(t.path(), "b"));
+        let (data, a, b) = (
+            t.path().join("data"),
+            project(t.path(), "a"),
+            project(t.path(), "b"),
+        );
         assert!(!enabled(Some(&data), &a), "no file");
         assert!(!enabled(None, &a), "no data folder");
         set(&data, a.to_str().unwrap(), true).unwrap();
@@ -208,15 +242,25 @@ mod tests {
     #[test]
     fn cleanup_is_its_own_per_project_list_and_fails_closed() {
         let t = tempfile::tempdir().unwrap();
-        let (data, a, b) = (t.path().join("data"), project(t.path(), "a"), project(t.path(), "b"));
+        let (data, a, b) = (
+            t.path().join("data"),
+            project(t.path(), "a"),
+            project(t.path(), "b"),
+        );
         assert!(!cleanup_enabled(Some(&data), &a), "off by default");
         assert!(!cleanup_enabled(None, &a));
         set_cleanup(&data, a.to_str().unwrap(), true).unwrap();
         assert!(cleanup_enabled(Some(&data), &a));
         assert!(!cleanup_enabled(Some(&data), &b), "per project");
-        assert!(!enabled(Some(&data), &a), "cost exposure is a separate setting");
+        assert!(
+            !enabled(Some(&data), &a),
+            "cost exposure is a separate setting"
+        );
         fs::write(cleanup_file(&data), "{not json").unwrap();
-        assert!(!cleanup_enabled(Some(&data), &a), "a malformed file means nobody");
+        assert!(
+            !cleanup_enabled(Some(&data), &a),
+            "a malformed file means nobody"
+        );
         set_cleanup(&data, a.to_str().unwrap(), true).unwrap();
         set_cleanup(&data, a.to_str().unwrap(), false).unwrap();
         assert!(!cleanup_enabled(Some(&data), &a));
@@ -263,7 +307,10 @@ mod tests {
         let a = project(t.path(), "a");
         fs::create_dir_all(a.join("build-log")).unwrap();
         fs::write(a.join("build-log/X_RUN.md"), "x").unwrap();
-        assert_eq!(project_root_of(&a.join("build-log/X_RUN.md")).unwrap(), fs::canonicalize(&a).unwrap());
+        assert_eq!(
+            project_root_of(&a.join("build-log/X_RUN.md")).unwrap(),
+            fs::canonicalize(&a).unwrap()
+        );
         let loose = t.path().join("loose.md");
         fs::write(&loose, "x").unwrap();
         assert!(project_root_of(&loose).is_none());

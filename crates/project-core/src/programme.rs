@@ -25,7 +25,10 @@ pub fn programmes_file(data_dir: &Path) -> PathBuf {
 
 /// All programmes; a missing or unreadable file is an empty list.
 pub fn load(data_dir: &Path) -> Vec<Programme> {
-    fs::read_to_string(programmes_file(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    fs::read_to_string(programmes_file(data_dir))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 /// Check and tidy a list: whitespace in names is collapsed, names are not blank or duplicated (ignoring case), project paths
@@ -37,14 +40,25 @@ pub fn validate(list: Vec<Programme>) -> Result<Vec<Programme>, String> {
     let mut out: Vec<Programme> = Vec::new();
     for mut p in list {
         p.name = p.name.split_whitespace().collect::<Vec<_>>().join(" ");
-        if p.name.is_empty() || p.name.chars().count() > 80 || p.name.chars().any(|c| c.is_control()) {
+        if p.name.is_empty()
+            || p.name.chars().count() > 80
+            || p.name.chars().any(|c| c.is_control())
+        {
             return Err("a programme needs a name of 1 to 80 characters".into());
         }
-        if out.iter().any(|o| o.name.to_lowercase() == p.name.to_lowercase()) {
+        if out
+            .iter()
+            .any(|o| o.name.to_lowercase() == p.name.to_lowercase())
+        {
             return Err(format!("two programmes are called \"{}\"", p.name));
         }
         let mut seen: Vec<String> = Vec::new();
-        for path in p.projects.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()) {
+        for path in p
+            .projects
+            .iter()
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+        {
             if path.chars().any(|c| c.is_control()) || path.len() > 1024 {
                 return Err("a project path is not valid".into());
             }
@@ -57,7 +71,9 @@ pub fn validate(list: Vec<Programme>) -> Result<Vec<Programme>, String> {
         }
         p.projects = seen;
         match p.budget_usd {
-            Some(b) if !b.is_finite() || b < 0.0 => return Err("a budget must be zero or more".into()),
+            Some(b) if !b.is_finite() || b < 0.0 => {
+                return Err("a budget must be zero or more".into())
+            }
             Some(0.0) => p.budget_usd = None,
             _ => {}
         }
@@ -93,14 +109,25 @@ mod tests {
     use super::*;
 
     fn prog(name: &str, projects: &[&str], budget: Option<f64>) -> Programme {
-        Programme { name: name.into(), projects: projects.iter().map(|s| s.to_string()).collect(), budget_usd: budget }
+        Programme {
+            name: name.into(),
+            projects: projects.iter().map(|s| s.to_string()).collect(),
+            budget_usd: budget,
+        }
     }
 
     #[test]
     fn saves_and_loads_a_tidied_list() {
         let t = tempfile::tempdir().unwrap();
         assert!(load(t.path()).is_empty());
-        let saved = save(t.path(), vec![prog("  Platform  work ", &["/a", " /b ", "/a", ""], Some(500.0)), prog("Zero", &[], Some(0.0))]).unwrap();
+        let saved = save(
+            t.path(),
+            vec![
+                prog("  Platform  work ", &["/a", " /b ", "/a", ""], Some(500.0)),
+                prog("Zero", &[], Some(0.0)),
+            ],
+        )
+        .unwrap();
         assert_eq!(saved[0].name, "Platform work");
         assert_eq!(saved[0].projects, vec!["/a", "/b"]);
         assert_eq!(saved[1].budget_usd, None);
@@ -126,10 +153,17 @@ mod tests {
     #[test]
     fn clearing_budgets_keeps_the_groupings() {
         let t = tempfile::tempdir().unwrap();
-        save(t.path(), vec![prog("A", &["/a"], Some(10.0)), prog("B", &["/b"], None)]).unwrap();
+        save(
+            t.path(),
+            vec![prog("A", &["/a"], Some(10.0)), prog("B", &["/b"], None)],
+        )
+        .unwrap();
         assert_eq!(clear_budgets(t.path()).unwrap(), 1);
         assert_eq!(clear_budgets(t.path()).unwrap(), 0);
         let l = load(t.path());
-        assert_eq!((l.len(), l[0].projects.clone(), l[0].budget_usd), (2, vec!["/a".to_string()], None));
+        assert_eq!(
+            (l.len(), l[0].projects.clone(), l[0].budget_usd),
+            (2, vec!["/a".to_string()], None)
+        );
     }
 }

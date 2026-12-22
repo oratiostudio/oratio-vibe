@@ -104,12 +104,21 @@ pub fn safe_rel_path(p: &str) -> bool {
     if p.is_empty() || p.len() > 300 || p.contains('\\') || p.contains('\0') {
         return false;
     }
-    Path::new(p).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) && !p.starts_with('/')
+    Path::new(p)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        && !p.starts_with('/')
 }
 
 /// `owner/name` with the characters GitHub allows.
 pub fn valid_repo_ref(s: &str) -> bool {
-    let ok = |part: &str| !part.is_empty() && part.len() <= 100 && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let ok = |part: &str| {
+        !part.is_empty()
+            && part.len() <= 100
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
     match s.split_once('/') {
         Some((o, n)) => ok(o) && ok(n) && !n.contains('/'),
         None => false,
@@ -139,10 +148,16 @@ pub fn parse(text: &str) -> ManifestState {
 
 fn validate(m: &Manifest) -> Result<(), String> {
     if m.schema != 1 {
-        return Err(format!("unsupported schema {} (this app reads schema 1)", m.schema));
+        return Err(format!(
+            "unsupported schema {} (this app reads schema 1)",
+            m.schema
+        ));
     }
     if let Some(o) = &m.org {
-        let ok = !o.is_empty() && o.len() <= 100 && o.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        let ok = !o.is_empty()
+            && o.len() <= 100
+            && o.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
         if !ok {
             return Err("org must be letters, digits, '-', '_' or '.'".into());
         }
@@ -152,7 +167,10 @@ fn validate(m: &Manifest) -> Result<(), String> {
     }
     for t in &m.trackers {
         if !safe_rel_path(&t.path) || !t.path.to_lowercase().ends_with(".md") {
-            return Err(format!("tracker path must be a relative .md path inside the repository: {}", short(&t.path)));
+            return Err(format!(
+                "tracker path must be a relative .md path inside the repository: {}",
+                short(&t.path)
+            ));
         }
     }
     if m.links.len() > MAX_LINKS {
@@ -160,7 +178,10 @@ fn validate(m: &Manifest) -> Result<(), String> {
     }
     for l in &m.links {
         if !valid_repo_ref(&l.to) {
-            return Err(format!("link target must look like owner/name: {}", short(&l.to)));
+            return Err(format!(
+                "link target must look like owner/name: {}",
+                short(&l.to)
+            ));
         }
         if l.what.chars().count() > MAX_LABEL || l.what.chars().any(|c| c.is_control()) {
             return Err("a link label is too long or has control characters".into());
@@ -175,19 +196,29 @@ fn validate(m: &Manifest) -> Result<(), String> {
 /// Read `.agentic/project.toml` under `root`. A symlink, a folder, an oversized file or unreadable text is `Invalid`.
 pub fn read(root: &Path) -> ManifestState {
     let file = root.join(MANIFEST_PATH);
-    let Ok(meta) = fs::symlink_metadata(&file) else { return ManifestState::Absent };
+    let Ok(meta) = fs::symlink_metadata(&file) else {
+        return ManifestState::Absent;
+    };
     if meta.file_type().is_symlink() {
-        return ManifestState::Invalid("the manifest is a symlink; it must be a regular file".into());
+        return ManifestState::Invalid(
+            "the manifest is a symlink; it must be a regular file".into(),
+        );
     }
     if !meta.is_file() {
         return ManifestState::Invalid("the manifest is not a regular file".into());
     }
     // the folder must not be a link out of the repository either
-    if fs::symlink_metadata(root.join(".agentic")).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+    if fs::symlink_metadata(root.join(".agentic"))
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
         return ManifestState::Invalid("the .agentic folder is a symlink".into());
     }
     if meta.len() > MAX_BYTES {
-        return ManifestState::Invalid(format!("the manifest is larger than {} KiB", MAX_BYTES / 1024));
+        return ManifestState::Invalid(format!(
+            "the manifest is larger than {} KiB",
+            MAX_BYTES / 1024
+        ));
     }
     match fs::read_to_string(&file) {
         Ok(t) => parse(&t),
@@ -232,7 +263,9 @@ docs = ["DECISION_LOG.md"]
 
     #[test]
     fn reads_a_full_manifest_and_ignores_unknown_keys() {
-        let ManifestState::Valid(m) = parse(FULL) else { panic!("expected valid") };
+        let ManifestState::Valid(m) = parse(FULL) else {
+            panic!("expected valid")
+        };
         assert_eq!(m.org.as_deref(), Some("acme"));
         assert_eq!(m.role, Some(Role::Decisions));
         assert_eq!(m.visibility, Visibility::Private);
@@ -243,7 +276,9 @@ docs = ["DECISION_LOG.md"]
 
     #[test]
     fn minimal_manifest_defaults_visibility_to_unknown() {
-        let ManifestState::Valid(m) = parse("schema = 1\n") else { panic!() };
+        let ManifestState::Valid(m) = parse("schema = 1\n") else {
+            panic!()
+        };
         assert_eq!(m.visibility, Visibility::Unknown);
         assert!(m.trackers.is_empty() && m.links.is_empty() && m.org.is_none());
     }
@@ -266,16 +301,30 @@ docs = ["DECISION_LOG.md"]
             "schema = 1\n[[links]]\nto = \"a/b\"\ntype = \"rules\"\n",
             "schema = 1\norg = \"a b\"\n",
         ] {
-            assert!(matches!(parse(bad), ManifestState::Invalid(_)), "should be invalid: {bad}");
+            assert!(
+                matches!(parse(bad), ManifestState::Invalid(_)),
+                "should be invalid: {bad}"
+            );
         }
     }
 
     #[test]
     fn path_rules() {
         assert!(safe_rel_path("a/b.md") && safe_rel_path("./a.md"));
-        assert!(!safe_rel_path("../a.md") && !safe_rel_path("a/../../b.md") && !safe_rel_path("/a.md") && !safe_rel_path("") && !safe_rel_path("a\\b"));
+        assert!(
+            !safe_rel_path("../a.md")
+                && !safe_rel_path("a/../../b.md")
+                && !safe_rel_path("/a.md")
+                && !safe_rel_path("")
+                && !safe_rel_path("a\\b")
+        );
         assert!(valid_repo_ref("acme/api") && valid_repo_ref("a.b/c_d-e"));
-        assert!(!valid_repo_ref("acme") && !valid_repo_ref("/api") && !valid_repo_ref("a/b/c") && !valid_repo_ref("a b/c"));
+        assert!(
+            !valid_repo_ref("acme")
+                && !valid_repo_ref("/api")
+                && !valid_repo_ref("a/b/c")
+                && !valid_repo_ref("a b/c")
+        );
     }
 
     #[test]
@@ -286,14 +335,19 @@ docs = ["DECISION_LOG.md"]
         fs::create_dir_all(r.join(".agentic")).unwrap();
         fs::write(r.join(MANIFEST_PATH), "schema = 1\n").unwrap();
         assert!(matches!(read(r), ManifestState::Valid(_)));
-        fs::write(r.join(MANIFEST_PATH), format!("schema = 1\n# {}\n", "x".repeat(70_000))).unwrap();
+        fs::write(
+            r.join(MANIFEST_PATH),
+            format!("schema = 1\n# {}\n", "x".repeat(70_000)),
+        )
+        .unwrap();
         assert!(matches!(read(r), ManifestState::Invalid(m) if m.contains("larger")));
         #[cfg(unix)]
         {
             fs::remove_file(r.join(MANIFEST_PATH)).unwrap();
             let outside = tempfile::tempdir().unwrap();
             fs::write(outside.path().join("p.toml"), "schema = 1\n").unwrap();
-            std::os::unix::fs::symlink(outside.path().join("p.toml"), r.join(MANIFEST_PATH)).unwrap();
+            std::os::unix::fs::symlink(outside.path().join("p.toml"), r.join(MANIFEST_PATH))
+                .unwrap();
             assert!(matches!(read(r), ManifestState::Invalid(m) if m.contains("symlink")));
         }
     }

@@ -28,7 +28,9 @@ pub struct Session {
 }
 
 fn text(v: &serde_json::Value, k: &str) -> Option<String> {
-    v.get(k).and_then(|x| x.as_str()).map(|s| s.chars().filter(|c| !c.is_control()).take(200).collect())
+    v.get(k)
+        .and_then(|x| x.as_str())
+        .map(|s| s.chars().filter(|c| !c.is_control()).take(200).collect())
 }
 
 /// Read the tool's JSON. Entries without a process id and a folder are skipped, and an unexpected shape
@@ -41,7 +43,9 @@ pub fn parse(json: &str) -> Result<Vec<Session>, String> {
     let arr = v.as_array().ok_or("expected a list of sessions")?;
     let mut out = Vec::new();
     for e in arr.iter().take(MAX_SESSIONS) {
-        let (Some(pid), Some(cwd)) = (e.get("pid").and_then(|x| x.as_u64()), text(e, "cwd")) else { continue };
+        let (Some(pid), Some(cwd)) = (e.get("pid").and_then(|x| x.as_u64()), text(e, "cwd")) else {
+            continue;
+        };
         let status = match text(e, "status").as_deref() {
             Some("busy") => "busy",
             Some("idle") => "idle",
@@ -79,7 +83,9 @@ pub fn for_project(all: &[Session], project: &Path) -> Vec<Session> {
 
 /// Run `claude agents --json`. `Ok(None)` means the tool is not installed.
 pub fn list() -> Result<Option<Vec<Session>>, String> {
-    let Some(bin) = find_bin("claude") else { return Ok(None) };
+    let Some(bin) = find_bin("claude") else {
+        return Ok(None);
+    };
     let out = run_timeout(&bin, &std::env::temp_dir(), &ARGS, TIMEOUT_SECS)?;
     parse(&out).map(Some)
 }
@@ -100,10 +106,16 @@ mod tests {
     fn reads_the_fields_and_skips_incomplete_entries() {
         let s = parse(SAMPLE).unwrap();
         assert_eq!(s.len(), 3);
-        assert_eq!((s[0].pid, s[0].status.as_str(), s[0].name.as_str()), (61591, "busy", "Work queue"));
+        assert_eq!(
+            (s[0].pid, s[0].status.as_str(), s[0].name.as_str()),
+            (61591, "busy", "Work queue")
+        );
         assert_eq!(s[1].status, "waiting");
         assert_eq!(s[1].waiting_for.as_deref(), Some("approve a command"));
-        assert_eq!(s[2].status, "unknown", "a state this app does not know is not guessed");
+        assert_eq!(
+            s[2].status, "unknown",
+            "a state this app does not know is not guessed"
+        );
     }
 
     #[test]
@@ -115,7 +127,11 @@ mod tests {
 
     #[test]
     fn control_characters_and_long_text_are_cleaned() {
-        let s = parse(&format!(r#"[{{"pid":1,"cwd":"/p","name":"a\u001b[31mb\n{}","status":"idle"}}]"#, "x".repeat(500))).unwrap();
+        let s = parse(&format!(
+            r#"[{{"pid":1,"cwd":"/p","name":"a\u001b[31mb\n{}","status":"idle"}}]"#,
+            "x".repeat(500)
+        ))
+        .unwrap();
         assert!(!s[0].name.contains('\u{1b}') && !s[0].name.contains('\n'));
         assert!(s[0].name.chars().count() <= 200);
     }
@@ -125,10 +141,26 @@ mod tests {
         let d = std::env::temp_dir().join(format!("pe-sess-{}", std::process::id()));
         std::fs::create_dir_all(d.join("app/sub")).unwrap();
         std::fs::create_dir_all(d.join("app-two")).unwrap();
-        let mk = |cwd: PathBuf, t: i64| Session { pid: 1, cwd: cwd.to_string_lossy().into(), name: String::new(), session_id: String::new(), started_at_ms: t, status: "idle".into(), waiting_for: None };
-        let all = vec![mk(d.join("app"), 1), mk(d.join("app/sub"), 2), mk(d.join("app-two"), 3)];
+        let mk = |cwd: PathBuf, t: i64| Session {
+            pid: 1,
+            cwd: cwd.to_string_lossy().into(),
+            name: String::new(),
+            session_id: String::new(),
+            started_at_ms: t,
+            status: "idle".into(),
+            waiting_for: None,
+        };
+        let all = vec![
+            mk(d.join("app"), 1),
+            mk(d.join("app/sub"), 2),
+            mk(d.join("app-two"), 3),
+        ];
         let got = for_project(&all, &d.join("app"));
-        assert_eq!(got.iter().map(|s| s.started_at_ms).collect::<Vec<_>>(), vec![2, 1], "newest first, and app-two is not inside app");
+        assert_eq!(
+            got.iter().map(|s| s.started_at_ms).collect::<Vec<_>>(),
+            vec![2, 1],
+            "newest first, and app-two is not inside app"
+        );
         std::fs::remove_dir_all(&d).ok();
     }
 

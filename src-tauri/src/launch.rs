@@ -44,7 +44,10 @@ impl Tool {
             "claude" => Ok(Tool::Claude),
             "codex" => Ok(Tool::Codex),
             "claude-desktop" => Ok(Tool::ClaudeDesktop),
-            other => Err(format!("Unknown AI tool: {}", other.chars().take(40).collect::<String>())),
+            other => Err(format!(
+                "Unknown AI tool: {}",
+                other.chars().take(40).collect::<String>()
+            )),
         }
     }
 
@@ -91,7 +94,11 @@ pub fn strip_verbatim(p: &str) -> String {
 }
 
 pub fn posix_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -> String {
-    let mut c = format!("cd {} && {}", sh_quote(&dir.to_string_lossy()), sh_quote(program));
+    let mut c = format!(
+        "cd {} && {}",
+        sh_quote(&dir.to_string_lossy()),
+        sh_quote(program)
+    );
     for a in tool.args() {
         c.push(' ');
         c.push_str(&sh_quote(a));
@@ -102,7 +109,11 @@ pub fn posix_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -> Str
 }
 
 pub fn powershell_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -> String {
-    let mut c = format!("Set-Location -LiteralPath {}; & {}", ps_quote(&strip_verbatim(&dir.to_string_lossy())), ps_quote(program));
+    let mut c = format!(
+        "Set-Location -LiteralPath {}; & {}",
+        ps_quote(&strip_verbatim(&dir.to_string_lossy())),
+        ps_quote(program)
+    );
     for a in tool.args() {
         c.push(' ');
         c.push_str(&ps_quote(a));
@@ -115,14 +126,27 @@ pub fn powershell_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -
 /// `-EncodedCommand` takes base64 of UTF-16LE, which avoids every layer of command-line quoting.
 pub fn encoded_command(script: &str) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let bytes: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
     let mut o = String::new();
     for ch in bytes.chunks(3) {
-        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        let n = (ch[0] as u32) << 16
+            | (*ch.get(1).unwrap_or(&0) as u32) << 8
+            | *ch.get(2).unwrap_or(&0) as u32;
         o.push(T[(n >> 18) as usize & 63] as char);
         o.push(T[(n >> 12) as usize & 63] as char);
-        o.push(if ch.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        o.push(if ch.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        o.push(if ch.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        o.push(if ch.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     o
 }
@@ -146,7 +170,11 @@ pub const LINUX_TERMINALS: &[(&str, &[&str])] = &[
 /// shell on the way. The script leaves a shell open after the tool exits.
 pub fn linux_args(prefix: &[&str], script: &str) -> Vec<String> {
     let mut v: Vec<String> = prefix.iter().map(|s| s.to_string()).collect();
-    v.extend(["bash".to_string(), "-c".to_string(), format!("{script}; exec \"${{SHELL:-bash}}\"")]);
+    v.extend([
+        "bash".to_string(),
+        "-c".to_string(),
+        format!("{script}; exec \"${{SHELL:-bash}}\""),
+    ]);
     v
 }
 
@@ -160,34 +188,71 @@ pub fn desktop_process(dir: &Path, program: &str) -> Command {
 /// The same thing as a line to paste, for the owner to see.
 pub fn desktop_display(dir: &Path, program: &str) -> String {
     if cfg!(windows) {
-        format!("Set-Location -LiteralPath {}; & {} '--desktop'", ps_quote(&strip_verbatim(&dir.to_string_lossy())), ps_quote(program))
+        format!(
+            "Set-Location -LiteralPath {}; & {} '--desktop'",
+            ps_quote(&strip_verbatim(&dir.to_string_lossy())),
+            ps_quote(program)
+        )
     } else {
-        format!("cd {} && {} '--desktop'", sh_quote(&dir.to_string_lossy()), sh_quote(program))
+        format!(
+            "cd {} && {} '--desktop'",
+            sh_quote(&dir.to_string_lossy()),
+            sh_quote(program)
+        )
     }
 }
 
 fn spawn_quiet(c: &mut Command) -> Result<(), String> {
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
+    c.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Start `tool` (at `program`, its resolved path) with `prompt` in `dir`, in a new terminal window.
 /// When no terminal can be started, `launched` is false and `command` is what to paste.
-pub fn launch(dir: &Path, tool: Tool, program: &str, prompt: &str, find: &dyn Fn(&str) -> Option<std::path::PathBuf>) -> Result<Launched, String> {
+pub fn launch(
+    dir: &Path,
+    tool: Tool,
+    program: &str,
+    prompt: &str,
+    find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+) -> Result<Launched, String> {
     if tool == Tool::ClaudeDesktop {
         spawn_quiet(&mut desktop_process(dir, program))?;
-        return Ok(Launched { launched: true, command: desktop_display(dir, program), terminal: Some("Claude Code desktop".into()), paste_prompt: true });
+        return Ok(Launched {
+            launched: true,
+            command: desktop_display(dir, program),
+            terminal: Some("Claude Code desktop".into()),
+            paste_prompt: true,
+        });
     }
     if cfg!(target_os = "macos") {
         let command = posix_command(dir, tool, program, prompt);
-        let script = format!("tell application \"Terminal\"\nactivate\ndo script {}\nend tell", applescript_str(&command));
+        let script = format!(
+            "tell application \"Terminal\"\nactivate\ndo script {}\nend tell",
+            applescript_str(&command)
+        );
         spawn_quiet(Command::new("osascript").arg("-e").arg(script))?;
-        return Ok(Launched { launched: true, command, terminal: Some("Terminal".into()), paste_prompt: false });
+        return Ok(Launched {
+            launched: true,
+            command,
+            terminal: Some("Terminal".into()),
+            paste_prompt: false,
+        });
     }
     if cfg!(windows) {
         let command = powershell_command(dir, tool, program, prompt);
         let shell = find("pwsh").unwrap_or_else(|| "powershell.exe".into());
         let mut c = Command::new(&shell);
-        c.args(["-NoLogo", "-NoExit", "-EncodedCommand", &encoded_command(&command)]);
+        c.args([
+            "-NoLogo",
+            "-NoExit",
+            "-EncodedCommand",
+            &encoded_command(&command),
+        ]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -195,7 +260,12 @@ pub fn launch(dir: &Path, tool: Tool, program: &str, prompt: &str, find: &dyn Fn
         }
         spawn_quiet(&mut c)?;
         let name = shell.file_stem().map(|s| s.to_string_lossy().into_owned());
-        return Ok(Launched { launched: true, command, terminal: name, paste_prompt: false });
+        return Ok(Launched {
+            launched: true,
+            command,
+            terminal: name,
+            paste_prompt: false,
+        });
     }
     let command = posix_command(dir, tool, program, prompt);
     for (bin, prefix) in LINUX_TERMINALS {
@@ -203,11 +273,21 @@ pub fn launch(dir: &Path, tool: Tool, program: &str, prompt: &str, find: &dyn Fn
             let mut c = Command::new(path);
             c.args(linux_args(prefix, &command));
             if spawn_quiet(&mut c).is_ok() {
-                return Ok(Launched { launched: true, command, terminal: Some((*bin).into()), paste_prompt: false });
+                return Ok(Launched {
+                    launched: true,
+                    command,
+                    terminal: Some((*bin).into()),
+                    paste_prompt: false,
+                });
             }
         }
     }
-    Ok(Launched { launched: false, command, terminal: None, paste_prompt: false })
+    Ok(Launched {
+        launched: false,
+        command,
+        terminal: None,
+        paste_prompt: false,
+    })
 }
 
 #[cfg(test)]
@@ -216,22 +296,54 @@ mod tests {
 
     #[test]
     fn quotes_prompts_for_the_posix_shell() {
-        let c = posix_command(Path::new("/a b/it's"), Tool::Claude, "claude", "do 'x' && rm -rf /\nnow");
-        assert_eq!(c, r#"cd '/a b/it'\''s' && 'claude' 'do '\''x'\'' && rm -rf / now'"#);
+        let c = posix_command(
+            Path::new("/a b/it's"),
+            Tool::Claude,
+            "claude",
+            "do 'x' && rm -rf /\nnow",
+        );
+        assert_eq!(
+            c,
+            r#"cd '/a b/it'\''s' && 'claude' 'do '\''x'\'' && rm -rf / now'"#
+        );
     }
 
     #[test]
     fn a_prompt_cannot_start_a_flag() {
-        assert!(posix_command(Path::new("/p"), Tool::Claude, "claude", "--dangerously-skip-permissions").ends_with("'Task: --dangerously-skip-permissions'"));
-        assert!(powershell_command(Path::new("C:/p"), Tool::Claude, "claude", "-x").ends_with("'Task: -x'"));
+        assert!(posix_command(
+            Path::new("/p"),
+            Tool::Claude,
+            "claude",
+            "--dangerously-skip-permissions"
+        )
+        .ends_with("'Task: --dangerously-skip-permissions'"));
+        assert!(
+            powershell_command(Path::new("C:/p"), Tool::Claude, "claude", "-x")
+                .ends_with("'Task: -x'")
+        );
     }
 
     #[test]
     fn powershell_quotes_every_kind_of_single_quote() {
-        assert_eq!(ps_quote("it's \u{2018}x\u{2019}"), "'it''s \u{2018}\u{2018}x\u{2019}\u{2019}'");
-        assert_eq!(ps_quote("$(calc) `n \"q\""), "'$(calc) `n \"q\"'", "inside single quotes only the quote itself is special");
-        let c = powershell_command(Path::new(r"\\?\C:\my dir\it's"), Tool::Claude, r"C:\bin\claude.cmd", "a; Remove-Item x");
-        assert_eq!(c, r"Set-Location -LiteralPath 'C:\my dir\it''s'; & 'C:\bin\claude.cmd' 'a; Remove-Item x'");
+        assert_eq!(
+            ps_quote("it's \u{2018}x\u{2019}"),
+            "'it''s \u{2018}\u{2018}x\u{2019}\u{2019}'"
+        );
+        assert_eq!(
+            ps_quote("$(calc) `n \"q\""),
+            "'$(calc) `n \"q\"'",
+            "inside single quotes only the quote itself is special"
+        );
+        let c = powershell_command(
+            Path::new(r"\\?\C:\my dir\it's"),
+            Tool::Claude,
+            r"C:\bin\claude.cmd",
+            "a; Remove-Item x",
+        );
+        assert_eq!(
+            c,
+            r"Set-Location -LiteralPath 'C:\my dir\it''s'; & 'C:\bin\claude.cmd' 'a; Remove-Item x'"
+        );
     }
 
     #[test]
@@ -244,7 +356,10 @@ mod tests {
     #[test]
     fn encoded_command_matches_powershells_own_format() {
         assert_eq!(encoded_command("ls"), "bABzAA==");
-        assert_eq!(encoded_command("Write-Host hi"), "VwByAGkAdABlAC0ASABvAHMAdAAgAGgAaQA=");
+        assert_eq!(
+            encoded_command("Write-Host hi"),
+            "VwByAGkAdABlAC0ASABvAHMAdAAgAGgAaQA="
+        );
         // non-ASCII goes through UTF-16, not UTF-8
         assert_eq!(encoded_command("é"), "6QA=");
     }
@@ -273,8 +388,15 @@ mod tests {
             std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let tool = tool.to_string_lossy().into_owned();
-        for script in [posix_command(&dir, Tool::Codex, &tool, nasty), linux_args(&[], &posix_command(&dir, Tool::Codex, &tool, nasty))[2].clone()] {
-            let out = Command::new("bash").arg("-c").arg(script.replace("; exec \"${SHELL:-bash}\"", "")).output().unwrap();
+        for script in [
+            posix_command(&dir, Tool::Codex, &tool, nasty),
+            linux_args(&[], &posix_command(&dir, Tool::Codex, &tool, nasty))[2].clone(),
+        ] {
+            let out = Command::new("bash")
+                .arg("-c")
+                .arg(script.replace("; exec \"${SHELL:-bash}\"", ""))
+                .output()
+                .unwrap();
             assert_eq!(String::from_utf8_lossy(&out.stdout), clean_prompt(nasty));
         }
         assert!(!Path::new("/tmp/pe-pwned").exists());
@@ -299,10 +421,22 @@ mod tests {
     fn only_known_tools_are_accepted() {
         assert_eq!(Tool::parse("claude"), Ok(Tool::Claude));
         assert_eq!(Tool::parse("codex"), Ok(Tool::Codex));
-        for bad in ["", "Claude", "claude --x", "rm -rf ~", "sh -c 'id'", "/bin/sh", "claude; id", "$(id)"] {
+        for bad in [
+            "",
+            "Claude",
+            "claude --x",
+            "rm -rf ~",
+            "sh -c 'id'",
+            "/bin/sh",
+            "claude; id",
+            "$(id)",
+        ] {
             assert!(Tool::parse(bad).is_err(), "{bad:?} must be refused");
         }
-        assert!(Tool::parse(&"x".repeat(500)).unwrap_err().len() < 80, "a long name is cut in the message");
+        assert!(
+            Tool::parse(&"x".repeat(500)).unwrap_err().len() < 80,
+            "a long name is cut in the message"
+        );
     }
 
     #[test]
@@ -320,10 +454,19 @@ mod tests {
         assert_eq!(Tool::parse("claude-desktop"), Ok(Tool::ClaudeDesktop));
         assert_eq!(Tool::ClaudeDesktop.program(), "claude");
         let c = desktop_process(Path::new("/p q/it's"), "claude");
-        assert_eq!(c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>(), ["--desktop"], "the prompt is never an argument");
+        assert_eq!(
+            c.get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            ["--desktop"],
+            "the prompt is never an argument"
+        );
         assert_eq!(c.get_current_dir(), Some(Path::new("/p q/it's")));
         if cfg!(not(windows)) {
-            assert_eq!(desktop_display(Path::new("/p q/it's"), "claude"), r#"cd '/p q/it'\''s' && 'claude' '--desktop'"#);
+            assert_eq!(
+                desktop_display(Path::new("/p q/it's"), "claude"),
+                r#"cd '/p q/it'\''s' && 'claude' '--desktop'"#
+            );
         }
     }
 }

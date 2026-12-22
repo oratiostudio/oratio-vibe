@@ -1,12 +1,14 @@
 mod launch;
 
 use launch::Launched;
-use project_core::handoff::{handoff_prompt, CostFigure, iso_utc, render_handoff, ApprovedItem, HeldItem, Limits, RunRecord};
 use project_core::export::{self, Format};
 use project_core::exposure;
+use project_core::handoff::{
+    handoff_prompt, iso_utc, render_handoff, ApprovedItem, CostFigure, HeldItem, Limits, RunRecord,
+};
+use project_core::ledger::{read_ledger, Ledger};
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
-use project_core::ledger::{read_ledger, Ledger};
 use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
 use serde::Serialize;
@@ -18,7 +20,9 @@ use tauri::Manager;
 mod cleanup;
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -43,7 +47,11 @@ fn project_dir(path: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-fn open_in_vscode(project: String, file: Option<String>, line: Option<u32>) -> Result<String, String> {
+fn open_in_vscode(
+    project: String,
+    file: Option<String>,
+    line: Option<u32>,
+) -> Result<String, String> {
     let dir = project_dir(&project)?;
     let target = match &file {
         Some(f) => {
@@ -59,19 +67,32 @@ fn open_in_vscode(project: String, file: Option<String>, line: Option<u32>) -> R
 }
 
 /// Open `dir` (and optionally one file inside it) in VS Code. The caller has already validated both paths.
-fn vscode(dir: &std::path::Path, target: Option<PathBuf>, line: Option<u32>) -> Result<String, String> {
+fn vscode(
+    dir: &std::path::Path,
+    target: Option<PathBuf>,
+    line: Option<u32>,
+) -> Result<String, String> {
     if let Some(code) = find_bin("code") {
         let mut c = Command::new(code);
         c.arg(dir);
         if let Some(t) = &target {
-            c.arg("--goto").arg(format!("{}:{}", t.display(), line.unwrap_or(1)));
+            c.arg("--goto")
+                .arg(format!("{}:{}", t.display(), line.unwrap_or(1)));
         }
-        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        c.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
         return Ok("Opened in VS Code".into());
     }
     if cfg!(target_os = "macos") {
         let t = target.unwrap_or_else(|| dir.to_path_buf());
-        Command::new("open").args(["-b", "com.microsoft.VSCode"]).arg(t).spawn().map_err(|e| e.to_string())?;
+        Command::new("open")
+            .args(["-b", "com.microsoft.VSCode"])
+            .arg(t)
+            .spawn()
+            .map_err(|e| e.to_string())?;
         return Ok("Opened in VS Code (line number needs the `code` command: install it from VS Code's command palette)".into());
     }
     Err("VS Code's `code` command was not found on PATH".into())
@@ -96,31 +117,54 @@ fn cleanup_enabled_cmd(app: tauri::AppHandle, project: String) -> Result<bool, S
 #[tauri::command]
 fn set_cleanup_enabled_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
     let dir = project_dir(&project)?;
-    exposure::set_cleanup(&data_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()), on)
+    exposure::set_cleanup(
+        &data_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+        on,
+    )
 }
 
 /// The newest ledger's rows, for intent. Read-only; an unreadable ledger just means no ledger evidence.
 fn ledger_rows(dir: &std::path::Path, p: &Project) -> Vec<project_core::ledger::LedgerRow> {
-    p.ledgers.first().and_then(|l| read_ledger(dir, l, false).ok()).map(|l| l.rows).unwrap_or_default()
+    p.ledgers
+        .first()
+        .and_then(|l| read_ledger(dir, l, false).ok())
+        .map(|l| l.rows)
+        .unwrap_or_default()
 }
 
 /// What could be cleaned up in a project right now, and what is listed but never offered. Read-only.
 #[tauri::command]
-async fn cleanup_plan_cmd(app: tauri::AppHandle, project: String, use_gh: bool) -> Result<CleanupView, String> {
+async fn cleanup_plan_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    use_gh: bool,
+) -> Result<CleanupView, String> {
     let dir = project_dir(&project)?;
     let enabled = exposure::cleanup_enabled(Some(&data_dir(&app)?), &dir);
     blocking(move || {
         let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh })?;
         let rows = ledger_rows(&dir, &p);
-        let (_, plan, live_error) = project_core::cleanup::load_plan(&dir.to_string_lossy(), &p, &rows)?;
-        Ok(CleanupView { enabled, plan, live_error })
+        let (_, plan, live_error) =
+            project_core::cleanup::load_plan(&dir.to_string_lossy(), &p, &rows)?;
+        Ok(CleanupView {
+            enabled,
+            plan,
+            live_error,
+        })
     })
     .await?
 }
 
 /// Run the owner's confirmed selection. Gated three ways (see `cleanup.rs`); `root` is the scan root the project must be found under.
 #[tauri::command]
-async fn cleanup_run_cmd(app: tauri::AppHandle, root: String, project: String, use_gh: bool, actions: Vec<cleanup::Request>) -> Result<Vec<cleanup::Outcome>, String> {
+async fn cleanup_run_cmd(
+    app: tauri::AppHandle,
+    root: String,
+    project: String,
+    use_gh: bool,
+    actions: Vec<cleanup::Request>,
+) -> Result<Vec<cleanup::Outcome>, String> {
     let data = data_dir(&app)?;
     let dir = cleanup::authorize(Some(&data), &root, std::path::Path::new(&project))?;
     blocking(move || {
@@ -130,7 +174,12 @@ async fn cleanup_run_cmd(app: tauri::AppHandle, root: String, project: String, u
         let rows = ledger_rows(&dir, &p);
         let (_, plan, _) = project_core::cleanup::load_plan(&repo, &p, &rows)?;
         let outcomes = cleanup::run(&repo, &plan, &actions)?;
-        let when = iso_utc(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
+        let when = iso_utc(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0),
+        );
         cleanup::remember_undo(&data, &repo, &outcomes, &when)?;
         Ok(outcomes)
     })
@@ -151,7 +200,12 @@ fn open_worktree_in_vscode(project: String, worktree: String) -> Result<String, 
 
 /// Start the chosen AI tool in one worktree's folder.
 #[tauri::command]
-fn open_worktree_in_claude(project: String, worktree: String, prompt: String, tool: Option<String>) -> Result<Launched, String> {
+fn open_worktree_in_claude(
+    project: String,
+    worktree: String,
+    prompt: String,
+    tool: Option<String>,
+) -> Result<Launched, String> {
     let dir = worktree_dir(&project, &worktree)?;
     let (t, program) = tool_bin(tool.as_deref())?;
     launch::launch(&dir, t, &program, &prompt, &find_bin)
@@ -174,14 +228,30 @@ async fn worktrees_cmd(project: Project, check_live: bool) -> Result<WorktreeLis
     let dir = project_dir(&project.path)?;
     blocking(move || {
         let mut list = project_core::worktrees::load(&dir.to_string_lossy())?;
-        let rows = project.ledgers.first().and_then(|l| read_ledger(&dir, l, false).ok()).map(|l| l.rows).unwrap_or_default();
+        let rows = project
+            .ledgers
+            .first()
+            .and_then(|l| read_ledger(&dir, l, false).ok())
+            .map(|l| l.rows)
+            .unwrap_or_default();
         project_core::worktrees::link(&mut list, &project, &rows);
         // Evidence verdicts are shown next to each worktree. Display only: the cleanup plan is built elsewhere and never reads them.
         project_core::worktrees::attach_evidence(&dir.to_string_lossy(), &mut list);
-        let live_error = if check_live { project_core::worktrees::check_live(&mut list).err() } else { None };
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let live_error = if check_live {
+            project_core::worktrees::check_live(&mut list).err()
+        } else {
+            None
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         let queue = project_core::queue::build_queue_with_worktrees(&project, &list, now);
-        Ok(WorktreeList { worktrees: list, live_error, queue })
+        Ok(WorktreeList {
+            worktrees: list,
+            live_error,
+            queue,
+        })
     })
     .await?
 }
@@ -189,7 +259,9 @@ async fn worktrees_cmd(project: Project, check_live: bool) -> Result<WorktreeLis
 /// worktree-core's evidence verdict and reasons for each linked worktree of a project, for the org view's In flight band. Read-only,
 /// offline (git only), display only. The project must be a project folder, as for every command here.
 #[tauri::command]
-async fn worktree_evidence_cmd(project: String) -> Result<Vec<project_core::model::WorktreeEvidenceRow>, String> {
+async fn worktree_evidence_cmd(
+    project: String,
+) -> Result<Vec<project_core::model::WorktreeEvidenceRow>, String> {
     let dir = project_dir(&project)?;
     blocking(move || project_core::worktrees::evidence_rows(&dir.to_string_lossy())).await?
 }
@@ -197,14 +269,20 @@ async fn worktree_evidence_cmd(project: String) -> Result<Vec<project_core::mode
 /// The tool named by a setting, defaulting to Claude Code, and where it is on PATH.
 fn tool_bin(tool: Option<&str>) -> Result<(launch::Tool, String), String> {
     let t = launch::Tool::parse(tool.unwrap_or("claude"))?;
-    let program = find_bin(t.program()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| t.program().into());
+    let program = find_bin(t.program())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| t.program().into());
     Ok((t, program))
 }
 
 /// Start an interactive Claude Code session in the project with `prompt`, in a terminal window on
 /// macOS, Windows or Linux. When no terminal can be started the command is returned to copy.
 #[tauri::command]
-fn open_in_claude(project: String, prompt: String, tool: Option<String>) -> Result<Launched, String> {
+fn open_in_claude(
+    project: String,
+    prompt: String,
+    tool: Option<String>,
+) -> Result<Launched, String> {
     let dir = project_dir(&project)?;
     let (t, program) = tool_bin(tool.as_deref())?;
     launch::launch(&dir, t, &program, &prompt, &find_bin)
@@ -222,8 +300,14 @@ struct SessionList {
 fn list_sessions_cmd(project: String) -> Result<SessionList, String> {
     let dir = project_dir(&project)?;
     Ok(match project_core::sessions::list()? {
-        None => SessionList { installed: false, sessions: vec![] },
-        Some(all) => SessionList { installed: true, sessions: project_core::sessions::for_project(&all, &dir) },
+        None => SessionList {
+            installed: false,
+            sessions: vec![],
+        },
+        Some(all) => SessionList {
+            installed: true,
+            sessions: project_core::sessions::for_project(&all, &dir),
+        },
     })
 }
 
@@ -259,15 +343,32 @@ struct ClearedCosts {
 }
 
 fn runs_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let d = app.path().app_data_dir().map_err(|e| e.to_string())?.join("runs");
+    let d = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("runs");
     std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     Ok(d)
 }
 
 fn slug(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
     let s = s.trim_matches('-').to_string();
-    if s.is_empty() { "project".into() } else { s.chars().take(40).collect() }
+    if s.is_empty() {
+        "project".into()
+    } else {
+        s.chars().take(40).collect()
+    }
 }
 
 #[derive(Serialize)]
@@ -298,9 +399,14 @@ fn build_record(
     if items.len() > MAX_APPROVED || on_hold.len() > 1000 {
         return Err("the queue is too long".into());
     }
-    for t in [limits.per_item_tokens, limits.run_tokens].into_iter().flatten() {
+    for t in [limits.per_item_tokens, limits.run_tokens]
+        .into_iter()
+        .flatten()
+    {
         if t > MAX_TOKEN_LIMIT {
-            return Err(format!("a token limit must be a whole number from 0 to {MAX_TOKEN_LIMIT}"));
+            return Err(format!(
+                "a token limit must be a whole number from 0 to {MAX_TOKEN_LIMIT}"
+            ));
         }
     }
     for i in &items {
@@ -315,14 +421,23 @@ fn build_record(
         }
         inside(dir, l)?;
     }
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
         project: launch::strip_verbatim(&dir.to_string_lossy()),
         project_name: name,
         created: iso_utc(secs),
         items,
-        on_hold: on_hold.into_iter().map(|mut h| { h.text = h.text.chars().take(400).collect(); h }).collect(),
+        on_hold: on_hold
+            .into_iter()
+            .map(|mut h| {
+                h.text = h.text.chars().take(400).collect();
+                h
+            })
+            .collect(),
         limits,
         lead_prompt,
         handoff_file,
@@ -346,11 +461,23 @@ fn prepare_run(
     secs: i64,
     share_money: bool,
 ) -> Result<RunRecord, String> {
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let md_path = runs.join(format!("{}-{secs}.md", slug(&name)));
-    let record = build_record(dir, items, on_hold, limits, lead_prompt, secs, launch::strip_verbatim(&md_path.to_string_lossy()))?;
+    let record = build_record(
+        dir,
+        items,
+        on_hold,
+        limits,
+        lead_prompt,
+        secs,
+        launch::strip_verbatim(&md_path.to_string_lossy()),
+    )?;
     std::fs::create_dir_all(runs).map_err(|e| format!("{}: {e}", runs.display()))?;
-    std::fs::write(&md_path, render_handoff(&record, share_money)).map_err(|e| format!("{}: {e}", md_path.display()))?;
+    std::fs::write(&md_path, render_handoff(&record, share_money))
+        .map_err(|e| format!("{}: {e}", md_path.display()))?;
     let json = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
     std::fs::write(runs.join(format!("{}.json", record.id)), json).map_err(|e| e.to_string())?;
     Ok(record)
@@ -376,9 +503,27 @@ fn preview_handoff_cmd(
     share_money: bool,
 ) -> Result<HandoffPreview, String> {
     let dir = project_dir(&project)?;
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let record = build_record(&dir, items, on_hold, limits, lead_prompt, secs, "(the hand-off file, written when you approve)".into())?;
-    Ok(HandoffPreview { handoff: render_handoff(&record, share_money), prompt: handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len()) })
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let record = build_record(
+        &dir,
+        items,
+        on_hold,
+        limits,
+        lead_prompt,
+        secs,
+        "(the hand-off file, written when you approve)".into(),
+    )?;
+    Ok(HandoffPreview {
+        handoff: render_handoff(&record, share_money),
+        prompt: handoff_prompt(
+            record.lead_prompt.as_deref(),
+            &record.handoff_file,
+            record.items.len(),
+        ),
+    })
 }
 
 /// The newest run record in `runs` for the project at `want`.
@@ -388,9 +533,18 @@ fn newest_run(runs: &Path, want: &str) -> Option<RunRecord> {
         if !e.file_name().to_string_lossy().ends_with(".json") {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
-        let Ok(r) = serde_json::from_str::<RunRecord>(&text) else { continue };
-        if r.project == want && best.as_ref().map(|b| (&r.created, &r.id) > (&b.created, &b.id)).unwrap_or(true) {
+        let Ok(text) = std::fs::read_to_string(e.path()) else {
+            continue;
+        };
+        let Ok(r) = serde_json::from_str::<RunRecord>(&text) else {
+            continue;
+        };
+        if r.project == want
+            && best
+                .as_ref()
+                .map(|b| (&r.created, &r.id) > (&b.created, &b.id))
+                .unwrap_or(true)
+        {
             best = Some(r);
         }
     }
@@ -415,16 +569,40 @@ fn approve_run(
 ) -> Result<Approved, String> {
     let dir = project_dir(&project)?;
     let (t, program) = tool_bin(tool.as_deref())?;
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let record = prepare_run(&dir, &runs_dir(&app)?, items, on_hold, limits, lead_prompt, secs, share_money)?;
-    let prompt = handoff_prompt(record.lead_prompt.as_deref(), &record.handoff_file, record.items.len());
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let record = prepare_run(
+        &dir,
+        &runs_dir(&app)?,
+        items,
+        on_hold,
+        limits,
+        lead_prompt,
+        secs,
+        share_money,
+    )?;
+    let prompt = handoff_prompt(
+        record.lead_prompt.as_deref(),
+        &record.handoff_file,
+        record.items.len(),
+    );
     let (launched, command, terminal, paste_prompt) = if start {
         let l = launch::launch(&dir, t, &program, &prompt, &find_bin)?;
         (l.launched, l.command, l.terminal, l.paste_prompt)
     } else {
         (false, String::new(), None, false)
     };
-    Ok(Approved { id: record.id, handoff_file: record.handoff_file, prompt, launched, command, terminal, paste_prompt })
+    Ok(Approved {
+        id: record.id,
+        handoff_file: record.handoff_file,
+        prompt,
+        launched,
+        command,
+        terminal,
+        paste_prompt,
+    })
 }
 
 /// Write the generic starter lead prompt to `prompts/dev-lead.md` in the project, on the owner's
@@ -447,7 +625,10 @@ async fn manifest_starter_cmd(project: String, use_gh: bool) -> Result<String, S
     let dir = project_dir(&project)?;
     blocking(move || {
         let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh: false })?;
-        Ok::<String, String>(project_core::adopter::manifest_starter(&p, project_core::visibility::remote_visibility(&dir, use_gh)))
+        Ok::<String, String>(project_core::adopter::manifest_starter(
+            &p,
+            project_core::visibility::remote_visibility(&dir, use_gh),
+        ))
     })
     .await?
 }
@@ -456,16 +637,30 @@ async fn manifest_starter_cmd(project: String, use_gh: bool) -> Result<String, S
 #[tauri::command]
 fn latest_run(app: tauri::AppHandle, project: String) -> Result<Option<RunRecord>, String> {
     let dir = project_dir(&project)?;
-    Ok(newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy())))
+    Ok(newest_run(
+        &runs_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+    ))
 }
 
 /// Set the planned and/or actual cost on a stored run record (the app's own data folder, never a project).
 /// The price table in force is kept with the record.
 #[tauri::command]
-fn set_run_cost_cmd(app: tauri::AppHandle, run_id: String, planned: Option<CostFigure>, actual: Option<CostFigure>) -> Result<RunRecord, String> {
+fn set_run_cost_cmd(
+    app: tauri::AppHandle,
+    run_id: String,
+    planned: Option<CostFigure>,
+    actual: Option<CostFigure>,
+) -> Result<RunRecord, String> {
     let data = data_dir(&app)?;
     let history = prices::load_history(&data);
-    project_core::runcost::set_run_cost(&runs_dir(&app)?, &run_id, planned, actual, prices::current(&history))
+    project_core::runcost::set_run_cost(
+        &runs_dir(&app)?,
+        &run_id,
+        planned,
+        actual,
+        prices::current(&history),
+    )
 }
 
 /// Remove planned and actual cost, and the price history, from the app's data folder.
@@ -476,7 +671,13 @@ fn clear_cost_records_cmd(app: tauri::AppHandle) -> Result<ClearedCosts, String>
     let programme_budgets = programme::clear_budgets(&data_dir(&app)?)?;
     let exposure_projects = exposure::clear(&data_dir(&app)?) as u32;
     let exports = export::clear(&data_dir(&app)?) as u32;
-    Ok(ClearedCosts { records, price_versions, programme_budgets, exposure_projects, exports })
+    Ok(ClearedCosts {
+        records,
+        price_versions,
+        programme_budgets,
+        exposure_projects,
+        exports,
+    })
 }
 
 /// Projects whose cost figures may appear in MCP and CLI output.
@@ -489,7 +690,11 @@ fn cost_exposure_cmd(app: tauri::AppHandle) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn set_cost_exposure_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
     let dir = project_dir(&project)?;
-    exposure::set(&data_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()), on)
+    exposure::set(
+        &data_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+        on,
+    )
 }
 
 /// Projects whose private item text may appear in MCP, command-line and export output ("share private items", spec 8.3).
@@ -512,26 +717,53 @@ fn set_share_private_cmd(app: tauri::AppHandle, project: String, on: bool) -> Re
 /// The folder reports are written to.
 #[tauri::command]
 fn exports_dir_cmd(app: tauri::AppHandle) -> Result<String, String> {
-    Ok(launch::strip_verbatim(&export::exports_dir(&data_dir(&app)?).to_string_lossy()))
+    Ok(launch::strip_verbatim(
+        &export::exports_dir(&data_dir(&app)?).to_string_lossy(),
+    ))
 }
 
 /// Write an unencrypted CSV or Markdown report of a ledger into the exports folder and return its full path. `include_cost` false writes the
 /// usage-only report (tokens and minutes, no cost column, total or budget). The Markdown report also carries the latest run record's figures. Like the other commands it does not check the opt-in; the interface does.
 #[tauri::command]
-fn export_report_cmd(app: tauri::AppHandle, project: String, path: String, format: String, budget: Option<f64>, include_cost: bool) -> Result<String, String> {
+fn export_report_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    path: String,
+    format: String,
+    budget: Option<f64>,
+    include_cost: bool,
+) -> Result<String, String> {
     let dir = project_dir(&project)?;
     let fmt = Format::parse(&format).ok_or("format must be csv or markdown")?;
     if budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
         return Err("the budget must be zero or more".into());
     }
     let l = read_ledger(&dir, &path, false)?;
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let run = newest_run(&runs_dir(&app)?, &launch::strip_verbatim(&dir.to_string_lossy()));
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let run = newest_run(
+        &runs_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+    );
     // Item names and notes are the repository's text. A report of a private or unknown-visibility repository leaves them out unless
     // the owner turned on "share private items" for it (spec 8.3). Checked here, not only in the interface, and it fails closed.
     let open = project_core::share::root_text_open(&dir, Some(&data_dir(&app)?));
-    let body = export::render(fmt, &name, &l, run.as_ref(), budget, &iso_utc(secs), include_cost, open);
+    let body = export::render(
+        fmt,
+        &name,
+        &l,
+        run.as_ref(),
+        budget,
+        &iso_utc(secs),
+        include_cost,
+        open,
+    );
     let out = export::write_report(&data_dir(&app)?, &name, fmt, &body, secs)?;
     Ok(launch::strip_verbatim(&out.to_string_lossy()))
 }
@@ -544,7 +776,10 @@ fn programmes_cmd(app: tauri::AppHandle) -> Result<Vec<Programme>, String> {
 
 /// Replace the programme list after validating it.
 #[tauri::command]
-fn save_programmes_cmd(app: tauri::AppHandle, programmes: Vec<Programme>) -> Result<Vec<Programme>, String> {
+fn save_programmes_cmd(
+    app: tauri::AppHandle,
+    programmes: Vec<Programme>,
+) -> Result<Vec<Programme>, String> {
     programme::save(&data_dir(&app)?, programmes)
 }
 
@@ -585,9 +820,22 @@ fn remote_cache() -> &'static project_core::remote::Cache {
 /// Manifests and trackers of repositories the scanned projects link to but that are not on disk, read with fixed `gh` query
 /// commands. Reads nothing unless `use_gh` is on and the org was opted in; writes nothing to any repository.
 #[tauri::command]
-async fn remote_projects_cmd(app: tauri::AppHandle, projects: Vec<Project>, use_gh: bool) -> Result<project_core::remote::RemoteRead, String> {
+async fn remote_projects_cmd(
+    app: tauri::AppHandle,
+    projects: Vec<Project>,
+    use_gh: bool,
+) -> Result<project_core::remote::RemoteRead, String> {
     let data = data_dir(&app)?;
-    blocking(move || project_core::remote::read_enabled(&data, &projects, use_gh, &Default::default(), remote_cache())).await
+    blocking(move || {
+        project_core::remote::read_enabled(
+            &data,
+            &projects,
+            use_gh,
+            &Default::default(),
+            remote_cache(),
+        )
+    })
+    .await
 }
 
 /// Every price-table version, oldest first.
@@ -598,15 +846,40 @@ fn price_history_cmd(app: tauri::AppHandle) -> Result<Vec<PriceTable>, String> {
 
 /// Add a new price-table version (old versions are kept).
 #[tauri::command]
-fn add_price_version_cmd(app: tauri::AppHandle, per_million_tokens: f64, per_hour: f64, per_million_input: Option<f64>, per_million_output: Option<f64>, per_million_cache_creation: Option<f64>, per_million_cache_read: Option<f64>) -> Result<PriceTable, String> {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    prices::add_version(&data_dir(&app)?, per_million_tokens, per_hour, &iso_utc(secs), prices::ClassPrices { input: per_million_input, output: per_million_output, cache_creation: per_million_cache_creation, cache_read: per_million_cache_read })
+fn add_price_version_cmd(
+    app: tauri::AppHandle,
+    per_million_tokens: f64,
+    per_hour: f64,
+    per_million_input: Option<f64>,
+    per_million_output: Option<f64>,
+    per_million_cache_creation: Option<f64>,
+    per_million_cache_read: Option<f64>,
+) -> Result<PriceTable, String> {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    prices::add_version(
+        &data_dir(&app)?,
+        per_million_tokens,
+        per_hour,
+        &iso_utc(secs),
+        prices::ClassPrices {
+            input: per_million_input,
+            output: per_million_output,
+            cache_creation: per_million_cache_creation,
+            cache_read: per_million_cache_read,
+        },
+    )
 }
 
 /// Which coding agent works where in one project (read-only: `git` queries, and `gh api` GET calls when `use_gh`). The
 /// project's rows are only used to count the finished ones an agent's merged pull requests cite.
 #[tauri::command]
-async fn agent_activity_cmd(project: Project, use_gh: bool) -> Result<project_core::activity::RepoActivity, String> {
+async fn agent_activity_cmd(
+    project: Project,
+    use_gh: bool,
+) -> Result<project_core::activity::RepoActivity, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
     }
@@ -647,12 +920,26 @@ fn usage_folders_cmd(project: String, tool: String) -> Result<UsageFolders, Stri
     let dir = project_dir(&project)?;
     let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
     let list = src.folders(&dir);
-    Ok(UsageFolders { tool: src.name().to_string(), folders: list.paths.iter().map(|p| launch::strip_verbatim(&p.to_string_lossy())).collect(), total: list.total, capped: list.capped })
+    Ok(UsageFolders {
+        tool: src.name().to_string(),
+        folders: list
+            .paths
+            .iter()
+            .map(|p| launch::strip_verbatim(&p.to_string_lossy()))
+            .collect(),
+        total: list.total,
+        capped: list.capped,
+    })
 }
 
 /// Total a tool's recorded token usage for the project from `since` to `until` (or to now when none; read-only; only usage numbers are returned).
 #[tauri::command]
-async fn read_usage_cmd(project: String, tool: String, since: String, until: Option<String>) -> Result<project_core::usage::UsageTotals, String> {
+async fn read_usage_cmd(
+    project: String,
+    tool: String,
+    since: String,
+    until: Option<String>,
+) -> Result<project_core::usage::UsageTotals, String> {
     let dir = project_dir(&project)?;
     let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
     blocking(move || src.read(&dir, &since, until.as_deref())).await?
@@ -661,7 +948,9 @@ async fn read_usage_cmd(project: String, tool: String, since: String, until: Opt
 /// Open a GitHub pull request page in the default browser. Only github.com https links are accepted.
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://github.com/") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !url.starts_with("https://github.com/")
+        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
         return Err("only https://github.com/ links can be opened".into());
     }
     let (prog, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
@@ -671,20 +960,70 @@ fn open_url(url: String) -> Result<(), String> {
     } else {
         ("xdg-open", vec![url.as_str()])
     };
-    Command::new(prog).args(args).spawn().map_err(|e| e.to_string())?;
+    Command::new(prog)
+        .args(args)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
 fn home_dir() -> String {
-    std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default().replace('\\', "/")
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default()
+        .replace('\\', "/")
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![agent_activity_cmd, append_adopter_snippet, manifest_starter_cmd, share_private_cmd, set_share_private_cmd, worktree_evidence_cmd, discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, remote_orgs_cmd, set_remote_org_cmd, remote_projects_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![
+            agent_activity_cmd,
+            append_adopter_snippet,
+            manifest_starter_cmd,
+            share_private_cmd,
+            set_share_private_cmd,
+            worktree_evidence_cmd,
+            discover_projects,
+            scan_project_cmd,
+            open_in_vscode,
+            open_in_claude,
+            open_worktree_in_vscode,
+            open_worktree_in_claude,
+            cleanup_enabled_cmd,
+            set_cleanup_enabled_cmd,
+            cleanup_plan_cmd,
+            cleanup_run_cmd,
+            worktrees_cmd,
+            list_sessions_cmd,
+            approve_run,
+            create_starter_lead,
+            latest_run,
+            set_run_cost_cmd,
+            clear_cost_records_cmd,
+            price_history_cmd,
+            add_price_version_cmd,
+            programmes_cmd,
+            save_programmes_cmd,
+            cross_holds_cmd,
+            org_links_cmd,
+            remote_orgs_cmd,
+            set_remote_org_cmd,
+            remote_projects_cmd,
+            read_ledger_cmd,
+            preview_handoff_cmd,
+            cost_exposure_cmd,
+            set_cost_exposure_cmd,
+            export_report_cmd,
+            exports_dir_cmd,
+            usage_folders_cmd,
+            read_usage_cmd,
+            remote_visibility_cmd,
+            open_url,
+            home_dir
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }
@@ -698,9 +1037,27 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let repo = t.path().join("r");
         std::fs::create_dir_all(&repo).unwrap();
-        let g = |args: &[&str]| assert!(Command::new("git").current_dir(&repo).args(args).output().unwrap().status.success());
+        let g = |args: &[&str]| {
+            assert!(Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success())
+        };
         g(&["init", "-q", "-b", "main"]);
-        g(&["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+        g(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ]);
         let r = repo.to_str().unwrap();
         assert!(worktree_dir(r, r).is_ok());
         assert!(worktree_dir(r, "/tmp").is_err());
@@ -737,29 +1094,71 @@ mod tests {
         std::fs::create_dir_all(proj.join("prompts")).unwrap();
         std::fs::write(proj.join("ROADMAP.md"), "- [ ] a\n").unwrap();
         std::fs::write(proj.join("prompts/dev-lead.md"), "x").unwrap();
-        (std::fs::canonicalize(&proj).unwrap(), base.join("data/runs"), base)
+        (
+            std::fs::canonicalize(&proj).unwrap(),
+            base.join("data/runs"),
+            base,
+        )
     }
 
     fn item(file: &str) -> ApprovedItem {
-        ApprovedItem { id: "i0".into(), text: "Do a".into(), hash: "00".into(), file: file.into(), line: 1, section: String::new() }
+        ApprovedItem {
+            id: "i0".into(),
+            text: "Do a".into(),
+            hash: "00".into(),
+            file: file.into(),
+            line: 1,
+            section: String::new(),
+        }
     }
 
     #[test]
     fn approving_writes_files_outside_the_project_only() {
         let (proj, runs, base) = fixture("ok");
-        let before: Vec<_> = std::fs::read_dir(&proj).unwrap().flatten().map(|e| e.file_name()).collect();
-        let r = prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), Some("prompts/dev-lead.md".into()), 1_781_427_000, false).unwrap();
+        let before: Vec<_> = std::fs::read_dir(&proj)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        let r = prepare_run(
+            &proj,
+            &runs,
+            vec![item("ROADMAP.md")],
+            vec![],
+            Limits::default(),
+            Some("prompts/dev-lead.md".into()),
+            1_781_427_000,
+            false,
+        )
+        .unwrap();
         assert_eq!(r.id, "my-app-1781427000");
         assert_eq!(r.created, "2026-06-14T08:50:00Z");
         let md = std::fs::read_to_string(&r.handoff_file).unwrap();
         assert!(md.contains("1. [i0] Do a | ROADMAP.md:1"));
         assert!(Path::new(&r.handoff_file).starts_with(&runs));
-        let after: Vec<_> = std::fs::read_dir(&proj).unwrap().flatten().map(|e| e.file_name()).collect();
+        let after: Vec<_> = std::fs::read_dir(&proj)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(before.len(), after.len(), "the project folder is untouched");
         assert!(!proj.join("my-app-1781427000.md").exists());
         // the newest record for this project is found; another project's is not
-        prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits::default(), None, 1_781_427_100, false).unwrap();
-        assert_eq!(newest_run(&runs, &r.project).unwrap().id, "my-app-1781427100");
+        prepare_run(
+            &proj,
+            &runs,
+            vec![item("ROADMAP.md")],
+            vec![],
+            Limits::default(),
+            None,
+            1_781_427_100,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            newest_run(&runs, &r.project).unwrap().id,
+            "my-app-1781427100"
+        );
         assert!(newest_run(&runs, "/somewhere/else").is_none());
         std::fs::remove_dir_all(&base).ok();
     }
@@ -767,7 +1166,18 @@ mod tests {
     #[test]
     fn bad_approvals_are_refused_and_write_nothing() {
         let (proj, runs, base) = fixture("bad");
-        let none = |items: Vec<ApprovedItem>, lead: Option<&str>| prepare_run(&proj, &runs, items, vec![], Limits::default(), lead.map(String::from), 1, false);
+        let none = |items: Vec<ApprovedItem>, lead: Option<&str>| {
+            prepare_run(
+                &proj,
+                &runs,
+                items,
+                vec![],
+                Limits::default(),
+                lead.map(String::from),
+                1,
+                false,
+            )
+        };
         assert!(none(vec![], None).is_err());
         assert!(none(vec![item("../outside.md")], None).is_err());
         assert!(none(vec![item("missing.md")], None).is_err());
@@ -776,18 +1186,38 @@ mod tests {
         let mut long = item("ROADMAP.md");
         long.text = "x".repeat(500);
         assert!(none(vec![long], None).is_err());
-        assert!(!runs.exists(), "nothing is written when the approval is refused");
+        assert!(
+            !runs.exists(),
+            "nothing is written when the approval is refused"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]
     fn token_limits_are_checked_and_reach_the_hand_off() {
         let (proj, runs, base) = fixture("tok");
-        let with = |t: u64| prepare_run(&proj, &runs, vec![item("ROADMAP.md")], vec![], Limits { per_item_tokens: Some(t), run_tokens: Some(t), ..Limits::default() }, None, 5, false);
+        let with = |t: u64| {
+            prepare_run(
+                &proj,
+                &runs,
+                vec![item("ROADMAP.md")],
+                vec![],
+                Limits {
+                    per_item_tokens: Some(t),
+                    run_tokens: Some(t),
+                    ..Limits::default()
+                },
+                None,
+                5,
+                false,
+            )
+        };
         assert!(with(MAX_TOKEN_LIMIT + 1).is_err());
         assert!(!runs.exists(), "nothing is written when a limit is refused");
         let r = with(MAX_TOKEN_LIMIT).unwrap();
-        assert!(std::fs::read_to_string(&r.handoff_file).unwrap().contains("- per item: 10000000000 tokens"));
+        assert!(std::fs::read_to_string(&r.handoff_file)
+            .unwrap()
+            .contains("- per item: 10000000000 tokens"));
         assert!(with(0).is_ok());
         // negative or fractional numbers cannot even be read as a limit
         assert!(serde_json::from_str::<Limits>(r#"{"runTokens":-1}"#).is_err());
