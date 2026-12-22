@@ -398,6 +398,7 @@ mod tests {
             tag: None,
             hash: String::new(),
             row_id: row_id.map(String::from),
+            full_text: None,
         }
     }
 

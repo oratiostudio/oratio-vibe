@@ -78,14 +78,14 @@ describe("details dialog", () => {
     expect(html).toMatch(/^<dialog class="detail" aria-label="Details"/);
     expect(html).toContain('aria-label="Close details"');
     expect(html).toContain("Feed the llama");
-    expect(html).toContain("Secret plan › Llama care");
+    expect(html).toContain("<li>Secret plan</li><li>Llama care</li>");
     for (const a of ["Open in VS Code", "Copy prompt", "ROADMAP.md:3"]) expect(html).toContain(a);
     expect(html).not.toContain("Previous");
   });
   it("steps within the column and stops at its ends", () => {
     const html = open({ t: "item", id: "a" }, false, ["a", "b"]);
-    expect(html).toMatch(/disabled="">← Previous/);
-    expect(html).not.toMatch(/disabled="">Next/);
+    expect(html).toMatch(/aria-label="Previous item"[^>]*disabled=""/);
+    expect(html).not.toMatch(/aria-label="Next item"[^>]*disabled=""/);
     expect(html).toContain("1 of 2");
     expect(neighbours(["a", "b", "c"], "b")).toEqual({ prev: "a", next: "c", at: 1 });
     expect(neighbours(["a"], "z")).toEqual({ prev: null, next: null, at: -1 });

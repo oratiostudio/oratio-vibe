@@ -23,9 +23,9 @@ across projects at the top.
 ![Overview, dark](docs/screenshots/overview-dark.png)
 
 **Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
-Clicking a card opens its details in a large dialog, with the file and line it came from, the Open in VS Code, Open in
-Claude and Copy prompt buttons, and Previous and Next within the column. With **Hide private** on, a private repository's
-cards and details are masked.
+Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
+mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
+the column. With **Hide private** on, a private repository's cards and details are masked.
 
 ![Board](docs/screenshots/board.png)
 

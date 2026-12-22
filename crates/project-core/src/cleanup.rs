@@ -464,6 +464,7 @@ mod tests {
             tag: None,
             hash: String::new(),
             row_id: None,
+            full_text: None,
         }
     }
 

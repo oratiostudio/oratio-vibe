@@ -4,6 +4,8 @@ export type Kind = "checkbox" | "table" | "bullet" | "codeTodo" | "issue" | "spe
 export interface Item {
   id: string; text: string; state: State; kind: Kind; file: string; line: number;
   section: string; refs: number[]; tag: string | null; hash: string; rowId?: string | null;
+  /** The whole row, only when `text` was shortened. Never shown for a masked item. */
+  fullText?: string | null;
 }
 export type TrackerKind = "roadmap" | "owner" | "decisions" | "in-flight" | "procedure";
 export interface TrackedItem { kind: TrackerKind; item: Item }

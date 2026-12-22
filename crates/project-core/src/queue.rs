@@ -527,6 +527,7 @@ pub(crate) mod tests {
             tag: None,
             hash: item_hash(text),
             row_id: None,
+            full_text: None,
         }
     }
 

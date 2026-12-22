@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { XIcon } from "@primer/octicons-react";
-import { focusLost, trapIndex } from "../lib/board";
+import { arrowStep, focusLost, trapIndex } from "../lib/board";
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
@@ -8,8 +8,11 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
  * A modal dialog over the page. Focus moves in and stays in; Esc, the close button and a click on the backdrop close it;
  * the page behind does not scroll; focus goes back to `returnTo()` or to what had it before.
  */
-export function Modal({ label, onClose, returnTo, contentKey, tools, children }: {
-  label: string; onClose: () => void; returnTo?: () => HTMLElement | null; /** Changes when the content is replaced. */ contentKey: string; tools?: ReactNode; children: ReactNode;
+export function Modal({ label, onClose, returnTo, contentKey, lead, nav, onStep, footer, children }: {
+  label: string; onClose: () => void; returnTo?: () => HTMLElement | null; /** Changes when the content is replaced. */ contentKey: string;
+  /** The start of the header, and its controls before Close. */ lead?: ReactNode; nav?: ReactNode;
+  /** Left and Right arrow keys. */ onStep?: (by: -1 | 1) => void;
+  /** An action bar under the body. Header and bar stay put; only the body scrolls. */ footer?: ReactNode; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -41,6 +44,8 @@ export function Modal({ label, onClose, returnTo, contentKey, tools, children }:
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+    const by = onStep && arrowStep(e, (e.target as HTMLElement).matches("input, textarea, select, [contenteditable]"));
+    if (by) { e.preventDefault(); onStep(by); return; }
     if (e.key !== "Tab") return;
     const all = [...ref.current!.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const to = trapIndex(all.length, all.indexOf(document.activeElement as HTMLElement), e.shiftKey);
@@ -59,11 +64,13 @@ export function Modal({ label, onClose, returnTo, contentKey, tools, children }:
     >
       <div className="dbox">
         <div className="dbar">
-          {tools}
+          {lead}
           <span className="spacer" />
-          <button type="button" className="act" onClick={onClose} aria-label="Close details"><XIcon aria-hidden /> Close</button>
+          {nav}
+          <button type="button" className="iconbtn" onClick={onClose} aria-label="Close details" title="Close (Esc)"><XIcon aria-hidden /></button>
         </div>
         <div className="dbody" ref={body}>{children}</div>
+        {footer && <div className="dfoot">{footer}</div>}
       </div>
     </dialog>
   );

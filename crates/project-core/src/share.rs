@@ -7,7 +7,8 @@
 //! What stays out for a repository that is not shared: item text, headings, pull request titles, commit subjects, hold
 //! reasons that quote a row, ledger item names and notes, and the free-text `what` of a declared link. What stays in: counts,
 //! row ids, hashes, priority, `file:line`, states, pull request numbers and branch names. Cost, token and minute figures
-//! follow their own switch and are not touched here.
+//! follow their own switch and are not touched here. The long form of a row (`Item::full_text`) is for the app's own window:
+//! it never leaves, not even for a repository whose text is open.
 //!
 //! Read-only like the rest of the crate: nothing in this file writes anywhere.
 
@@ -64,17 +65,21 @@ fn blank(it: &mut Item) {
         None => WITHHELD.to_string(),
     };
     it.section = String::new();
+    it.full_text = None;
+}
+
+fn all_items(p: &mut Project) -> impl Iterator<Item = &mut Item> {
+    p.items
+        .iter_mut()
+        .chain(p.code_todos.iter_mut())
+        .chain(p.tracked.iter_mut().map(|t| &mut t.item))
 }
 
 /// A copy of `p` with its text left out, for command-line output of a repository that is not shared. Counts, hashes,
 /// row ids, `file:line`, states, priority and ages stay.
 pub fn redact(p: &Project) -> Project {
     let mut q = p.clone();
-    q.items
-        .iter_mut()
-        .chain(q.code_todos.iter_mut())
-        .chain(q.tracked.iter_mut().map(|t| &mut t.item))
-        .for_each(blank);
+    all_items(&mut q).for_each(blank);
     q.prs.iter_mut().for_each(|x| x.title = String::new());
     q.branches
         .iter_mut()
@@ -90,13 +95,14 @@ pub fn redact(p: &Project) -> Project {
     q
 }
 
-/// `p` as it may leave: itself when its text is open, else the redacted copy.
+/// `p` as it may leave: itself when its text is open, else the redacted copy. Either way without `full_text`.
 pub fn for_output(p: &Project) -> Project {
-    if text_open(p) {
-        p.clone()
-    } else {
-        redact(p)
+    if !text_open(p) {
+        return redact(p);
     }
+    let mut q = p.clone();
+    all_items(&mut q).for_each(|i| i.full_text = None);
+    q
 }
 
 /// Leave item names and notes out of a ledger. Rows become "row N"; status, pull request numbers and cost figures stay (cost
@@ -142,6 +148,7 @@ mod tests {
             tag: None,
             hash: crate::queue::item_hash(text),
             row_id: Some("Q7".into()),
+            full_text: None,
         };
         let mut p = Project {
             name: "priv".into(),
@@ -166,6 +173,41 @@ mod tests {
             author: "a".into(),
         });
         p
+    }
+
+    #[test]
+    fn the_long_form_never_leaves() {
+        let mut p = private_project();
+        let long = Some("TAILWORD".to_string());
+        p.items[0].full_text = long.clone();
+        p.code_todos = p.items.clone();
+        p.tracked = vec![crate::model::TrackedItem {
+            kind: crate::manifest::TrackerKind::Owner,
+            item: p.items[0].clone(),
+        }];
+        // closed, then open: neither answer holds it
+        for shared in [false, true] {
+            p.share_private_items = shared;
+            let json = serde_json::to_string(&for_output(&p)).unwrap();
+            assert!(
+                !json.contains("TAILWORD") && !json.contains("fullText"),
+                "{shared}: {json}"
+            );
+        }
+        assert!(!serde_json::to_string(&redact(&p))
+            .unwrap()
+            .contains("TAILWORD"));
+        // a repository read through gh is withheld the same way
+        p.remote_only = true;
+        p.share_private_items = false;
+        assert!(!serde_json::to_string(&for_output(&p))
+            .unwrap()
+            .contains("TAILWORD"));
+        p.remote_only = false;
+        assert_eq!(
+            p.items[0].full_text, long,
+            "the app's own copy is untouched"
+        );
     }
 
     #[test]

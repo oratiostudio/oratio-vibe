@@ -1808,6 +1808,46 @@ mod tests {
     }
 
     #[test]
+    fn the_long_form_of_a_row_is_in_no_answer_even_from_a_public_repository() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("p");
+        std::fs::create_dir_all(p.join(".git")).unwrap();
+        std::fs::create_dir_all(p.join(".agentic")).unwrap();
+        std::fs::write(
+            p.join(".agentic/project.toml"),
+            "schema = 1\norg = \"acme\"\nvisibility = \"public\"\n",
+        )
+        .unwrap();
+        let long = "filler ".repeat(40);
+        std::fs::write(p.join("ROADMAP.md"), format!("# Roadmap\n- [ ] Q1 {long}TAILWORD\n- [~] Q2 {long}TAILWORD\n- [ ] Q3 blocked {long}TAILWORD\n")).unwrap();
+        let ps = vec![project_core::scan_project(
+            p.to_str().unwrap(),
+            &project_core::ScanOptions { use_gh: false },
+        )
+        .unwrap()];
+        assert!(ps[0].items.iter().all(|i| i.full_text.is_some()));
+        for (tool, args) in [
+            ("list_projects", json!({})),
+            ("get_project", json!({"name": "p", "fields": "full"})),
+            ("whats_in_flight", json!({"fields": "full"})),
+            ("search_items", json!({"query": "filler", "fields": "full"})),
+            ("get_queue", json!({"name": "p", "fields": "full"})),
+            ("get_org", json!({"name": "acme"})),
+            ("whats_needed_from_owner", json!({"name": "p"})),
+            ("get_dependencies", json!({"name": "p"})),
+            ("next_item", json!({"name": "p"})),
+            ("get_item", json!({"ref": "Q1", "fields": "full"})),
+            ("get_cleanup_candidates", json!({"name": "p"})),
+        ] {
+            let out = call(tool, &args, &ps).unwrap().to_string();
+            assert!(
+                !out.contains("TAILWORD") && !out.contains("fullText"),
+                "{tool}: {out}"
+            );
+        }
+    }
+
+    #[test]
     fn a_row_id_finds_its_row() {
         let t = tempfile::tempdir().unwrap();
         let p = t.path().join("p");

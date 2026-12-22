@@ -468,11 +468,9 @@ fn read_code_todos(root: &Path, p: &mut Project) {
             .unwrap_or(body)
             .trim_start_matches([':', '(', ')', ' '])
             .to_string();
-        let text = parse::clean(&text);
-        let text = if text.is_empty() {
-            parse::clean(body)
-        } else {
-            text
+        let (text, full_text) = match parse::clean_with_full(&text) {
+            (t, _) if t.is_empty() => parse::clean_with_full(body),
+            found => found,
         };
         p.code_todos.push(Item {
             id: String::new(),
@@ -486,6 +484,7 @@ fn read_code_todos(root: &Path, p: &mut Project) {
             refs: vec![],
             tag: t,
             row_id: None,
+            full_text,
         });
     }
 }
@@ -604,7 +603,7 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
         } else {
             State::Todo
         };
-        let text = parse::clean(title);
+        let (text, full_text) = parse::clean_with_full(title);
         let hash = crate::queue::item_hash(&text);
         out.push(Item {
             id: String::new(),
@@ -618,6 +617,7 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
             tag: None,
             hash,
             row_id: None,
+            full_text,
         });
     }
     out
@@ -858,6 +858,38 @@ mod tests {
             "{:?}",
             p.queue
         );
+    }
+
+    #[test]
+    fn long_issue_titles_and_code_comments_keep_their_whole_text() {
+        let title = format!("{}TAIL", "word ".repeat(60));
+        let v = serde_json::json!([{"number":1,"title":title,"state":"OPEN","stateReason":"","labels":[]}]);
+        let out = issue_items(&v, &[]);
+        assert!(out[0].text.ends_with('…'));
+        assert_eq!(out[0].full_text.as_deref(), Some(title.as_str()));
+
+        let t = tempfile::tempdir().unwrap();
+        let git = |a: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .args(a)
+                .current_dir(t.path())
+                .output()
+                .unwrap()
+                .status
+                .success())
+        };
+        git(&["init", "-q"]);
+        // the marker is split so this file is not itself read as a to-do
+        std::fs::write(
+            t.path().join("a.rs"),
+            format!("// {}: {title}\n", ["TO", "DO"].concat()),
+        )
+        .unwrap();
+        git(&["add", "a.rs"]);
+        let mut p = Project::default();
+        read_code_todos(t.path(), &mut p);
+        assert!(p.code_todos[0].text.ends_with('…'));
+        assert_eq!(p.code_todos[0].full_text.as_deref(), Some(title.as_str()));
     }
 
     #[test]

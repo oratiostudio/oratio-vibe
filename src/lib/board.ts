@@ -41,6 +41,12 @@ export function neighbours(ids: string[], id: string): { prev: string | null; ne
   return at < 0 ? { prev: null, next: null, at } : { prev: ids[at - 1] ?? null, next: ids[at + 1] ?? null, at };
 }
 
+/** Which way an arrow key steps through a column: -1, 1, or 0 when the key is someone else's (a modifier, or a field). */
+export function arrowStep(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, inField: boolean): -1 | 0 | 1 {
+  if (inField || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return 0;
+  return e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+}
+
 /** Whether a dialog must take focus back: it is outside, or on a control that has just been disabled. */
 export const focusLost = (dialog: { contains: (n: Node | null) => boolean }, active: Element | null): boolean =>
   !active || !dialog.contains(active) || active.matches(":disabled");

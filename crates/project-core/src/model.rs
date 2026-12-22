@@ -45,6 +45,11 @@ pub struct Item {
     /// A stable id at the start of the row (`Q54`, `HD-131`), kept as the item's reference.
     #[serde(default)]
     pub row_id: Option<String>,
+    /// The whole row, set only when `text` was shortened, with its `**` and backtick markers kept. For the app's details view
+    /// alone: it is left out of every MCP, command-line and export answer (see `share`). At most `parse::MAX_FULL_TEXT`
+    /// characters; one more, an ellipsis, says it was cut there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
