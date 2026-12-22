@@ -82,6 +82,7 @@ mod tests {
             lead_prompt: String::new(),
             feedback: None,
             model: None,
+            shell: true,
             allow_commands: Vec::new(),
             deny_read: Vec::new(),
             commit_name: String::new(),

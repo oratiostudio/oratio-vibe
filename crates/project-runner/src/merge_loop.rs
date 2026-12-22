@@ -10,6 +10,8 @@
 //! global stop, records its usage and sends heartbeats, and is recorded in the live [`feed`]. The stop is
 //! looked at again before each write that reaches outside the runner: commit, push and pull request.
 //!
+//! **The agent gets no shell** ([`JobSpec::shell`]): it edits files, and the runner commits them.
+//!
 //! **Only an agent with a tool allowlist is run** ([`Capabilities::tool_allowlist`]): one without it, such as
 //! Codex, can run any command, so nothing is launched with it and no further turn is started.
 //!
@@ -62,7 +64,6 @@ const FAILED: &[&str] = &["failure", "timed_out", "action_required", "startup_fa
 pub struct Config {
     pub identity: Identity,
     pub model: Option<String>,
-    pub allow_commands: Vec<String>,
     pub timeouts: Timeouts,
     pub max_usd: Option<f64>,
     /// The owner acknowledged that jobs are not contained.
@@ -650,6 +651,11 @@ impl Runner<'_> {
             if pass.stop.is_stopped() {
                 break;
             }
+            // A turn in an earlier repository can take hours: what the owner turned off since is left alone.
+            pass.enabled = match settings::load(&self.data_dir) {
+                Ok(enabled) if enabled.allows(&name) => enabled,
+                _ => continue,
+            };
             self.seen.insert(name.clone(), now);
             self.reconcile(&mut pass, &name)?;
         }
@@ -1392,7 +1398,10 @@ impl Runner<'_> {
             lead_prompt: found.prompt.clone(),
             feedback: feedback.map(str::to_string),
             model: self.config.model.clone(),
-            allow_commands: self.config.allow_commands.clone(),
+            // No shell, so no command: one runs `ls` or `cat` with no allow rule, which is more than
+            // `AGENTS.md` lets the agent run. The runner commits what the agent leaves.
+            shell: false,
+            allow_commands: Vec::new(),
             deny_read: deny_read(&self.data_dir, job),
             commit_name: self.config.identity.name.clone(),
             commit_email: self.config.identity.email.clone(),

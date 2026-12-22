@@ -359,7 +359,6 @@ impl World {
                     email: "runner@example.invalid".into(),
                 },
                 model: None,
-                allow_commands: Vec::new(),
                 timeouts: Timeouts {
                     wall: Duration::from_secs(1),
                     idle: None,
@@ -1183,6 +1182,32 @@ fn codex_is_refused_before_a_launch_and_before_a_further_turn() {
     assert_eq!((w.turns(), w.ws.called("resume")), (1, 0));
     assert!(s.marks(id, Mark::Checks).unwrap().is_empty());
     assert_eq!(paused(&s), reason);
+}
+
+#[test]
+fn the_agent_gets_no_shell() {
+    let mut w = World::new();
+    w.opened();
+    let spec = w.agent.turn(0);
+    assert!(!spec.shell && spec.allow_commands.is_empty());
+}
+
+#[test]
+fn a_repository_turned_off_during_another_ones_turn_is_left_alone() {
+    let mut w = World::new();
+    let settings =
+        |repositories: &str| format!(r#"{{"enabled":true,"repositories":[{repositories}]}}"#);
+    let file = settings::settings_file(w.tmp.path());
+    std::fs::write(&file, settings(r#""o/a","o/b""#)).unwrap();
+    let mut s = w.store();
+    w.approve(&mut s, ITEM);
+    let off = settings(r#""o/a""#);
+    w.agent
+        .meanwhile(move || std::fs::write(&file, &off).unwrap());
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 1);
+    // Read, the second repository would be paused as unreadable: the fake GitHub does not know it.
+    assert!(s.pauses().unwrap().iter().all(|p| p.0 != "o/b"));
 }
 
 fn turn_lock_file(data_dir: &std::path::Path) -> std::fs::File {

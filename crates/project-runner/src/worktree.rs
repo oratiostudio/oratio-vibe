@@ -875,10 +875,7 @@ pub(crate) fn publish_from(
         GIT_TIME,
     )?;
     // CI would run these with the repository's secrets before anyone reviewed them.
-    let workflows = files.split(|b| *b == 0).any(|f| {
-        let f = f.to_ascii_lowercase();
-        f.starts_with(b".github/workflows/") || f.starts_with(b".github/actions/")
-    });
+    let workflows = files.split(|b| *b == 0).any(changes_ci);
     if workflows {
         return refuse("the branch changes CI workflows, which only the owner may push");
     }
@@ -888,6 +885,16 @@ pub(crate) fn publish_from(
     go_on()?;
     remote(&clone, origin, &push, CLONE_TIME)?;
     Ok(head)
+}
+
+/// Whether a changed path is a CI workflow or action, or stands where their folders do, as a link would.
+fn changes_ci(path: &[u8]) -> bool {
+    let path = path.to_ascii_lowercase();
+    matches!(
+        path.as_slice(),
+        b".github" | b".github/workflows" | b".github/actions"
+    ) || path.starts_with(b".github/workflows/")
+        || path.starts_with(b".github/actions/")
 }
 
 /// Whether no program is running in any of the job's worktrees. `false` when that cannot be told.

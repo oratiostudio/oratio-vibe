@@ -188,8 +188,8 @@ folders to hide (its sandbox is expected to limit writes, not reads) and a repos
 tool allowlist. It takes no dollar limit, so it needs a price table. Tokens are expected only when a turn ends, so during
 a turn only the time limit, the stop and a turn count (messages, commands and file changes) act; a turn that reported
 no usage sends the job to `needs decision`, unless it was stopped or was an agent error with nothing counted.
-The merge loop (C4) refuses it: Codex has no tool allowlist, so it could run commands beyond the git ones and those the
-owner allowed. It also could not hide the `control/` folder from it.
+The merge loop (C4) refuses it: Codex has no tool allowlist and cannot be run without a shell, so it could run any
+command. It also could not hide the `control/` folder from it.
 
 ### 4.5 Telemetry
 
@@ -284,6 +284,13 @@ laptop catches up.
 
 - Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
   recorded in the live feed (D2). The loop adds no usage of its own.
+- **The agent gets no shell**, on any platform: it reads and edits files, and the runner commits what it leaves.
+  Claude Code runs some read-only commands, such as `ls` and `cat`, with no allow rule (per its documentation; not
+  tried with a session), so a shell cannot be held to the commands `AGENTS.md` names. The agent therefore runs no
+  build or test itself, and the loop takes no allowed commands: CI runs them, and a failing required check gets the
+  further turn. Giving the shell back needs a way to deny every other command, tried with a real session, or wider
+  wording in `AGENTS.md`.
+- Settings are read again before each repository, so one turned off during a long turn elsewhere is left alone.
 - The global stop, the settings and the job's ownership are looked at again before the commit, the push and the
   pull request. A stop there parks the job; a parked job with an open pull request is the owner's to finish, and nothing further is
   launched in that repository until it is merged or closed.
@@ -300,7 +307,8 @@ laptop catches up.
   account), and a job gets at most four further turns in all.
 - A further turn is started only while the pull request's head is the runner's latest push, and nothing is pushed
   if the pull request changed during the turn.
-- The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`. It never reads the
+- The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`, or that puts a file or
+  link where those folders or `.github` are. It never reads the
   clone's commit-graph, and runs `git fsck` over the clone before that comparison, because the agent can write
   there. A repository whose history `git fsck` reports errors in cannot be pushed. An agent that is not contained
   is still not held by this: GitHub refusing workflow changes to a token without that permission is.

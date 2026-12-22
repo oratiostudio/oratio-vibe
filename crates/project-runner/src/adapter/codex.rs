@@ -95,6 +95,9 @@ impl CodexAdapter {
         if !self.capabilities().sandbox {
             return Err(bad("Codex is not run without a sandbox, as on Windows"));
         }
+        if !job.shell {
+            return Err(bad("Codex cannot be run without a shell"));
+        }
         if !job.deny_read.is_empty() {
             return Err(bad("Codex cannot be kept from reading the denied folders"));
         }
@@ -473,6 +476,7 @@ mod tests {
             lead_prompt: "Lead.".into(),
             feedback: None,
             model: None,
+            shell: true,
             allow_commands: Vec::new(),
             deny_read: Vec::new(),
             commit_name: "Agent".into(),

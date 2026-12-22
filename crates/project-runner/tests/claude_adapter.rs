@@ -164,6 +164,7 @@ fn job(dir: &Path, mode: &str) -> JobSpec {
         lead_prompt: "You are the lead.".into(),
         feedback: None,
         model: Some("sonnet".into()),
+        shell: true,
         // Without a sandbox there is no shell to allow a command in.
         allow_commands: if cfg!(windows) {
             Vec::new()

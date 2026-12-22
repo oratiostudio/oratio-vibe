@@ -145,6 +145,7 @@ fn job(dir: &Path, mode: &str) -> JobSpec {
         lead_prompt: "You are the lead.".into(),
         feedback: None,
         model: Some("some-model".into()),
+        shell: true,
         allow_commands: Vec::new(),
         deny_read: Vec::new(),
         commit_name: "Agent".into(),

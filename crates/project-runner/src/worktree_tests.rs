@@ -1422,3 +1422,23 @@ fn nothing_is_committed_or_pushed_under_the_global_stop_or_when_turned_off() {
     fs::write(settings::settings_file(&world.data), r#"{"enabled":false}"#).unwrap();
     refused(&world);
 }
+
+#[test]
+fn what_stands_where_the_workflows_do_counts_as_changing_them() {
+    for ci in [
+        ".github",
+        ".github/workflows",
+        ".GitHub/Actions",
+        ".github/workflows/x.yml",
+        ".github/actions/a/action.yml",
+    ] {
+        assert!(changes_ci(ci.as_bytes()), "{ci}");
+    }
+    for other in [
+        ".github/dependabot.yml",
+        ".github/workflows.md",
+        "github/workflows/x.yml",
+    ] {
+        assert!(!changes_ci(other.as_bytes()), "{other}");
+    }
+}

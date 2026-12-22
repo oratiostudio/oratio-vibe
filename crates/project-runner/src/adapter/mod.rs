@@ -38,6 +38,9 @@ pub struct JobSpec {
     /// data, and is never stored.
     pub feedback: Option<String>,
     pub model: Option<String>,
+    /// Whether the agent may have a shell, where the platform has a sandbox for one. Without it the agent
+    /// reads and edits files and runs no command at all.
+    pub shell: bool,
     /// Commands the agent may run besides the built-in git ones, such as `cargo test *`.
     pub allow_commands: Vec<String>,
     /// Folders and files the agent must not read, such as the runner's database and settings. Not the

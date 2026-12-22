@@ -145,6 +145,7 @@ fn spec() -> JobSpec {
         lead_prompt: "prompt".into(),
         feedback: None,
         model: None,
+        shell: true,
         allow_commands: Vec::new(),
         deny_read: Vec::new(),
         commit_name: "A".into(),

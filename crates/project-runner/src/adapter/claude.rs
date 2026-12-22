@@ -9,6 +9,10 @@
 //! rule such as `Bash(git log *)` also matches `--output=<any file>`, so there the agent edits files
 //! and nothing else: it cannot commit, and the runner has to.
 //!
+//! A job without [`JobSpec::shell`] gets no shell on any platform. The merge loop asks for that: Claude
+//! Code runs some read-only commands, such as `ls` and `cat`, with no allow rule, so a shell cannot be
+//! held to a list of commands.
+//!
 //! The command goes to the program directly, never through a shell. The prompt goes to standard
 //! input, so no tracker text is ever an argument. The environment is built from a short list, so no
 //! token or key of the runner's reaches the agent; the agent uses its own CLI login.
@@ -190,19 +194,15 @@ impl Adapter for ClaudeAdapter {
 
     fn containment(&self) -> Containment {
         let sandbox = self.capabilities().sandbox;
-        let mut gaps = if sandbox {
-            vec![
-                "the Bash sandbox is not a security boundary",
-                "the allowed git commands can read any file the sandbox does not hide",
-                "the system keychain is not hidden from it",
-            ]
-        } else {
-            // No shell at all, so no command of the repository's runs during the turn.
-            vec!["there is no sandbox on this platform, only the tool's own file permissions"]
-        };
-        if sandbox {
-            gaps.push("an allowed build or test command runs the repository's code");
+        if !sandbox {
+            return no_shell();
         }
+        let mut gaps = vec![
+            "the Bash sandbox is not a security boundary",
+            "the allowed git commands can read any file the sandbox does not hide",
+            "the system keychain is not hidden from it",
+        ];
+        gaps.push("an allowed build or test command runs the repository's code");
         Containment { sandbox, gaps }
     }
 
@@ -212,9 +212,14 @@ impl Adapter for ClaudeAdapter {
         stop: &StopFlag,
         sink: &mut dyn FnMut(&AgentEvent),
     ) -> Result<Report, Error> {
-        let prompt = prompt(job, commit_line(self.capabilities().sandbox))?;
+        let prompt = prompt(job, commit_line(self.shell(job)))?;
         let mut command = self.command(job)?;
-        if let Some(warning) = self.containment().warning() {
+        let containment = if job.shell {
+            self.containment()
+        } else {
+            no_shell()
+        };
+        if let Some(warning) = containment.warning() {
             if !job.accept_not_contained {
                 return Err(Error::NotContained(warning));
             }
@@ -268,7 +273,20 @@ impl Lines for Parser {
     }
 }
 
+/// What is left open for a job with no shell: no command of the repository's runs during the turn.
+fn no_shell() -> Containment {
+    Containment {
+        sandbox: false,
+        gaps: vec!["there is no shell and no OS sandbox, only the tool's own file permissions"],
+    }
+}
+
 impl ClaudeAdapter {
+    /// Whether this job's agent gets a shell.
+    fn shell(&self, job: &JobSpec) -> bool {
+        job.shell && self.capabilities().sandbox
+    }
+
     /// Asks the program for its version, with the job's environment, a time limit and a size cap.
     fn check_version(&self, job: &JobSpec) -> Result<(), Error> {
         let mut command = Command::new(&self.program);
@@ -302,7 +320,7 @@ impl ClaudeAdapter {
     fn command(&self, job: &JobSpec) -> Result<Command, Error> {
         let bad = Error::Invalid;
         common::check_job(&self.program, job)?;
-        let shell = self.capabilities().sandbox;
+        let shell = self.shell(job);
         let allow = allow_rules(shell, &job.allow_commands)?;
 
         let mut command = Command::new(&self.program);
@@ -358,7 +376,7 @@ fn allow_rules(shell: bool, commands: &[String]) -> Result<Vec<String>, Error> {
             Ok(allow)
         } else {
             Err(Error::Invalid(
-                "no command can be allowed where there is no sandbox",
+                "no command can be allowed where there is no shell",
             ))
         };
     }
@@ -492,6 +510,34 @@ mod tests {
     use crate::adapter::common::{isolate, within};
 
     #[test]
+    fn a_job_without_a_shell_can_run_no_command() {
+        let d = tempfile::tempdir().unwrap();
+        let mut job = spec(d.path());
+        job.shell = false;
+        job.allow_commands = Vec::new();
+        std::fs::create_dir_all(job.worktree.join(".git")).unwrap();
+        let adapter = ClaudeAdapter::new(std::env::current_exe().unwrap());
+        let command = adapter.command(&job).unwrap();
+        let args: Vec<String> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let after = |flag: &str| {
+            let at = args.iter().position(|a| a == flag).unwrap();
+            args[at + 1].clone()
+        };
+        assert_eq!(after("--tools"), FILE_ONLY_TOOLS);
+        assert_eq!(after("--allowedTools"), "Edit,Write");
+        let settings: serde_json::Value = serde_json::from_str(&after("--settings")).unwrap();
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.iter().any(|d| d == "Bash"));
+        assert!(settings.get("sandbox").is_none());
+
+        job.allow_commands = vec!["cargo test *".into()];
+        assert!(adapter.command(&job).is_err());
+    }
+
+    #[test]
     fn only_plain_commands_can_be_allowed() {
         for ok in ["cargo test *", "npm run build", "cargo clippy -- -D *"] {
             assert!(plain_command(ok), "{ok}");
@@ -535,6 +581,7 @@ mod tests {
             lead_prompt: "Lead.".into(),
             feedback: None,
             model: None,
+            shell: true,
             allow_commands: Vec::new(),
             deny_read: Vec::new(),
             commit_name: "Agent".into(),
