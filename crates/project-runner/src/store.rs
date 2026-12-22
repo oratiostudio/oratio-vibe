@@ -15,6 +15,7 @@ use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -134,9 +135,9 @@ pub enum Error {
     CannotReapprove,
     /// The tracker row or the dev-lead prompt is not what the owner last approved.
     ApprovalChanged,
-    /// A launch goes through [`Store::launch`], which checks the approval.
+    /// An agent turn goes through [`Store::launch`] or [`Store::request_fix`], which check the approval.
     ApprovalNotChecked,
-    /// This process does not own the job's open run.
+    /// This process does not own the job's open run, or another runner has replaced it.
     NotHolder,
     Invalid(&'static str),
     /// The database cannot be trusted.
@@ -161,7 +162,7 @@ impl std::fmt::Display for Error {
             Error::ApprovalChanged => {
                 f.write_str("the item or the prompt changed since the owner approved it")
             }
-            Error::ApprovalNotChecked => f.write_str("a launch must check the approval"),
+            Error::ApprovalNotChecked => f.write_str("starting an agent must check the approval"),
             Error::NotHolder => f.write_str("this process does not hold the job's run"),
             Error::Invalid(what) => write!(f, "not a valid {what}"),
             Error::Refused(why) => write!(f, "the runner database is refused: {why}"),
@@ -300,11 +301,25 @@ fn matches_approval(
     )
 }
 
+/// The holder, attempt and heartbeat of the job's open run while an agent turn is under way.
+fn open_turn(conn: &Connection, job_id: i64) -> Result<Option<(String, u32, i64)>> {
+    Ok(conn
+        .query_row(
+            "SELECT r.holder, r.attempt, r.heartbeat_at FROM runs r JOIN jobs j ON j.id = r.job_id
+             WHERE r.job_id = ?1 AND r.ended_at IS NULL AND j.state IN ('launching','building')",
+            [job_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?)
+}
+
 pub struct Store {
     conn: Connection,
     data_dir: PathBuf,
     /// Identifies this process's runs: process id and the time the store was opened.
     holder: String,
+    /// Jobs this store started an agent turn for, so it can tell when another runner replaced it.
+    held: HashSet<i64>,
 }
 
 fn sha256(parts: &[&[u8]]) -> String {
@@ -566,7 +581,7 @@ fn transition(tx: &Transaction, holder: &str, id: i64, event: Event, now: i64) -
     let mut pr = job.pr;
     let mut merged = job.merged;
     match event {
-        Event::PrOpened { number } => {
+        Event::PrOpened { number } | Event::PrFound { number } => {
             pr = Some(PullRequest {
                 number,
                 closed: false,
@@ -646,6 +661,7 @@ impl Store {
             conn,
             data_dir: data_dir.to_path_buf(),
             holder: format!("{}:{nanos}", std::process::id()),
+            held: HashSet::new(),
         }
     }
 
@@ -760,26 +776,92 @@ impl Store {
         prompt: &[u8],
         now: i64,
     ) -> Result<Job> {
-        let repo = load_job(&self.conn, job_id)?.repository;
-        self.require_enabled(&repo)?;
+        let approved = Some((tracker_file, item_text, prompt));
+        self.change(job_id, Event::Launch, approved, now)
+    }
+
+    /// Starts a further agent turn for a failing check or a review comment, on the same terms as
+    /// [`Store::launch`]: the tracker row and the prompt must still be the approved ones.
+    pub fn request_fix(
+        &mut self,
+        job_id: i64,
+        tracker_file: &str,
+        item_text: &str,
+        prompt: &[u8],
+        now: i64,
+    ) -> Result<Job> {
+        let approved = Some((tracker_file, item_text, prompt));
+        self.change(job_id, Event::FixRequested, approved, now)
+    }
+
+    /// Applies one event that starts no agent. An illegal transition is an error and changes nothing.
+    ///
+    /// A runner that was replaced cannot change the newer attempt. What an agent turn reports is
+    /// accepted only from the process that holds the job's open run. So is a failure or a request for
+    /// a decision while a turn is running, and neither is accepted from a runner that lost the job to
+    /// another, since both free the run lock. What the owner does and what GitHub shows about a
+    /// recorded pull request are accepted from any process.
+    pub fn apply(&mut self, job_id: i64, event: Event, now: i64) -> Result<Job> {
+        if event.starts_an_agent() {
+            return Err(Error::ApprovalNotChecked);
+        }
+        self.change(job_id, event, None, now)
+    }
+
+    /// Records a pull request that a runner opened and stopped before writing down. The caller has
+    /// matched it to the job on GitHub. If another process still holds an agent turn for the job,
+    /// `is_gone` must confirm that nothing of it is running, as for [`Store::recover_stale`].
+    pub fn recover_pr(
+        &mut self,
+        job_id: i64,
+        number: u32,
+        now: i64,
+        is_gone: impl FnOnce(&StaleRun) -> bool,
+    ) -> Result<Job> {
+        let abandoned = match open_turn(&self.conn, job_id)? {
+            Some((holder, attempt, heartbeat_at)) if holder != self.holder => {
+                // A holder this build did not write names no process to check.
+                let pid = holder.split(':').next().and_then(|p| p.parse().ok());
+                let run = StaleRun {
+                    job_id,
+                    attempt,
+                    pid: pid.ok_or(Error::NotHolder)?,
+                    heartbeat_at,
+                    holder,
+                };
+                if !is_gone(&run) {
+                    return Err(Error::NotHolder);
+                }
+                Some(run)
+            }
+            _ => None,
+        };
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !matches_approval(&tx, job_id, tracker_file, item_text, prompt)? {
-            return Err(Error::ApprovalChanged);
+        // Nothing may have changed while `is_gone` looked.
+        if let Some((holder, _, heartbeat_at)) = open_turn(&tx, job_id)? {
+            let seen = abandoned
+                .as_ref()
+                .is_some_and(|r| r.holder == holder && r.heartbeat_at == heartbeat_at);
+            if holder != self.holder && !seen {
+                return Err(Error::NotHolder);
+            }
         }
-        let job = transition(&tx, &self.holder, job_id, Event::Launch, now)?;
+        let job = transition(&tx, &self.holder, job_id, Event::PrFound { number }, now)?;
         tx.commit()?;
         Ok(job)
     }
 
-    /// Applies one event other than a launch. An illegal transition is an error and changes nothing.
-    /// What an agent turn reports is accepted only from the process that holds the job's open run, so
-    /// a runner that was replaced cannot change the newer attempt.
-    pub fn apply(&mut self, job_id: i64, event: Event, now: i64) -> Result<Job> {
-        if event == Event::Launch {
-            return Err(Error::ApprovalNotChecked);
-        }
+    /// One event in one transaction, after the checks for who sent it. `approved` is the tracker file,
+    /// row and prompt as they are now, for an event that starts an agent.
+    fn change(
+        &mut self,
+        job_id: i64,
+        event: Event,
+        approved: Option<(&str, &str, &[u8])>,
+        now: i64,
+    ) -> Result<Job> {
         if event.starts_an_agent() {
             let repo = load_job(&self.conn, job_id)?.repository;
             self.require_enabled(&repo)?;
@@ -787,27 +869,48 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((file, item, prompt)) = approved {
+            if !matches_approval(&tx, job_id, file, item, prompt)? {
+                return Err(Error::ApprovalChanged);
+            }
+        }
         // A failed check is read from GitHub, not reported by an agent.
         let from_agent = matches!(
             event,
             Event::AgentStarted
                 | Event::PrOpened { .. }
+                | Event::PrFound { .. }
                 | Event::Fail(
                     FailReason::SetupError | FailReason::AgentError | FailReason::RunnerStopped
                 )
         );
-        if from_agent {
-            let another: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM runs WHERE job_id = ?1 AND ended_at IS NULL AND holder <> ?2)",
-                params![job_id, self.holder],
-                |r| r.get(0),
-            )?;
-            if another {
-                return Err(Error::NotHolder);
+        // These are the runner's own judgement about an attempt.
+        let judgement = matches!(
+            event,
+            Event::Fail(_) | Event::NeedsDecision(_) | Event::FixRequested
+        );
+        if from_agent || judgement {
+            let other: Option<(bool, bool)> = tx
+                .query_row(
+                    "SELECT r.ended_at IS NULL, j.state IN ('launching','building') FROM runs r JOIN jobs j ON j.id = r.job_id
+                     WHERE r.job_id = ?1 AND r.holder <> ?2 AND r.attempt = (SELECT MAX(attempt) FROM runs WHERE job_id = ?1)",
+                    params![job_id, self.holder],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((open, in_turn)) = other {
+                if (from_agent && open)
+                    || (judgement && ((open && in_turn) || self.held.contains(&job_id)))
+                {
+                    return Err(Error::NotHolder);
+                }
             }
         }
         let job = transition(&tx, &self.holder, job_id, event, now)?;
         tx.commit()?;
+        if event.starts_an_agent() {
+            self.held.insert(job_id);
+        }
         Ok(job)
     }
 
