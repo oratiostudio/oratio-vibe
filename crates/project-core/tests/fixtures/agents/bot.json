@@ -1,0 +1,68 @@
+{
+  "agent": "bot",
+  "cases": [
+    {
+      "case": "bot-dependabot-pr",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "author": {
+          "login": "dependabot[bot]",
+          "type": "Bot"
+        },
+        "branch": "dependabot/placeholder"
+      }
+    },
+    {
+      "case": "bot-dependabot-commit",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "author": {
+          "login": "dependabot[bot]",
+          "type": "Bot"
+        },
+        "author_email": "49699333+dependabot[bot]@users.noreply.github.com",
+        "trailers": [
+          {
+            "key": "Signed-off-by",
+            "name": "dependabot[bot]",
+            "email": "support@github.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "bot-dependabot-check",
+      "kind": "check_run",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "check_app_slug": "dependabot"
+      }
+    },
+    {
+      "case": "bot-actions-check",
+      "kind": "check_run",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "check_app_slug": "github-actions"
+      }
+    },
+    {
+      "case": "bot-code-scanning-review",
+      "kind": "review",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "author": {
+          "login": "github-advanced-security[bot]",
+          "type": "Bot"
+        }
+      }
+    }
+  ]
+}

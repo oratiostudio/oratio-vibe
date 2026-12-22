@@ -25,7 +25,8 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | in review | PR #76 | Docs only; covers #71 to #75 as merged |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
 | A1 Spec docs/specs/lead-runner.md | merged | #77 | branch queue/runner-spec; project runner queue approved 2026-12-21 |
-| B3 Read-only GitHub event feed with ETag polling | in review | #78 | branch queue/github-event-feed |
+| [A2] Agent fingerprint survey with anonymised fixtures | in review | #79 | branch queue/agent-fingerprints |
+| B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
 
 ## Decisions asked
 

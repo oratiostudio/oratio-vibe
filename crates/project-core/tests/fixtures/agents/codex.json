@@ -1,0 +1,26 @@
+{
+  "agent": "codex",
+  "cases": [
+    {
+      "case": "codex-synthetic-branch-prefix",
+      "kind": "branch",
+      "synthetic": true,
+      "role": "authored",
+      "signals": {
+        "branch": "codex/placeholder"
+      }
+    },
+    {
+      "case": "codex-synthetic-review",
+      "kind": "review",
+      "synthetic": true,
+      "role": "involved",
+      "signals": {
+        "author": {
+          "login": "chatgpt-codex-connector[bot]",
+          "type": "Bot"
+        }
+      }
+    }
+  ]
+}
