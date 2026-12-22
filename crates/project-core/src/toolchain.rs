@@ -13,7 +13,7 @@ use crate::git::{self, find_bin};
 use crate::manifest::{self, safe_rel_path};
 use crate::model::Project;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,19 @@ const MAX_TARGETS: usize = 12;
 const MAX_MERGED: usize = 4;
 const MAX_COMMITS: &str = "100";
 const MAX_HISTORY: &str = "200";
+/// How far a commit's time may be from the pull request's merge time for it to be the one that merged it.
+const MERGE_SLACK_SECS: i64 = 3600;
+/// Where installers put programs outside a desktop app's search path, under the home folder.
+const HOME_BINS: &[&str] = &[
+    ".asdf/shims",
+    ".bun/bin",
+    ".cargo/bin",
+    ".deno/bin",
+    ".local/share/mise/shims",
+    ".pyenv/shims",
+    ".volta/bin",
+    "go/bin",
+];
 /// Programs that version managers install where a desktop app does not look. Not finding one says nothing.
 const RUNTIMES: &[&str] = &[
     "bun", "bunx", "deno", "java", "node", "npm", "npx", "pipx", "pnpm", "python", "python3",
@@ -81,6 +94,8 @@ pub struct Folder {
 pub struct Who {
     pub agent: Option<Agent>,
     pub author: Option<u32>,
+    /// Different commits of its among those read: branches built on each other share some.
+    pub commits: u32,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -212,6 +227,10 @@ fn command_status(root: &Path, command: Option<&str>, machine: &Machine) -> Avai
     if c.contains('$') || c.starts_with('~') {
         return Availability::Unknown;
     }
+    // looking at a network share would connect to whatever host the project names
+    if c.starts_with("\\\\") || c.starts_with("//") {
+        return Availability::Unknown;
+    }
     let spaced = c.chars().any(char::is_whitespace);
     if c.contains('/') || c.contains('\\') {
         let path = Path::new(c);
@@ -239,7 +258,8 @@ fn command_status(root: &Path, command: Option<&str>, machine: &Machine) -> Avai
 
 /// Is an app with this name installed? A bundle that only contains the name (a versioned one, say) is not proof either way.
 fn app_status(name: &str, machine: &Machine) -> Availability {
-    let want = name.to_lowercase();
+    let lower = name.to_lowercase();
+    let want = lower.strip_suffix(".app").unwrap_or(&lower).to_string();
     if (machine.on_path)(&want) {
         return Availability::Found;
     }
@@ -414,6 +434,7 @@ fn matches(pattern: &str, name: &str) -> bool {
 // Git history
 
 struct Commit {
+    sha: String,
     author: String,
     signals: Signals,
     files: Vec<String>,
@@ -445,7 +466,7 @@ fn commits(root: &Path, limit: &str, range: &str) -> Vec<Commit> {
             "--no-show-signature",
             "--no-renames",
             "--name-only",
-            "--format=%x00%ae%x1f%ce%x1f%B%x1f",
+            "--format=%x00%H%x1f%ae%x1f%ce%x1f%B%x1f",
             range,
             "--",
         ],
@@ -455,11 +476,14 @@ fn commits(root: &Path, limit: &str, range: &str) -> Vec<Commit> {
     out.split('\0')
         .filter_map(|entry| {
             let mut f = entry.splitn(4, '\u{1f}');
-            let (author, committer, message, files) = (f.next()?, f.next()?, f.next()?, f.next()?);
+            let (sha, author, committer, rest) = (f.next()?, f.next()?, f.next()?, f.next()?);
+            // from the end: a message may hold the separator, and its lines are not file names
+            let (message, files) = rest.rsplit_once('\u{1f}')?;
             let mut signals = activity::commit_signals(message);
             signals.author_email = Some(author.to_string());
             signals.committer_email = Some(committer.to_string());
             Some(Commit {
+                sha: sha.to_string(),
                 author: author.to_lowercase(),
                 signals,
                 files: files
@@ -473,13 +497,17 @@ fn commits(root: &Path, limit: &str, range: &str) -> Vec<Commit> {
 }
 
 /// The commit on the default branch that brought a pull request in, going by the subject GitHub writes for a merge or a
-/// squash.
-fn landed(history: &str, number: u32) -> Option<&str> {
+/// squash. The subject alone is not proof (a fork carries its upstream's numbers, and a message can cite one), so the
+/// commit must also be from the time of the merge.
+fn landed(history: &str, number: u32, merged_at: i64) -> Option<&str> {
     let squash = format!("(#{number})");
     let merge = format!("Merge pull request #{number} ");
     history.lines().find_map(|l| {
-        let (sha, subject) = l.split_once(' ')?;
-        (subject.ends_with(&squash) || subject.starts_with(&merge)).then_some(sha)
+        let mut f = l.splitn(3, ' ');
+        let (sha, time, subject) = (f.next()?, f.next()?.parse::<i64>().ok()?, f.next()?);
+        ((subject.ends_with(&squash) || subject.starts_with(&merge))
+            && time.abs_diff(merged_at) <= MERGE_SLACK_SECS as u64)
+            .then_some(sha)
     })
 }
 
@@ -487,13 +515,17 @@ fn landed(history: &str, number: u32) -> Option<&str> {
 struct People {
     who: Vec<Who>,
     authors: Vec<String>,
+    /// Commit ids per entry of `who`.
+    seen: Vec<HashSet<String>>,
 }
 
 impl People {
     fn index(&mut self, w: Who) -> usize {
-        match self.who.iter().position(|x| *x == w) {
+        let same = |x: &Who| x.agent == w.agent && x.author == w.author;
+        match self.who.iter().position(same) {
             Some(i) => i,
             None => {
+                self.seen.push(HashSet::new());
                 self.who.push(w);
                 self.who.len() - 1
             }
@@ -503,6 +535,7 @@ impl People {
         self.index(Who {
             agent: Some(a),
             author: None,
+            commits: 0,
         })
     }
     fn author(&mut self, email: &str) -> usize {
@@ -516,6 +549,7 @@ impl People {
         self.index(Who {
             agent: None,
             author: Some(n as u32 + 1),
+            commits: 0,
         })
     }
 }
@@ -555,6 +589,7 @@ fn work_on(
         let other = c.files.is_empty() || c.files.iter().any(|f| in_folder(folders, f).is_none());
         touched.extend(inside.iter().copied());
         for (i, authored) in who {
+            people.seen[i].insert(c.sha.clone());
             let e = by.entry(i).or_default();
             e.0 += 1;
             e.1 |= authored;
@@ -586,6 +621,7 @@ struct Candidate {
     title: Option<String>,
     url: Option<String>,
     state: &'static str,
+    merged_at: Option<i64>,
     agents: Vec<(Agent, Role)>,
 }
 
@@ -598,6 +634,7 @@ fn candidates(p: &Project, a: &RepoActivity, tools: &[Tool]) -> (Vec<Candidate>,
         title: Some(x.title.clone()),
         url: Some(x.url.clone()),
         state,
+        merged_at: x.merged_at,
         agents: named(x),
     };
     let mut open: Vec<Candidate> = a
@@ -615,6 +652,7 @@ fn candidates(p: &Project, a: &RepoActivity, tools: &[Tool]) -> (Vec<Candidate>,
                 title: Some(x.title.clone()),
                 url: Some(x.url.clone()),
                 state: "open",
+                merged_at: None,
                 agents: vec![],
             });
         }
@@ -646,6 +684,7 @@ fn candidates(p: &Project, a: &RepoActivity, tools: &[Tool]) -> (Vec<Candidate>,
         title: None,
         url: None,
         state: "branch",
+        merged_at: None,
         agents: vec![],
     }));
     let total = all.len() + merged.len();
@@ -744,6 +783,8 @@ fn build(p: &Project, a: &RepoActivity, machine: &Machine) -> Toolchain {
     let root = Path::new(&p.path);
     (out.tools, out.folders) = tools_and_folders(root, machine, &mut out.warnings);
     if !p.git {
+        // git would count the files of a repository around this folder
+        out.folders.iter_mut().for_each(|f| f.files = None);
         return out;
     }
     let (list, more) = candidates(p, a, &out.tools);
@@ -764,7 +805,7 @@ fn build(p: &Project, a: &RepoActivity, machine: &Machine) -> Toolchain {
                 "-n",
                 MAX_HISTORY,
                 "--no-show-signature",
-                "--format=%H %s",
+                "--format=%H %ct %s",
                 b,
                 "--",
             ],
@@ -773,8 +814,8 @@ fn build(p: &Project, a: &RepoActivity, machine: &Machine) -> Toolchain {
     let mut people = People::default();
     for c in list {
         let log = if c.state == "merged" {
-            match (history.as_deref(), c.pr) {
-                (Some(h), Some(n)) => landed(h, n).map_or(vec![], |sha| {
+            match (history.as_deref(), c.pr, c.merged_at) {
+                (Some(h), Some(n), Some(at)) => landed(h, n, at).map_or(vec![], |sha| {
                     let second = format!("{sha}^2");
                     if query(root, &["rev-parse", "--verify", "--quiet", &second]).is_some() {
                         commits(root, MAX_COMMITS, &format!("{sha}^1..{sha}^2"))
@@ -824,6 +865,9 @@ fn build(p: &Project, a: &RepoActivity, machine: &Machine) -> Toolchain {
             needs,
         });
     }
+    for (w, seen) in people.who.iter_mut().zip(&people.seen) {
+        w.commits = seen.len() as u32;
+    }
     out.who = people.who;
     out
 }
@@ -842,9 +886,23 @@ fn app_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+fn home_bins() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME") else {
+        return vec![];
+    };
+    let home = Path::new(&home);
+    let mut dirs: Vec<PathBuf> = HOME_BINS.iter().map(|d| home.join(d)).collect();
+    if let Ok(versions) = fs::read_dir(home.join(".nvm/versions/node")) {
+        dirs.extend(versions.flatten().map(|v| v.path().join("bin")));
+    }
+    dirs
+}
+
 /// The toolchain of a checked-out project, with `activity` read for it.
 pub fn read(p: &Project, activity: &RepoActivity) -> Toolchain {
-    let on_path = |name: &str| find_bin(name).is_some();
+    let extra = home_bins();
+    let on_path =
+        |name: &str| find_bin(name).is_some() || extra.iter().any(|d| d.join(name).is_file());
     build(
         p,
         activity,

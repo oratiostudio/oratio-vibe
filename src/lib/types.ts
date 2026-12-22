@@ -184,6 +184,6 @@ export interface ToolchainWork { who: number; commits: number; involvedOnly: boo
 export interface ToolchainTarget { branch: string; pr: number | null; title: string | null; url: string | null; state: "open" | "merged" | "branch"; work: ToolchainWork[]; folders: number[]; needs: number[] }
 export interface ToolchainReport {
   tools: ToolchainTool[]; folders: { path: string; makes: string | null; files: number | null }[];
-  who: { agent: AgentName | null; author: number | null }[]; targets: ToolchainTarget[];
+  who: { agent: AgentName | null; author: number | null; commits: number }[]; targets: ToolchainTarget[];
   more: number; warnings: string[]; github: string;
 }

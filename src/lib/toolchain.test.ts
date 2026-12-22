@@ -8,7 +8,7 @@ import type { ToolchainReport } from "./types";
 // Every name a private repository could give away says "llama".
 const report = (o: Partial<ToolchainReport> = {}): ToolchainReport => ({
   github: "ok", more: 0, warnings: [],
-  who: [{ agent: "claude", author: null }, { agent: null, author: 1 }],
+  who: [{ agent: "claude", author: null, commits: 2 }, { agent: null, author: 1, commits: 1 }],
   tools: [
     { name: "llama-paint", kind: "mcp", status: "missing", detected: true, declared: true, makes: "Llama textures", folder: 0, branches: ["llama-*"] },
     { name: "Llama Draw", kind: "app", status: "unknown", detected: false, declared: true, makes: null, folder: null, branches: [] },
@@ -53,6 +53,12 @@ describe("toolchain picture", () => {
     const lit = (id: string) => g.edges.filter((e) => litEdge(e, id)).map((e) => `${e.from}>${e.to}`).sort();
     expect(lit("w1")).toEqual(["f0>g1", "w1>f0"]);
     expect(lit("g1")).toEqual(["f0>g1", "w1>f0"]);
+  });
+
+  it("does not claim a pull request for an agent only a branch name points to", () => {
+    const r = report();
+    r.who[0].commits = 0;
+    expect(buildGraph(r, false).nodes[0].status).toBe("Named by a branch or pull request");
   });
 
   it("runs long lines between rows", () => {

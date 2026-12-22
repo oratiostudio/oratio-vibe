@@ -148,6 +148,8 @@ fn missing_is_said_only_when_it_can_be_told() {
         Some("~/server"),
         Some("bin/other"),
         Some("/nowhere/at all"),
+        Some("//server.example/share/tool"),
+        Some(r"\\server.example\share\tool"),
     ] {
         assert_eq!(at(unsure), Availability::Unknown, "{unsure:?}");
     }
@@ -161,6 +163,7 @@ fn apps_are_looked_for_as_bundles() {
     }
     let m = machine(&nothing, &[t.path()]);
     assert_eq!(app_status("blender", &m), Availability::Found);
+    assert_eq!(app_status("Blender.app", &m), Availability::Found);
     assert_eq!(app_status("Painter 2030", &m), Availability::Found);
     assert_eq!(app_status("Painter", &m), Availability::Unknown);
     assert_eq!(app_status("Sculptor", &m), Availability::Missing);
@@ -245,6 +248,67 @@ fn branch_patterns() {
     assert!(!matches("a*b*c", "acb") && !matches("*-x", "x"));
 }
 
+fn now() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.unwrap().as_secs() as i64
+}
+
+#[test]
+fn a_cited_number_alone_does_not_say_a_commit_merged_a_pull_request() {
+    let history = "aaa 90000 See (#4)\nbbb 100 Models (#4)\nccc 100 Merge pull request #5 from x/y";
+    assert_eq!(landed(history, 4, 100), Some("bbb"));
+    assert_eq!(landed(history, 5, 160), Some("ccc"));
+    assert_eq!(landed(history, 4, 500_000), None);
+}
+
+#[test]
+fn shared_commits_are_counted_once_and_a_message_cannot_name_files() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    put(r, "a", "x");
+    commit(r, "one@example.com", "start");
+    git(r, &["checkout", "-qb", "first"]);
+    put(r, "b", "x");
+    commit(r, "one@example.com", "one\u{1f}assets/models/invented.glb");
+    git(r, &["checkout", "-qb", "second"]);
+    put(r, "c", "x");
+    commit(r, "one@example.com", "two");
+
+    assert_eq!(commits(r, "10", "main..first")[0].files, ["b"]);
+    let branch = |name: &str| crate::model::Branch {
+        name: name.into(),
+        is_default: false,
+        current: false,
+        ahead: 1,
+        behind: 0,
+        last_commit_ts: 1,
+        last_subject: String::new(),
+        status: "active".into(),
+        pr: None,
+        worktree: None,
+    };
+    let p = Project {
+        path: r.display().to_string(),
+        git: true,
+        default_branch: Some("main".into()),
+        branches: vec![branch("first"), branch("second")],
+        ..Project::default()
+    };
+    let out = build(
+        &p,
+        &activity::read(&p, false, None),
+        &machine(&nothing, &[]),
+    );
+    let read: u32 = out
+        .targets
+        .iter()
+        .flat_map(|t| &t.work)
+        .map(|w| w.commits)
+        .sum();
+    assert_eq!((read, out.who[0].commits), (3, 2));
+}
+
 #[test]
 fn links_come_from_history_and_the_project_files() {
     let t = tempfile::tempdir().unwrap();
@@ -307,7 +371,7 @@ fn links_come_from_history_and_the_project_files() {
         state: PullState::Merged,
         commits: 1,
         commits_read: true,
-        merged_at: Some(2),
+        merged_at: Some(now()),
         lead_time_secs: None,
         agents: vec![],
         conflict: false,

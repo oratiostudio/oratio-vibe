@@ -93,12 +93,11 @@ export function buildGraph(r: ToolchainReport, masked: boolean): Graph {
 
   r.who.forEach((w, n) => {
     const work = r.targets.flatMap((t, i) => t.work.filter((x) => x.who === n).map((x) => ({ x, i })));
-    const commits = work.reduce((a, b) => a + b.x.commits, 0);
     const involved = work.every((b) => b.x.involvedOnly);
     const tools = w.agent === "claude" ? toolName.filter((_, i) => r.tools[i].detected) : [];
     add(0, {
       id: `w${n}`, kicker: w.agent ? "Agent" : "No sign of an AI agent", name: whoName[n], tone: "plain",
-      status: involved && work.length ? "Reviewed or helped" : commits ? plural(commits, "commit") : "Named on a pull request",
+      status: involved && work.length ? "Reviewed or helped" : w.commits ? plural(w.commits, "commit") : "Named by a branch or pull request",
       details: [
         ["Worked on", listed(work.map((b) => targetName[b.i]))],
         ["Changed asset folders", listed(work.flatMap((b) => b.x.folders.map((f) => folderName[f])))],
