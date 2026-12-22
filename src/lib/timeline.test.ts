@@ -48,7 +48,10 @@ describe("figures", () => {
   it("describes the change from the row before", () => {
     const [a, b] = timeline().points;
     expect(changeText(a, undefined)).toBe("First day read");
-    expect(changeText(b, a)).toBe("+1 done, +25 points");
+    expect(changeText(b, a)).toBe("+1 done, -1 to do, +25 points");
+    // the percent can stay while rows move between partly done and to do
+    const moved = { ...a, counts: { done: 0, partial: 1, todo: 3, blocked: 0 } };
+    expect(changeText(moved, a)).toBe("+1 partly done, -1 to do");
     expect(changeText(a, a)).toBe("No change in these figures");
   });
   it("groups finished items by authoring agent, unknown last", () => {
@@ -98,7 +101,7 @@ describe("TimelineTables", () => {
   });
   it("shows the progress table and the figures without opening anything", () => {
     const html = render(timeline());
-    for (const t of ["Progress by day", "Change since previous row", "+1 done, +25 points", "+75 points in 7 days", "Pull requests merged", "in the last 30 days", "Median time to merge"]) expect(html).toContain(t);
+    for (const t of ["Progress by day", "Change since the row below", "+1 done, -1 to do, +25 points", "+75 points in 7 days", "Pull requests merged", "in the last 30 days", "Median time to merge"]) expect(html).toContain(t);
     expect(html).not.toContain("Progress as a table");
   });
   it("gives each chart an accessible name, a legend and a value to read", () => {
@@ -124,6 +127,25 @@ describe("TimelineTables", () => {
     expect(html).toContain("this starts on 1970-01-03");
     expect(html).toContain("since 1970-01-03");
     expect(html).toContain("Week of 1970-01-05: 1 merge so far");
+  });
+  it("counts a cut list only from where it is whole, in the figures too", () => {
+    const html = render(timeline({ mergedSince: 2 * DAY }));
+    expect(html).toContain("<dt>Pull requests merged</dt><dd><b>1</b><span>since 1970-01-03</span>");
+    // the older merge is the only one with a time, so there is no median for this period
+    expect(html).not.toContain("Median time to merge");
+    expect(html).toContain("older merges can be missing");
+  });
+  it("does not claim there was never a merge when the list was cut", () => {
+    for (const merged of [[], [{ number: 7, mergedAt: DAY, leadTimeSecs: 7200 }]]) {
+      const html = render(timeline({ mergedSince: 2 * DAY, merged }));
+      expect(html).toContain("was merged since 1970-01-03. Older ones are not read.");
+      expect(html).not.toContain("No merged pull request was found");
+    }
+  });
+  it("lists every chart value as text, not only behind the arrow keys", () => {
+    const html = render(timeline());
+    expect(html).toContain('aria-label="Time to merge of 1 pull request, median 2 h: all values"><li>#7, merged 1970-01-02: 2 h to merge</li>');
+    expect(html).toContain("<li>Week of 1969-12-29: 1 merge</li>");
   });
   it("keeps a private repository's text out of the whole view, tooltips and tables included", () => {
     const html = render(timeline({ github: "error: secret/path", done: [item(), item({ line: 4 })] }), true, true);

@@ -82,6 +82,8 @@ function Plot({ name, marks, domain, yTicks, yText, xTicks, children }: {
         </svg>
       </div>
       <p className="tl-read" aria-live="polite">{shown?.text}</p>
+      {/* every value as text: a screen reader that keeps the arrow keys for itself still reaches them */}
+      <ul className="tl-sr" aria-label={`${name}: all values`}>{list.map((m, i) => <li key={i}>{m.text}</li>)}</ul>
     </div>
   );
 }

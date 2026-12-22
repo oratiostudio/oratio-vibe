@@ -30,6 +30,8 @@ export function changeText(p: TimelinePoint, before: TimelinePoint | undefined):
   if (!before) return "First day read";
   const parts = [
     p.counts.done !== before.counts.done && `${signed(p.counts.done - before.counts.done, "done", "done")}`,
+    p.counts.partial !== before.counts.partial && signed(p.counts.partial - before.counts.partial, "partly done", "partly done"),
+    p.counts.todo !== before.counts.todo && signed(p.counts.todo - before.counts.todo, "to do", "to do"),
     total(p.counts) !== total(before.counts) && signed(total(p.counts) - total(before.counts), "item"),
     p.counts.blocked !== before.counts.blocked && signed(p.counts.blocked - before.counts.blocked, "blocked", "blocked"),
     p.percent !== before.percent && signed(p.percent - before.percent, "point"),

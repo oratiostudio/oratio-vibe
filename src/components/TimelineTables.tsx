@@ -7,10 +7,13 @@ import { AgentBars, Card, Empty, MergeTimes, PercentChart, StatusChart, WeekBars
 function Summary({ t, now }: { t: Timeline; now: number }) {
   const last = t.points[t.points.length - 1];
   const finished = t.done.filter((i) => i.doneAt !== null && i.doneAt > now - 7 * DAY_SECS).length;
-  const from = now - 30 * DAY_SECS;
-  const merged = t.merged.filter((m) => m.mergedAt > from);
+  const month = now - 30 * DAY_SECS;
+  // a cut list is only whole from `mergedSince` on, so the figures and their words start there
+  const cut = t.mergedSince !== null && t.mergedSince > month;
+  const from = cut ? t.mergedSince! : month;
+  const merged = t.merged.filter((m) => m.mergedAt >= from);
   const readMerges = t.merged.length > 0 || t.github === "ok";
-  const period = t.mergedSince !== null && t.mergedSince > from ? `since ${day(t.mergedSince)}` : "in the last 30 days";
+  const period = cut ? `since ${day(from)}` : "in the last 30 days";
   const middle = median(merged.flatMap((m) => (m.leadTimeSecs === null ? [] : [m.leadTimeSecs])));
   if (!last && !readMerges) return null;
   return (
@@ -33,6 +36,8 @@ function Charts({ t, now }: { t: Timeline; now: number }) {
   const mergeStart = t.mergedSince ?? Math.min(start, merged[0]?.mergedAt ?? now);
   const counted = t.mergedSince === null ? merged : merged.filter((m) => m.mergedAt >= t.mergedSince!);
   const timed = merged.some((m) => m.leadTimeSecs !== null);
+  const noMerges = t.mergedSince === null || (t.github !== "ok" && t.github !== "partial") ? noMergesText(t.github)
+    : `None of the most recently updated pull requests was merged since ${day(t.mergedSince)}. Older ones are not read.`;
   const noHistory = "There is no task list history to draw. Commit a change to the task list to start it.";
   return (
     <div className="tl-grid">
@@ -44,11 +49,11 @@ function Charts({ t, now }: { t: Timeline; now: number }) {
       </Card>
       <Card title="Pull requests merged per week" note={t.mergedSince === null ? undefined : `Only the most recently updated pull requests are read, so this starts on ${day(t.mergedSince)}.`}>
         {counted.length ? <WeekBars name="Pull requests merged per week" one="merge" many="merges" times={counted.map((m) => m.mergedAt)} from={mergeStart} since={t.mergedSince} now={now} />
-          : <Empty>{noMergesText(t.github)}</Empty>}
+          : <Empty>{noMerges}</Empty>}
       </Card>
-      <Card title="Time to merge" note="From a pull request's first commit to its merge. The median line covers every dot.">
+      <Card title="Time to merge" note={`From a pull request's first commit to its merge. The median line covers every dot.${t.mergedSince === null ? "" : " Only the most recently updated pull requests are read, so older merges can be missing."}`}>
         {timed ? <MergeTimes merged={merged} from={mergeStart} now={now} />
-          : <Empty>{merged.length ? "The commits of the merged pull requests could not be read. Read again to retry." : noMergesText(t.github)}</Empty>}
+          : <Empty>{merged.length ? "The commits of the merged pull requests could not be read. Read again to retry." : noMerges}</Empty>}
       </Card>
       <Card title="Finished items by agent" note="Read from metadata anyone can type, so for reporting only." full>
         {t.done.length ? <AgentBars done={t.done} /> : <Empty>No finished item yet. Agents show up here once items are ticked.</Empty>}
@@ -69,7 +74,7 @@ export function TimelineTables({ timeline: t, isPrivate, hidePrivate, now = Date
         <div className="tl-scroll" role="group" aria-label="Progress by day" tabIndex={0}>
           <table className="tl-table">
             <caption>Progress by day</caption>
-            <thead><tr><th>Day</th><th>Done</th><th>Partly done</th><th>To do</th><th>Blocked</th><th>Percent</th><th>Change since previous row</th></tr></thead>
+            <thead><tr><th>Day</th><th>Done</th><th>Partly done</th><th>To do</th><th>Blocked</th><th>Percent</th><th>Change since the row below</th></tr></thead>
             <tbody>
               {t.points.map((p, i) => (
                 <tr key={p.sha}>
@@ -83,7 +88,7 @@ export function TimelineTables({ timeline: t, isPrivate, hidePrivate, now = Date
         </div>
       )}
       {t.done.length > 0 && (
-        <div className="tl-wide">
+        <div className="tl-wide" role="group" aria-label="Finished items" tabIndex={0}>
           <table className="tl-table">
             <caption>Finished items</caption>
             <thead><tr><th>Finished</th><th>Item</th><th>Agent</th><th>Time to merge</th><th>Time on the list</th><th>Pull requests</th></tr></thead>

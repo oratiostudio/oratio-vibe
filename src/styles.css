@@ -426,13 +426,14 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
   .tl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tl-card.wide { grid-column: span 2; }
 }
-.tl-card { display: flex; flex-direction: column; min-width: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); }
+.tl-card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); }
 .tl-card h3 { margin: 0 0 4px; font-size: 14px; }
 .tl-note, .tl-read { margin: 0 0 6px; font-size: 12px; color: var(--fgColor-muted); }
 .tl-read { margin: 4px 0 0; min-height: 2.8em; font-variant-numeric: tabular-nums; }
 .tl-empty { margin: auto 0; padding: 24px 0; color: var(--fgColor-muted); }
 .tl-plot { border-radius: 6px; touch-action: pan-y; }
-.tl-plot:focus-visible, .tl-scroll:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 2px; }
+.tl-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tl-plot:focus-visible, .tl-scroll:focus-visible, .tl-wide:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 2px; }
 .tl-plot svg { display: block; max-width: 100%; }
 .tl-plot text { fill: var(--fgColor-muted); font-size: 11px; }
 .tl-plot .grid { stroke: var(--borderColor-muted); stroke-width: 1; }
