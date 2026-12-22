@@ -217,11 +217,18 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
   private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app.
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
+**As built (D2).** The app's Live tab asks the socket for `live` every 5 s while it is open: the 20 jobs that matter most,
+each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
+report in `control/live/`, written by `feed::run_recorded` around an adapter turn; the loop that starts jobs has to call
+it, and until then the lanes show state, time and pull request only. Checks and the flags for build or check files and
+removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
+The flags are hints from file names and diff lines. The stop and pause buttons come with D3.
+
 **As built (D1).** `crates/runner-link` holds the protocol, the client the app uses and the transport; `project-runner
 serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
 socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
 they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
-the next start replaces them. Only `status` is answered: the four control messages are
+the next start replaces them. Of the messages above only `status` was answered: the four control messages are
 checked and refused as unsupported until D3. C4 must deny agents the `control/` folder (not the whole data folder, which
 also holds the job clones).
 

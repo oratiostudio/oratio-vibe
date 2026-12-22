@@ -129,6 +129,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] C5 follow-up: settings screen for the job limits and the global stop
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
 - [~] D1 App to runner link over a local socket (PR #89)
+- [~] D2 Live tab: runner jobs, agent telemetry, checks and test flags (PR #91)
 
 ## Related work and follow-ups
 

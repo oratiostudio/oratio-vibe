@@ -126,3 +126,26 @@ export interface TimelineItem {
 }
 /** `status` is ok | no-history | no-tracker | remote-only | partial-clone | error: ... ; `github` is as in RepoActivity. */
 export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean }
+
+/** What the lead runner answers over its local socket (`crates/runner-link`). */
+export interface LiveTokens { input: number; output: number; cacheCreation: number; cacheRead: number }
+export interface LiveStep { at: number; tool: string; path: string | null }
+export interface LiveFeed {
+  startedAt: number; updatedAt: number; sessionId: string | null; model: string | null; outcome: string | null; tokens: LiveTokens;
+  estimatedUsdMicros: number | null; estimateIncomplete: boolean; notContained: string | null; stepCount: number; steps: LiveStep[];
+}
+export interface LiveJob {
+  job: { id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number };
+  createdAt: number; feed: LiveFeed | null;
+}
+export type RunnerLive =
+  | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean }
+  | { type: "refused"; reason: "off" | "invalid" | "notEnabled" | "unsupported" | "unavailable" };
+
+export type PullCheckState = "passed" | "failed" | "pending" | "skipped";
+export type PullFlagKind = "check-file" | "removed-test-file" | "removed-test" | "skipped-test";
+export interface PullView {
+  state: "open" | "draft" | "merged" | "closed" | "unknown";
+  checks: { name: string; state: PullCheckState }[]; checksNote: string | null;
+  flags: { kind: PullFlagKind; path: string }[]; filesNote: string | null;
+}
