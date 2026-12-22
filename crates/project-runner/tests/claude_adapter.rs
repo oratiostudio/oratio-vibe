@@ -21,6 +21,10 @@ fn main() {
     match args.get(1).map(String::as_str) {
         Some("-p") => return fake_claude(&args[1..]),
         Some("--beat") => return beat(),
+        Some("--version") => {
+            let version = fs::read_to_string("version").unwrap_or("2.1.345".into());
+            return println!("{version} (fake)");
+        }
         _ => {}
     }
     let tests: [(&str, fn()); 9] = [
@@ -104,6 +108,10 @@ fn fake_claude(args: &[String]) {
                 say(STEP);
             }
         }
+        "early" => {
+            say(STEP);
+            sleep(Duration::from_secs(60));
+        }
         "wide" => {
             say(&INIT.replace("dontAsk", "bypassPermissions"));
             sleep(Duration::from_secs(60));
@@ -155,7 +163,12 @@ fn job(dir: &Path, mode: &str) -> JobSpec {
         tracker_file: "ROADMAP.md".into(),
         lead_prompt: "You are the lead.".into(),
         model: Some("sonnet".into()),
-        allow_commands: vec!["cargo test *".into()],
+        // Without a sandbox there is no shell to allow a command in.
+        allow_commands: if cfg!(windows) {
+            Vec::new()
+        } else {
+            vec!["cargo test *".into()]
+        },
         deny_read: vec![dir.join("data")],
         commit_name: "Agent".into(),
         commit_email: "agent@example.invalid".into(),
@@ -252,8 +265,13 @@ fn the_command_and_environment() {
     assert_eq!(after("--max-budget-usd"), "2.00");
     assert_eq!(after("--model"), "sonnet");
     let allow: Vec<&str> = after("--allowedTools").split(',').collect();
-    assert!(allow.contains(&"Bash(cargo test *)"));
     assert!(!allow.contains(&"Bash"));
+    if cfg!(windows) {
+        assert_eq!(allow, ["Edit", "Write"]);
+        assert!(!after("--tools").contains("Bash"));
+    } else {
+        assert!(allow.contains(&"Bash(cargo test *)"));
+    }
     let settings: serde_json::Value = serde_json::from_str(after("--settings")).unwrap();
     assert_eq!(settings["disableAllHooks"], true);
     assert!(settings["permissions"]["deny"]
@@ -317,6 +335,10 @@ fn bad_jobs_are_refused() {
     }
     let relative = ClaudeAdapter::new("claude".into());
     assert!(matches!(refused(&relative, &good), Error::Invalid(_)));
+    fs::write(good.worktree.join("version"), "2.1.200").unwrap();
+    let e = refused(&adapter(), &good);
+    assert!(e.to_string().contains("older than"), "{e}");
+    fs::remove_file(good.worktree.join("version")).unwrap();
     let mut spec = good.clone();
     spec.accept_not_contained = false;
     let e = refused(&adapter(), &spec);
@@ -376,6 +398,7 @@ fn malformed_output() {
     assert_eq!(outcome("junk"), Outcome::Malformed);
     assert_eq!(outcome("cut"), Outcome::Malformed);
     assert_eq!(outcome("wide"), Outcome::Refused);
+    assert_eq!(outcome("early"), Outcome::Refused);
 }
 
 fn output_is_bounded() {

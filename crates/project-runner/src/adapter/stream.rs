@@ -129,7 +129,8 @@ impl Parser {
         self.initialised = true;
         let mode = v.get("permissionMode").and_then(Value::as_str);
         let servers = v.get("mcp_servers").and_then(Value::as_array);
-        if mode != Some("dontAsk") || servers.is_some_and(|s| !s.is_empty()) {
+        // A list that is missing or is not a list proves nothing.
+        if mode != Some("dontAsk") || !servers.is_some_and(Vec::is_empty) {
             self.unsafe_start = true;
         }
         if let Some(id) = session_id(v) {
@@ -149,11 +150,12 @@ impl Parser {
         };
         // One API message can arrive as several lines with the same id: count it once.
         if let (Some(id), Some(u)) = (m.get("id").and_then(Value::as_str), m.get("usage")) {
-            let before = self.messages.get(id).copied();
+            let id: String = id.chars().take(128).collect();
+            let before = self.messages.get(&id).copied();
             if before.is_some() || self.messages.len() < MAX_MESSAGES {
                 let old = before.unwrap_or_default();
                 let new = max(old, api_usage(u));
-                self.messages.insert(id.chars().take(128).collect(), new);
+                self.messages.insert(id, new);
                 if new != old {
                     let r = &mut self.running;
                     r.input = r.input.saturating_add(new.input - old.input);
@@ -170,6 +172,10 @@ impl Parser {
         for b in blocks.into_iter().flatten() {
             if b.get("type").and_then(Value::as_str) != Some("tool_use") {
                 continue;
+            }
+            // A tool used before the start was checked ran unchecked.
+            if !self.initialised {
+                self.unsafe_start = true;
             }
             self.steps += 1;
             if self.steps > MAX_STEPS_SENT {
@@ -310,6 +316,17 @@ mod tests {
     }
 
     #[test]
+    fn a_long_message_id_is_counted_once() {
+        let line = format!(
+            r#"{{"type":"assistant","message":{{"id":"{}","usage":{{"input_tokens":10}},"content":[]}}}}"#,
+            "m".repeat(200)
+        );
+        let mut p = Parser::new(Vec::new());
+        feed(&mut p, &[&line, &line, &line]);
+        assert_eq!((p.usage().input, p.turns()), (10, 1));
+    }
+
+    #[test]
     fn errors_junk_and_wide_access_are_noticed() {
         let mut p = Parser::new(Vec::new());
         let got = feed(
@@ -338,5 +355,20 @@ mod tests {
             ],
         );
         assert!(p.unsafe_start, "an MCP server is more than was asked for");
+
+        for servers in ["", r#","mcp_servers":null"#, r#","mcp_servers":"none""#] {
+            let mut p = Parser::new(Vec::new());
+            let line = format!(
+                r#"{{"type":"system","subtype":"init","permissionMode":"dontAsk"{servers}}}"#
+            );
+            feed(&mut p, &[&line]);
+            assert!(p.unsafe_start, "{line}");
+        }
+        let mut p = Parser::new(Vec::new());
+        feed(
+            &mut p,
+            &[r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read"}]}}"#],
+        );
+        assert!(p.unsafe_start, "a tool ran before the start was checked");
     }
 }

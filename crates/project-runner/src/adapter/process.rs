@@ -25,6 +25,22 @@ mod os {
         command.process_group(0);
     }
 
+    /// Adds who descends from `root`, given `(pid, parent)` pairs. A root of 0 or 1 is no child of
+    /// ours: the kernel's own processes and every orphan hang off those.
+    fn descendants(root: i32, pairs: &[(i32, i32)], seen: &mut BTreeSet<i32>) {
+        if root <= 1 {
+            return;
+        }
+        let mut parents = vec![root];
+        while let Some(parent) = parents.pop() {
+            for &(pid, ppid) in pairs {
+                if ppid == parent && pid > 1 && seen.insert(pid) {
+                    parents.push(pid);
+                }
+            }
+        }
+    }
+
     pub struct Tree {
         root: i32,
         seen: BTreeSet<i32>,
@@ -43,7 +59,7 @@ mod os {
         /// Remembers who descends from the child while the links to it still exist.
         pub fn note(&mut self) {
             // Once the child is collected its id can be given to someone else.
-            if self.reaped {
+            if self.reaped || self.root <= 1 {
                 return;
             }
             let ps = ["/bin/ps", "/usr/bin/ps"]
@@ -64,14 +80,7 @@ mod os {
                     Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
                 })
                 .collect();
-            let mut parents = vec![self.root];
-            while let Some(parent) = parents.pop() {
-                for &(pid, ppid) in &pairs {
-                    if ppid == parent && pid > 1 && self.seen.insert(pid) {
-                        parents.push(pid);
-                    }
-                }
-            }
+            descendants(self.root, &pairs, &mut self.seen);
         }
 
         /// The child has exited and been collected.
@@ -81,6 +90,7 @@ mod os {
 
         /// Nothing is left to signal: the ids may be reused from now on.
         pub fn release(&mut self) {
+            self.reaped = true;
             self.root = 0;
             self.seen.clear();
         }
@@ -106,6 +116,33 @@ mod os {
         pub fn kill(&mut self) {
             self.note();
             self.signal(libc::SIGKILL);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_released_tree_finds_nothing_to_signal() {
+            // As Linux lists them: kernel threads and `docker exec` sessions have parent 0.
+            let pairs = [(1, 0), (2, 0), (3, 2), (40, 0), (50, 1), (60, 7), (61, 60)];
+            let mut seen = BTreeSet::new();
+            for root in [0, 1] {
+                descendants(root, &pairs, &mut seen);
+                assert!(seen.is_empty(), "root {root}");
+            }
+            descendants(7, &pairs, &mut seen);
+            assert_eq!(seen, BTreeSet::from([60, 61]));
+
+            let mut tree = Tree {
+                root: 7,
+                seen,
+                reaped: false,
+            };
+            tree.release();
+            tree.note();
+            assert!(tree.seen.is_empty() && tree.reaped && tree.root == 0);
         }
     }
 }
