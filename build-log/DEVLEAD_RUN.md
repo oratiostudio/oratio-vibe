@@ -47,6 +47,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C9 Generic ACP adapter | merged | #97 | branch queue/acp-adapter; fake agent only, so no real ACP agent is verified; the merge loop refuses it (no tool allowlist) |
 | D3 Runner start, pause and stop controls and audit log | merged | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
 | E1 Docs for the GitHub Actions mode | merged | #96 | branch queue/actions-docs; docs and an example workflow under docs/; shell steps tried locally with a fake gh; never run on GitHub |
+| E2 README, SECURITY.md and CONTRIBUTING.md for the runner | in review | #99 | branch queue/runner-docs; docs and ledger only |
 
 ## Decisions asked
 

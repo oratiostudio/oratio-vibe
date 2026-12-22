@@ -140,6 +140,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] D3 follow-up: approve-queue control in the app, depends on C4
 - [x] D4 Runner usage in the cost, forecast and programme views, ledger export and job read tools, depends on C2 (PR #92)
 - [x] E1 Docs and an example workflow for the GitHub Actions mode on private repositories (docs/github-actions-mode.md; not run on GitHub) (PR #96)
+- [x] E2 README, SECURITY.md and CONTRIBUTING.md for the project runner (PR #99)
 
 ## Related work and follow-ups
 
