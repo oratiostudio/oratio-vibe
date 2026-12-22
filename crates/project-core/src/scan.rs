@@ -181,8 +181,8 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         read_code_todos(&root, &mut p);
     }
     if is_git && opts.use_gh {
-        if let Some(remote) = &p.remote {
-            p.github_visibility = crate::visibility::github_visibility(remote);
+        if p.remote.is_some() {
+            p.github_visibility = crate::visibility::origin_visibility(&root);
         }
         read_prs(&root, &mut p);
         read_issues(&root, &mut p);

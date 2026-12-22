@@ -1,6 +1,6 @@
 //! Who can see a project's repository: what the manifest says, what GitHub says, and the one rule that combines them.
 //! It decides what is masked and withheld, and lets the app warn before cost data is pushed somewhere public.
-//! Read-only: one `git remote get-url` and, when allowed, one `gh repo view`.
+//! Read-only: `git remote get-url` and, when allowed, `gh repo view`.
 
 use crate::git::{find_bin, run, run_timeout};
 use crate::manifest::{ManifestState, Visibility};
@@ -49,6 +49,10 @@ fn github_repo(remote: &str) -> Option<String> {
         }
         None => {
             let (authority, path) = r.split_once(':')?;
+            // a slash before the colon makes it a local path to git, whatever it looks like
+            if authority.contains('/') {
+                return None;
+            }
             let host = authority.rsplit('@').next()?;
             host.eq_ignore_ascii_case("github.com").then_some(path)?
         }
@@ -116,12 +120,43 @@ fn ask(gh: &Path, remote: &str, seen: &Seen, ttl: Duration) -> Visibility {
 
 /// What GitHub says about the repository behind `remote`; `Unknown` when it cannot confirm. Uses the network, so call
 /// it only when the owner has GitHub lookups on.
-pub fn github_visibility(remote: &str) -> Visibility {
+fn github_visibility(remote: &str) -> Visibility {
     static SEEN: OnceLock<Seen> = OnceLock::new();
     match find_bin("gh") {
         Some(gh) => ask(&gh, remote, SEEN.get_or_init(Default::default), TTL),
         None => Visibility::Unknown,
     }
+}
+
+/// Every address `origin` fetches from and pushes to can be a different repository. Any private or internal one decides;
+/// "public" needs all of them confirmed public.
+fn across_origin(root: &Path, ask: impl Fn(&str) -> Visibility) -> Visibility {
+    let mut answers = Vec::new();
+    for direction in [&[] as &[&str], &["--push"]] {
+        let args = [&["remote", "get-url", "--all"], direction, &["origin"]].concat();
+        let Ok(out) = run(root, &args) else {
+            return Visibility::Unknown;
+        };
+        let urls: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
+        if urls.is_empty() {
+            return Visibility::Unknown;
+        }
+        answers.extend(urls.into_iter().map(&ask));
+    }
+    if answers.contains(&Visibility::Private) {
+        Visibility::Private
+    } else if answers.contains(&Visibility::Internal) {
+        Visibility::Internal
+    } else if answers.iter().all(|a| *a == Visibility::Public) {
+        Visibility::Public
+    } else {
+        Visibility::Unknown
+    }
+}
+
+/// What GitHub says about the checkout at `root`, going by its `origin`. Uses the network, as [`github_visibility`] does.
+pub fn origin_visibility(root: &Path) -> Visibility {
+    across_origin(root, github_visibility)
 }
 
 /// `private` | `internal` | `public` | `unknown` | `none` (no remote: nothing is pushed anywhere).
@@ -135,7 +170,7 @@ pub fn remote_visibility(root: &Path, use_gh: bool) -> &'static str {
     if !use_gh {
         return "unknown";
     }
-    match github_visibility(&url) {
+    match origin_visibility(root) {
         Visibility::Public => "public",
         Visibility::Private => "private",
         Visibility::Internal => "internal",
@@ -213,6 +248,8 @@ mod tests {
             "https://github.com/acme",
             "https://github.com/acme/api/extra",
             "git@github.com:-x/api",
+            "/srv/@github.com:acme/api",
+            "./x@github.com:acme/api",
         ] {
             assert_eq!(github_repo(url), None, "{url}");
         }
@@ -256,6 +293,39 @@ mod tests {
         assert_eq!(ask(&gh, url, &seen, none), Visibility::Internal);
         std::fs::remove_file(&answer).unwrap();
         assert_eq!(ask(&gh, url, &seen, none), Visibility::Internal);
+    }
+
+    #[test]
+    fn origin_is_public_only_when_every_address_it_uses_is() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let git = |a: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .args(a)
+                .current_dir(d)
+                .output()
+                .unwrap()
+                .status
+                .success())
+        };
+        // the repository's name stands for GitHub's answer
+        let ask = |url: &str| parse_visibility(url.rsplit('/').next().unwrap());
+        let at = |name: &str| format!("https://example.invalid/acme/{name}");
+        git(&["init", "-q"]);
+        assert_eq!(across_origin(d, ask), Visibility::Unknown, "no origin");
+        git(&["remote", "add", "origin", &at("public")]);
+        assert_eq!(across_origin(d, ask), Visibility::Public);
+        for (push, want) in [
+            ("private", Visibility::Private),
+            ("internal", Visibility::Internal),
+            ("unsure", Visibility::Unknown),
+            ("public", Visibility::Public),
+        ] {
+            git(&["config", "remote.origin.pushurl", &at(push)]);
+            assert_eq!(across_origin(d, ask), want, "{push}");
+        }
+        git(&["config", "--add", "remote.origin.pushurl", &at("private")]);
+        assert_eq!(across_origin(d, ask), Visibility::Private);
     }
 
     #[test]

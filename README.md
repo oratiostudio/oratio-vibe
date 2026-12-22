@@ -398,6 +398,8 @@ Visibility combines the manifest with GitHub. With **GitHub PRs** on (or without
 repository with a github.com remote, and the answer is reused for five minutes. A repository is public only when nothing says otherwise:
 GitHub's private or internal overrides a manifest `public`, a manifest `private` overrides GitHub's public, and an invalid manifest
 stays unknown. When GitHub cannot confirm, the manifest alone decides. Privacy badges read private, internal or visibility unknown.
+The question is about `origin`, both where it fetches from and where it pushes to: each address must be confirmed public. Other remotes
+are not asked, so a private copy of a public repository needs `visibility = "private"` in its manifest.
 
 For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
 

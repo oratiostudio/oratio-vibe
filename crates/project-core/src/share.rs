@@ -50,8 +50,7 @@ pub fn root_text_open(root: &Path, data_dir: Option<&Path>, use_gh: bool) -> boo
         return true;
     }
     let github = if use_gh && root.join(".git").exists() {
-        crate::git::run(root, &["remote", "get-url", "origin"])
-            .map_or(Visibility::Unknown, |u| visibility::github_visibility(&u))
+        visibility::origin_visibility(root)
     } else {
         Visibility::Unknown
     };
