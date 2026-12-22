@@ -132,15 +132,27 @@ fn digest(repository: &str, file: &str, text: &str, prompt: &str) -> String {
     ])
 }
 
+/// Characters an agent reads but the owner may not see on screen: what [`is_unsafe_to_show`] names, and
+/// the invisible ones that can carry text of their own (zero-width characters, variation selectors, tags).
+/// U+FE0E and U+FE0F stay: they only choose how an emoji is drawn.
+fn is_hidden(c: char) -> bool {
+    is_unsafe_to_show(c)
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200d}' | '\u{2060}'..='\u{2065}'
+            | '\u{206a}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0d}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
+}
+
 fn showable(text: &str) -> bool {
     let cut = text.ends_with('…') && text.chars().count() >= ROW_CHARS;
-    !text.trim().is_empty() && !cut && !text.chars().any(is_unsafe_to_show)
+    !text.trim().is_empty() && !cut && !text.chars().any(is_hidden)
 }
 
 fn shown(s: &str, max: usize) -> String {
     s.chars()
         .take(max)
-        .map(|c| if is_unsafe_to_show(c) { '?' } else { c })
+        .map(|c| if is_hidden(c) { '?' } else { c })
         .collect()
 }
 
@@ -528,6 +540,25 @@ pub(crate) mod tests {
             confirm(d.path(), &hub, "i0", &forged),
             Err(Refusal::Changed)
         );
+    }
+
+    #[test]
+    fn invisible_text_cannot_be_approved() {
+        // Zero-width, byte order mark, variation selectors and tag characters.
+        for c in [
+            '\u{200b}',
+            '\u{2060}',
+            '\u{feff}',
+            '\u{fe00}',
+            '\u{e0041}',
+            '\u{e0100}',
+        ] {
+            let text = format!("Add the{c} button");
+            assert!(!showable(&text), "{:x}", u32::from(c));
+            assert_eq!(shown(&text, ROW_CHARS), "Add the? button");
+        }
+        // An emoji drawn as one is not hidden text.
+        assert!(showable("Warn \u{26a0}\u{fe0f} first"));
     }
 
     #[test]

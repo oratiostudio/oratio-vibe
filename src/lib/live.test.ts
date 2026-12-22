@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ApprovalConfirm, ApprovalList } from "../components/ApproveItem";
+import { ApprovalConfirm, ApprovalList, listingFor } from "../components/ApproveItem";
 import { LiveLanes, RunnerControls, type Lane } from "../components/LiveLanes";
 import { AuditLog } from "../components/AuditLog";
 import { doneNote, duration, elapsed, emptyNote, estimateText, jobControls, listingNote, privateRepository, pullKey, refusedNote, settled, stateMark, tokenText } from "./live";
@@ -199,6 +199,12 @@ describe("approving an item", () => {
     approve.click();
     expect(sent).toEqual([{ type: "approve", repository: "o/a", file: "ROADMAP.md", itemId: "i1", digest: "d1" }]);
     expect(buttons(createElement(ApprovalConfirm, { ...props, busy: true })).every((b) => b.disabled)).toBe(true);
+  });
+
+  it("shows what was read only under the repository it was read from", () => {
+    expect(listingFor(listing, "o/a")).toBe(listing);
+    expect(listingFor(listing, "o/b")).toBeNull();
+    expect(listingFor(null, "o/a")).toBeNull();
   });
 
   it("says what happened", () => {

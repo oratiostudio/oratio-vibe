@@ -195,9 +195,10 @@ Approval needs the runner on, the repository in `repositories` and a stored toke
   one and asks you to type `approve`. It refuses without a terminal. Add `--file path.md` for another tracker.
 
 The approval records a SHA-256 of the item text with its file, and of the prompt. If the item or the prompt changed since you
-read it, approving is refused; if it changes later, the job waits for your decision. Only the row itself is bound, not the
-lines under it, and not the targets of its links. A row longer than 240 characters, or with hidden characters, cannot be
-approved. An item with a job that is not done cannot be approved twice. Each approval is in the audit log.
+read it, approving is refused; if it changes later, the job waits for your decision. Only the text shown is bound: not the
+lines under the row, not the targets of its links, and in a table only the first two filled cells besides the status. A row
+longer than 240 characters, or with hidden or invisible characters, cannot be approved. Only the first 100 unfinished items
+of a file are listed. An item with a job that is not done cannot be approved twice. Each approval is in the audit log.
 
 ### What it may write
 

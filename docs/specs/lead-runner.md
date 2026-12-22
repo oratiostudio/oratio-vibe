@@ -275,7 +275,8 @@ the command line as `project-runner approve`; `project-cli` and the MCP server s
 the runner on and for a listed repository. The owner is shown a row and confirms; the message carries a digest of the
 repository, file, row and prompt, and the runner reads again and refuses if it differs. The record is the one of C1: a SHA-256
 of the file with the row, and of `prompts/dev-lead.md`. The row is as the tracker parser gives it (formatting and link
-targets removed), so a row the parser cuts at 240 characters cannot be approved. The command line also asks for a typed
+targets removed; of a table row, the first two filled cells besides the status), so a row the parser cuts at 240 characters
+cannot be approved, and nor can one with hidden or invisible characters. The command line also asks for a typed
 confirmation at a terminal. Neither can approve an existing job again after its row changed (`Store::reapprove`); the changed
 row can be approved as a new job. Approving starts nothing.
 

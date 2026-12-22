@@ -18,7 +18,7 @@ export function ApprovalConfirm({ listing, item, onConfirm, onCancel, busy }: {
         {repository} · {file} line {item.line} on {branch}{item.section && ` · ${item.section}`} · dev-lead prompt {prompt.slice(0, 12)}
       </p>
       <p className="muted small">
-        The approval covers this row and that prompt as they are now; if either changes, the job waits for you. It queues one job. Nothing starts it yet.
+        The approval covers the text above and that prompt as they are now; if either changes, the job waits for you. It queues one job. Nothing starts it yet.
       </p>
       <p className="controls">
         <button type="button" disabled={busy || !item.digest} onClick={() => item.digest && onConfirm({ type: "approve", repository, file, itemId: item.itemId, digest: item.digest })}>
@@ -52,6 +52,13 @@ export function ApprovalList({ listing, onChoose, busy }: { listing: Listing; on
   );
 }
 
+/**
+ * What was read, only while its repository is the one selected. The runner's list can change under the panel,
+ * and another repository's items must not show under this one's "Hide private" answer.
+ */
+export const listingFor = (listing: Listing | null, repository: string): Listing | null =>
+  listing?.repository === repository ? listing : null;
+
 /** Approving an item: choose a listed repository, read its tracker on the default branch, confirm one row. */
 export function ApproveItem({ repositories, masked, send, busy }: {
   repositories: string[]; masked: (repository: string) => boolean; send: (control: RunnerControl) => void; busy: boolean;
@@ -78,6 +85,7 @@ export function ApproveItem({ repositories, masked, send, busy }: {
 
   if (!repository) return <p className="muted small">The runner's list has no repository, so there is nothing to approve.</p>;
   const hidden = masked(repository);
+  const current = listingFor(listing, repository);
   return (
     <section className="lane" aria-label="Approve an item">
       <p className="controls small">
@@ -94,9 +102,9 @@ export function ApproveItem({ repositories, masked, send, busy }: {
       {hidden && <p className="muted small">🔒 Turn off “Hide private” to read and approve this repository's items.</p>}
       {reading && <p className="muted small">Reading the default branch…</p>}
       {note && <p className="small" role="alert">⚠ {note}</p>}
-      {!hidden && listing && (chosen
-        ? <ApprovalConfirm listing={listing} item={chosen} onConfirm={confirm} onCancel={() => setChosen(null)} busy={busy} />
-        : <ApprovalList listing={listing} onChoose={setChosen} busy={busy} />)}
+      {!hidden && current && (chosen
+        ? <ApprovalConfirm listing={current} item={chosen} onConfirm={confirm} onCancel={() => setChosen(null)} busy={busy} />
+        : <ApprovalList listing={current} onChoose={setChosen} busy={busy} />)}
     </section>
   );
 }
