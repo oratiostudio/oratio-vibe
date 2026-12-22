@@ -156,6 +156,8 @@ fn command(dir: &Path, protocol: &str) -> Result<Command, Refused> {
         "gc.auto=0",
         "maintenance.auto=false",
         "submodule.recurse=false",
+        // a fetch must not write origin/HEAD
+        "remote.origin.followRemoteHEAD=never",
     ] {
         c.args(["-c", setting]);
     }
@@ -524,33 +526,39 @@ fn make_clone(dir: &Path, name: &str, origin: &Origin) -> Result<PathBuf, Refuse
     made.map(|_| clone)
 }
 
-/// Bring the clone up to date and return the default branch and its commit. The clone's HEAD is left
-/// detached there, so no local branch is "current" and git compares merged branches with up to date work.
+/// Fetch, and return the default branch and its commit. Nothing is pruned and no HEAD is moved: the clone's
+/// HEAD and `origin/HEAD` stay as `git clone` wrote them. `worktree-core` proves against the branch that
+/// `origin/HEAD` names, so unless the remote still names the same one, nothing more is done. A ref left of a
+/// deleted branch proves nothing by itself: removal compares with the default branch, fetched just now, and
+/// otherwise asks GitHub.
 fn update(clone: &Path, origin: &Origin) -> Result<(String, String), Refused> {
     let git = |args: &[&str]| run(clone, origin.protocol, args, GIT_TIME);
     git(&[
         "fetch",
         "--quiet",
-        "--prune",
+        "--no-prune",
         "--no-tags",
         "--no-recurse-submodules",
         "origin",
     ])?;
-    git(&["remote", "set-head", "origin", "--auto"])?;
-    let head = git(&["symbolic-ref", "refs/remotes/origin/HEAD"])?;
-    let default = head
-        .trim()
-        .strip_prefix("refs/remotes/origin/")
-        .ok_or_else(|| Refused("the default branch is unknown".into()))?
+    let remote = git(&["ls-remote", "--symref", "origin", "HEAD"])?;
+    let default = remote
+        .lines()
+        .filter_map(|l| l.strip_suffix("\tHEAD"))
+        .find_map(|l| l.strip_prefix("ref: refs/heads/"))
+        .ok_or_else(|| Refused("the remote's default branch is unknown".into()))?
         .to_string();
-    let commit = git(&[
-        "rev-parse",
-        "--verify",
-        &format!("refs/remotes/origin/{default}^{{commit}}"),
-    ])?
-    .trim()
-    .to_string();
-    git(&["update-ref", "--no-deref", "HEAD", &commit])?;
+    let tracked = format!("refs/remotes/origin/{default}");
+    let known = git(&["symbolic-ref", "refs/remotes/origin/HEAD"])
+        .map_err(|_| Refused("the clone's default branch is unknown".into()))?;
+    if known.trim() != tracked {
+        return refuse(format!(
+            "the default branch is now {default}, not the one the clone was made with"
+        ));
+    }
+    let commit = git(&["rev-parse", "--verify", &format!("{tracked}^{{commit}}")])?
+        .trim()
+        .to_string();
     Ok((default, commit))
 }
 

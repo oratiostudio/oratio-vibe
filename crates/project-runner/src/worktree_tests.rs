@@ -534,14 +534,19 @@ fn cleanup_needs_a_merge_and_the_allow_list() {
     assert!(made.path.exists());
 }
 
-/// Where running programs cannot be listed, `worktree-core` wants a person's acknowledgement, which the
-/// runner never gives.
+/// The clone's HEAD stays where the clone left it, so `git branch -d` refuses even a merged branch, and the
+/// merged pull request is its proof. Where running programs cannot be listed, everything stays.
+#[cfg(unix)]
 #[test]
 fn a_merged_job_is_cleaned_up_through_worktree_core() {
+    let Some(answer) = fake_gh("a_merged_job_is_cleaned_up_through_worktree_core") else {
+        return;
+    };
     let w = World::new();
     let made = w.create(&launching()).unwrap();
     w.work(&made, 2);
     w.merge(&made);
+    fs::write(&answer, pr(&git(&made.path, &["rev-parse", "HEAD"]))).unwrap();
     let out = w.clean(&merged()).unwrap();
     assert_eq!(out.len(), 1);
     if !proc::available() {
@@ -553,6 +558,140 @@ fn a_merged_job_is_cleaned_up_through_worktree_core() {
     assert!(!made.path.exists());
     assert_eq!(branches(&made.clone), "");
     assert_eq!(w.clean(&merged()).unwrap(), vec![]);
+}
+
+/// Without that proof the branch stays, with its commits, and a later cleanup can still remove it.
+#[cfg(unix)]
+#[test]
+fn a_merged_branch_stays_until_the_pull_request_proves_it() {
+    let Some(answer) = fake_gh("a_merged_branch_stays_until_the_pull_request_proves_it") else {
+        return;
+    };
+    if !proc::available() {
+        return;
+    }
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    w.work(&made, 1);
+    w.merge(&made);
+    let tip = git(&made.path, &["rev-parse", "HEAD"]);
+    fs::write(&answer, "[]").unwrap();
+    let out = w.clean(&merged()).unwrap();
+    assert!(out[0].worktree_removed && !out[0].branch_removed, "{out:?}");
+    assert!(out[0].kept.is_some(), "{out:?}");
+    assert!(branches(&made.clone).contains(SLUG));
+
+    fs::write(&answer, pr(&tip)).unwrap();
+    let out = w.clean(&merged()).unwrap();
+    assert!(out[0].branch_removed, "{out:?}");
+    assert_eq!(branches(&made.clone), "");
+}
+
+fn head_of(clone: &Path) -> (String, String) {
+    (
+        git(clone, &["symbolic-ref", "HEAD"]),
+        git(clone, &["symbolic-ref", "refs/remotes/origin/HEAD"]),
+    )
+}
+
+/// The runner fetches, but changes neither the clone's HEAD nor `origin/HEAD`, and prunes nothing.
+#[test]
+fn updating_the_clone_only_adds_and_moves_what_it_fetches() {
+    let w = World::new();
+    git(&w.remote, &["branch", "gone"]);
+    let first = w.create(&launching()).unwrap();
+    let before = head_of(&first.clone);
+    assert_eq!(before.0, "refs/heads/main");
+    assert_eq!(before.1, "refs/remotes/origin/main");
+    let start = git(&first.clone, &["rev-parse", "HEAD"]);
+
+    git(&w.remote, &["branch", "-D", "gone"]);
+    fs::write(w.remote.join("b.md"), "two").unwrap();
+    git(&w.remote, &["add", "."]);
+    git(&w.remote, &["commit", "-qm", "second"]);
+    let second = w
+        .create(&Job {
+            attempts: 2,
+            ..launching()
+        })
+        .unwrap();
+    w.clean(&merged()).unwrap();
+
+    assert_eq!(second.base, git(&w.remote, &["rev-parse", "main"]));
+    assert_eq!(head_of(&first.clone), before);
+    assert_eq!(git(&first.clone, &["rev-parse", "HEAD"]), start);
+    git(&first.clone, &["rev-parse", "refs/remotes/origin/gone"]);
+}
+
+/// `worktree-core` proves against what `origin/HEAD` names, which the runner does not rewrite. When that is
+/// no longer the remote's default branch, nothing is done: the old branch's ref is still there, unpruned.
+#[test]
+fn a_changed_or_unknown_default_branch_keeps_everything() {
+    for kind in ["switched", "renamed", "no origin/HEAD", "detached remote"] {
+        let w = World::new();
+        let made = w.create(&launching()).unwrap();
+        w.work(&made, 1);
+        w.merge(&made);
+        match kind {
+            "switched" => {
+                git(&w.remote, &["checkout", "-q", "-b", "next"]);
+            }
+            "renamed" => {
+                git(&w.remote, &["branch", "-m", "main", "next"]);
+            }
+            "no origin/HEAD" => {
+                git(
+                    &made.clone,
+                    &["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"],
+                );
+            }
+            _ => {
+                git(&w.remote, &["checkout", "-q", "--detach"]);
+            }
+        }
+        let why = w.clean(&merged()).unwrap_err().0;
+        assert!(why.contains("default branch"), "{kind}: {why}");
+        let again = w.create(&Job {
+            attempts: 2,
+            ..launching()
+        });
+        assert!(again.unwrap_err().0.contains("default branch"), "{kind}");
+        assert!(made.path.join("w0.md").exists(), "{kind}");
+        assert!(branches(&made.clone).contains(SLUG), "{kind}");
+    }
+}
+
+/// Neither a default branch that was rewound after the clone saw the merge, nor the ref left of a job branch
+/// that was deleted on the remote, proves anything.
+#[test]
+fn what_the_remote_took_back_proves_nothing() {
+    for kind in ["rewound", "deleted branch"] {
+        let w = World::new();
+        let made = w.create(&launching()).unwrap();
+        w.work(&made, 1);
+        let before = git(&w.remote, &["rev-parse", "main"]);
+        if kind == "rewound" {
+            w.merge(&made);
+        }
+        w.create(&Job {
+            attempts: 2,
+            ..launching()
+        })
+        .unwrap();
+        if kind == "rewound" {
+            git(&w.remote, &["reset", "-q", "--hard", &before]);
+        } else {
+            git(&w.remote, &["branch", "-D", &made.branch]);
+        }
+        let out = w.clean(&merged()).unwrap();
+        let first = out.iter().find(|c| c.branch == made.branch).unwrap();
+        assert!(
+            !first.worktree_removed && !first.branch_removed,
+            "{kind} {out:?}"
+        );
+        assert!(made.path.join("w0.md").exists(), "{kind}");
+        assert!(branches(&made.clone).contains(SLUG), "{kind}");
+    }
 }
 
 #[test]
@@ -932,12 +1071,17 @@ fn a_replacement_ref_keeps_everything() {
     assert!(why.contains("replacement"), "{why}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_registered_worktree_with_a_missing_folder_is_cleaned_up() {
+    let Some(answer) = fake_gh("a_registered_worktree_with_a_missing_folder_is_cleaned_up") else {
+        return;
+    };
     let w = World::new();
     let made = w.create(&launching()).unwrap();
     w.work(&made, 1);
     w.merge(&made);
+    fs::write(&answer, pr(&git(&made.path, &["rev-parse", "HEAD"]))).unwrap();
     fs::remove_dir_all(&made.path).unwrap();
     let out = w.clean(&merged()).unwrap();
     if !proc::available() {
