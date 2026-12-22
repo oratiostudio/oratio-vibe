@@ -19,6 +19,8 @@ pub(crate) fn is_object(json: &[u8]) -> bool {
 pub enum Request {
     // Braces, so that an extra field is refused here too.
     Status {},
+    /// The jobs with what their agents reported, for the app's Live tab. Reads only.
+    Live {},
     /// The control messages. Their names and arguments are checked; no runner acts on them yet.
     #[serde(rename_all = "camelCase")]
     Approve {
@@ -59,6 +61,12 @@ pub enum Reply {
     Refused {
         reason: Refusal,
     },
+    Live {
+        jobs: Vec<LiveJob>,
+        running: u32,
+        /// Older jobs were left out.
+        truncated: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +96,58 @@ pub struct JobSummary {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveJob {
+    pub job: JobSummary,
+    pub created_at: i64,
+    /// `None` when no agent reported anything for the job.
+    pub feed: Option<Feed>,
+}
+
+/// Token counts in the four classes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
+    pub cache_creation: u64,
+    pub cache_read: u64,
+}
+
+/// What a job's agent turns reported: numbers, tool names and file paths, never file contents,
+/// command output or message text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feed {
+    pub started_at: i64,
+    pub updated_at: i64,
+    pub session_id: Option<String>,
+    pub model: Option<String>,
+    /// The last turn's result, or `None` while a turn is running (or its runner was killed).
+    pub outcome: Option<String>,
+    /// All turns together.
+    pub tokens: Tokens,
+    /// The agent tool's own estimate in millionths of a dollar, over the turns that gave one.
+    pub estimated_usd_micros: Option<u64>,
+    /// Some finished turn gave no estimate, so the figure is too low.
+    pub estimate_incomplete: bool,
+    /// What still stands between the agent and the owner's access.
+    pub not_contained: Option<String>,
+    /// All steps counted; `steps` holds only the latest.
+    pub step_count: u64,
+    pub steps: Vec<Step>,
+}
+
+/// One tool call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub at: i64,
+    pub tool: String,
+    pub path: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +159,7 @@ mod tests {
     #[test]
     fn the_fixed_set_is_accepted() {
         assert_eq!(parse(r#"{"type":"status"}"#), Some(Request::Status {}));
+        assert_eq!(parse(r#"{"type":"live"}"#), Some(Request::Live {}));
         assert_eq!(
             parse(r#"{"type":"approve","repository":"o/n","itemId":"i1"}"#),
             Some(Request::Approve {
@@ -127,6 +188,7 @@ mod tests {
             r#" ["approve","o/n","i1"]"#,
             r#"{"type":"merge"}"#,
             r#"{"type":"status","extra":1}"#,
+            r#"{"type":"live","job":1}"#,
             r#"{"type":"status"}{}"#,
             r#"{"type":"status","type":"status"}"#,
             r#"{"type":"stop"}"#,

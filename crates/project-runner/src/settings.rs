@@ -5,10 +5,14 @@
 //! { "enabled": true, "repositories": ["owner/name"] }
 //! ```
 //!
+//! `limits` (optional) are the per-job limits (see [`crate::limits`]):
+//! `"limits": { "tokens": 2000000, "usd": 10, "turns": 100, "minutes": 60 }`
+//!
 //! `repositories` is the allow-list. `acknowledged` (optional) names workflow jobs whose exposure the
 //! owner accepts, per listed repository (see [`crate::preflight`]):
 //! `"acknowledged": { "owner/name": ["ci.yml:audit"] }`
 
+use crate::limits::{Limits, RawLimits};
 use crate::store::is_unsafe_to_show;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +37,8 @@ struct Raw {
     repositories: Vec<String>,
     #[serde(default)]
     acknowledged: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    limits: RawLimits,
 }
 
 /// Proof that the settings file turned the runner on. Only [`load`] makes one.
@@ -41,11 +47,17 @@ pub struct Enabled {
     repositories: BTreeSet<String>,
     /// `(repository, "file.yml:job")`.
     acknowledged: BTreeSet<(String, String)>,
+    limits: Limits,
 }
 
 impl Enabled {
     pub fn repositories(&self) -> impl Iterator<Item = &str> {
         self.repositories.iter().map(String::as_str)
+    }
+
+    /// The limits of each job.
+    pub fn limits(&self) -> Limits {
+        self.limits
     }
 
     /// `repository` must already be in the form [`repository`] returns.
@@ -139,6 +151,12 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
         return Err(Off::Malformed);
     }
     let raw: Raw = serde_json::from_str(text).map_err(|_| Off::Malformed)?;
+    // As above: serde would also read the limits from an array.
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| Off::Malformed)?;
+    if value.get("limits").is_some_and(|l| !l.is_object()) {
+        return Err(Off::Malformed);
+    }
+    let limits = raw.limits.checked().ok_or(Off::Malformed)?;
     if raw.repositories.len() > MAX_REPOSITORIES {
         return Err(Off::Malformed);
     }
@@ -168,6 +186,7 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
     Ok(Enabled {
         repositories,
         acknowledged,
+        limits,
     })
 }
 
@@ -245,6 +264,41 @@ mod tests {
             r#"{"o/a":["c\u001bi.yml:audit"]}"#,
         ] {
             assert_eq!(load_text(&text(ack)), Err(Off::Malformed), "{ack}");
+        }
+    }
+
+    #[test]
+    fn limits_have_defaults_and_bad_ones_turn_the_runner_off() {
+        let with = |l: &str| load_text(&format!(r#"{{"enabled":true,"limits":{l}}}"#));
+        assert_eq!(
+            load_text(r#"{"enabled":true}"#).unwrap().limits(),
+            Limits::default()
+        );
+        let l = with(r#"{"usd":2.5,"turns":7}"#).unwrap().limits();
+        assert_eq!((l.usd_micros, l.turns), (2_500_000, 7));
+        assert_eq!(
+            (l.tokens, l.minutes),
+            (Limits::default().tokens, Limits::default().minutes)
+        );
+        for bad in [
+            "[]",
+            "[1,2,3,4]",
+            "null",
+            r#"{"tokens":0}"#,
+            r#"{"turns":0}"#,
+            r#"{"minutes":0}"#,
+            r#"{"minutes":10081}"#,
+            r#"{"usd":0}"#,
+            r#"{"usd":0.001}"#,
+            r#"{"usd":-1}"#,
+            r#"{"usd":1e12}"#,
+            r#"{"tokens":-1}"#,
+            r#"{"tokens":1.5}"#,
+            r#"{"tokens":"9"}"#,
+            r#"{"token":9}"#,
+            r#"{"turns":1,"turns":2}"#,
+        ] {
+            assert_eq!(with(bad), Err(Off::Malformed), "{bad}");
         }
     }
 

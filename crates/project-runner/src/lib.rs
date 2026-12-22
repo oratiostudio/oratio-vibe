@@ -6,19 +6,25 @@
 //! C6). Library writes go to the runner's own database in the app's data folder, to the OS keychain when the
 //! owner stores the token and, only in [`worktree`] (which the binary does not call, and which also runs git
 //! over the network), to the runner's own clone and job worktrees in that folder. `serve` also keeps its socket,
-//! secret and lock there, and [`ledger_export`] writes the ledger files the app reads. All of it happens only when
+//! secret and lock there, [`feed`] (which nothing calls yet) keeps each job's live telemetry beside them, and
+//! [`ledger_export`] writes the ledger files the app reads. All of it happens only when
 //! the owner has turned the runner on in its settings file. A missing or malformed settings file means off.
-//! [`adapter`] can start an agent process when called (phase C2); nothing calls it yet. `serve` answers the
+//! [`adapter`] can start an agent process when called (phase C2), through [`supervise`], which holds it
+//! to the job's [`limits`] and the owner's global [`stop`] (phase C5); nothing in the binary calls it yet. `serve` answers the
 //! app over a local socket ([`control`], phase D1).
 
 pub mod adapter;
 pub mod control;
 pub mod credentials;
+pub mod feed;
 pub mod github;
 pub mod ledger_export;
+pub mod limits;
 pub mod preflight;
 pub mod settings;
 pub mod state;
+pub mod stop;
 pub mod store;
+pub mod supervise;
 pub mod workflows;
 pub mod worktree;

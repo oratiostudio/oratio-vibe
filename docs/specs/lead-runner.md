@@ -152,6 +152,18 @@ A new crate and binary, `project-runner`, off by default and enabled per reposit
 - **Pause.** The runner stops launching when the default branch is red, a job needs a decision in that repository, two
   attempts at a job have failed, or the owner presses stop. The reason is stored and shown.
 
+**As built (C5, limits and global stop).** `runner.json` takes `limits` (`tokens`, `usd`, `turns`, `minutes`; defaults
+2000000, 10, 100 and 60), which cover a whole job over every attempt and fix turn. A value out of range turns the runner
+off; no limit can be switched off. Every agent turn goes through `supervise::run_turn`: it refuses a job that has used up
+a limit, lowers the turn's time and dollar ceilings to what is left, checks tokens, turns and estimated dollars as usage
+arrives (about one message of overshoot), writes the counters during the turn, and moves a job over a limit to `needs
+decision`. Turns are the model messages the runner counts. Each turn is charged the higher of the agent's own estimate
+and the owner's price table, on top of the turns before it; a turn that ended without the agent's estimate blocks further
+turns until there is a price table. The global stop is
+`project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
+is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
+built, and the socket's `stop` control is still phase D3.
+
 ### 4.4 Agent adapters
 
 One trait: start a job, stream events, stop, report usage and session id.
@@ -205,20 +217,27 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
   private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app.
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
+**As built (D2).** The app's Live tab asks the socket for `live` every 5 s while it is open: the 20 jobs that matter most,
+each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
+report in `control/live/`, written by `feed::run_recorded` around an adapter turn; the loop that starts jobs has to call
+it, and until then the lanes show state, time and pull request only. Checks and the flags for build or check files and
+removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
+The flags are hints from file names and diff lines. The stop and pause buttons come with D3.
+
 **As built (D1).** `crates/runner-link` holds the protocol, the client the app uses and the transport; `project-runner
 serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
 socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
 they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
-the next start replaces them. Only `status` is answered: the four control messages are
+the next start replaces them. Of the messages above only `status` was answered: the four control messages are
 checked and refused as unsupported until D3. C4 must deny agents the `control/` folder (not the whole data folder, which
 also holds the job clones).
 
-**As built (D4).** `Store::record_usage` adds an adapter's report to the job's run; nothing calls it until the merge loop
-does. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
+**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5); nothing in the binary calls it
+yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
-building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure and the agent tool's
-estimate is not stored, so deleting cost records leaves nothing behind in the runner: the app prices the tokens at the
-newest price table's blended price, only with cost tracking on. The Run tab and programme roll-up add these figures to
+building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure: the
+dollar counter the runner's database keeps to enforce limits (C5) is not exported, and "delete every cost record" does
+not clear it. The app prices the tokens at the newest price table's blended price, only with cost tracking on. The Run tab and programme roll-up add these figures to
 budgets, token budgets and forecasts; a pull request the session ledger already lists is not counted again. The CSV and
 Markdown exports still cover the session ledger only. `get_jobs` and `project-cli jobs` read the same files, under the
 run ledger's two switches. The app reads the files, not the socket, so figures show while `serve` is not running.

@@ -139,6 +139,21 @@ fn serve_answers_the_app() {
 }
 
 #[test]
+fn stop_and_resume_work_with_the_runner_off() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("data");
+    for _ in 0..2 {
+        assert!(run(&dir, &["stop"]).status.success());
+    }
+    assert!(out(&run(&dir, &["status"])).starts_with("The global stop is on"));
+    for _ in 0..2 {
+        assert!(run(&dir, &["resume"]).status.success());
+    }
+    assert!(out(&run(&dir, &["status"])).starts_with("The runner is off"));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
 fn unknown_arguments_are_refused() {
     let d = tempfile::tempdir().unwrap();
     for args in [&[][..], &["enable"], &["jobs", "extra"]] {

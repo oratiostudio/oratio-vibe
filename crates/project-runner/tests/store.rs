@@ -503,7 +503,7 @@ fn reopening_keeps_the_schema_version_and_the_jobs() {
     let version: i64 = raw(d.path())
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     assert_eq!(
         Store::open(d.path()).unwrap().job(id).unwrap().state,
         State::Queued
@@ -917,54 +917,48 @@ fn turn(input: u64, output: u64, cache_creation: u64, cache_read: u64) -> Tokens
     }
 }
 
+/// A usage row for the job's latest run, as a supervised turn leaves it.
+fn spend(data_dir: &Path, job_id: i64, t: Tokens) {
+    raw(data_dir)
+        .execute(
+            "INSERT INTO usage (run_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, updated_at)
+             SELECT id, ?2, ?3, ?4, ?5, 0 FROM runs WHERE job_id = ?1 ORDER BY attempt DESC LIMIT 1
+             ON CONFLICT (run_id) DO UPDATE SET
+               input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3,
+               cache_creation_tokens = cache_creation_tokens + ?4, cache_read_tokens = cache_read_tokens + ?5",
+            [job_id, t.input as i64, t.output as i64, t.cache_creation as i64, t.cache_read as i64],
+        )
+        .unwrap();
+}
+
 #[test]
-fn usage_adds_up_over_turns_and_attempts_and_only_from_the_holder() {
+fn usage_adds_up_over_turns_and_attempts() {
     let (d, mut s) = setup();
     let id = queue(&mut s, "o/a", "one");
-    assert!(matches!(
-        s.record_usage(id, turn(1, 1, 1, 1), 1, 2),
-        Err(Error::NotHolder)
-    ));
     assert!(s.usage().unwrap().is_empty());
 
     // Launching at 100, the pull request at 190: 90 seconds of agent time.
     launch(&mut s, id, 100).unwrap();
     s.apply(id, Event::AgentStarted, 110).unwrap();
-    s.record_usage(id, turn(10, 20, 30, 1000), 2, 180).unwrap();
+    // A turn that has reported nothing yet is not a zero.
+    spend(d.path(), id, turn(0, 0, 0, 0));
+    assert!(s.usage().unwrap().is_empty());
+    spend(d.path(), id, turn(10, 20, 30, 1000));
     s.apply(id, Event::PrOpened { number: 5 }, 190).unwrap();
     // Waiting for checks and review is not agent time; a fix turn is.
     s.apply(id, Event::ChecksStarted, 200).unwrap();
     fix(&mut s, id, "one", 1000).unwrap();
-    s.record_usage(id, turn(1, 2, 3, 4), 1, 1020).unwrap();
-    // An attempt that failed still spent what it spent, and so does the next one.
+    spend(d.path(), id, turn(1, 2, 3, 4));
+    // An attempt that failed still spent what it spent.
     s.apply(id, Event::Fail(FailReason::ChecksFailed), 1030)
         .unwrap();
-    s.record_usage(id, turn(0, 1, 0, 0), 1, 1031).unwrap();
 
     let u = s.usage().unwrap();
     assert_eq!(u.len(), 1);
     assert_eq!(
         (u[0].job_id, u[0].tokens, u[0].cache_read, u[0].seconds),
-        (id, Some(67), Some(1004), Some(120))
+        (id, Some(66), Some(1004), Some(120))
     );
-    assert_eq!(count(d.path(), "usage"), 1);
-    // no dollar figure is stored
-    let dollars: i64 = raw(d.path())
-        .query_row("SELECT COUNT(estimated_usd_micros) FROM usage", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(dollars, 0);
-
-    let mut other = Store::open(d.path()).unwrap();
-    assert!(matches!(
-        other.record_usage(id, turn(1, 1, 1, 1), 1, 1040),
-        Err(Error::NotHolder)
-    ));
-    // counts too large for the database are capped, not wrapped
-    s.record_usage(id, turn(u64::MAX, 0, 0, 0), 1, 1050)
-        .unwrap();
-    assert!(s.usage().unwrap()[0].tokens.unwrap() > 1 << 49);
 }
 
 #[test]
@@ -985,8 +979,7 @@ fn the_ledger_export_is_read_back_by_project_core() {
     launch(&mut s, id, 100).unwrap();
     assert_eq!(read("o/a").status.as_deref(), Some("running"));
     s.apply(id, Event::AgentStarted, 100).unwrap();
-    s.record_usage(id, turn(1000, 200, 300, 9999), 3, 150)
-        .unwrap();
+    spend(d.path(), id, turn(1000, 200, 300, 9999));
     s.apply(id, Event::PrOpened { number: 5 }, 250).unwrap();
 
     let l = read("o/a");
