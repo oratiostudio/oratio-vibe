@@ -50,6 +50,10 @@ fn launch(s: &mut Store, id: i64, now: i64) -> Result<Job, Error> {
     s.launch(id, "ROADMAP.md", text, b"prompt", now)
 }
 
+fn fix(s: &mut Store, id: i64, text: &str, now: i64) -> Result<Job, Error> {
+    s.request_fix(id, "ROADMAP.md", text, b"prompt", now)
+}
+
 fn to_pr_open(s: &mut Store, id: i64) {
     launch(s, id, 2).unwrap();
     for e in [Event::AgentStarted, Event::PrOpened { number: 5 }] {
@@ -112,7 +116,11 @@ fn a_job_runs_to_done_with_events_and_audit() {
         Event::AgentStarted,
         Event::PrOpened { number: 5 },
         Event::ChecksStarted,
-        Event::FixRequested,
+    ] {
+        s.apply(id, e, 2).unwrap();
+    }
+    fix(&mut s, id, "one", 2).unwrap();
+    for e in [
         Event::PrOpened { number: 5 },
         Event::ReviewReady,
         Event::Merged,
@@ -729,4 +737,172 @@ fn unknown_stored_values_are_named_and_do_not_stop_recovery() {
     db.execute_batch("PRAGMA ignore_check_constraints=ON; UPDATE jobs SET state = 'odd';")
         .unwrap();
     assert!(matches!(s.jobs(), Err(Error::Refused(_))));
+}
+
+#[test]
+fn a_replaced_runner_cannot_release_the_newer_attempts_lock() {
+    let (d, mut old) = setup();
+    let id = queue(&mut old, "o/a", "one");
+    launch(&mut old, id, 10).unwrap();
+    let mut new = Store::open(d.path()).unwrap();
+    new.recover_stale(50, 100, |_| true).unwrap();
+    new.apply(id, Event::Requeue, 101).unwrap();
+    launch(&mut new, id, 102).unwrap();
+    let limit = Event::NeedsDecision(DecisionReason::LimitHit);
+    let refused = |old: &mut Store| {
+        for event in [limit, Event::Fail(FailReason::ChecksFailed)] {
+            assert!(matches!(old.apply(id, event, 103), Err(Error::NotHolder)));
+        }
+        assert!(matches!(fix(old, id, "one", 103), Err(Error::NotHolder)));
+        assert_eq!(count(d.path(), "run_locks"), 1);
+    };
+    refused(&mut old);
+    // Still refused once the newer attempt only waits on GitHub.
+    new.apply(id, Event::AgentStarted, 104).unwrap();
+    new.apply(id, Event::PrOpened { number: 5 }, 105).unwrap();
+    new.apply(id, Event::ChecksStarted, 106).unwrap();
+    refused(&mut old);
+    assert_eq!(state_of(&new, id), State::ChecksRunning);
+    new.apply(id, limit, 107).unwrap();
+}
+
+fn state_of(s: &Store, id: i64) -> State {
+    s.job(id).unwrap().state
+}
+
+#[test]
+fn a_restarted_runner_can_judge_a_job_that_waits_on_github() {
+    let (d, mut old) = setup();
+    let id = queue(&mut old, "o/a", "one");
+    to_pr_open(&mut old, id);
+    drop(old);
+    let mut new = Store::open(d.path()).unwrap();
+    new.apply(id, Event::NeedsDecision(DecisionReason::LimitHit), 3)
+        .unwrap();
+}
+
+#[test]
+fn a_restarted_runner_records_the_pull_request_opened_before_the_crash() {
+    let (d, mut old) = setup();
+    let id = queue(&mut old, "o/a", "one");
+    launch(&mut old, id, 10).unwrap();
+    old.apply(id, Event::AgentStarted, 11).unwrap();
+    drop(old);
+    let mut new = Store::open(d.path()).unwrap();
+    assert!(matches!(
+        new.apply(id, Event::PrFound { number: 5 }, 100),
+        Err(Error::NotHolder)
+    ));
+    assert!(matches!(
+        new.recover_pr(id, 5, 100, |_| false),
+        Err(Error::NotHolder)
+    ));
+    let job = new
+        .recover_pr(id, 5, 100, |r| r.pid == std::process::id())
+        .unwrap();
+    assert_eq!(
+        (job.state, job.pr.map(|p| p.number)),
+        (State::PrOpen, Some(5))
+    );
+    assert_eq!(count(d.path(), "run_locks"), 1);
+    assert_eq!(
+        new.audit().unwrap().last().unwrap().action,
+        "pull request found"
+    );
+    assert!(new.recover_stale(500, 600, |_| true).unwrap().is_empty());
+}
+
+#[test]
+fn a_pull_request_found_after_the_attempt_failed_is_still_followed() {
+    let (d, mut old) = setup();
+    let id = queue(&mut old, "o/a", "one");
+    launch(&mut old, id, 10).unwrap();
+    old.apply(id, Event::AgentStarted, 11).unwrap();
+    drop(old);
+    let mut new = Store::open(d.path()).unwrap();
+    new.recover_stale(50, 100, |_| true).unwrap();
+    let job = new
+        .recover_pr(id, 5, 101, |_| panic!("no turn is open"))
+        .unwrap();
+    assert_eq!(
+        (job.state, job.pr.map(|p| p.number)),
+        (State::Failed, Some(5))
+    );
+    assert_eq!(count(d.path(), "run_locks"), 0);
+    new.apply(id, Event::Merged, 102).unwrap();
+    assert_eq!(state_of(&new, id), State::Merged);
+}
+
+#[test]
+fn a_pull_request_is_not_recovered_from_under_a_turn_that_moved() {
+    let (d, mut old) = setup();
+    let id = queue(&mut old, "o/a", "one");
+    launch(&mut old, id, 10).unwrap();
+    old.apply(id, Event::AgentStarted, 11).unwrap();
+    let mut new = Store::open(d.path()).unwrap();
+    let got = new.recover_pr(id, 5, 100, |_| {
+        old.heartbeat(id, 99).unwrap();
+        true
+    });
+    assert!(matches!(got, Err(Error::NotHolder)));
+    assert_eq!(state_of(&old, id), State::Building);
+}
+
+#[test]
+fn a_fix_turn_needs_the_approved_row_and_prompt() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    to_pr_open(&mut s, id);
+    s.apply(id, Event::ChecksStarted, 3).unwrap();
+    for (file, text, prompt) in [
+        ("ROADMAP.md", "edited", &b"prompt"[..]),
+        ("ROADMAP.md", "one", b"changed"),
+        ("OTHER.md", "one", b"prompt"),
+    ] {
+        assert!(matches!(
+            s.request_fix(id, file, text, prompt, 4),
+            Err(Error::ApprovalChanged)
+        ));
+    }
+    assert!(matches!(
+        s.apply(id, Event::FixRequested, 4),
+        Err(Error::ApprovalNotChecked)
+    ));
+    assert_eq!(state_of(&s, id), State::ChecksRunning);
+    enable(d.path(), &["o/b"]);
+    assert!(matches!(fix(&mut s, id, "one", 4), Err(Error::NotEnabled)));
+    enable(d.path(), REPOS);
+    assert_eq!(fix(&mut s, id, "one", 5).unwrap().state, State::Building);
+}
+
+#[test]
+fn an_idle_older_runner_cannot_judge_a_job_a_newer_one_took_over() {
+    let limit = Event::NeedsDecision(DecisionReason::LimitHit);
+    for takeover in ["fix turn", "new attempt"] {
+        let (d, mut first) = setup();
+        let id = queue(&mut first, "o/a", "one");
+        to_pr_open(&mut first, id);
+        first.apply(id, Event::ChecksStarted, 3).unwrap();
+        // Opened now, but it never starts a turn for the job.
+        let mut idle = Store::open(d.path()).unwrap();
+        let mut new = Store::open(d.path()).unwrap();
+        if takeover == "fix turn" {
+            fix(&mut new, id, "one", 4).unwrap();
+        } else {
+            new.apply(id, Event::Park, 4).unwrap();
+            new.apply(id, Event::Requeue, 5).unwrap();
+            launch(&mut new, id, 6).unwrap();
+            new.apply(id, Event::AgentStarted, 7).unwrap();
+        }
+        new.apply(id, Event::PrOpened { number: 5 }, 8).unwrap();
+        new.apply(id, Event::ChecksStarted, 9).unwrap();
+        for event in [limit, Event::Fail(FailReason::ChecksFailed)] {
+            let got = idle.apply(id, event, 10);
+            assert!(matches!(got, Err(Error::NotHolder)), "{takeover}");
+        }
+        let got = fix(&mut idle, id, "one", 10);
+        assert!(matches!(got, Err(Error::NotHolder)), "{takeover}");
+        assert_eq!(count(d.path(), "run_locks"), 1);
+        assert_eq!(state_of(&new, id), State::ChecksRunning);
+    }
 }

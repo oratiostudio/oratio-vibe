@@ -119,6 +119,11 @@ moves it to `needs decision`. A running agent turn is stopped first.
 
 Transitions are a pure function of state and event, tested without processes or a network. The intent is written before the
 side effect it causes, so a restart can tell what may have happened and check it instead of repeating it.
+A restarted runner that finds on GitHub a pull request it never recorded records it: a job that was building moves to
+`PR open`, and any other launched, unmerged job keeps its state and follows it. A further agent turn needs the same
+approval check as a launch. A runner that another has replaced (it started a turn for the job itself, or started before the
+runner that now holds it) cannot fail that job, ask for a decision on it or start a fix turn; a queued job can be launched by
+any runner.
 
 ### 4.3 Runner
 
