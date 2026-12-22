@@ -230,10 +230,25 @@ laptop catches up.
 - A failing required check gets one further turn; a second failure needs a decision. Review comments start a turn
   only for the account named in `reviewers` in `runner.json` (off by default: a personal token could post as that
   account), and a job gets at most four further turns in all.
-- No further turn is started on a commit the runner did not push.
+- A further turn is started only while the pull request's head is the runner's latest push, and nothing is pushed
+  if the pull request changed during the turn.
 - The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`.
-- A push with no pull request recorded is matched by the job and attempt tag in the branch name, same repository
-  and default base. A runner that stopped is noticed only where its process can be checked, not on Windows.
+- A pull request that was opened and never recorded is adopted only on a branch this database saw pushed for the
+  job (stored as a hash), in the same repository, on the default base and not older than the job. A runner that
+  stopped is noticed only where its process can be checked, not on Windows.
+- A merged job holds its repository until the default branch and its pull-request-only checks are green; the pause
+  reason says so, and a failed pull-request-only check needs a decision. At least one required check must be left
+  out of `pull_request_checks`, or nothing is launched.
+- Clone, fetch, `ls-remote` and push use the stored token, so a private repository works. Cleanup after a squash
+  or rebase merge asks `gh` with its own sign-in, and without access to the repository it keeps the branch.
+- Network errors are not retried within a turn. A failed fetch, push or pull request call fails the attempt: a
+  first attempt runs the agent again (and may leave its earlier `queue/` branch on the remote), a further turn
+  needs a decision.
+- Review text is cut to a fixed size; what does not fit is read for a later turn. Anyone with write access to the
+  repository can edit a reviewer's comments, and so change what the agent reads.
+- The agent is denied the database, the settings and what the runner keeps for other jobs, named one by one as
+  they are when the turn starts. The list grows with the jobs a repository has had, and is passed to the agent as
+  a command line argument, which the system limits.
 - Review comments under "Changes requested" or "Comment" and line comments are read; plain conversation comments are not.
 - The stored token is in the OS keychain and may be within reach of an agent that is not contained. Required
   review on the default branch is the barrier against such an agent, not the runner.

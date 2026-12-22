@@ -117,7 +117,7 @@ CREATE TRIGGER approvals_no_replace BEFORE INSERT ON approvals
 CREATE TABLE marks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   job_id INTEGER NOT NULL REFERENCES jobs(id),
-  kind TEXT NOT NULL CHECK (kind IN ('pushed','checks','line','review')),
+  kind TEXT NOT NULL CHECK (kind IN ('pushed','branch','checks','line','review')),
   value TEXT NOT NULL,
   at INTEGER NOT NULL
 );
@@ -272,11 +272,14 @@ pub struct StaleRun {
     holder: String,
 }
 
-/// What the merge loop has to remember about a job across restarts: commit ids and comment numbers only.
+/// What the merge loop has to remember about a job across restarts: commit ids, hashed branch names and comment
+/// numbers only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     /// A commit the runner pushed to the job's branch.
     Pushed,
+    /// The hash of a branch the runner pushed for the job.
+    Branch,
     /// A head whose failing checks already started a turn.
     Checks,
     /// The newest line comment and review that already started a turn.
@@ -288,6 +291,7 @@ impl Mark {
     fn code(self) -> &'static str {
         match self {
             Mark::Pushed => "pushed",
+            Mark::Branch => "branch",
             Mark::Checks => "checks",
             Mark::Line => "line",
             Mark::Review => "review",
@@ -368,7 +372,7 @@ pub struct Store {
     held: HashSet<i64>,
 }
 
-fn sha256(parts: &[&[u8]]) -> String {
+pub(crate) fn sha256(parts: &[&[u8]]) -> String {
     let mut h = Sha256::new();
     for p in parts {
         // Length first, so two different splits of the same bytes differ.

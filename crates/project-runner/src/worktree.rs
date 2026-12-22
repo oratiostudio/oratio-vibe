@@ -106,15 +106,24 @@ pub struct Cleaned {
 pub(crate) struct Origin {
     pub(crate) url: String,
     pub(crate) protocol: &'static str,
+    /// What signs in the commands that talk to the remote (clone, fetch, ls-remote, push), and no other.
+    pub(crate) auth: Vec<(&'static str, String)>,
 }
 
 impl Origin {
-    pub(crate) fn github(repository: &str) -> Origin {
+    pub(crate) fn github(repository: &str, token: &Token) -> Origin {
         Origin {
             url: format!("https://github.com/{repository}.git"),
             protocol: "https",
+            auth: github_auth(token),
         }
     }
+}
+
+/// [`run_bytes`] for a command that talks to the remote.
+fn remote(dir: &Path, origin: &Origin, args: &[&str], limit: Duration) -> Result<Vec<u8>, Refused> {
+    let auth: Vec<(&str, &str)> = origin.auth.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    run_env(dir, origin.protocol, args, limit, &auth)
 }
 
 /// Is `name` the slug of one of this job's attempts?
@@ -509,9 +518,9 @@ fn make_clone(dir: &Path, name: &str, origin: &Origin) -> Result<PathBuf, Refuse
     if exists(&tmp)? {
         return refuse(format!("{} is left from an earlier try", tmp.display()));
     }
-    let made = run(
+    let made = remote(
         dir,
-        origin.protocol,
+        origin,
         &[
             "clone",
             "--quiet",
@@ -547,16 +556,19 @@ fn make_clone(dir: &Path, name: &str, origin: &Origin) -> Result<PathBuf, Refuse
 /// otherwise asks GitHub.
 fn update(clone: &Path, origin: &Origin) -> Result<(String, String), Refused> {
     let git = |args: &[&str]| run(clone, origin.protocol, args, GIT_TIME);
-    git(&[
+    let fetch = [
         "fetch",
         "--quiet",
         "--no-prune",
         "--no-tags",
         "--no-recurse-submodules",
         "origin",
-    ])?;
-    let remote = git(&["ls-remote", "--symref", "origin", "HEAD"])?;
-    let default = remote
+    ];
+    remote(clone, origin, &fetch, GIT_TIME)?;
+    let symref = ["ls-remote", "--symref", "origin", "HEAD"];
+    let heads = remote(clone, origin, &symref, GIT_TIME)?;
+    let heads = String::from_utf8_lossy(&heads);
+    let default = heads
         .lines()
         .filter_map(|l| l.strip_suffix("\tHEAD"))
         .find_map(|l| l.strip_prefix("ref: refs/heads/"))
@@ -599,8 +611,9 @@ pub fn create(
     data_dir: &Path,
     job: &Job,
     item_text: &str,
+    token: &Token,
 ) -> Result<JobWorktree, Refused> {
-    let origin = Origin::github(&job.repository);
+    let origin = Origin::github(&job.repository, token);
     create_from(enabled, data_dir, job, item_text, &origin)
 }
 
@@ -687,9 +700,9 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// What makes `git push` to GitHub use the runner's token and nothing else. In the environment, scoped to
+/// What makes a git command that talks to GitHub use the runner's token and nothing else. In the environment, scoped to
 /// github.com, and never followed to another host.
-fn push_auth(token: &Token) -> Vec<(&'static str, String)> {
+fn github_auth(token: &Token) -> Vec<(&'static str, String)> {
     let basic = base64(format!("x-access-token:{}", token.expose()).as_bytes());
     vec![
         ("GIT_CONFIG_COUNT", "2".into()),
@@ -781,7 +794,6 @@ pub(crate) fn publish_from(
     job: &Job,
     worktree: &JobWorktree,
     identity: &Identity,
-    token: &Token,
     origin: &Origin,
 ) -> Result<String, Refused> {
     if !enabled.allows(&job.repository) {
@@ -852,16 +864,9 @@ pub(crate) fn publish_from(
     if workflows {
         return refuse("the branch changes CI workflows, which only the owner may push");
     }
-    let auth = push_auth(token);
-    let auth: Vec<(&str, &str)> = auth.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let refspec = format!("{head}:{full}");
-    run_env(
-        &clone,
-        origin.protocol,
-        &["push", "--quiet", "--", &origin.url, &refspec],
-        CLONE_TIME,
-        &auth,
-    )?;
+    let push = ["push", "--quiet", "--", &origin.url, &refspec];
+    remote(&clone, origin, &push, CLONE_TIME)?;
     Ok(head)
 }
 
@@ -1068,8 +1073,13 @@ fn settle_by_pr(
 
 /// After a merge: remove the job's worktrees and branches that `worktree-core` proves safe to remove, and say
 /// why the others were left.
-pub fn clean_up(enabled: &Enabled, data_dir: &Path, job: &Job) -> Result<Vec<Cleaned>, Refused> {
-    let origin = Origin::github(&job.repository);
+pub fn clean_up(
+    enabled: &Enabled,
+    data_dir: &Path,
+    job: &Job,
+    token: &Token,
+) -> Result<Vec<Cleaned>, Refused> {
+    let origin = Origin::github(&job.repository, token);
     clean_up_from(enabled, data_dir, job, &origin)
 }
 

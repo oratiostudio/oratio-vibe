@@ -82,6 +82,7 @@ impl World {
         Origin {
             url: shown(&self.remote),
             protocol: "file",
+            auth: Vec::new(),
         }
     }
 
@@ -169,7 +170,7 @@ fn a_slug_is_built_from_plain_words_and_capped() {
 
 #[test]
 fn the_clone_comes_from_github_over_https_only() {
-    let o = Origin::github(REPO);
+    let o = Origin::github(REPO, &Token::parse("test_token_0000000000000000").unwrap());
     assert_eq!(o.url, "https://github.com/owner/name.git");
     assert_eq!(o.protocol, "https");
 }
@@ -307,6 +308,7 @@ fn a_path_keeps_bytes_that_are_not_utf8() {
 fn a_failed_clone_leaves_nothing_that_blocks_the_next_try() {
     let w = World::new();
     let gone = Origin {
+        auth: Vec::new(),
         url: shown(&w.data.join("no-such-repository")),
         protocol: "file",
     };
@@ -1190,14 +1192,12 @@ fn identity() -> Identity {
 
 impl World {
     fn publish(&self, job: &Job, w: &JobWorktree) -> Result<String, Refused> {
-        let token = Token::parse("test_token_0000000000000000").unwrap();
         publish_from(
             &self.enabled,
             &self.data,
             job,
             w,
             &identity(),
-            &token,
             &self.origin(),
         )
     }
@@ -1299,7 +1299,7 @@ fn only_a_building_job_publishes() {
 #[test]
 fn the_token_goes_to_github_only_and_in_the_environment() {
     let token = Token::parse("test_token_0000000000000000").unwrap();
-    let auth = push_auth(&token);
+    let auth = github_auth(&token);
     assert_eq!(auth[1].1, "http.https://github.com/.extraHeader");
     assert!(auth.iter().any(|(_, v)| v == "http.followRedirects"));
     assert!(auth.iter().all(|(_, v)| !v.contains(token.expose())));
@@ -1311,5 +1311,45 @@ fn the_token_goes_to_github_only_and_in_the_environment() {
         ("foob", "Zm9vYg=="),
     ] {
         assert_eq!(base64(plain.as_bytes()), encoded);
+    }
+}
+
+#[test]
+fn only_the_commands_that_talk_to_the_remote_are_signed_in() {
+    let world = World::new();
+    let log = world.data.join("trace");
+    let origin = Origin {
+        // What git traces is what was given the sign-in environment.
+        auth: vec![("GIT_TRACE", shown(&log))],
+        ..world.origin()
+    };
+    let made = create_from(&world.enabled, &world.data, &launching(), ITEM, &origin).unwrap();
+    let building = Job {
+        state: State::Building,
+        ..launching()
+    };
+    resume_from(&world.enabled, &world.data, &building, ITEM, &origin).unwrap();
+    fs::write(made.path.join("new.md"), "work\n").unwrap();
+    publish_from(
+        &world.enabled,
+        &world.data,
+        &building,
+        &made,
+        &identity(),
+        &origin,
+    )
+    .unwrap();
+    let traced = fs::read_to_string(&log).unwrap();
+    for command in ["clone", "fetch", "ls-remote", "push"] {
+        assert!(
+            traced.contains(&format!("built-in: git {command}")),
+            "{command}"
+        );
+    }
+    for command in ["worktree", "status", "commit", "rev-parse"] {
+        assert!(
+            !traced.contains(&format!("built-in: git {command}")),
+            "{command}"
+        );
     }
 }

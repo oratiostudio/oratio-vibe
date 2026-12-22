@@ -41,6 +41,8 @@ const HEARTBEAT_SECS: u64 = 30;
 /// The most further turns one job gets, whatever asks for them.
 const MAX_FIX_TURNS: usize = 4;
 const MAX_FEEDBACK: usize = 6000;
+/// How far GitHub's clock and this machine's may differ.
+const CLOCK_SKEW: i64 = 300;
 /// A required check that reached one of these has failed. `cancelled` and `skipped` are "not yet".
 const FAILED: &[&str] = &["failure", "timed_out", "action_required", "startup_failure"];
 
@@ -58,10 +60,20 @@ pub struct Config {
 
 /// What the loop does to repositories: [`Local`] outside tests.
 pub trait Workspace {
-    fn create(&self, enabled: &Enabled, job: &Job, item_text: &str)
-        -> Result<JobWorktree, Refused>;
-    fn resume(&self, enabled: &Enabled, job: &Job, item_text: &str)
-        -> Result<JobWorktree, Refused>;
+    fn create(
+        &self,
+        enabled: &Enabled,
+        job: &Job,
+        item_text: &str,
+        token: &Token,
+    ) -> Result<JobWorktree, Refused>;
+    fn resume(
+        &self,
+        enabled: &Enabled,
+        job: &Job,
+        item_text: &str,
+        token: &Token,
+    ) -> Result<JobWorktree, Refused>;
     /// Commits what is left and pushes the job's branch; the pushed commit.
     fn publish(
         &self,
@@ -71,8 +83,13 @@ pub trait Workspace {
         identity: &Identity,
         token: &Token,
     ) -> Result<String, Refused>;
-    fn open_pull_request(&self, pr: &NewPullRequest, token: &Token) -> Result<u32, Refused>;
-    fn clean_up(&self, enabled: &Enabled, job: &Job) -> Result<(), Refused>;
+    fn open_pull_request(
+        &self,
+        enabled: &Enabled,
+        pr: &NewPullRequest,
+        token: &Token,
+    ) -> Result<u32, Refused>;
+    fn clean_up(&self, enabled: &Enabled, job: &Job, token: &Token) -> Result<(), Refused>;
     /// Whether no program is running in any of the job's worktrees.
     fn quiet(&self, job: &Job) -> bool;
 }
@@ -83,11 +100,23 @@ pub struct Local {
 }
 
 impl Workspace for Local {
-    fn create(&self, enabled: &Enabled, job: &Job, item: &str) -> Result<JobWorktree, Refused> {
-        worktree::create(enabled, &self.data_dir, job, item)
+    fn create(
+        &self,
+        enabled: &Enabled,
+        job: &Job,
+        item: &str,
+        token: &Token,
+    ) -> Result<JobWorktree, Refused> {
+        worktree::create(enabled, &self.data_dir, job, item, token)
     }
-    fn resume(&self, enabled: &Enabled, job: &Job, item: &str) -> Result<JobWorktree, Refused> {
-        let origin = Origin::github(&job.repository);
+    fn resume(
+        &self,
+        enabled: &Enabled,
+        job: &Job,
+        item: &str,
+        token: &Token,
+    ) -> Result<JobWorktree, Refused> {
+        let origin = Origin::github(&job.repository, token);
         worktree::resume_from(enabled, &self.data_dir, job, item, &origin)
     }
     fn publish(
@@ -98,14 +127,19 @@ impl Workspace for Local {
         identity: &Identity,
         token: &Token,
     ) -> Result<String, Refused> {
-        let origin = Origin::github(&job.repository);
-        worktree::publish_from(enabled, &self.data_dir, job, wt, identity, token, &origin)
+        let origin = Origin::github(&job.repository, token);
+        worktree::publish_from(enabled, &self.data_dir, job, wt, identity, &origin)
     }
-    fn open_pull_request(&self, pr: &NewPullRequest, token: &Token) -> Result<u32, Refused> {
-        publish::open(pr, token)
+    fn open_pull_request(
+        &self,
+        enabled: &Enabled,
+        pr: &NewPullRequest,
+        token: &Token,
+    ) -> Result<u32, Refused> {
+        publish::open(enabled, pr, token)
     }
-    fn clean_up(&self, enabled: &Enabled, job: &Job) -> Result<(), Refused> {
-        worktree::clean_up(enabled, &self.data_dir, job).map(|_| ())
+    fn clean_up(&self, enabled: &Enabled, job: &Job, token: &Token) -> Result<(), Refused> {
+        worktree::clean_up(enabled, &self.data_dir, job, token).map(|_| ())
     }
     fn quiet(&self, job: &Job) -> bool {
         worktree::quiet(&self.data_dir, job)
@@ -160,6 +194,9 @@ pub enum Pause {
     NeedsDecision,
     CheckRefused,
     Unreadable,
+    MergedNotGreen,
+    NotOurCommit,
+    NoDefaultCheck,
 }
 
 impl Pause {
@@ -170,6 +207,9 @@ impl Pause {
             Pause::NeedsDecision => "a job needs a decision",
             Pause::CheckRefused => "the repository check refused",
             Pause::Unreadable => "GitHub cannot be read",
+            Pause::MergedNotGreen => "a merged pull request's required checks are not green",
+            Pause::NotOurCommit => "checks fail on a commit the runner did not push",
+            Pause::NoDefaultCheck => "every required check is listed in pull_request_checks",
         }
     }
 }
@@ -284,6 +324,11 @@ fn same_repository(value: &Value, repo: &str) -> bool {
     value.as_str().is_some_and(|n| n.eq_ignore_ascii_case(repo))
 }
 
+/// A branch name as it is stored: hashed, because its words come from the item's text.
+fn branch_mark(branch: &str) -> String {
+    store::sha256(&[branch.as_bytes()])
+}
+
 /// What the loop knows about a repository during one pass.
 struct Repo {
     name: String,
@@ -327,8 +372,10 @@ fn alive(pid: u32) -> bool {
     }
 }
 
-/// The database and settings, one by one: never the data folder, which also holds the job's own clone.
-pub fn deny_read(data_dir: &Path) -> Vec<PathBuf> {
+/// What the agent of one job must not read: the database and settings, and what the runner keeps for every
+/// other job. Named one by one, never the data folder, which also holds the job's own clone. Only what exists
+/// now is listed, so what another runner process makes during the turn is not.
+pub fn deny_read(data_dir: &Path, job: &Job) -> Vec<PathBuf> {
     let database = database_file(data_dir);
     let mut all = vec![settings::settings_file(data_dir), database.clone()];
     for suffix in ["-journal", "-wal", "-shm"] {
@@ -336,7 +383,66 @@ pub fn deny_read(data_dir: &Path) -> Vec<PathBuf> {
         name.push(suffix);
         all.push(name.into());
     }
+    let clone = format!("j{}", job.id);
+    let seal = format!("{clone}~seal");
+    let (owner, name) = job.repository.split_once('/').unwrap_or_default();
+    for (top, is_tree) in [("runner-clones", false), ("runner-worktrees", true)] {
+        let root = data_dir.join(top);
+        let owner_folder = root.join(owner);
+        all.extend(others(&root, |n| n == owner));
+        all.extend(others(&owner_folder, |n| n == name));
+        all.extend(others(&owner_folder.join(name), |n| {
+            if is_tree {
+                worktree::is_of_job(n, job.id)
+            } else {
+                n == clone || n == seal
+            }
+        }));
+    }
+    all.extend(others(&data_dir.join("runner-scratch"), |n| n == clone));
     all
+}
+
+/// The entries of a folder that are not the job's own. A folder that is there but cannot be listed is denied
+/// as a whole, which the adapter refuses when the job's own folders are inside.
+fn others(folder: &Path, own: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let listed = std::fs::read_dir(folder).and_then(|d| d.collect::<std::io::Result<Vec<_>>>());
+    match listed {
+        Ok(entries) => {
+            let mut all: Vec<PathBuf> = entries
+                .into_iter()
+                .filter(|e| !own(&e.file_name().to_string_lossy()))
+                .map(|e| e.path())
+                .collect();
+            all.sort();
+            all
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(_) => vec![folder.to_path_buf()],
+    }
+}
+
+/// Seconds since 1970 of a time as GitHub writes it, `2026-01-31T12:00:00Z`.
+fn unix_time(text: &str) -> Option<i64> {
+    let b = text.as_bytes();
+    let shape = b"0000-00-00T00:00:00Z";
+    let fits = b.len() == shape.len()
+        && b.iter().zip(shape).all(|(c, s)| match s {
+            b'0' => c.is_ascii_digit(),
+            s => c == s,
+        });
+    if !fits {
+        return None;
+    }
+    let part = |at: std::ops::Range<usize>| text[at].parse::<i64>().ok();
+    let (year, month, day) = (part(0..4)?, part(5..7)?, part(8..10)?);
+    // Days from the civil date, counting years from March.
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
+    Some(days * 86_400 + part(11..13)? * 3600 + part(14..16)? * 60 + part(17..19)?)
 }
 
 pub type Connect<'a> = dyn Fn(Token) -> Option<Box<dyn GitHub>> + 'a;
@@ -532,14 +638,20 @@ impl Runner<'_> {
                 continue;
             };
             for job in lost {
+                // Only a branch this database saw pushed, on a pull request no older than the job: job ids
+                // alone repeat in a new database and on another machine.
+                let pushed = pass.store.marks(job.id, Mark::Branch)?;
                 let found = pulls.iter().find_map(|p| {
                     let number = u32::try_from(p["number"].as_u64()?).ok()?;
                     let ours = same_repository(&p["head"]["repo"]["full_name"], name)
                         && p["base"]["ref"] == branch.as_str()
                         && p["head"]["ref"]
                             .as_str()
-                            .and_then(|r| r.strip_prefix("queue/"))
-                            .is_some_and(|slug| worktree::is_of_job(slug, job.id))
+                            .is_some_and(|r| pushed.contains(&branch_mark(r)))
+                        && p["created_at"]
+                            .as_str()
+                            .and_then(unix_time)
+                            .is_some_and(|at| at >= job.created_at - CLOCK_SKEW)
                         && job.pr.is_none_or(|old| number > old.number);
                     ours.then_some(number)
                 });
@@ -582,16 +694,19 @@ impl Runner<'_> {
                 .set_pause(name, Some(Pause::Unreadable.reason()), pass.now);
         };
         self.follow(pass, &repo)?;
-        self.settle(pass, &repo)?;
+        let unsettled = self.settle(pass, &repo)?;
         self.retry(pass, &repo)?;
         let mut pause = pause_of(pass, &repo)?;
+        let mut not_ours = None;
         if pause.is_none() {
-            self.watch(pass, &repo)?;
+            not_ours = self.watch(pass, &repo)?;
             pause = pause_of(pass, &repo)?;
         }
         if pause.is_none() {
             pause = self.launch_next(pass, &repo)?;
         }
+        // What holds the repository without stopping the pass is still shown.
+        let pause = pause.or(unsettled).or(not_ours);
         pass.store
             .set_pause(name, pause.map(Pause::reason), pass.now)
     }
@@ -625,8 +740,10 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// Merged jobs: done once the default branch is green, and then cleaned up.
-    fn settle(&self, pass: &mut Pass, repo: &Repo) -> store::Result<()> {
+    /// Merged jobs: done once the default branch is green, and then cleaned up. Why one still holds the
+    /// repository, when nothing else would say so.
+    fn settle(&self, pass: &mut Pass, repo: &Repo) -> store::Result<Option<Pause>> {
+        let mut held = None;
         for job in pass.jobs(&repo.name)? {
             if !job.merged || !matches!(job.state, State::Merged | State::NeedsDecision) {
                 continue;
@@ -644,14 +761,28 @@ impl Runner<'_> {
                             .pr
                             .map(|p| pass.pull(&repo.name, &repo.branch, p.number))
                         else {
+                            pass.note(&repo.name, Some(job.id), "cannot read its pull request");
+                            held = Some(Pause::Unreadable);
                             continue;
                         };
-                        if colour(pass.gh.as_ref(), &repo.name, &p.head, &only) != Colour::Green {
-                            continue;
+                        match colour(pass.gh.as_ref(), &repo.name, &p.head, &only) {
+                            Colour::Green => {}
+                            Colour::Red(_) => {
+                                if job.state == State::Merged {
+                                    pass.apply(&job, Event::MergedCheckRed);
+                                    held = Some(Pause::NeedsDecision);
+                                }
+                                continue;
+                            }
+                            Colour::Pending | Colour::Unknown => {
+                                held = Some(Pause::MergedNotGreen);
+                                continue;
+                            }
                         }
                     }
                     if let Some(done) = pass.apply(&job, Event::DefaultGreen) {
-                        if let Err(why) = self.workspace.clean_up(&pass.enabled, &done) {
+                        if let Err(why) = self.workspace.clean_up(&pass.enabled, &done, &pass.token)
+                        {
                             pass.note(&repo.name, Some(done.id), why.0);
                         }
                     }
@@ -659,7 +790,7 @@ impl Runner<'_> {
                 _ => {}
             }
         }
-        Ok(())
+        Ok(held)
     }
 
     /// A first failed attempt is queued again. A second one, or a failed further turn, is the owner's.
@@ -681,7 +812,9 @@ impl Runner<'_> {
     }
 
     /// Open pull requests: note how their checks stand, and start a further turn where one is called for.
-    fn watch(&self, pass: &mut Pass, repo: &Repo) -> store::Result<()> {
+    /// Says when one is left to the owner although its checks fail.
+    fn watch(&self, pass: &mut Pass, repo: &Repo) -> store::Result<Option<Pause>> {
+        let mut not_ours = None;
         for mut job in pass.jobs(&repo.name)? {
             if pass.stop.is_stopped() {
                 break;
@@ -700,8 +833,9 @@ impl Runner<'_> {
                 continue;
             }
             let found = colour(pass.gh.as_ref(), &repo.name, &pull.head, &repo.required);
-            // Nothing is changed on a branch whose head the runner did not push.
-            let ours = pass.store.marks(job.id, Mark::Pushed)?.contains(&pull.head);
+            // Nothing is changed on a branch whose head is not the runner's latest push: an earlier one
+            // means the owner took commits off, which a further push would put back.
+            let ours = pass.store.marks(job.id, Mark::Pushed)?.last() == Some(&pull.head);
             match found {
                 Colour::Unknown => {}
                 Colour::Pending => {
@@ -728,11 +862,8 @@ impl Runner<'_> {
                         job = next;
                     }
                     if !ours {
-                        pass.note(
-                            &repo.name,
-                            Some(job.id),
-                            "checks fail on a commit the runner did not push",
-                        );
+                        pass.note(&repo.name, Some(job.id), Pause::NotOurCommit.reason());
+                        not_ours = Some(Pause::NotOurCommit);
                         continue;
                     }
                     let tried = pass.store.marks(job.id, Mark::Checks)?;
@@ -751,7 +882,7 @@ impl Runner<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(not_ours)
     }
 
     /// New comments of the account the owner named, on the pull request's lines and reviews.
@@ -759,9 +890,9 @@ impl Runner<'_> {
         let Some(reviewer) = pass.enabled.reviewer(&repo.name).map(str::to_string) else {
             return Ok(());
         };
-        let mut text = String::new();
-        let mut marks = Vec::new();
-        for (mark, endpoint) in [(Mark::Line, "comments"), (Mark::Review, "reviews")] {
+        // Reviews first, so a summary that asks for changes is not the one left for later.
+        let mut found = Vec::new();
+        for (mark, endpoint) in [(Mark::Review, "reviews"), (Mark::Line, "comments")] {
             let after: u64 = pass
                 .store
                 .marks(job.id, mark)?
@@ -769,7 +900,7 @@ impl Runner<'_> {
                 .filter_map(|v| v.parse().ok())
                 .max()
                 .unwrap_or(0);
-            let mut newest = after;
+            let mut new = BTreeMap::new();
             for page in 1..=MAX_PAGES {
                 let url = format!(
                     "repos/{}/pulls/{number}/{endpoint}?per_page={PAGE}&page={page}",
@@ -794,22 +925,16 @@ impl Runner<'_> {
                     if !theirs || !asks || body.is_empty() {
                         continue;
                     }
-                    newest = newest.max(id);
-                    if let Some(path) = c["path"].as_str() {
-                        text.push_str(&format!("On {path}: "));
-                    }
-                    text.push_str(body);
-                    text.push('\n');
+                    let on = c["path"].as_str().map(|p| format!("On {p}: "));
+                    new.insert(id, format!("{}{body}\n", on.unwrap_or_default()));
                 }
                 if entries.len() < PAGE {
                     break;
                 }
             }
-            if newest > after {
-                marks.push((mark, newest.to_string()));
-            }
+            found.extend(new.into_iter().map(|(id, piece)| (mark, id, piece)));
         }
-        if marks.is_empty() {
+        if found.is_empty() {
             return Ok(());
         }
         let turns = pass
@@ -822,11 +947,25 @@ impl Runner<'_> {
             pass.apply(job, Event::NeedsDecision(DecisionReason::LimitHit));
             return Ok(());
         }
-        let mut end = text.len().min(MAX_FEEDBACK);
-        while !text.is_char_boundary(end) {
-            end -= 1;
+        // A mark moves only past what the agent is given, so the rest is read for a later turn.
+        let mut text = String::new();
+        let mut marks: Vec<(Mark, String)> = Vec::new();
+        for (mark, id, mut piece) in found {
+            if text.len() + piece.len() > MAX_FEEDBACK {
+                if !text.is_empty() {
+                    break;
+                }
+                let mut end = MAX_FEEDBACK;
+                while !piece.is_char_boundary(end) {
+                    end -= 1;
+                }
+                piece.truncate(end);
+                pass.note(&repo.name, Some(job.id), "a long review comment was cut");
+            }
+            text.push_str(&piece);
+            marks.retain(|(m, _)| *m != mark);
+            marks.push((mark, id.to_string()));
         }
-        text.truncate(end);
         let why = format!("The reviewer's comments:\n{text}");
         self.fix(pass, repo, job, &why, &marks)
     }
@@ -888,7 +1027,13 @@ impl Runner<'_> {
     }
 
     /// Why the item cannot be started now although it is still as approved: claimed, blocked or waiting.
-    fn held(&self, pass: &Pass, repo: &Repo, job: &Job, found: &Approved) -> Option<&'static str> {
+    fn held(
+        &self,
+        pass: &Pass,
+        repo: &Repo,
+        found: &Approved,
+        pushed: &[String],
+    ) -> Option<&'static str> {
         let item = &found.items[found.at];
         if unfinished_dependency(&found.items, item).is_some() {
             return Some("it depends on an item that is not done");
@@ -917,10 +1062,7 @@ impl Runner<'_> {
             return Some("cannot read the pull requests");
         };
         // What this job's own earlier attempts left is not another's claim.
-        let own = |b: &str| {
-            b.strip_prefix("queue/")
-                .is_some_and(|slug| worktree::is_of_job(slug, job.id))
-        };
+        let own = |b: &str| pushed.contains(&branch_mark(b));
         let project = Project {
             items: found.items.clone(),
             branches: branches
@@ -1013,7 +1155,8 @@ impl Runner<'_> {
                 }
                 Err(NotApproved::Unreadable) => return Ok(Some(Pause::Unreadable)),
             };
-            if let Some(why) = self.held(pass, repo, &job, &found) {
+            let pushed = pass.store.marks(job.id, Mark::Branch)?;
+            if let Some(why) = self.held(pass, repo, &found, &pushed) {
                 pass.note(&repo.name, Some(job.id), why);
                 continue;
             }
@@ -1036,7 +1179,10 @@ impl Runner<'_> {
                 }
             };
             pass.note(&repo.name, Some(job.id), "launched");
-            let worktree = match self.workspace.create(&pass.enabled, &job, &text) {
+            let worktree = match self
+                .workspace
+                .create(&pass.enabled, &job, &text, &pass.token)
+            {
                 Ok(w) => w,
                 Err(why) => {
                     pass.note(&repo.name, Some(job.id), why.0);
@@ -1091,7 +1237,10 @@ impl Runner<'_> {
         for (mark, value) in marks {
             pass.store.mark(job.id, *mark, value, pass.now)?;
         }
-        match self.workspace.resume(&pass.enabled, &job, &text) {
+        match self
+            .workspace
+            .resume(&pass.enabled, &job, &text, &pass.token)
+        {
             Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(why)),
             Err(refused) => {
                 pass.note(&repo.name, Some(job.id), refused.0);
@@ -1144,7 +1293,7 @@ impl Runner<'_> {
             feedback: feedback.map(str::to_string),
             model: self.config.model.clone(),
             allow_commands: self.config.allow_commands.clone(),
-            deny_read: deny_read(&self.data_dir),
+            deny_read: deny_read(&self.data_dir, job),
             commit_name: self.config.identity.name.clone(),
             commit_email: self.config.identity.email.clone(),
             timeouts: self.config.timeouts,
@@ -1202,6 +1351,28 @@ impl Runner<'_> {
             pass.apply(job, Event::Park);
             return Ok(());
         }
+        // A further turn: the pull request must still be as the runner left it, or the push could put
+        // back what the owner removed, or remake a branch that is done with.
+        if let Some(pr) = job.pr.filter(|p| !p.closed) {
+            let last = pass.store.marks(job.id, Mark::Pushed)?.pop();
+            match pass.pull(&repo.name, &repo.branch, pr.number) {
+                Looked::Ours(p) if !p.merged && !p.closed && Some(&p.head) == last.as_ref() => {}
+                Looked::Unreadable => {
+                    pass.note(&repo.name, Some(job.id), "cannot read its pull request");
+                    pass.apply(job, failed);
+                    return Ok(());
+                }
+                _ => {
+                    pass.note(
+                        &repo.name,
+                        Some(job.id),
+                        "its pull request changed during the turn, so nothing was pushed",
+                    );
+                    pass.apply(job, Event::NeedsDecision(DecisionReason::CannotContinue));
+                    return Ok(());
+                }
+            }
+        }
         pass.store.audit_write(job.id, "push branch", pass.now)?;
         let pushed = self.workspace.publish(
             &pass.enabled,
@@ -1219,6 +1390,8 @@ impl Runner<'_> {
             }
         };
         pass.store.mark(job.id, Mark::Pushed, &head, pass.now)?;
+        let branch = branch_mark(&worktree.branch);
+        pass.store.mark(job.id, Mark::Branch, &branch, pass.now)?;
         let mut number = job.pr.filter(|p| !p.closed).map(|p| p.number);
         if number.is_none() {
             let owner = repo.name.split('/').next().unwrap_or_default();
@@ -1249,7 +1422,10 @@ impl Runner<'_> {
                         job.id
                     ),
                 };
-                match self.workspace.open_pull_request(&request, &pass.token) {
+                match self
+                    .workspace
+                    .open_pull_request(&pass.enabled, &request, &pass.token)
+                {
                     Ok(n) => n,
                     Err(why) => {
                         pass.note(&repo.name, Some(job.id), why.0);
@@ -1272,6 +1448,10 @@ fn pause_of(pass: &Pass, repo: &Repo) -> store::Result<Option<Pause>> {
         .any(|j| j.state == State::NeedsDecision)
     {
         return Ok(Some(Pause::NeedsDecision));
+    }
+    // Nothing would ever turn the default branch green.
+    if repo.on_default.is_empty() && !repo.required.is_empty() {
+        return Ok(Some(Pause::NoDefaultCheck));
     }
     Ok(match repo.main {
         Colour::Green => None,

@@ -4,6 +4,7 @@
 
 use crate::credentials::Token;
 use crate::github::{run, Reply, TIMEOUT};
+use crate::settings::Enabled;
 use crate::worktree::Refused;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -51,8 +52,11 @@ fn body(pr: &NewPullRequest) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Opens the pull request and returns its number.
-pub fn open(pr: &NewPullRequest, token: &Token) -> Result<u32, Refused> {
+/// Opens the pull request and returns its number, only for a repository on the runner's list.
+pub fn open(enabled: &Enabled, pr: &NewPullRequest, token: &Token) -> Result<u32, Refused> {
+    if !enabled.allows(&pr.repository) {
+        return Err(Refused("the repository is not on the runner's list".into()));
+    }
     let bin = project_core::git::find_bin("gh")
         .ok_or_else(|| Refused("the gh program was not found".into()))?;
     let reply = run(command(&bin, pr, token), Some(body(pr)), TIMEOUT);
@@ -110,6 +114,20 @@ mod tests {
         let sent: serde_json::Value = serde_json::from_slice(&body(&request())).unwrap();
         assert_eq!(sent["head"], "queue/add-thing-j1a1");
         assert_eq!(sent["base"], "main");
+    }
+
+    #[test]
+    fn nothing_is_opened_for_a_repository_that_is_not_listed() {
+        let data = tempfile::tempdir().unwrap();
+        std::fs::write(
+            crate::settings::settings_file(data.path()),
+            r#"{"enabled":true,"repositories":["o/other"]}"#,
+        )
+        .unwrap();
+        let enabled = crate::settings::load(data.path()).unwrap();
+        let token = Token::parse(FAKE).unwrap();
+        let why = open(&enabled, &request(), &token).unwrap_err().0;
+        assert!(why.contains("not on the runner's list"), "{why}");
     }
 
     #[test]

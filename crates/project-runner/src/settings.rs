@@ -13,7 +13,8 @@
 //! - `"pull_request_checks": { "owner/name": ["e2e"] }` names required checks that never run on the default
 //!   branch. They are judged on the merged pull request's last head instead.
 //! - `"reviewers": { "owner/name": "login" }` lets that account's review comments start a further agent turn.
-//!   Off without it. A token of that same account could post such comments, so leave it off for one.
+//!   Off without it. A token of that same account could post such comments, so leave it off for one. Anyone with
+//!   write access to the repository can edit them too.
 
 use crate::store::is_unsafe_to_show;
 use serde::Deserialize;

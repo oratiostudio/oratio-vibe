@@ -104,6 +104,8 @@ pub enum Event {
     ClosedUnmerged,
     DefaultGreen,
     DefaultRed,
+    /// A required check that only runs on pull requests failed on the head that was merged.
+    MergedCheckRed,
     Fail(FailReason),
     NeedsDecision(DecisionReason),
     Park,
@@ -125,6 +127,7 @@ impl Event {
             Event::ClosedUnmerged => "closed unmerged",
             Event::DefaultGreen => "default branch green",
             Event::DefaultRed => "default branch red",
+            Event::MergedCheckRed => "merged check red",
             Event::Fail(_) => "failed",
             Event::NeedsDecision(_) => "needs decision",
             Event::Park => "park",
@@ -218,7 +221,7 @@ pub fn next(job: &Facts, event: Event) -> Result<State, Illegal> {
         Event::DefaultGreen => {
             (s == S::Merged || (s == S::NeedsDecision && job.merged)).then_some(S::Done)
         }
-        Event::DefaultRed => (s == S::Merged).then_some(S::NeedsDecision),
+        Event::DefaultRed | Event::MergedCheckRed => (s == S::Merged).then_some(S::NeedsDecision),
         Event::Fail(_) => {
             matches!(s, S::Launching | S::Building | S::ChecksRunning).then_some(S::Failed)
         }
@@ -257,6 +260,7 @@ mod tests {
             Event::ClosedUnmerged,
             Event::DefaultGreen,
             Event::DefaultRed,
+            Event::MergedCheckRed,
             Event::Fail(FailReason::AgentError),
             Event::NeedsDecision(DecisionReason::LimitHit),
             Event::Park,
@@ -311,6 +315,7 @@ mod tests {
             (S::ChecksRunning, fail, S::Failed),
             (S::Merged, Event::DefaultGreen, S::Done),
             (S::Merged, Event::DefaultRed, S::NeedsDecision),
+            (S::Merged, Event::MergedCheckRed, S::NeedsDecision),
             (S::Parked, Event::Requeue, S::Queued),
             (S::Blocked, Event::Requeue, S::Queued),
             (S::NeedsDecision, Event::Requeue, S::Queued),
@@ -472,6 +477,7 @@ mod tests {
                 (S::InReview, Event::FixRequested, S::Building),
                 (S::Merged, Event::DefaultGreen, S::Done),
                 (S::Merged, Event::DefaultRed, S::NeedsDecision),
+                (S::Merged, Event::MergedCheckRed, S::NeedsDecision),
                 (S::NeedsDecision, Event::DefaultGreen, S::Done),
             ],
         );
