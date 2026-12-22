@@ -91,6 +91,11 @@ pub enum Event {
     PrOpened {
         number: u32,
     },
+    /// GitHub shows a pull request for the job that was never recorded: the runner stopped between
+    /// opening it and writing that down.
+    PrFound {
+        number: u32,
+    },
     ChecksStarted,
     ReviewReady,
     /// A failing check or a review comment from the owner starts a further agent turn.
@@ -112,6 +117,7 @@ impl Event {
             Event::Launch => "launch",
             Event::AgentStarted => "agent started",
             Event::PrOpened { .. } => "pull request opened",
+            Event::PrFound { .. } => "pull request found",
             Event::ChecksStarted => "checks started",
             Event::ReviewReady => "ready for review",
             Event::FixRequested => "fix requested",
@@ -190,6 +196,14 @@ pub fn next(job: &Facts, event: Event) -> Result<State, Illegal> {
             && number > 0
             && job.pr.is_none_or(|p| p.closed || p.number == number))
         .then_some(S::PrOpen),
+        // Only a job that was launched can have one. A job that was building now waits on it; any
+        // other keeps its state and follows the pull request from there.
+        Event::PrFound { number } => (unmerged
+            && job.attempts > 0
+            && number > 0
+            && job.pr.is_none_or(|p| p.closed && p.number != number)
+            && !matches!(s, S::Merged | S::Done))
+        .then_some(if s == S::Building { S::PrOpen } else { s }),
         Event::ChecksStarted => (s == S::PrOpen && open_pr).then_some(S::ChecksRunning),
         Event::ReviewReady => {
             (matches!(s, S::PrOpen | S::ChecksRunning) && open_pr).then_some(S::InReview)
@@ -235,6 +249,7 @@ mod tests {
             Event::Launch,
             Event::AgentStarted,
             Event::PrOpened { number: 7 },
+            Event::PrFound { number: 7 },
             Event::ChecksStarted,
             Event::ReviewReady,
             Event::FixRequested,
@@ -319,9 +334,33 @@ mod tests {
         t
     }
 
+    /// The rows for a pull request found late, which need no open one recorded.
+    fn found() -> Vec<(S, Event, S)> {
+        let e = Event::PrFound { number: 7 };
+        let mut t = vec![(S::Building, e, S::PrOpen)];
+        for s in [
+            S::Queued,
+            S::Launching,
+            S::PrOpen,
+            S::ChecksRunning,
+            S::InReview,
+            S::Parked,
+            S::Blocked,
+            S::NeedsDecision,
+            S::Failed,
+        ] {
+            t.push((s, e, s));
+        }
+        t
+    }
+
     #[test]
     fn every_transition_without_a_pull_request() {
-        check(None, false, 1, &base());
+        let mut t = base();
+        t.extend(found());
+        check(None, false, 1, &t);
+        // A job that was never launched has no pull request to find.
+        check(None, false, 0, &base());
     }
 
     #[test]
@@ -352,6 +391,8 @@ mod tests {
     #[test]
     fn a_closed_pull_request_can_only_be_merged_or_replaced() {
         let mut t = base();
+        // Number 7 replaces the closed number 3.
+        t.extend(found());
         for &from in State::ALL.iter().filter(|s| !matches!(s, S::Done)) {
             t.push((from, Event::Merged, S::Merged));
         }
@@ -364,6 +405,28 @@ mod tests {
             1,
             &t,
         );
+    }
+
+    #[test]
+    fn a_found_pull_request_must_be_new_and_unmerged() {
+        let f = Facts {
+            state: S::Failed,
+            attempts: 1,
+            pr: Some(PullRequest {
+                number: 3,
+                closed: true,
+            }),
+            merged: false,
+        };
+        // The closed pull request that is already recorded must not come back as open.
+        assert!(next(&f, Event::PrFound { number: 3 }).is_err());
+        let none = Facts { pr: None, ..f };
+        assert!(next(&none, Event::PrFound { number: 0 }).is_err());
+        let merged = Facts {
+            merged: true,
+            ..none
+        };
+        assert!(next(&merged, Event::PrFound { number: 7 }).is_err());
     }
 
     #[test]

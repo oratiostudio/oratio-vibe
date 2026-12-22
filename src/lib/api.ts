@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -98,6 +98,13 @@ export const api = {
     isDesktop ? invoke<RemoteRead>("remote_projects_cmd", { projects, useGh }) : Promise.resolve({ projects: [], skipped: [], unreadable: [] }),
   /** Declared and inferred links between the given projects, with the link-rule warnings. Reads nothing in a plain browser. */
   orgLinks: (projects: Project[]): Promise<LinkReport> => (isDesktop ? invoke<LinkReport>("org_links_cmd", { projects }) : Promise.resolve({ links: [], warnings: [] })),
+  /** Which coding agent works where in one project. Read-only. A plain browser reads /mock/agents.json, keyed by project path. */
+  agentActivity: (project: Project, useGh: boolean): Promise<RepoActivity> =>
+    isDesktop
+      ? invoke<RepoActivity>("agent_activity_cmd", { project, useGh })
+      : fetch("/mock/agents.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, RepoActivity>>) : Promise.reject(new Error("no mock agent data"))))
+          .then((m) => m[project.path] ?? Promise.reject(new Error("Agent activity needs the desktop app (npm run tauri dev)"))),
   /** Delete planned and actual cost, the price history and programme budgets. */
   clearCostRecords: (): Promise<ClearedCosts> =>
     isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),

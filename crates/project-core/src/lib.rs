@@ -3,6 +3,7 @@
 //! query in `sessions`. The only writes are the click-gated, guarded starter-prompt and adopter-snippet
 //! files in `starter` and `adopter`.
 
+pub mod activity;
 pub mod adopter;
 pub mod agents;
 pub mod cleanup;

@@ -96,3 +96,22 @@ export interface RepoLink {
 }
 export interface LinkWarning { project: string; kind: "privateTarget" | "docsOutside"; message: string }
 export interface LinkReport { links: RepoLink[]; warnings: LinkWarning[] }
+
+export type AgentName = "aider" | "claude" | "codex" | "copilot" | "cursor" | "devin" | "gemini";
+export type AgentRole = "involved" | "authored";
+export type AgentConfidence = "low" | "medium" | "high";
+export interface Attribution { agent: AgentName; role: AgentRole; confidence: AgentConfidence }
+export interface AgentPull {
+  number: number; title: string; branch: string; url: string; state: "open" | "merged" | "abandoned";
+  commits: number; commitsRead: boolean; leadTimeSecs: number | null; agents: Attribution[]; conflict: boolean;
+}
+export interface AgentSummary {
+  agent: AgentName; role: AgentRole; confidence: AgentConfidence;
+  pullsOpened: number; pullsOpen: number; pullsMerged: number; pullsAbandoned: number; pullsInvolved: number;
+  commits: number; branches: number; leadTimeSecs: number | null; itemsDelivered: number;
+}
+/** `github` is ok | partial | off | no-remote | no-gh | remote-only | error: ... */
+export interface RepoActivity {
+  github: string; agents: AgentSummary[]; pulls: AgentPull[];
+  unknown: { pulls: number; commits: number; branches: number }; conflicts: number; limited: boolean;
+}
