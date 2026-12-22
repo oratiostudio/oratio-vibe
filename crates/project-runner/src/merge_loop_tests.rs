@@ -1397,7 +1397,21 @@ fn auto_merge_is_off_by_default_and_the_owners_own_is_left_alone() {
 #[test]
 fn auto_merge_is_not_asked_where_anything_is_missing() {
     type Break = fn(&mut World);
-    let cases: [(&str, Break); 10] = [
+    let cases: [(&str, Break); 11] = [
+        ("merges through a queue", |w| {
+            rules(
+                &w.hub,
+                r#"{"context":"test","integration_id":1},{"context":"review","integration_id":9}"#,
+                GOOD,
+            );
+            let url = "repos/o/a/rules/branches/main";
+            let Reply::Ok(set) = w.hub.get(url) else {
+                panic!("no rules");
+            };
+            let mut set: Vec<Value> = serde_json::from_str(&set).unwrap();
+            set.push(serde_json::json!({ "type": "merge_queue", "ruleset_id": 7 }));
+            w.hub.set(url, Value::Array(set).to_string());
+        }),
         ("CODEOWNERS does not cover", |w| {
             w.hub
                 .set("repos/o/a/contents/.github/CODEOWNERS", "/docs/ @owner\n")
@@ -1540,6 +1554,21 @@ fn nothing_is_pushed_onto_a_pull_request_whose_auto_merge_stays_on() {
         assert_eq!(w.ws.called("push"), 1, "{own}");
         assert_eq!(state(&s, id), State::NeedsDecision, "{own}");
     }
+}
+
+#[test]
+fn nothing_is_pushed_onto_an_unrecorded_pull_request_with_auto_merge_on() {
+    let mut w = World::new();
+    w.hub.set(
+        "repos/o/a/pulls",
+        r#"[{"number":8,"auto_merge":{"merge_method":"squash"},"head":{"ref":"other"}}]"#,
+    );
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), w.ws.called("push")), (1, 0));
+    assert_eq!(state(&s, id), State::NeedsDecision);
+    assert!(w.ws.switched.borrow().is_empty());
 }
 
 #[test]

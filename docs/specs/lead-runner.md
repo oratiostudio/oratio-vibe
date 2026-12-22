@@ -362,7 +362,8 @@ pushed head) and withdraws that request (`disablePullRequestAutoMerge`). Both ar
   repository is not paused or stopped and its default branch is green; the repository check of C6 passes with no review
   gap (code owner review for the paths in 7.1, no bypass, a non-admin identity, every required check bound to an app);
   a ruleset dismisses approvals on a new push; `review_check` is required, bound to `review_app`, which is not GitHub
-  Actions and reports no other required check; every changed file's diff was read and passes the check below; and,
+  Actions and reports no other required check; no ruleset merges through a queue (asking would queue a ready pull
+  request, which turning auto-merge off does not undo); every changed file's diff was read and passes the check below; and,
   where `reviewers` names an account, all its reviews and line comments were read and none is waiting for a turn (a
   request for changes with no text is waiting too, so the owner merges that one).
 - **The change check** refuses edits to build, check, lint, format, dependency-lock and instruction files (a list of
@@ -376,7 +377,8 @@ pushed head) and withdraws that request (`disablePullRequestAutoMerge`). Both ar
   while the runner's request may still be on. Once the runner has asked on a pull request, it cannot tell its request
   from one the owner made later on the same one, so it turns off either when a condition stops holding. A job's next
   pull request starts clean. If auto-merge is on at push time and the runner cannot or may not turn it off (the owner
-  turned it on), nothing is pushed and the job needs a decision. Where the runner never asked, what the owner turned on
+  turned it on), nothing is pushed and the job needs a decision. The same holds for an open pull request on the
+  job's branch that the runner never recorded. Where the runner never asked, what the owner turned on
   is left alone.
 - A request turned off by the owner or GitHub is not repeated for the same head. There are at most three requests for
   one head, counting both those GitHub refused and those the runner withdrew itself (a stop, a pause, something

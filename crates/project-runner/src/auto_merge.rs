@@ -25,6 +25,10 @@ pub fn repository(clearance: &Clearance, branch: &str, choice: &AutoMerge) -> Re
     if clearance.default_branch() != branch {
         return Err("the default branch changed".into());
     }
+    // There, asking queues a ready pull request, and turning auto-merge off cannot take it out again.
+    if clearance.merge_queue() {
+        return Err("the default branch merges through a queue".into());
+    }
     if let Some(gap) = clearance.review_gaps().first() {
         return Err(gap.to_string());
     }
@@ -65,6 +69,8 @@ fn guarded(path: &str) -> bool {
         "codeowners"
             | ".gitattributes"
             | ".gitmodules"
+            | "claude.local.md"
+            | "agents.override.md"
             | ".npmrc"
             | "package-lock.json"
             | "npm-shrinkwrap.json"
@@ -144,6 +150,25 @@ fn guarded(path: &str) -> bool {
         || name.starts_with("stylelint.config.")
 }
 
+/// Whether an added line of a test file turns a test off or runs only some. The pull request view knows the
+/// plain forms; this one also takes chains such as `test.describe.skip`, in every folder that holds tests.
+fn turns_off(line: &str) -> bool {
+    let call = line.split(['(', '`', ' ']).next().unwrap_or_default();
+    let mut words = call.split('.');
+    let test = matches!(words.next(), Some("it" | "test" | "describe" | "suite"));
+    (test
+        && words.any(|w| {
+            matches!(
+                w,
+                "skip" | "only" | "fixme" | "todo" | "skipIf" | "runIf" | "fail" | "fails"
+            )
+        }))
+        || ["xit(", "xtest(", "xdescribe(", "fit(", "fdescribe("]
+            .iter()
+            .any(|s| line.starts_with(s))
+        || line.starts_with("pytest.skip(")
+}
+
 /// Whether a diff takes away something a test relies on, or could turn one off.
 fn weakens(patch: &str, in_test_file: bool) -> bool {
     patch.lines().any(|line| {
@@ -172,6 +197,7 @@ fn weakens(patch: &str, in_test_file: bool) -> bool {
             // Code that is no longer compiled is not tested. A test module's own line is left alone.
             (added.starts_with("#[cfg") && !added.starts_with("#[cfg(test)]"))
                 || added.starts_with("#![cfg")
+                || (in_test_file && turns_off(added))
         } else {
             false
         }
@@ -322,6 +348,8 @@ mod tests {
             "mypy.ini",
             "vitest.workspace.ts",
             "settings.gradle.kts",
+            "CLAUDE.local.md",
+            "sub/AGENTS.override.md",
             "deno.json",
             "turbo.json",
             "go.work",
@@ -358,6 +386,14 @@ mod tests {
             ),
             ("src/a.rs", "modified", "@@\n+#[ignore]"),
             ("src/a.test.ts", "modified", "@@\n+it.skip('x', f);"),
+            (
+                "src/a.test.ts",
+                "modified",
+                "@@\n+test.describe.skip('x', f);",
+            ),
+            ("src/a.spec.ts", "modified", "@@\n+  test.fixme();"),
+            ("e2e/a.ts", "modified", "@@\n+test.only('x', f);"),
+            ("specs/a.js", "modified", "@@\n+fdescribe('x', f);"),
         ] {
             assert!(one(path, status, patch).is_err(), "{path} {patch}");
         }

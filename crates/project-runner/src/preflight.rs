@@ -145,6 +145,7 @@ pub struct Clearance {
     required_checks: Vec<String>,
     required: Required,
     stale_approvals_dismissed: bool,
+    merge_queue: bool,
     review_gaps: Vec<ReviewGap>,
 }
 
@@ -165,6 +166,10 @@ impl Clearance {
     /// Whether a ruleset drops approvals when new commits are pushed; auto-merge needs that.
     pub(crate) fn stale_approvals_dismissed(&self) -> bool {
         self.stale_approvals_dismissed
+    }
+    /// Whether a ruleset merges through a queue; auto-merge cannot be withdrawn from one.
+    pub(crate) fn merge_queue(&self) -> bool {
+        self.merge_queue
     }
     /// Empty only when the review path is confirmed; auto-merge needs that.
     pub fn review_gaps(&self) -> &[ReviewGap] {
@@ -218,6 +223,7 @@ struct Protection {
     required: Required,
     code_owner_review: bool,
     stale_approvals_dismissed: bool,
+    merge_queue: bool,
     rulesets: BTreeSet<u64>,
 }
 
@@ -247,6 +253,7 @@ fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, R
         required: Vec::new(),
         code_owner_review: false,
         stale_approvals_dismissed: false,
+        merge_queue: false,
         rulesets: BTreeSet::new(),
     };
     for rule in rules {
@@ -268,6 +275,7 @@ fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, R
                 found.stale_approvals_dismissed |=
                     parameters["dismiss_stale_reviews_on_push"].as_bool() == Some(true);
             }
+            "merge_queue" => found.merge_queue = true,
             _ => continue,
         }
         let id = rule["ruleset_id"].as_u64();
@@ -577,6 +585,7 @@ pub fn check<G: GitHub>(
         required_checks: found.required.iter().map(|(c, _)| c.clone()).collect(),
         required: found.required,
         stale_approvals_dismissed: found.stale_approvals_dismissed,
+        merge_queue: found.merge_queue,
         review_gaps,
         repository: repo,
     })

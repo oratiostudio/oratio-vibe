@@ -1904,6 +1904,23 @@ impl Runner<'_> {
                 }
             }
         }
+        // A pull request the runner opened and never recorded: what is on there must not merge the push.
+        if job.pr.is_none_or(|p| p.closed) {
+            let Some(open) = open_for(pass, repo, &worktree.branch) else {
+                pass.note(&repo.name, Some(job.id), "cannot read the pull requests");
+                pass.apply(job, failed);
+                return Ok(());
+            };
+            if open.iter().any(|p| !p["auto_merge"].is_null()) {
+                pass.note(
+                    &repo.name,
+                    Some(job.id),
+                    "auto-merge is on for its pull request, so nothing was pushed",
+                );
+                pass.apply(job, Event::NeedsDecision(DecisionReason::CannotContinue));
+                return Ok(());
+            }
+        }
         // Reading the pull request takes time too.
         if !self.may_write(pass, repo, job)? {
             return Ok(());
@@ -1932,15 +1949,8 @@ impl Runner<'_> {
         pass.store.mark(job.id, Mark::Branch, &branch, pass.now)?;
         let mut number = job.pr.filter(|p| !p.closed).map(|p| p.number);
         if number.is_none() {
-            let owner = repo.name.split('/').next().unwrap_or_default();
-            let url = format!(
-                "repos/{}/pulls?state=open&head={owner}:{}",
-                repo.name, worktree.branch
-            );
-            let existing = json(pass.gh.as_ref(), &url, "pull requests").ok();
-            number = existing
-                .as_ref()
-                .and_then(|v| v[0]["number"].as_u64())
+            number = open_for(pass, repo, &worktree.branch)
+                .and_then(|open| open.first()?["number"].as_u64())
                 .and_then(|n| u32::try_from(n).ok());
         }
         let number = match number {
@@ -1984,6 +1994,16 @@ impl Runner<'_> {
         };
         pass.apply(job, Event::PrOpened { number });
         Ok(())
+    }
+}
+
+/// The open pull requests from a branch of the repository itself. `None` when they cannot be read.
+fn open_for(pass: &Pass, repo: &Repo, branch: &str) -> Option<Vec<Value>> {
+    let owner = repo.name.split('/').next().unwrap_or_default();
+    let url = format!("repos/{}/pulls?state=open&head={owner}:{branch}", repo.name);
+    match json(pass.gh.as_ref(), &url, "pull requests").ok()? {
+        Value::Array(open) => Some(open),
+        _ => None,
     }
 }
 
