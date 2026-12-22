@@ -124,7 +124,7 @@ function ViewSwitch({ view, setView }: { view: View; setView: (v: View) => void 
   return (
     <SegmentedControl aria-label="View" onChange={(i) => setView(VIEWS[i])}>
       <SegmentedControl.Button selected={view === "projects"}>Projects</SegmentedControl.Button>
-      <SegmentedControl.Button selected={view === "org"}>Org view</SegmentedControl.Button>
+      <SegmentedControl.Button selected={view === "org"}>Organization</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "live"}>Live</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "agents"}>Agents</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "timeline"}>Timeline</SegmentedControl.Button>

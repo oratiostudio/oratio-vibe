@@ -76,8 +76,8 @@ function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSe
       {w.pr && <div className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: w.pr! })}>⑂ #{w.pr} ({w.prState})</button></div>}
       {items.length > 0 && <h3 className="h3">Items it belongs to</h3>}
       {items.map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></div>)}
-      {w.ledgerRow && <p className="muted small">Run ledger row: {w.ledgerRow}</p>}
-      {!w.pr && !w.isMain && items.length === 0 && <p className="muted small">Unlinked: no pull request or item points here.</p>}
+      {w.ledgerRow && <p className="muted small">Run log entry: {w.ledgerRow}</p>}
+      {!w.pr && !w.isMain && items.length === 0 && <p className="muted small">Not linked: no pull request or item points here.</p>}
       {!w.missing && (
         <div className="actions">
           <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openWorktreeInVscode(p.path, w.path))}>Open in VS Code</Button>

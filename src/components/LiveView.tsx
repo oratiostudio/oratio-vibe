@@ -88,7 +88,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
         <h2 className="h2">Live</h2>
         {reply?.type === "live" && <span className="muted small">{reply.running} running{reply.truncated && " · older jobs are not shown"}</span>}
       </div>
-      <p className="muted small">Read from the lead runner on this computer. If it is not running, <code>project-runner stop</code> still stops it.</p>
+      <p className="muted small">Read from the background runner on this computer. If it is not running, <code>project-runner stop</code> still stops it.</p>
       {error && <p className="small">⚠ {error}</p>}
       {refusal && <p className="small" role="alert">⚠ {refusal}</p>}
       {confirmed && <p className="small" role="status">{confirmed}</p>}
@@ -112,7 +112,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
       {note ? <div className="empty">{note}</div> : <LiveLanes lanes={lanes} now={now} useGh={useGh} hideAmounts={hidden} send={send} busy={busy} />}
       {audit?.type === "audit" && (
         <details>
-          <summary>Audit log</summary>
+          <summary>History of changes</summary>
           <AuditLog entries={audit.entries} truncated={audit.truncated} masked={masked} />
         </details>
       )}

@@ -94,7 +94,7 @@ export function ApproveItem({ repositories, masked, send, busy }: {
             {repositories.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-        <label>Tracker file{" "}
+        <label>Task list file{" "}
           <input value={file} disabled={reading} onChange={(e) => { setFile(e.target.value); forget(); }} />
         </label>
         <button type="button" disabled={hidden || reading || busy || !file.trim()} onClick={read}>Read items</button>

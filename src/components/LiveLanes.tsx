@@ -55,7 +55,7 @@ function JobButtons({ job, state, send, busy }: { job: number; state: string; se
   return (
     <p className="controls">
       {can.stop && <button type="button" disabled={busy} aria-label={`Stop job ${job}`} onClick={() => send({ type: "stop", job })}>■ Stop</button>}
-      {can.again && <button type="button" disabled={busy} aria-label={`Queue job ${job} again`} onClick={() => send({ type: "start", job })}>▷ Queue again</button>}
+      {can.again && <button type="button" disabled={busy} aria-label={`Retry job ${job}`} onClick={() => send({ type: "start", job })}>▷ Retry</button>}
     </p>
   );
 }
@@ -69,8 +69,8 @@ export function RunnerControls({ stopped, repositories, paused, masked, send, bu
       <p className="controls small">
         {stopped ? (
           <>
-            <span className="verdict" data-tone="bad"><span aria-hidden="true">■</span> Stopped: no agent turn starts</span>
-            <button type="button" disabled={busy} onClick={() => send({ type: "resumeAll" })}>▷ Lift the global stop</button>
+            <span className="verdict" data-tone="bad"><span aria-hidden="true">■</span> Stopped: agents start no new work</span>
+            <button type="button" disabled={busy} onClick={() => send({ type: "resumeAll" })}>▷ Undo Stop all</button>
           </>
         ) : (
           <button type="button" disabled={busy} onClick={() => send({ type: "stopAll" })}>■ Stop all</button>
@@ -88,7 +88,7 @@ export function RunnerControls({ stopped, repositories, paused, masked, send, bu
           </p>
         );
       })}
-      <p className="muted small">Stop ends a running turn and parks its job. Pause lets a running turn finish. Nothing starts jobs yet: a queued job waits.</p>
+      <p className="muted small">Stop ends the agent run in progress and sets its job aside. Pause lets a run in progress finish. Nothing starts jobs yet: a queued job waits.</p>
     </section>
   );
 }
@@ -107,7 +107,7 @@ export function LiveLanes({ lanes, now, useGh, hideAmounts, send, busy = false }
             <p className="muted small">
               Job {j.job.id} · {elapsed(j, now)}
               {f?.model && ` · ${f.model}`}
-              {f && ` · ${f.outcome ? `last turn: ${f.outcome}` : "turn not finished"}`}
+              {f && ` · ${f.outcome ? `last agent run: ${f.outcome}` : "agent run not finished"}`}
             </p>
             {f?.notContained && <p className="small"><span className="verdict" data-tone="warn">⚠ {f.notContained}</span></p>}
             {f ? <p className="small">{tokenText(f.tokens, hideAmounts)}{estimate && ` · ${estimate}`}</p> : <p className="muted small">No agent report for this job.</p>}

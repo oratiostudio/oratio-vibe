@@ -98,14 +98,14 @@ export function OrgView({ slots, remote, useGh, links, themeTick, hidePrivate, o
             <Checkbox checked={remote.orgs.some((o) => o.toLowerCase() === current[0].toLowerCase())} disabled={!useGh} onChange={(e) => remote.setOrg(current[0], e.target.checked)} />
             <FormControl.Label>Read repositories that are not checked out</FormControl.Label>
             <FormControl.Caption>
-              {useGh ? "Asks GitHub through gh for the manifest and tracker files of repositories this org links to. Read-only; off until you turn it on." : "Needs GitHub PRs turned on."}
+              {useGh ? "Asks GitHub through gh for the project file and task lists of repositories this organization links to. Read-only; off until you turn it on." : "Needs GitHub PRs turned on."}
               {remote.unreadable > 0 && ` ${remote.unreadable} could not be read and stay as placeholders.`}
               {remote.skipped > 0 && ` ${remote.skipped} left unread (limit reached).`}
             </FormControl.Caption>
           </FormControl>
         )}
         {orgs.length > 1 && (
-          <label className="sort">Org <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
+          <label className="sort">Organization <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
             {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}
           </Select></label>
         )}
@@ -124,11 +124,11 @@ export function OrgView({ slots, remote, useGh, links, themeTick, hidePrivate, o
         ))}
       </Band>
 
-      <Band glyph="▶" word="in flight" count={flight.length}>
+      <Band glyph="▶" word="in progress" count={flight.length}>
         <ul className="flight">
           {flight.map((r, i) => (
             <RowButton key={i} r={r} hide={hidePrivate} onOpen={onOpen} evidence={r.evidence}
-              note={r.clash ? `⚠ same surface as ${r.clash.join(", ")}` : r.kind === "claim" ? "claim" : r.kind === "pr" ? "pull request" : "partly done"} />
+              note={r.clash ? `⚠ works on the same area as ${r.clash.join(", ")}` : r.kind === "claim" ? "marked as being worked on" : r.kind === "pr" ? "pull request" : "partly done"} />
           ))}
         </ul>
       </Band>
@@ -178,7 +178,7 @@ export function OrgView({ slots, remote, useGh, links, themeTick, hidePrivate, o
               {detail.to.project && (
                 <ul className="small">
                   {detail.to.rows.map((r, i) => <li key={i}>{!(hidePrivate && r.private) && <code>{r.file}:{r.line} </code>}{shown({ text: r.text, private: r.private, rowId: r.rowId }, hidePrivate)}</li>)}
-                  {detail.to.files.map((f) => <li key={f}><code>{f}</code> tracker file</li>)}
+                  {detail.to.files.map((f) => <li key={f}><code>{f}</code> task list file</li>)}
                 </ul>
               )}
             </section>

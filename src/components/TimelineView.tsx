@@ -49,7 +49,7 @@ export function TimelineView({ slots, useGh, hidePrivate }: { slots: Record<stri
         )}
       </div>
       <p className="muted small">
-        Read from the git history of the tracker files on the checked-out branch. Lead time runs from a pull request's first commit to its merge.
+        Read from the git history of the task list files on the checked-out branch. Time to merge runs from a pull request's first commit to its merge.
         Agents are read from metadata anyone can type, so this is for reporting only.
       </p>
       {!read && <p className="muted small">Reading…</p>}

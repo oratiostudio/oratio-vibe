@@ -3,7 +3,7 @@ import { stateMark } from "../lib/live";
 
 /** The runner's audit log, newest first: who was changed, how, and what state that left. */
 export function AuditLog({ entries, truncated, masked }: { entries: AuditRecord[]; truncated: boolean; masked: (repository: string) => boolean }) {
-  if (!entries.length) return <p className="muted small">The audit log is empty.</p>;
+  if (!entries.length) return <p className="muted small">No changes recorded yet.</p>;
   return (
     <>
       <table className="agents">

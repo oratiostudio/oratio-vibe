@@ -111,7 +111,7 @@ function ToolPicker({ path }: { path: string }) {
           {TOOLS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
       </label>
-      <span className="muted">The tool must be installed and on your PATH. Hand-off prompts are the same for every tool.</span>
+      <span className="muted">The tool must be installed and on your PATH. The prompt is the same for every tool.</span>
     </div>
   );
 }
@@ -234,7 +234,7 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
         <details className="starter">
           <summary>View the starter lead prompt</summary>
           <p className="muted small">
-            A generic prompt that works with any AI coding tool: it reads the approved queue, works one item at a time to a reviewed pull request, keeps a ledger this tab can read, and stops to ask when a decision is yours.
+            A generic prompt that works with any AI coding tool: it reads the approved queue, works one item at a time to a reviewed pull request, keeps a run log this tab can read, and stops to ask when a decision is yours.
             It does not merge unless you change that line. Nothing is written to the project unless you click the button.
           </p>
           <pre className="starterbox" tabIndex={0}>{starterLead}</pre>
@@ -278,12 +278,12 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
         <FormControl><FormControl.Label>Tokens per item</FormControl.Label><TextInput type="number" min={1} step={1} value={lim.perItemTokens} onChange={(e) => setLim({ ...lim, perItemTokens: e.target.value })} /></FormControl>
         <FormControl><FormControl.Label>Tokens for the run</FormControl.Label><TextInput type="number" min={1} step={1} value={lim.runTokens} onChange={(e) => setLim({ ...lim, runTokens: e.target.value })} /></FormControl>
       </div>
-      <p className="muted small">These go into the hand-off as a request. This app cannot enforce them on a session you run yourself. Token limits are usage figures, not money, so they always go in the hand-off.{tokenBad && <> <b>{TOKEN_LIMIT_ERROR}</b></>}</p>
+      <p className="muted small">These go into the session instructions as a request. This app cannot enforce them on a session you run yourself. Token limits are usage figures, not money, so they are always included.{tokenBad && <> <b>{TOKEN_LIMIT_ERROR}</b></>}</p>
       {moneySet && (
         <FormControl disabled={!mayShareMoney}>
           <Checkbox checked={sendMoney} disabled={!mayShareMoney} onChange={(e) => setShareMoney(e.target.checked)} />
           <FormControl.Label>Share my dollar limits with the session</FormControl.Label>
-          <FormControl.Caption>{mayShareMoney ? "Off by default: money figures go to the AI tool and its provider." : "Not shared: that path was left off in the cost notice, so only the time limits go in the hand-off."}</FormControl.Caption>
+          <FormControl.Caption>{mayShareMoney ? "Off by default: money figures go to the AI tool and its provider." : "Not shared: that path was left off in the cost notice, so only the time limits are sent to the session."}</FormControl.Caption>
         </FormControl>
       )}
       <details className="starter" onToggle={(e) => setPreviewOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -293,7 +293,7 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
           <>
             <p className="muted small">The prompt it starts with:</p>
             <pre className="starterbox" tabIndex={0}>{preview.prompt}</pre>
-            <p className="muted small">The hand-off file it reads (written to this app's data folder when you approve):</p>
+            <p className="muted small">The instructions file it reads (written to this app's data folder when you approve):</p>
             <pre className="starterbox" tabIndex={0}>{preview.handoff}</pre>
           </>
         )}
@@ -307,7 +307,7 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
 
       {p.queue.onHold.length > 0 && (
         <>
-          <h2 className="h2"><button className="linkbtn" onClick={() => setHeld(!held)} aria-expanded={held}>{held ? "▾" : "▸"} On hold · {p.queue.onHold.length}{stale > 0 && ` (${stale} stale claim${stale === 1 ? "" : "s"} you can take back)`}</button></h2>
+          <h2 className="h2"><button className="linkbtn" onClick={() => setHeld(!held)} aria-expanded={held}>{held ? "▾" : "▸"} On hold · {p.queue.onHold.length}{stale > 0 && ` (${stale} old claim${stale === 1 ? "" : "s"} you can take back)`}</button></h2>
           {held && (
             <ul className="holdlist">
               {p.queue.onHold.map((h) => {
@@ -317,7 +317,7 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
                   const back = included.has(h.id);
                   return (
                     <li key={h.id}>
-                      <Tag lane="next">○ Stale claim</Tag>
+                      <Tag lane="next">○ Old claim</Tag>
                       <span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span>
                       <Checkbox aria-label={`Take back into the queue: ${i.text}`} checked={back} onChange={(e) => takeBack(h.id, e.target.checked)} />
                     </li>
@@ -338,9 +338,9 @@ function RunnerJobs({ rows, price }: { rows: LedgerRow[]; price: PriceTable | nu
   const A = useAmounts();
   const totals = A.usage(ledgerTotals(rows));
   return (
-    <section aria-label="Lead runner jobs">
+    <section aria-label="Background runner jobs">
       <p className="small">
-        Lead runner jobs: <b>{rows.length}</b>
+        Background runner jobs: <b>{rows.length}</b>
         {totals && <> · recorded: {totals}</>}
         {price && !A.hidden && <span className="muted"> · amounts are estimates from tokens at price table v{price.version}</span>}
       </p>
@@ -422,8 +422,8 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
       <h2 className="h2">Run progress</h2>
       <div className="qtools">
         <label className="ledgerpath">
-          <span className="small">Ledger file</span>
-          <TextInput size="small" block value={path} placeholder="path to the run ledger, relative to the project" spellCheck={false} list="ledger-files"
+          <span className="small">Run log file</span>
+          <TextInput size="small" block value={path} placeholder="path to the run log, inside the project" spellCheck={false} list="ledger-files"
             onChange={(e) => { setPath(e.target.value); localStorage.setItem(LEDGER_KEY + p.path, e.target.value); }} />
         </label>
         <datalist id="ledger-files">{p.ledgers.map((l) => <option key={l} value={l} />)}</datalist>
@@ -432,7 +432,7 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
       {rec && (
         <p className="muted small">
           Last approved {new Date(rec.created).toLocaleString()}: {rec.items.length} items{rec.leadPrompt ? <>, lead prompt <code>{rec.leadPrompt}</code></> : null}.
-          {" "}<button className="linkbtn" onClick={() => c.copy("hand", rec.handoffFile)}>{c.done === "hand" ? "Path copied ✓" : "Copy hand-off file path"}</button>
+          {" "}<button className="linkbtn" onClick={() => c.copy("hand", rec.handoffFile)}>{c.done === "hand" ? "Path copied ✓" : "Copy instructions file path"}</button>
         </p>
       )}
       {changed.length > 0 && (
@@ -440,8 +440,8 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
           {changed.length} approved {changed.length === 1 ? "row has" : "rows have"} changed or finished since approval: {changed.slice(0, 3).map((i) => `"${i.text.slice(0, 50)}"`).join(", ")}{changed.length > 3 ? "…" : ""}.
         </Flash>
       )}
-      {!path && !rec && <p className="muted">No run yet. Approve a queue above, and point this at the ledger the session keeps.</p>}
-      {err && path && <p className="muted small">Could not read the ledger: {err}</p>}
+      {!path && !rec && <p className="muted">No run yet. Approve a queue above, and point this at the run log the session keeps.</p>}
+      {err && path && <p className="muted small">Could not read the run log: {err}</p>}
       {ledger && !ledger.parsed && (
         <p>No queue table was found in <code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
       )}
@@ -455,11 +455,11 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
       {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
-      {runnerErr && <p className="muted small">Could not read the lead runner's figures: {runnerErr}</p>}
+      {runnerErr && <p className="muted small">Could not read the background runner's figures: {runnerErr}</p>}
       {runner?.parsed && <RunnerJobs rows={priceRunnerRows(runner.rows, costOn ? price : null)} price={costOn ? price : null} />}
       {ledger && ledger.parsed && (
         <>
-          {!costOn && hasCostFigures(ledger.rows) && <p className="muted small">This ledger records cost (dollar) figures. They stay hidden while cost tracking is off. Tokens and minutes are shown.</p>}
+          {!costOn && hasCostFigures(ledger.rows) && <p className="muted small">This run log records cost (dollar) figures. They stay hidden while cost tracking is off. Tokens and minutes are shown.</p>}
           <p className="small">
             Run status: <Label>{ledger.status ?? "not stated"}</Label>
             {ledger.before !== null && ledger.after !== null && <> · progress {ledger.before}% → {ledger.after}%</>}
@@ -481,7 +481,7 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
                       {r.prState && <> {r.prState}</>}
                       {A.usage(visibleUsage(r, costOn)) && <> · {A.usage(visibleUsage(r, costOn))}</>}
                       {r.note && <> · {r.note}</>}
-                      {behind && <b className="prtag"> · ledger is behind: {behind}</b>}
+                      {behind && <b className="prtag"> · run log is out of date: {behind}</b>}
                     </span>
                   </span>
                 </li>

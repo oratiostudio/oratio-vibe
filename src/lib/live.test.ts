@@ -73,7 +73,7 @@ describe("live words", () => {
 describe("LiveLanes", () => {
   it("shows state, tokens, checks, flags, steps and the containment warning", () => {
     const html = render({ job: job(), masked: false, pull: { view } });
-    for (const s of ["Building", "o/a", "i7", "PR #12", "secret-check", "failed", "Skips tests", "src/secret.test.ts", "src/secret.rs", "Steps (25, latest 1 shown)", "1,230 tokens", "$1.50", "not contained", "turn not finished"]) {
+    for (const s of ["Building", "o/a", "i7", "PR #12", "secret-check", "failed", "Skips tests", "src/secret.test.ts", "src/secret.rs", "Steps (25, latest 1 shown)", "1,230 tokens", "$1.50", "not contained", "agent run not finished"]) {
       expect(html).toContain(s);
     }
   });
@@ -137,22 +137,22 @@ describe("runner controls", () => {
     clicked(createElement(RunnerControls, { ...props, stopped: false }));
     expect(sent).toEqual([{ type: "stopAll" }, { type: "pause", repository: "o/a" }, { type: "resume", repository: "o/b" }]);
     const html = renderToStaticMarkup(createElement(RunnerControls, { ...props, stopped: true }));
-    expect(html).toContain("Stopped: no agent turn starts");
-    expect(html).toContain("Lift the global stop");
-    expect(html).not.toContain("Stop all");
+    expect(html).toContain("Stopped: agents start no new work");
+    expect(html).toContain("Undo Stop all");
+    expect(html).not.toContain("■ Stop all");
     expect(html).toContain("Paused");
     expect(buttons(createElement(RunnerControls, { ...props, stopped: false, busy: true })).every((b) => b.disabled)).toBe(true);
   });
 
   it("says why a control was refused", () => {
-    expect(refusedNote({ type: "start", job: 3 }, { type: "refused", reason: "notPossible" })).toBe("Queue again job 3: the job's state does not allow it.");
+    expect(refusedNote({ type: "start", job: 3 }, { type: "refused", reason: "notPossible" })).toBe("Retry job 3: the job's state does not allow it.");
     expect(refusedNote({ type: "pause", repository: "o/a" }, { type: "refused", reason: "off" })).toBe("Pause o/a: the runner is off.");
     expect(refusedNote({ type: "stopAll" }, { type: "refused", reason: "invalid" })).toMatch(/^Stop all: .*older than this app/);
   });
 
   it("confirms a stop that the next read cannot show", () => {
     const shown = { type: "live", jobs: [], running: 0, truncated: false, stopped: true, repositories: [], paused: [] } as const;
-    expect(doneNote({ type: "stopAll" }, { type: "refused", reason: "off" })).toBe("The global stop is set.");
+    expect(doneNote({ type: "stopAll" }, { type: "refused", reason: "off" })).toBe("Stop all is on.");
     expect(doneNote({ type: "stopAll" }, { ...shown, jobs: [], repositories: [], paused: [] })).toBeNull();
     expect(doneNote({ type: "stop", job: 3 }, { type: "refused", reason: "off" })).toBeNull();
     expect(doneNote(null, null)).toBeNull();
@@ -165,7 +165,7 @@ describe("runner controls", () => {
     ];
     const html = renderToStaticMarkup(createElement(AuditLog, { entries, truncated: true, masked: () => true }));
     for (const s of ["stop all", "all", "Failed", "agent error", "o/a · 🔒", "Older entries are not shown"]) expect(html).toContain(s);
-    expect(renderToStaticMarkup(createElement(AuditLog, { entries: [], truncated: false, masked: () => false }))).toContain("empty");
+    expect(renderToStaticMarkup(createElement(AuditLog, { entries: [], truncated: false, masked: () => false }))).toContain("No changes recorded");
   });
 });
 
