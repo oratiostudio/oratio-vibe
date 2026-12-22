@@ -410,12 +410,19 @@ fn create(path: &Path) -> Result<()> {
     made
 }
 
+/// How long to wait for a lock another process holds.
+const BUSY_WAIT: Duration = Duration::from_secs(10);
+
 fn connect(path: &Path) -> Result<Connection> {
+    connect_within(path, BUSY_WAIT)
+}
+
+fn connect_within(path: &Path, wait: Duration) -> Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    conn.busy_timeout(Duration::from_secs(10))?;
+    conn.busy_timeout(wait)?;
     conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")?;
     let check: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if check != "ok" {
@@ -643,6 +650,11 @@ impl Store {
 
     /// For looking only: never creates, migrates or writes. `None` when there is no database yet.
     pub fn open_read_only(data_dir: &Path) -> Result<Option<Store>> {
+        Self::open_read_only_within(data_dir, BUSY_WAIT)
+    }
+
+    /// As [`Store::open_read_only`], waiting at most `wait` for each lock another process holds.
+    pub(crate) fn open_read_only_within(data_dir: &Path, wait: Duration) -> Result<Option<Store>> {
         settings::load(data_dir).map_err(Error::Off)?;
         let path = database_file(data_dir);
         match check_regular(&path) {
@@ -650,7 +662,7 @@ impl Store {
             other => other?,
         }
         // Opened for writing so SQLite can roll back what a crash left, then limited to queries.
-        let conn = connect(&path)?;
+        let conn = connect_within(&path, wait)?;
         conn.execute_batch("PRAGMA query_only=ON;")?;
         if version(&conn)? != MIGRATIONS.len() {
             return Err(Error::Refused("it needs a migration"));

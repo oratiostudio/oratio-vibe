@@ -2669,6 +2669,7 @@ name = "project-explorer"
 version = "0.2.0"
 dependencies = [
  "project-core",
+ "runner-link",
  "serde",
  "serde_json",
  "tauri",
@@ -2686,6 +2687,7 @@ dependencies = [
  "keyring-core",
  "libc",
  "project-core",
+ "runner-link",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2840,6 +2842,19 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "runner-link"
+version = "0.2.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 

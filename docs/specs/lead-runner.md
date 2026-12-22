@@ -205,6 +205,14 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
   private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app.
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
+**As built (D1).** `crates/runner-link` holds the protocol, the client the app uses and the transport; `project-runner
+serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
+socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
+they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
+the next start replaces them. Only `status` is answered: the four control messages are
+checked and refused as unsupported until D3. C4 must deny agents the `control/` folder (not the whole data folder, which
+also holds the job clones).
+
 ## 5. How a merge starts the next job
 
 1. The event source sees pull request 12 merged into the default branch and matches it to job 12.

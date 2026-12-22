@@ -1,7 +1,8 @@
-//! `project-runner`: looks at the runner's state, stores the owner's token and checks a repository. It
-//! launches nothing, and nothing here turns the runner on: the owner does that by writing `runner.json`
+//! `project-runner`: looks at the runner's state, stores the owner's token, checks a repository and
+//! answers the app over a local socket. It launches nothing, and nothing here turns the runner on: the owner does that by writing `runner.json`
 //! in the app's data folder.
 
+use project_runner::control;
 use project_runner::credentials::{read_token, CredentialStore, Keychain};
 use project_runner::github::Gh;
 use project_runner::preflight;
@@ -12,7 +13,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "usage: project-runner <status|jobs|check owner/name|token set|token status|token delete>
+    "usage: project-runner <status|jobs|serve|check owner/name|token set|token status|token delete>
 `token set` reads the token from standard input, never from an argument.";
 
 fn main() -> ExitCode {
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
         ["jobs"] => true,
         ["token", action @ ("set" | "status" | "delete")] => return token(action),
         ["check", repository] => return check(repository),
+        ["serve"] => return serve(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -117,6 +119,19 @@ fn check(repository: &str) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(refusal) => fail(format!("No job may start: {refusal}.")),
+    }
+}
+
+fn serve() -> ExitCode {
+    let Some(dir) = project_core::exposure::data_dir() else {
+        return fail("The runner is off: there is no app data folder.");
+    };
+    match control::bind(&dir) {
+        Ok(server) => {
+            println!("Listening for the app. Stop with Ctrl-C.");
+            server.serve(move |request| control::handle(&dir, request))
+        }
+        Err(e) => fail(e),
     }
 }
 
