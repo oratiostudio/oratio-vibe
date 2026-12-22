@@ -30,14 +30,14 @@ Add or update a test for every behaviour you change.
 - **The scanner is read-only.** `crates/project-core` may only run `git` and `gh` query commands and read files. Nothing in it
   writes to a repository. The documented exceptions are the click-gated writes in `starter.rs` and `adopter.rs` (see `AGENTS.md`) and `claude agents --json` in `crates/project-core/src/sessions.rs` (fixed arguments, a time limit,
   session state and process ids only, no transcript or output), which feeds the Sessions list on the Run tab.
-- **In the app, the only programs started for you are the launchers** in `src-tauri/src/lib.rs` (open VS Code, open Terminal
+- **In the app, the only programs opened for you are the launchers** in `src-tauri/src/lib.rs` (open VS Code, open Terminal
   with `claude`, open a `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
 - The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only.
 - **The lead runner** (`crates/project-runner`) is the one part that may write for an unattended agent, only in the files and
   ways [AGENTS.md](AGENTS.md) lists. A new kind of write needs the owner's approval of new wording there first, and a test.
   Keep it off by default, keep the merge call out, and keep the token away from agents. Tests use fake agents and a fake or
   local GitHub; say in the pull request what was not run against the real tool, and keep the README's "What works today"
-  list true (if you wire up the merge loop or an approve command, change that list, SECURITY.md and this line together).
+  list true (if you wire up the merge loop or an approve command, change that list and SECURITY.md in the same pull request).
 - Tracker parsing is generic: no rules for one particular project's files. Add a test in `crates/project-core/src/parse.rs`.
 - **The rules live in [AGENTS.md](AGENTS.md)** (`CLAUDE.md` only points to it). Read it before a change: it holds the read-only rule, the
   launcher rule, action pinning and the tracker rule in one place. Specs are in `docs/specs/`; the org view, the manifest and the MCP

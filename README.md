@@ -135,7 +135,7 @@ It is not in the release downloads. Build it with `cargo build --release -p proj
 |---|---|
 | `project-runner status`, `jobs` | Whether it is on, with which repositories and pauses; its jobs |
 | `project-runner token set`, `status`, `delete` | Stores the GitHub token (read from standard input), says whether one is stored, deletes it |
-| `project-runner check owner/name` | Reads from GitHub whether a job could start there, and which gaps in the review path would keep auto-merge off |
+| `project-runner check owner/name` | Reads from GitHub whether a job could start there, and which gaps it finds in the review path would keep auto-merge off (not every auto-merge condition) |
 | `project-runner serve` | Answers the app over a local socket (a named pipe on Windows) until you stop it |
 | `project-runner stop`, `resume` | Sets and lifts the global stop; works with the runner on or off |
 | `project-runner export` | Rewrites the runner's ledger files in the app's data folder |
@@ -156,7 +156,7 @@ It is off unless you write `runner.json` in the app's data folder yourself; noth
 | `limits` | Per job, over every attempt and further turn: `tokens` (default 2000000), `usd` (10, an estimate), `turns` (100), `minutes` (60). None can be switched off |
 | `acknowledged` | Workflow jobs whose exposure you accept, per repository: `{"owner/name": ["ci.yml:audit"]}` |
 | `pull_request_checks` | Required checks that only run on pull requests: `{"owner/name": ["e2e"]}` |
-| `reviewers` | The account whose review comments start a further turn: `{"owner/name": "login"}`. Leave it off for the token's own account |
+| `reviewers` | The account whose review comments start a further turn: `{"owner/name": "login"}`. Do not name the token's own account. Anyone with write access to the repository can edit those comments |
 | `auto_merge` | Lets the runner ask GitHub to auto-merge, per repository (below) |
 
 Every repository named in another key must be in `repositories`. An unknown key, a bad value or a file over 64 KiB means off.
@@ -170,11 +170,12 @@ design asks for a token limited to the listed repositories, with write access to
 checks, and no administration or workflow permission. The runner does not check the token's scopes, and the exact set it needs
 is unconfirmed until it is run against real GitHub. It also reads commit statuses, workflow files, rulesets and environments.
 
-`project-runner check` refuses a repository unless:
+`project-runner check` refuses a repository when something it needs cannot be read, and unless:
 
 - it is listed and a token is stored;
 - its default branch requires at least one check (ruleset or branch protection), and one of them has run on the latest commit;
-- every workflow job that a push or pull request could trigger, and that has a secret, a write permission, unstated
+- every job of a workflow that a push or pull request could start (any trigger but a schedule, a dispatch, a release or a
+  workflow call counts), and that has a secret, a write permission, unstated
   permissions, a non-standard runner, a reusable workflow or something unreadable, is either listed in `acknowledged` or waits
   in an environment with required reviewers.
 
@@ -199,9 +200,9 @@ This is the library's limit, set in [AGENTS.md](AGENTS.md); today no command rea
 
 ### Controls and audit log
 
-The app's **Live** tab works while `project-runner serve` runs. **Stop all** and **Lift the global stop** set the global stop:
-no agent turn starts and a running one is ended and its job parked. **Pause** and **Resume** hold one repository; a running
-turn finishes. **Stop** parks one job and **Queue again** requeues it. None of them starts an agent. If `serve` is not running,
+The app's **Live** tab works while `project-runner serve` runs. **Stop all** sets the global stop and **Lift the global stop**
+lifts it: while it is set, no agent turn starts and a running one is ended and its job parked. **Pause** holds one repository
+(a running turn finishes) and **Resume** releases it. **Stop** parks one job and **Queue again** requeues it. None of them starts an agent. If `serve` is not running,
 `project-runner stop` still works.
 
 The **Audit log** on that tab shows the newest 100 entries from the runner's database: job changes, your stops and pauses, and,
@@ -223,13 +224,13 @@ only while all of these hold:
 - rulesets require code-owner review and dismiss approvals on a new push, and `CODEOWNERS` names an owner for each path above
   (by that exact pattern or `*`, with no line without owners);
 - every required check is bound to an app; the review app is not GitHub Actions and reports no other required check;
-- the token's identity is not an admin and is in no bypass list, and the lists can be read (GitHub may hide them from a
-  non-admin, and then auto-merge stays off);
-- the default branch is green and has no merge queue, the repository is not paused or stopped, the head is the runner's own
-  push, and a named reviewer has nothing unhandled;
+- the token's identity is not an admin, and the bypass list of each ruleset behind those rules or the required checks can be
+  read and names nobody but admins (GitHub may hide a list from a non-admin, and then auto-merge stays off);
+- the repository check above passes, the default branch is green and has no merge queue, no job there needs your decision,
+  the repository is not paused or stopped, the head is the runner's own push, and a named reviewer has nothing unhandled;
 - the pull request does not edit known build, check or instruction files or appear to remove or skip a test.
 
-The test check reads file names and diff lines, so a test weakened only by added lines passes it: the independent review is the
+The test check reads file names and diff lines, so a test weakened only by added lines can pass it: the independent review is the
 barrier. Requests are withdrawn only while the merge loop runs; `project-runner stop` alone, a runner that is turned off, or a
 repository removed from the list withdraws nothing. Then turn auto-merge off on GitHub yourself. GitHub counts a `neutral` or
 `skipped` required check as passed, so your reviewer must report `failure` when it does not approve.
