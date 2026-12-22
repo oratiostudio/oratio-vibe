@@ -106,6 +106,16 @@ struct CleanupView {
     live_error: Option<String>,
 }
 
+/// The lead runner's jobs, read over its local socket. Sends no control message.
+#[tauri::command]
+async fn runner_status_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || {
+        runner_link::request(&dir, &runner_link::Request::Status {}).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
 /// Whether guarded cleanup is turned on for this project.
 #[tauri::command]
 fn cleanup_enabled_cmd(app: tauri::AppHandle, project: String) -> Result<bool, String> {
@@ -890,6 +900,24 @@ async fn agent_activity_cmd(
     .await
 }
 
+/// Roadmap progress over time, with the agent and lead time per finished item (read-only: `git` queries, and `gh api` GET
+/// calls when `use_gh`).
+#[tauri::command]
+async fn timeline_cmd(
+    project: Project,
+    use_gh: bool,
+) -> Result<project_core::timeline::Timeline, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    blocking(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        let activity = project_core::activity::read(&project, use_gh, Some(deadline));
+        project_core::timeline::read(&project, &activity)
+    })
+    .await
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -981,6 +1009,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
+            timeline_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
             share_private_cmd,
@@ -1022,7 +1051,8 @@ pub fn run() {
             read_usage_cmd,
             remote_visibility_cmd,
             open_url,
-            home_dir
+            home_dir,
+            runner_status_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");

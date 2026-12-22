@@ -29,6 +29,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | B1 project-core::agents classifier | merged | #81 | branch queue/agent-classifier; pure, no caller yet |
 | B2 Agents view in the app and get_agents MCP tool | merged | #85 | branch queue/agents-view; not run against real GitHub or clicked through in the desktop app |
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
+| B4 Product timeline | merged | #88 | branch queue/product-timeline; app view only (no MCP tool); not run against real GitHub or clicked through in the desktop app |
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C1 follow-up: fence stale runners, late pull requests, approval on fix | merged | #84 | branch queue/runner-store-fencing; nothing calls recover_pr or request_fix yet |
 | C2 Agent adapters | merged | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
@@ -36,6 +37,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
 | C4 Merge loop | in review | #90 | branch queue/merge-loop; needs the owner's AGENTS.md wording for push and pull request writes; nothing calls the loop; not run against real GitHub |
 | Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
+| D1 App to runner link over a local socket | merged | #89 | branch queue/runner-socket; status only, the four controls are refused until D3; Windows pipe built and tested by CI only |
 
 ## Decisions asked
 

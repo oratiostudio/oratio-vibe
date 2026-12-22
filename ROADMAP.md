@@ -120,12 +120,14 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] B1 project-core::agents: classify PRs, commits and branches by agent with confidence (PR #81)
 - [x] B2 Agents view in the app and get_agents MCP tool (PR #85)
 - [x] B3 Read-only GitHub event feed with ETag polling (PR #78)
+- [x] B4 Product timeline: progress over time, lead time and agent per item (PR #88)
 - [x] C1 project-runner crate: SQLite store, job state machine, run lock, audit log (PR #80)
 - [x] C1 follow-up: fence stale runners, record late pull requests, re-check approval on fix (PR #84)
 - [x] C2 Agent adapter trait, fake adapter and Claude Code headless adapter (PR #82)
 - [x] C3 Job worktree and branch creation, clean-start checks, cleanup via worktree-core (PR #83)
 - [~] C4 Merge loop: push and open the pull request, further turns, next job on merge and green, pause on red or two failures (PR #90, waits on the owner's AGENTS.md wording)
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
+- [x] D1 App to runner link over a local socket (PR #89)
 
 ## Related work and follow-ups
 

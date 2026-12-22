@@ -28,6 +28,7 @@ pub mod scan;
 pub mod sessions;
 pub mod share;
 pub mod starter;
+pub mod timeline;
 pub mod usage;
 pub mod visibility;
 pub mod worktrees;

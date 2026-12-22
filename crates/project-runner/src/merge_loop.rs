@@ -372,9 +372,6 @@ fn alive(pid: u32) -> bool {
     }
 }
 
-/// The folder of the app's local socket and its secret (`runner-link`, phase D1).
-const CONTROL: &str = "control";
-
 /// What the agent of one job must not read: the database and settings, the socket's folder, and what the
 /// runner keeps for every other job. Named one by one, never the data folder, which also holds the job's own clone. Only what exists
 /// now is listed, so what another runner process makes during the turn is not.
@@ -383,7 +380,7 @@ pub fn deny_read(data_dir: &Path, job: &Job) -> Vec<PathBuf> {
     let mut all = vec![
         settings::settings_file(data_dir),
         database.clone(),
-        data_dir.join(CONTROL),
+        runner_link::control_dir(data_dir),
     ];
     for suffix in ["-journal", "-wal", "-shm"] {
         let mut name = database.clone().into_os_string();
@@ -1302,7 +1299,7 @@ impl Runner<'_> {
             .join(format!("j{}", job.id));
         std::fs::create_dir_all(&scratch)?;
         // There before the turn, so that a sandbox which can only hide what exists hides it too.
-        std::fs::create_dir_all(self.data_dir.join(CONTROL))?;
+        runner_link::prepare_control_dir(&self.data_dir)?;
         let spec = JobSpec {
             worktree: worktree.path.clone(),
             scratch,

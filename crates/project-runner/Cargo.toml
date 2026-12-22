@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 project-core = { path = "../project-core" }
+runner-link = { path = "../runner-link" }
 # `bundled` compiles SQLite into the binary: the same version and behaviour on macOS, Linux and Windows, and no system library.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

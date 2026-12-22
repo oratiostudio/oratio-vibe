@@ -408,6 +408,11 @@ fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
         .scratch
         .starts_with(data.join("runner.db")));
     assert!(data.join("control").is_dir());
+    // Made as `serve` needs it, so the app reads "not running", not "cannot be trusted".
+    assert!(matches!(
+        runner_link::request(data, &runner_link::Request::Status {}),
+        Err(runner_link::Error::NotRunning)
+    ));
 }
 
 #[test]
