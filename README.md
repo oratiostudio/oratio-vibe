@@ -25,7 +25,8 @@ across projects at the top.
 **Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
 Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
 mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
-the column. With **Hide private** on, a private repository's cards and details are masked.
+the column. With **Hide private** on, every tab of a private (or unknown-visibility) repository's page is masked, as are its cards
+and details; cleanup can be reviewed and run only with it off, and Copy prompt and the launch buttons still send the real text.
 
 ![Board](docs/screenshots/board.png)
 

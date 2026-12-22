@@ -1,6 +1,8 @@
 import type { Branch, Item, Pr, Project, Sel, State } from "./types";
 import type { Palette } from "./mermaid";
 import { STATE_META } from "./format";
+import { itemView, PRIVATE_BRANCH } from "./board";
+import { HIDDEN_TEXT } from "./org";
 
 /** Text safe inside a quoted Mermaid label, hard-wrapped on word boundaries. */
 export function label(s: string, max = 34, lines = 3): string {
@@ -50,7 +52,7 @@ export function selNodeId(sel: Sel | null, p: Project): string | null {
 const PER_LANE: Record<State, number> = { partial: 6, todo: 5, blocked: 5, done: 3 };
 
 /** Project → lanes → items, with items that cite open PRs linked to them, and a git branch → PR chain. */
-export function flowCode(p: Project, pal: Palette, sel: Sel | null): string {
+export function flowCode(p: Project, pal: Palette, sel: Sel | null, masked = false): string {
   const L: string[] = ["flowchart LR"];
   const cls = (n: string, fill: string, stroke: string) => L.push(`  classDef ${n} fill:${fill},stroke:${stroke},color:${pal.fg},stroke-width:1.5px`);
   cls("proj", pal.accentBg, pal.accent);
@@ -79,7 +81,7 @@ export function flowCode(p: Project, pal: Palette, sel: Sel | null): string {
     const shown = s === "done" ? all.slice(-PER_LANE[s]) : all.slice(0, PER_LANE[s]);
     for (const it of shown) {
       const id = itemNodeId(it);
-      L.push(`  ${id}["${label(it.text)}"]:::${m.lane}${mark(id)}`);
+      L.push(`  ${id}["${label(itemView(it, masked).full)}"]:::${m.lane}${mark(id)}`);
       edges.push(`  ${lid} --> ${id}`);
       for (const r of it.refs) if (p.prs.some((x) => x.number === r)) { shownPrs.add(r); edges.push(`  ${id} -.-> ${prNodeId(r)}`); }
     }
@@ -97,7 +99,7 @@ export function flowCode(p: Project, pal: Palette, sel: Sel | null): string {
     edges.push(`  proj ==> ${gid}`);
     for (const { b, i } of live) {
       const id = branchNodeId(i);
-      L.push(`  ${id}("${label(b.name, 28, 2)}<br/>↑${b.ahead} · ${b.status}"):::${b.status === "stale" ? "stale" : "branch"}${mark(id)}`);
+      L.push(`  ${id}("${label(masked ? PRIVATE_BRANCH : b.name, 28, 2)}<br/>↑${b.ahead} · ${b.status}"):::${b.status === "stale" ? "stale" : "branch"}${mark(id)}`);
       edges.push(`  ${gid} --> ${id}`);
       if (b.pr !== null) { shownPrs.add(b.pr); edges.push(`  ${id} --> ${prNodeId(b.pr)}`); }
     }
@@ -107,7 +109,7 @@ export function flowCode(p: Project, pal: Palette, sel: Sel | null): string {
   }
   for (const n of shownPrs) {
     const x = p.prs.find((y) => y.number === n) as Pr | undefined;
-    if (x) L.push(`  ${prNodeId(n)}[["#35;${n} ${label(x.title, 26, 2)}${x.isDraft ? "<br/>draft" : ""}"]]:::pr${mark(prNodeId(n))}`);
+    if (x) L.push(`  ${prNodeId(n)}[["#35;${n} ${label(masked ? HIDDEN_TEXT : x.title, 26, 2)}${x.isDraft ? "<br/>draft" : ""}"]]:::pr${mark(prNodeId(n))}`);
   }
   return [...L, ...edges].join("\n");
 }

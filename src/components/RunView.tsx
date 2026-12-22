@@ -3,8 +3,10 @@ import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } fr
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
+import { itemView, UNLOCK } from "../lib/board";
+import { HIDDEN_TEXT, visibilityOf } from "../lib/org";
 import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
-import type { Ledger, Limits, Project, Queue, RunRecord, Session, LedgerRow, PriceTable } from "../lib/types";
+import type { Item, Ledger, Limits, OnHold, Project, Queue as QueueData, RunRecord, Session, LedgerRow, PriceTable } from "../lib/types";
 import { ago } from "../lib/format";
 import { exportKinds, exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
 import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
@@ -13,7 +15,6 @@ import { BudgetLine, TokenBudgetLine, CostMarker, CostSetup, ExportPanel, RunCos
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { SharePrivateSwitch } from "./SharePrivate";
-import { visibilityOf } from "../lib/org";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
 const ON_KEY = "pe.run.on";
@@ -23,7 +24,7 @@ const SHOWN = 40;
 
 const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
 
-export function RunView({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefresh: () => void }) {
+export function RunView({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean; onRefresh: () => void; masked: boolean }) {
   const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
   const toggle = (v: boolean) => {
     const rest = loadOn().filter((x) => x !== p.path);
@@ -51,15 +52,15 @@ export function RunView({ p, useGh, onRefresh }: { p: Project; useGh: boolean; o
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
       <ToolPicker path={p.path} />
-      <Sessions path={p.path} />
-      <Queue p={p} onRefresh={onRefresh} />
-      <Progress p={p} useGh={useGh} onRefresh={onRefresh} />
+      <Sessions path={p.path} masked={masked} />
+      <Queue p={p} onRefresh={onRefresh} masked={masked} />
+      <Progress p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} />
     </div>
   );
 }
 
 /** Live Claude Code sessions in this folder, from `claude agents --json`: state and process id only, nothing from the sessions themselves. */
-function Sessions({ path }: { path: string }) {
+function Sessions({ path, masked }: { path: string; masked: boolean }) {
   const [list, setList] = useState<{ installed: boolean; sessions: Session[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -76,22 +77,31 @@ function Sessions({ path }: { path: string }) {
         <b className="small">Sessions in this folder</b>
         <button className="linkbtn small" onClick={load}>Refresh</button>
       </div>
-      {err && <p className="muted small">Could not read the sessions: {err}</p>}
+      {err && <p className="muted small">Could not read the sessions{!masked && `: ${err}`}</p>}
       {list && !list.installed && <p className="muted small">Claude Code was not found on your PATH, so its sessions cannot be listed.</p>}
       {list?.installed && list.sessions.length === 0 && <p className="muted small">No Claude Code sessions are running in this folder.</p>}
-      {list?.sessions.map((s) => {
-        const st = sessionState(s);
+      {list && <SessionList sessions={list.sessions} masked={masked} />}
+      <p className="muted small">Only each session's state and process id are read: no output or transcript. Sessions from other tools are not listed yet.</p>
+    </div>
+  );
+}
+
+/** A session is often named after its task, and what it waits for can quote one, so neither is shown when masked. */
+export function SessionList({ sessions, masked }: { sessions: Session[]; masked: boolean }) {
+  return (
+    <>
+      {sessions.map((s) => {
+        const st = sessionState(masked ? { status: s.status, waitingFor: null } : s);
         return (
           <div key={s.pid} className={`session ${st.tone}`}>
             <span className="sdot" aria-hidden="true" />
-            <span className="sname">{s.name || "(unnamed session)"}</span>
+            <span className="sname">{masked ? "Private session" : s.name || "(unnamed session)"}</span>
             <span className="sstate">{st.label}</span>
             <span className="muted small">started {ago(s.startedAtMs / 1000)} · pid {s.pid}</span>
           </div>
         );
       })}
-      <p className="muted small">Only each session's state and process id are read: no output or transcript. Sessions from other tools are not listed yet.</p>
-    </div>
+    </>
   );
 }
 
@@ -126,9 +136,9 @@ function tokenLimit(v: string): number | null {
   return typeof n === "number" && n > 0 ? n : null;
 }
 
-function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void }) {
+export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh: () => void; masked: boolean }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in the Run tab, and only on the desktop.
-  const [snap, setSnap] = useState<Queue | null>(null);
+  const [snap, setSnap] = useState<QueueData | null>(null);
   useEffect(() => {
     if (!isDesktop || !scanned.git) return;
     let live = true;
@@ -187,14 +197,14 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
   };
 
   useEffect(() => {
-    if (!previewOpen) return;
+    if (!previewOpen || masked) return;
     let live = true;
     const { items: a, onHold } = buildApproval(p, order, included);
     if (a.length === 0) { setPreview("Select at least one item to see what the session would receive."); return; }
     api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e)));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewOpen, order, included, lim, sendMoney, p]);
+  }, [previewOpen, masked, order, included, lim, sendMoney, p]);
 
   if (items.length === 0 && p.queue.onHold.length === 0) {
     return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;
@@ -256,11 +266,11 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
       <ol className="qlist">
         {shown.map((i, n) => (
           <li key={i.id} className={included.has(i.id) ? "" : "off"}>
-            <Checkbox aria-label={`Include: ${i.text}`} checked={included.has(i.id)} onChange={(e) => { const s = new Set(included); if (e.target.checked) s.add(i.id); else s.delete(i.id); setIncluded(s); }} />
+            <Checkbox aria-label={`Include: ${masked ? `item ${n + 1}, ` : ""}${itemView(i, masked).full}`} checked={included.has(i.id)} onChange={(e) => { const s = new Set(included); if (e.target.checked) s.add(i.id); else s.delete(i.id); setIncluded(s); }} />
             <span className="qn" aria-hidden>{n + 1}</span>
             <span className="qtext">
-              <span className="itext">{i.text}</span>
-              <span className="imeta">{i.section || i.file} · <code>{i.file}:{i.line}</code>{i.state === "partial" && <> · {LEDGER_META.building.glyph} part-built</>}</span>
+              <span className="itext">{itemView(i, masked).full}</span>
+              <span className="imeta">{!masked && <>{i.section || i.file} · <code>{i.file}:{i.line}</code></>}{i.state === "partial" && <>{!masked && " · "}{LEDGER_META.building.glyph} part-built</>}</span>
             </span>
             <IconButton size="small" variant="invisible" icon={ArrowUpIcon} aria-label="Move up" disabled={order[0] === i.id} onClick={() => setOrder(moveId(order, i.id, -1))} />
             <IconButton size="small" variant="invisible" icon={ArrowDownIcon} aria-label="Move down" disabled={order[order.length - 1] === i.id} onClick={() => setOrder(moveId(order, i.id, 1))} />
@@ -288,8 +298,9 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
       )}
       <details className="starter" onToggle={(e) => setPreviewOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>Preview exactly what the session receives</summary>
-        {typeof preview === "string" && <p className="muted small">{preview}</p>}
-        {preview && typeof preview !== "string" && (
+        {masked && <p className="muted small">🔒 {UNLOCK} to see what the session receives. Approving still sends the real item text.</p>}
+        {!masked && typeof preview === "string" && <p className="muted small">{preview}</p>}
+        {!masked && preview && typeof preview !== "string" && (
           <>
             <p className="muted small">The prompt it starts with:</p>
             <pre className="starterbox" tabIndex={0}>{preview.prompt}</pre>
@@ -303,38 +314,45 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
         <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
         <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
-      {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
+      {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
 
       {p.queue.onHold.length > 0 && (
         <>
           <h2 className="h2"><button className="linkbtn" onClick={() => setHeld(!held)} aria-expanded={held}>{held ? "▾" : "▸"} On hold · {p.queue.onHold.length}{stale > 0 && ` (${stale} old claim${stale === 1 ? "" : "s"} you can take back)`}</button></h2>
-          {held && (
-            <ul className="holdlist">
-              {p.queue.onHold.map((h) => {
-                const i = p.items.find((x) => x.id === h.id);
-                if (!i) return null;
-                if (h.stale) {
-                  const back = included.has(h.id);
-                  return (
-                    <li key={h.id}>
-                      <Tag lane="next">○ Old claim</Tag>
-                      <span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span>
-                      <Checkbox aria-label={`Take back into the queue: ${i.text}`} checked={back} onChange={(e) => takeBack(h.id, e.target.checked)} />
-                    </li>
-                  );
-                }
-                return <li key={h.id}><Tag lane="blocked">■ On hold</Tag><span className="ltext"><span className="itext">{i.text}</span><span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span></span></li>;
-              })}
-            </ul>
-          )}
+          {held && <HoldList p={p} included={included} onTake={takeBack} masked={masked} />}
         </>
       )}
     </section>
   );
 }
 
+/** Held items. A hold's reason names a branch or another project's row, so a masked list gives only the state. */
+export function HoldList({ p, included, onTake, masked }: { p: Project; included: Set<string>; onTake: (id: string, on: boolean) => void; masked: boolean }) {
+  const meta = (i: Item, h: OnHold) => (masked ? null : <span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span>);
+  return (
+    <ul className="holdlist">
+      {p.queue.onHold.map((h, n) => {
+        const i = p.items.find((x) => x.id === h.id);
+        if (!i) return null;
+        const text = itemView(i, masked).full;
+        const row = <span className="ltext"><span className="itext">{text}</span>{meta(i, h)}</span>;
+        if (h.stale) {
+          return (
+            <li key={h.id}>
+              <Tag lane="next">○ Old claim</Tag>
+              {row}
+              <Checkbox aria-label={`Take back into the queue: ${masked ? `held item ${n + 1}, ` : ""}${text}`} checked={included.has(h.id)} onChange={(e) => onTake(h.id, e.target.checked)} />
+            </li>
+          );
+        }
+        return <li key={h.id}><Tag lane="blocked">■ On hold</Tag>{row}</li>;
+      })}
+    </ul>
+  );
+}
+
 /** The lead runner's jobs for this repository. Their tokens and minutes also count in the budgets and the forecast above. */
-function RunnerJobs({ rows, price }: { rows: LedgerRow[]; price: PriceTable | null }) {
+export function RunnerJobs({ rows, price, masked }: { rows: LedgerRow[]; price: PriceTable | null; masked: boolean }) {
   const A = useAmounts();
   const totals = A.usage(ledgerTotals(rows));
   return (
@@ -351,8 +369,8 @@ function RunnerJobs({ rows, price }: { rows: LedgerRow[]; price: PriceTable | nu
             <li key={n}>
               <Tag lane={m.lane}>{m.glyph} {m.label}</Tag>
               <span className="ltext">
-                <span className="itext">{r.item}</span>
-                <span className="imeta">{r.note}{r.pr !== null && <> · #{r.pr}</>}{A.usage(r) && <> · {A.usage(r)}</>}</span>
+                <span className="itext">{masked ? HIDDEN_TEXT : r.item}</span>
+                <span className="imeta">{!masked && r.note}{r.pr !== null && <> · #{r.pr}</>}{A.usage(r) && <> · {A.usage(r)}</>}</span>
               </span>
             </li>
           );
@@ -362,7 +380,7 @@ function RunnerJobs({ rows, price }: { rows: LedgerRow[]; price: PriceTable | nu
   );
 }
 
-function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefresh: () => void }) {
+function Progress({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean; onRefresh: () => void; masked: boolean }) {
   const [rec, setRec] = useState<RunRecord | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [runner, setRunner] = useState<Ledger | null>(null);
@@ -421,12 +439,14 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
     <section aria-label="Run progress">
       <h2 className="h2">Run progress</h2>
       <div className="qtools">
+        {masked ? <span className="muted small">🔒 Run log file hidden. {UNLOCK} to change it.</span> : <>
         <label className="ledgerpath">
           <span className="small">Run log file</span>
           <TextInput size="small" block value={path} placeholder="path to the run log, inside the project" spellCheck={false} list="ledger-files"
             onChange={(e) => { setPath(e.target.value); localStorage.setItem(LEDGER_KEY + p.path, e.target.value); }} />
         </label>
         <datalist id="ledger-files">{p.ledgers.map((l) => <option key={l} value={l} />)}</datalist>
+        </>}
         <Button size="small" leadingVisual={SyncIcon} onClick={() => { load(); onRefresh(); }} disabled={busy}>{busy ? "Reading…" : "Refresh"}</Button>
       </div>
       {rec && (
@@ -435,59 +455,33 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
           {" "}<button className="linkbtn" onClick={() => c.copy("hand", rec.handoffFile)}>{c.done === "hand" ? "Path copied ✓" : "Copy instructions file path"}</button>
         </p>
       )}
-      {changed.length > 0 && (
-        <Flash variant="warning" className="topflash">
-          {changed.length} approved {changed.length === 1 ? "row has" : "rows have"} changed or finished since approval: {changed.slice(0, 3).map((i) => `"${i.text.slice(0, 50)}"`).join(", ")}{changed.length > 3 ? "…" : ""}.
-        </Flash>
-      )}
+      <ChangedNote changed={changed} masked={masked} />
       {!path && !rec && <p className="muted">No run yet. Approve a queue above, and point this at the run log the session keeps.</p>}
-      {err && path && <p className="muted small">Could not read the run log: {err}</p>}
+      {err && path && <p className="muted small">Could not read the run log{!masked && `: ${err}`}</p>}
       {ledger && !ledger.parsed && (
-        <p>No queue table was found in <code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
+        <p>No queue table was found in {masked ? "the run log" : <><code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}</>}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
       )}
       <SharePrivateSwitch projectPath={p.path} visibility={visibilityOf(p)} />
       {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
       {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
       {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
-      {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} />}
-      {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} />}
+      {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} masked={masked} />}
+      {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} masked={masked} />}
       <TokenBudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} />
-      {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} />}
-      {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
+      {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} masked={masked} />}
+      {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} masked={masked} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
-      {runnerErr && <p className="muted small">Could not read the background runner's figures: {runnerErr}</p>}
-      {runner?.parsed && <RunnerJobs rows={priceRunnerRows(runner.rows, costOn ? price : null)} price={costOn ? price : null} />}
+      {runnerErr && <p className="muted small">Could not read the background runner's figures{!masked && `: ${runnerErr}`}</p>}
+      {runner?.parsed && <RunnerJobs rows={priceRunnerRows(runner.rows, costOn ? price : null)} price={costOn ? price : null} masked={masked} />}
       {ledger && ledger.parsed && (
         <>
           {!costOn && hasCostFigures(ledger.rows) && <p className="muted small">This run log records cost (dollar) figures. They stay hidden while cost tracking is off. Tokens and minutes are shown.</p>}
           <p className="small">
-            Run status: <Label>{ledger.status ?? "not stated"}</Label>
+            Run status: <Label>{ledger.status === null ? "not stated" : masked ? "hidden" : ledger.status}</Label>
             {ledger.before !== null && ledger.after !== null && <> · progress {ledger.before}% → {ledger.after}%</>}
             {totals && <> · recorded: {totals}</>}
           </p>
-          <ul className="ledger">
-            {ledger.rows.map((r, n) => {
-              const m = LEDGER_META[r.status];
-              const behind = ledgerBehind(r.status, r.prState);
-              const url = r.pr ? prUrl(r.pr) : null;
-              return (
-                <li key={n}>
-                  <Tag lane={m.lane}>{m.glyph} {m.label}</Tag>
-                  <span className="ltext">
-                    <span className="itext">{r.item}</span>
-                    <span className="imeta">
-                      {r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
-                      {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
-                      {r.prState && <> {r.prState}</>}
-                      {A.usage(visibleUsage(r, costOn)) && <> · {A.usage(visibleUsage(r, costOn))}</>}
-                      {r.note && <> · {r.note}</>}
-                      {behind && <b className="prtag"> · run log is out of date: {behind}</b>}
-                    </span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <LedgerRows rows={ledger.rows} costOn={costOn} prUrl={prUrl} masked={masked} />
           <div className="actions">
             <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("resume", resumePrompt(p.leadPrompt, ledger.path))}>{c.done === "resume" ? "Copied ✓" : "Copy resume prompt"}</Button>
           </div>
@@ -499,5 +493,45 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
         </>
       )}
     </section>
+  );
+}
+
+/** Approved rows that have since changed. Their text is left out when masked; the count stays. */
+export function ChangedNote({ changed, masked }: { changed: { text: string }[]; masked: boolean }) {
+  if (changed.length === 0) return null;
+  return (
+    <Flash variant="warning" className="topflash">
+      {changed.length} approved {changed.length === 1 ? "row has" : "rows have"} changed or finished since approval{!masked && <>: {changed.slice(0, 3).map((i) => `"${i.text.slice(0, 50)}"`).join(", ")}{changed.length > 3 ? "…" : ""}</>}.
+    </Flash>
+  );
+}
+
+/** The rows of the run log. Its item, note and free-text status are item text; the state and pull request are not. */
+export function LedgerRows({ rows, costOn, prUrl, masked }: { rows: LedgerRow[]; costOn: boolean; prUrl: (n: number) => string | null; masked: boolean }) {
+  const A = useAmounts();
+  return (
+    <ul className="ledger">
+      {rows.map((r, n) => {
+        const m = LEDGER_META[r.status];
+        const behind = ledgerBehind(r.status, r.prState);
+        const url = r.pr ? prUrl(r.pr) : null;
+        return (
+          <li key={n}>
+            <Tag lane={m.lane}>{m.glyph} {m.label}</Tag>
+            <span className="ltext">
+              <span className="itext">{masked ? HIDDEN_TEXT : r.item}</span>
+              <span className="imeta">
+                {!masked && r.status === "unknown" && r.rawStatus && <>“{r.rawStatus.length > 90 ? `${r.rawStatus.slice(0, 89)}…` : r.rawStatus}” · </>}
+                {r.pr !== null && (url ? <button className="linkbtn" onClick={() => api.openUrl(url)}>#{r.pr}</button> : <>#{r.pr}</>)}
+                {r.prState && <> {r.prState}</>}
+                {A.usage(visibleUsage(r, costOn)) && <> · {A.usage(visibleUsage(r, costOn))}</>}
+                {!masked && r.note && <> · {r.note}</>}
+                {behind && <b className="prtag"> · run log is out of date: {behind}</b>}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

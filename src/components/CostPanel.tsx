@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, Select, TextInput } from "@primer/react";
 import { api } from "../lib/api";
+import { UNLOCK } from "../lib/board";
+import { HIDDEN_TEXT } from "../lib/org";
 import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFromInputs, newerPriceNote, priceForRecord, visibleUsage } from "../lib/run";
 import { priceUsedText, pricesText, usageReadText, useAmounts } from "../lib/amounts";
 import { alerts, forecast, outliers } from "../lib/forecast";
@@ -132,7 +134,7 @@ export function RunUsage({ rec }: { rec: RunRecord }) {
 }
 
 /** Planned and actual cost for the latest run, each labelled measured, reported or estimated. Shown only while cost tracking is on. */
-export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledger | null; onSaved: (r: RunRecord) => void }) {
+export function RunCost({ rec, ledger, onSaved, masked }: { rec: RunRecord; ledger: Ledger | null; onSaved: (r: RunRecord) => void; masked: boolean }) {
   const A = useAmounts();
   const [t, setT] = useState(""), [m, setM] = useState(""), [c, setC] = useState("");
   const [prov, setProv] = useState<Provenance>("estimated");
@@ -173,7 +175,7 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
         <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from run log (reported)</Button>
       </div>
       {msg && <p className="muted small">{msg}</p>}
-      <UsageReader rec={rec} price={price} onSaved={onSaved} />
+      <UsageReader rec={rec} price={price} onSaved={onSaved} masked={masked} />
       <PriceEditor hidden={A.hidden} prices={prices} onSaved={(t) => setPrices([...prices, t])} />
       {rec.priceTable && <p className="muted small">{priceUsedText(rec.priceTable, A.hidden)}{newerPriceNote(rec.priceTable, latest, A.hidden) && <> {newerPriceNote(rec.priceTable, latest, A.hidden)}</>}</p>}
     </div>
@@ -217,7 +219,7 @@ function PriceEditor({ hidden, prices, onSaved }: { hidden: boolean; prices: Pri
 /** Budget, spend and remaining for the project, with cost per merged item, a forecast range, costly items and soft alerts.
  *  Spend is what the ledger or run record reports. Every figure honours the hide-amounts switch. */
 /** `combined` is the ledger's rows with the lead runner's added (see `mergeRunner`). */
-export function BudgetLine({ projectPath, ledger, rec, combined }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[] }) {
+export function BudgetLine({ projectPath, ledger, rec, combined, masked }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[]; masked: boolean }) {
   const A = useAmounts();
   const [budget, setB] = useState<number | null>(() => getBudget(localStorage, projectPath));
   const [share, setShare] = useState<number>(() => getAlertShare(localStorage));
@@ -269,7 +271,7 @@ export function BudgetLine({ projectPath, ledger, rec, combined }: { projectPath
       )}
       {(out.items.length > 0 || out.reworkCost !== null) && (
         <p className="small">
-          {out.items.length > 0 && <>Costly items (over {2}× the {A.usd(out.median ?? 0)} median): {out.items.slice(0, 5).map((i) => `${i.item.length > 40 ? `${i.item.slice(0, 39)}…` : i.item} (${A.hidden ? "hidden" : `${i.times.toFixed(1)}×`})`).join(", ")}. </>}
+          {out.items.length > 0 && <>Costly items (over {2}× the {A.usd(out.median ?? 0)} median): {out.items.slice(0, 5).map((i) => `${masked ? HIDDEN_TEXT : i.item.length > 40 ? `${i.item.slice(0, 39)}…` : i.item} (${A.hidden ? "hidden" : `${i.times.toFixed(1)}×`})`).join(", ")}. </>}
           {out.reworkCost !== null && <>Rework: {out.reworkItems} {out.reworkItems === 1 ? "row" : "rows"} marked retried or reworked cost {A.usd(out.reworkCost)} <span className="muted">(read from the status and note text)</span>.</>}
         </p>
       )}
@@ -278,7 +280,7 @@ export function BudgetLine({ projectPath, ledger, rec, combined }: { projectPath
 }
 
 /** Optional: total the tokens Claude Code recorded for this project since the run was approved. Its own opt-in, naming the folder it reads. */
-export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void }) {
+export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void; masked: boolean }) {
   const A = useAmounts();
   const [read_, setRead] = useState<{ u: UsageTotals; tokens: number | null } | null>(null);
   const [on, setOn] = useState(() => usageLogsOn(localStorage, rec.project));
@@ -302,7 +304,8 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
   return (
     <div className="muted small">
       {!on && !folders && <>Measured usage: the app can total the tokens Claude Code recorded for this project. <button className="linkbtn" onClick={review}>Review and allow…</button></>}
-      {!on && folders && (
+      {!on && folders && masked && <p>🔒 {UNLOCK} to review the folders before allowing this.</p>}
+      {!on && folders && !masked && (
         <div className="box costbox">
           <p>This reads files <b>outside the project</b>, in {folders.length === 1 ? "this folder" : "these folders (this project and its git worktrees)"} only:</p>
           <ul>{folders.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
@@ -312,7 +315,7 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
         </div>
       )}
       {on && <>Claude Code usage logs: allowed. <Button size="small" onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}
-      {msg && <p>{msg}</p>}
+      {msg && <p>{masked ? "The usage could not be read, or none was found." : msg}</p>}
       {!msg && read_ && <p>{usageReadText(read_.u, read_.tokens, A.hidden)}</p>}
     </div>
   );
@@ -320,7 +323,7 @@ export function UsageReader({ rec, price, onSaved }: { rec: RunRecord; price: Pr
 
 /** Write an unencrypted CSV or Markdown report of the ledger. The usage-only report (tokens and minutes) is always offered; the full report with
  *  cost only when `full` (cost tracking on and the notice allowed exports). Never while amounts are hidden. */
-export function ExportPanel({ projectPath, ledgerPath, full }: { projectPath: string; ledgerPath: string; full: boolean }) {
+export function ExportPanel({ projectPath, ledgerPath, full, masked }: { projectPath: string; ledgerPath: string; full: boolean; masked: boolean }) {
   const A = useAmounts();
   const [dir, setDir] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -344,7 +347,7 @@ export function ExportPanel({ projectPath, ledgerPath, full }: { projectPath: st
             {full && <Button size="small" onClick={() => go("markdown", true)}>Export cost Markdown</Button>}
           </span>
           {done && <span style={{ display: "block" }}>Saved: <code>{done}</code></span>}
-          {err && <span style={{ display: "block" }}>{err}</span>}
+          {err && <span style={{ display: "block" }}>{masked ? "The report could not be written." : err}</span>}
         </span>
       )}
     </p>

@@ -32,6 +32,14 @@ export function matchesQuery(i: Item, query: string, masked: boolean): boolean {
   return [masked ? "" : i.rowId ?? "", v.full, v.section].some((s) => s.toLowerCase().includes(q));
 }
 
+/** Stand-ins for names that carry item words: branches are slugs of item text, and worktrees are named after tasks. */
+export const PRIVATE_BRANCH = "Private branch";
+export const PRIVATE_WORKTREE = "Private worktree";
+export const UNLOCK = "Turn off “Hide private”";
+
+/** An error from a read can quote a branch, a path or a row, so a masked view says only that it failed. */
+export const errorText = (error: string, masked: boolean): string => (masked ? "could not be read" : error);
+
 /** A card's worktree line. A worktree is named after its task, so a masked one is not named. */
 export const worktreeText = (w: WorktreeInfo, masked: boolean): string => (masked ? "in a private worktree" : worktreeLine(w));
 

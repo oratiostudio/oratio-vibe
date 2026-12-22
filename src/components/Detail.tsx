@@ -7,7 +7,7 @@ import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
-import { itemView, neighbours, worktreeText } from "../lib/board";
+import { itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT } from "../lib/org";
 import { headline, inline, mentions, paragraphs, wasCut, withoutId, type Inline } from "../lib/prose";
 
@@ -50,7 +50,7 @@ export function Detail({ p, wts, sel, onSelect, onClose, masked = false, column,
   );
 }
 
-const Hidden = () => <p className="muted small">🔒 Turn off “Hide private” to read this.</p>;
+const Hidden = () => <p className="muted small">🔒 {UNLOCK} to read this.</p>;
 
 function useAction() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -88,7 +88,7 @@ function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo 
   return (
     <div>
       <Tag lane="now">⑂ Worktree · {w.status.toLowerCase()}</Tag>
-      <h2 className="dtitle">{masked ? "Private worktree" : wtName(w.path)}</h2>
+      <h2 className="dtitle">{masked ? PRIVATE_WORKTREE : wtName(w.path)}</h2>
       {masked && <Hidden />}
       <dl className="facts">
         {!masked && <><dt>Folder</dt><dd><code>{w.path}</code></dd>
@@ -118,7 +118,7 @@ function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo 
             const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path));
             return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
           })}>Open in {tool.info.short}</Button>
-          {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+          {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{masked && !a.msg.ok ? "That did not work." : a.msg.text}</Flash>}
         </div>
       )}
       <p className="muted small">{worktreeText(w, masked)}</p>
@@ -242,7 +242,7 @@ function BranchDetail({ p, name, onSelect, masked }: Common & { name: string }) 
   return (
     <div>
       <Tag lane="next">⑂ {b.status}</Tag>
-      <h2 className="dtitle">{masked ? "Private branch" : b.name}</h2>
+      <h2 className="dtitle">{masked ? PRIVATE_BRANCH : b.name}</h2>
       {masked && <Hidden />}
       <dl className="facts">
         <dt>Ahead / behind</dt><dd>↑{b.ahead} ↓{b.behind} vs {p.defaultBranch}</dd>
@@ -261,7 +261,7 @@ function LaneDetail({ p, s, onSelect, masked }: Common & { s: State | "git" }) {
       <div>
         <h2 className="dtitle">Branches & pull requests</h2>
         {p.prs.map((x) => <div key={x.number} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>⑂ {prLabel(x, masked)}</button></div>)}
-        {p.branches.filter((b) => !b.isDefault && b.status !== "merged").map((b) => <div key={b.name} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "branch", name: b.name })}>{masked ? "Private branch" : b.name} <span className="muted">↑{b.ahead} · {b.status}</span></button></div>)}
+        {p.branches.filter((b) => !b.isDefault && b.status !== "merged").map((b) => <div key={b.name} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "branch", name: b.name })}>{masked ? PRIVATE_BRANCH : b.name} <span className="muted">↑{b.ahead} · {b.status}</span></button></div>)}
         <Actions p={p} prompt={projectPrompt(p)} />
       </div>
     );

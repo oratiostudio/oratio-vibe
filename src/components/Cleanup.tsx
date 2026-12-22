@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Checkbox, Dialog, Flash } from "@primer/react";
 import { api, isDesktop } from "../lib/api";
+import { UNLOCK } from "../lib/board";
 import { ackText, buildRequests, candidateKey, missingAcks } from "../lib/cleanup";
 import type { CleanupCandidate, CleanupOutcome, CleanupView, Project } from "../lib/types";
 import { useCopy } from "./ui";
 
 const scanRoot = (): string => { try { return localStorage.getItem("pe.root") ?? ""; } catch { return ""; } };
 
+/** What a masked project shows in place of the list, results and review: every one of them names branches and folders,
+ *  and nothing should be removed by someone who cannot read what it is. */
+export function CleanupHidden({ ready, notOffered }: { ready: number; notOffered: number }) {
+  return <p className="muted small">{ready} ready to clean up, {notOffered} listed but not offered. 🔒 {UNLOCK} to read, review and run cleanup.</p>;
+}
+
 /** Guarded cleanup. Off for every project until switched on here; nothing runs until the owner confirms a listed set of commands. */
-export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; onChanged: () => void }) {
+export function Cleanup({ p, useGh, onChanged, masked }: { p: Project; useGh: boolean; onChanged: () => void; masked: boolean }) {
   const [view, setView] = useState<CleanupView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -25,7 +32,7 @@ export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; o
   useEffect(() => { setSelected(new Set()); setAcked(new Set()); load(); }, [load]);
 
   if (!isDesktop) return <p className="muted small">Cleanup needs the desktop app. It is never offered over MCP or the command line.</p>;
-  if (err) return <Flash variant="danger">{err}</Flash>;
+  if (err) return <Flash variant="danger">{masked ? "Cleanup could not be read." : err}</Flash>;
   if (!view) return <p className="muted small">Looking for finished worktrees…</p>;
 
   const all = view.plan.candidates;
@@ -55,8 +62,9 @@ export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; o
         <Checkbox checked={view.enabled} onChange={(e) => api.setCleanupEnabled(p.path, e.target.checked).then(load).catch((x) => setErr(String(x?.message ?? x)))} />
         {" "}Allow cleanup in {p.name}
       </label>
-      {view.liveError && <p className="muted small">Live check unavailable: {view.liveError}. Removing a worktree then needs you to tick a box to confirm.</p>}
+      {view.liveError && <p className="muted small">Live check unavailable{!masked && `: ${view.liveError}`}. Removing a worktree then needs you to tick a box to confirm.</p>}
 
+      {masked ? <CleanupHidden ready={all.length} notOffered={view.plan.notOffered.length} /> : <>
       {all.length === 0 && <p className="muted">Nothing is ready to clean up. A worktree or branch is offered only when it is safe to remove and its items are done or its run log entry is merged.</p>}
       <div className="list">
         {all.map((x) => (
@@ -108,6 +116,7 @@ export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; o
           ))}
         </Dialog>
       )}
+      </>}
     </section>
   );
 }
