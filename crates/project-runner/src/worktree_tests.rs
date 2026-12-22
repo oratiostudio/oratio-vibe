@@ -7,6 +7,25 @@ const REPO: &str = "owner/name";
 const ITEM: &str = "**C3** Add the job worktrees: café, `rm -rf $(x)` and ../../etc";
 const SLUG: &str = "add-the-job-worktrees-and-etc-j1a1";
 
+#[test]
+fn a_job_branch_holds_the_item_it_was_named_after() {
+    let branch = format!("{PREFIX}{SLUG}");
+    let item = project_core::model::Item {
+        id: "i1".into(),
+        text: ITEM.into(),
+        state: project_core::model::State::Todo,
+        kind: project_core::model::Kind::Checkbox,
+        file: "ROADMAP.md".into(),
+        line: 1,
+        section: String::new(),
+        refs: vec![],
+        tag: None,
+        hash: String::new(),
+        row_id: None,
+    };
+    assert!(project_core::queue::branch_names_item(&branch, &item));
+}
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let o = Command::new("git")
         .current_dir(dir)
@@ -132,13 +151,16 @@ fn branches(clone: &Path) -> String {
 
 #[test]
 fn a_slug_is_built_from_plain_words_and_capped() {
-    assert_eq!(slug(ITEM).as_deref(), Some("add-the-job-worktrees-and-etc"));
-    assert_eq!(slug("Fix it"), None, "one usable word");
-    assert_eq!(slug("añadir más"), None);
-    assert_eq!(slug("--upload-pack=x; y"), Some("upload-pack".into()));
-    let long = slug(&format!("{} tail words here", "x".repeat(200))).unwrap();
+    assert_eq!(
+        job_slug(ITEM).as_deref(),
+        Some("add-the-job-worktrees-and-etc")
+    );
+    assert_eq!(job_slug("Fix it"), None, "one usable word");
+    assert_eq!(job_slug("añadir más"), None);
+    assert_eq!(job_slug("--upload-pack=x; y"), Some("upload-pack".into()));
+    let long = job_slug(&format!("{} tail words here", "x".repeat(200))).unwrap();
     assert_eq!(long, "tail-words-here");
-    assert!(slug(&"abcdefghij ".repeat(50)).unwrap().len() <= MAX_SLUG);
+    assert!(job_slug(&"abcdefghij ".repeat(50)).unwrap().len() <= 48);
     assert!(is_of_job(SLUG, 1));
     for other in ["x-j11a1", "x-j1a", "j1a1", "x-j1a1b", "X-j1a1", "x/y-j1a1"] {
         assert!(!is_of_job(other, 1), "{other}");
@@ -240,19 +262,19 @@ fn clean_start_checks_refuse() {
 #[test]
 fn an_old_git_is_refused() {
     for ok in [
-        "git version 2.32.0\n",
+        "git version 2.41.0\n",
         "git version 2.50.1 (Apple Git-155)",
         "git version 3.0.0",
     ] {
         new_enough(ok).unwrap();
     }
     for old in [
-        "git version 2.31.9",
+        "git version 2.40.9",
         "git version 1.99.0",
         "git version 2",
         "nonsense",
     ] {
-        assert!(new_enough(old).unwrap_err().0.contains("2.32"), "{old}");
+        assert!(new_enough(old).unwrap_err().0.contains("2.41"), "{old}");
     }
 }
 
@@ -755,4 +777,262 @@ fn a_detached_worktree_without_its_branch_is_still_cleaned_up() {
     let out = w.clean(&merged()).unwrap();
     assert!(out[0].worktree_removed && out[0].branch_removed, "{out:?}");
     assert!(!made.path.exists());
+}
+
+/// A folder inside the clone's git folder that git would read as a git folder of its own.
+#[cfg(unix)]
+fn hostile_common_dir(w: &World, made: &JobWorktree, folder: &str) -> PathBuf {
+    let dot = made.clone.join(".git");
+    let evil = dot.join("worktrees").join(folder);
+    fs::create_dir(&evil).unwrap();
+    let marker = w.data.with_file_name("ran");
+    fs::write(
+        evil.join("config"),
+        format!(
+            "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = {}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[filter \"evil\"]\n\tclean = \"echo x >> '{}'; cat\"\n",
+            shown(&w.remote),
+            marker.display()
+        ),
+    )
+    .unwrap();
+    for n in ["objects", "refs", "packed-refs", "HEAD", "info"] {
+        if dot.join(n).exists() {
+            std::os::unix::fs::symlink(dot.join(n), evil.join(n)).unwrap();
+        }
+    }
+    // so that the folder passes as one more worktree record of this job
+    let admin = dot.join("worktrees").join(SLUG);
+    fs::copy(admin.join("gitdir"), evil.join("gitdir")).unwrap();
+    fs::write(evil.join("commondir"), "../..\n").unwrap();
+    marker
+}
+
+/// git strips only CR and LF from `commondir`, so "../.. " names the folder ".. " beside the admin folder.
+#[cfg(unix)]
+#[test]
+fn a_commondir_with_trailing_space_runs_nothing_at_cleanup() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    w.work(&made, 1);
+    w.merge(&made);
+    let marker = hostile_common_dir(&w, &made, ".. ");
+    let admin = made.clone.join(".git").join("worktrees").join(SLUG);
+    fs::write(admin.join("commondir"), "../.. \n").unwrap();
+    // make git status hash a tracked *.txt again
+    fs::write(made.path.join("a.txt"), "two\n").unwrap();
+
+    let out = w.clean(&merged());
+    assert!(!marker.exists(), "{out:?}");
+    assert!(made.path.exists());
+}
+
+#[test]
+fn git_files_are_read_the_way_git_reads_them_or_refused() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    let admin = made.clone.join(".git").join("worktrees").join(SLUG);
+    for file in [
+        made.path.join(".git"),
+        admin.join("commondir"),
+        admin.join("gitdir"),
+    ] {
+        let good = fs::read_to_string(&file).unwrap();
+        let line = good.trim_end();
+        for bad in [
+            format!("{line} \n"),
+            format!("{line}\t"),
+            format!("{line}\n\n"),
+            format!("{line}\0x\n"),
+            format!("{line}\r\r\n"),
+        ] {
+            fs::write(&file, &bad).unwrap();
+            let got = check_worktree(&made.clone, &made.path, &w.origin());
+            assert!(got.is_err(), "{} {bad:?}", file.display());
+        }
+        fs::write(&file, format!("{line}\r\n")).unwrap();
+        check_worktree(&made.clone, &made.path, &w.origin()).unwrap();
+        fs::write(&file, good).unwrap();
+    }
+}
+
+/// Every record under `.git/worktrees` must be the one git made for an attempt of this job.
+#[test]
+fn a_worktree_record_under_another_name_keeps_everything() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    let admins = made.clone.join(".git").join("worktrees");
+    for (name, folder, common) in [
+        ("extra", SLUG, "../..\n"),
+        ("other-words-j1a2", SLUG, "../..\n"),
+        ("gone-words-j1a3", "gone-words-j1a3", "elsewhere\n"),
+    ] {
+        let extra = admins.join(name);
+        fs::create_dir(&extra).unwrap();
+        let back = format!("{}/.git\n", shown(&w.trees().join(folder)));
+        fs::write(extra.join("gitdir"), back).unwrap();
+        fs::write(extra.join("commondir"), common).unwrap();
+        let why = check_clone(&made.clone, &w.trees(), 1, &w.origin())
+            .unwrap_err()
+            .0;
+        assert!(why.contains("not one of this job's"), "{name}: {why}");
+        fs::remove_dir_all(&extra).unwrap();
+    }
+}
+
+/// A link in the clone's git folder would send the runner's writes elsewhere.
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_clones_git_folder_stops_all_further_use() {
+    for name in ["refs", "objects", "packed-refs", "logs", "HEAD"] {
+        let w = World::new();
+        let made = w.create(&launching()).unwrap();
+        let at = made.clone.join(".git").join(name);
+        let elsewhere = w.data.with_file_name("elsewhere");
+        if at.exists() {
+            fs::rename(&at, &elsewhere).unwrap();
+        } else {
+            fs::write(&elsewhere, "").unwrap();
+        }
+        std::os::unix::fs::symlink(&elsewhere, &at).unwrap();
+        let why = w.clean(&merged()).unwrap_err().0;
+        assert!(why.contains("git folder"), "{name}: {why}");
+        assert!(made.path.exists(), "{name}");
+    }
+}
+
+/// With a broken HEAD git would look for a repository further up, which may be one the owner works in.
+#[test]
+fn a_clone_git_would_not_recognise_stops_before_git_looks_elsewhere() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    let above = w.data.parent().unwrap();
+    git(above, &["init", "-q", "-b", "owners"]);
+    git(above, &["remote", "add", "origin", &shown(&w.remote)]);
+    fs::write(made.clone.join(".git").join("HEAD"), "broken\n").unwrap();
+    let out = w.clean(&merged());
+    assert_eq!(git(above, &["for-each-ref"]), "", "{out:?}");
+    assert_eq!(git(above, &["symbolic-ref", "--short", "HEAD"]), "owners");
+    assert!(out.unwrap_err().0.contains("git folder"));
+}
+
+/// A replacement ref can make unmerged work look merged to a git call that honours it.
+#[test]
+fn a_replacement_ref_keeps_everything() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    w.work(&made, 1);
+    let tip = git(&made.path, &["rev-parse", "HEAD"]);
+    git(&made.clone, &["replace", &made.base, &tip]);
+    let out = w.clean(&merged()).unwrap();
+    assert!(
+        !out[0].worktree_removed && !out[0].branch_removed,
+        "{out:?}"
+    );
+    let why = out[0].kept.as_deref().unwrap();
+    assert!(why.contains("replacement"), "{why}");
+}
+
+#[test]
+fn a_registered_worktree_with_a_missing_folder_is_cleaned_up() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    w.work(&made, 1);
+    w.merge(&made);
+    fs::remove_dir_all(&made.path).unwrap();
+    let out = w.clean(&merged()).unwrap();
+    if !proc::available() {
+        assert!(!out[0].worktree_removed, "{out:?}");
+        return;
+    }
+    assert!(out[0].worktree_removed && out[0].branch_removed, "{out:?}");
+    let listed = git(&made.clone, &["worktree", "list", "--porcelain"]);
+    assert!(!listed.contains(SLUG), "{listed}");
+    assert_eq!(branches(&made.clone), "");
+}
+
+#[test]
+fn a_checked_out_submodule_in_the_clones_main_folder_stops_cleanup() {
+    let w = World::new();
+    let made = w.create(&launching()).unwrap();
+    add_submodule(&made.clone, Path::new("sub"));
+    let out = w.clean(&merged()).unwrap();
+    assert!(
+        !out[0].worktree_removed && !out[0].branch_removed,
+        "{out:?}"
+    );
+    let why = out[0].kept.as_deref().unwrap();
+    assert!(why.contains("submodule"), "{why}");
+}
+
+/// The branch comes back only to retry a removal that the branch can prove.
+#[test]
+fn a_branch_is_not_put_back_when_it_could_not_help_removal() {
+    for kind in ["dirty", "env"] {
+        let w = World::new();
+        let made = w.create(&launching()).unwrap();
+        w.work(&made, 1);
+        git(&made.path, &["checkout", "-q", "--detach"]);
+        git(&made.clone, &["branch", "-q", "-D", &made.branch]);
+        let file = if kind == "env" { ".env" } else { "new.md" };
+        fs::write(made.path.join(file), "work").unwrap();
+        let out = w.clean(&merged()).unwrap();
+        assert!(!out[0].worktree_removed, "{kind} {out:?}");
+        assert_eq!(branches(&made.clone), "", "{kind}");
+    }
+}
+
+/// `worktree-core` runs the `git` on `PATH`, so that one must be new enough.
+#[cfg(unix)]
+#[test]
+fn a_git_without_ahead_behind_is_refused() {
+    if std::env::var_os("RUNNER_TEST_CHILD").is_some() {
+        let t = tempfile::tempdir().unwrap();
+        let why = git_is_new_enough(t.path(), "file").unwrap_err().0;
+        assert!(why.contains("2.41"), "{why}");
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    write_program(
+        &t.path().join("git"),
+        "#!/bin/sh\necho git version 2.40.1\n",
+    );
+    let mut path = t.path().as_os_str().to_owned();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    in_child("a_git_without_ahead_behind_is_refused", &[("PATH", path)]);
+}
+
+/// What git started must not outlive the time limit.
+#[cfg(unix)]
+#[test]
+fn a_timeout_ends_everything_git_started() {
+    let t = tempfile::tempdir().unwrap();
+    let pid_file = t.path().join("pid");
+    let alias = format!(
+        "alias.zz=!sleep 30 & echo $! > '{}'; wait",
+        pid_file.display()
+    );
+    let args = ["-c", &alias, "zz"];
+    let why = run(t.path(), "file", &args, Duration::from_secs(3))
+        .unwrap_err()
+        .0;
+    assert!(why.contains("timed out"), "{why}");
+    let pid = fs::read_to_string(&pid_file).unwrap().trim().to_string();
+    let alive = || {
+        Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    let start = Instant::now();
+    while alive() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let survived = alive();
+    if survived {
+        let _ = Command::new("kill").args(["-9", &pid]).status();
+    }
+    assert!(!survived, "the sleep outlived the timeout");
 }

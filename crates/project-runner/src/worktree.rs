@@ -13,7 +13,10 @@
 //!   later use. On any difference nothing more is run there. The seal is a file beside the clone: an agent
 //!   that is not contained runs as the same user and could rewrite both.
 //! - submodules are never initialised, and nothing is copied into a worktree (no `.env`);
-//! - git older than 2.32 is refused: it silently ignores `GIT_CONFIG_GLOBAL`;
+//! - git older than 2.41 is refused, both the one run here and the one `worktree_core` runs: `worktree_core`
+//!   lists refs with `%(ahead-behind)`;
+//! - the files by which git finds a worktree are accepted only in the exact form git writes them, and a clone
+//!   whose git folder holds a link or anything git would not recognise is not used;
 //! - `worktree_core` runs `git status` in every worktree of a clone, so before any call to it every registered
 //!   worktree is checked and no program may be running in one. A clone belongs to one job, so no other job's
 //!   agent works in it.
@@ -21,9 +24,11 @@
 //! Removal goes through `worktree_core::actions`, which proves safety again itself and switches hooks off,
 //! but reads the machine's global configuration. Nothing is forced.
 
+use crate::adapter::process;
 use crate::settings::Enabled;
 use crate::state::State;
 use crate::store::Job;
+use project_core::queue::job_slug;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
@@ -36,12 +41,10 @@ use worktree_core::actions;
 use worktree_core::{git, proc};
 
 const PREFIX: &str = "queue/";
-const MAX_WORDS: usize = 6;
-const MAX_SLUG: usize = 48;
 const CLONE_TIME: Duration = Duration::from_secs(600);
 const GIT_TIME: Duration = Duration::from_secs(300);
-/// The first git that honours `GIT_CONFIG_GLOBAL`.
-const MIN_GIT: (u32, u32) = (2, 32);
+/// The first git with `%(ahead-behind)`, which `worktree-core` needs. It also honours `GIT_CONFIG_GLOBAL` (2.32).
+const MIN_GIT: (u32, u32) = (2, 41);
 /// The most that is read of a file that only names a folder.
 const SMALL: u64 = 4096;
 const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
@@ -110,31 +113,6 @@ impl Origin {
             protocol: "https",
         }
     }
-}
-
-/// The branch words of an item: plain words only, never its text as it stands. `queue.rs` reads a `queue/`
-/// branch as a claim when these are words of the item, and needs at least two.
-fn slug(item_text: &str) -> Option<String> {
-    let lower = item_text.to_lowercase();
-    let mut out = String::new();
-    let mut words = 0;
-    for w in lower.split(|c: char| !c.is_alphanumeric()) {
-        if words == MAX_WORDS {
-            break;
-        }
-        if w.len() < 3
-            || !w.bytes().all(|b| b.is_ascii_alphanumeric())
-            || out.len() + w.len() + 1 > MAX_SLUG
-        {
-            continue;
-        }
-        if words > 0 {
-            out.push('-');
-        }
-        out.push_str(w);
-        words += 1;
-    }
-    (words >= 2).then_some(out)
 }
 
 /// Is `name` the slug of one of this job's attempts?
@@ -206,13 +184,23 @@ fn run_bytes(
 ) -> Result<Vec<u8>, Refused> {
     let name = args.first().copied().unwrap_or_default();
     let fail = |why: String| Refused(format!("git {name}: {why}"));
-    let mut child = command(dir, protocol)?
+    let mut command = command(dir, protocol)?;
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| fail(e.to_string()))?;
+        .stderr(Stdio::piped());
+    // git starts helpers of its own, which a time limit has to end too.
+    process::prepare(&mut command);
+    let mut child = command.spawn().map_err(|e| fail(e.to_string()))?;
+    let mut tree = match process::Tree::of(&child) {
+        Ok(tree) => tree,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(fail(e.to_string()));
+        }
+    };
     fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
             let mut b = Vec::new();
@@ -228,6 +216,7 @@ fn run_bytes(
             Ok(Some(s)) => break s,
             Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
             other => {
+                tree.kill();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(fail(match other {
@@ -266,6 +255,18 @@ fn new_enough(answer: &str) -> Result<(), Refused> {
     }
 }
 
+/// The git run here, and the one `worktree-core` runs: it takes `git` from `PATH` itself.
+fn git_is_new_enough(data_dir: &Path, protocol: &str) -> Result<(), Refused> {
+    new_enough(&run(data_dir, protocol, &["version"], GIT_TIME)?)?;
+    let mut theirs = Command::new("git");
+    theirs.arg("version").stdin(Stdio::null());
+    git::hide_window(&mut theirs);
+    let out = theirs
+        .output()
+        .map_err(|e| Refused(format!("git was not found: {e}")))?;
+    new_enough(&String::from_utf8_lossy(&out.stdout))
+}
+
 /// The text of a small plain file. Never a link, a pipe or a device, which could block or never end.
 fn read_small(path: &Path) -> Option<String> {
     let meta = fs::symlink_metadata(path).ok()?;
@@ -279,6 +280,71 @@ fn read_small(path: &Path) -> Option<String> {
         .read_to_string(&mut text)
         .ok()?;
     Some(text)
+}
+
+/// The one line of a file git reads to find a folder. git drops only CR and LF from its end (from `gitdir`
+/// any white space) and stops at a NUL, so nothing but one line end is accepted: a space or a second line
+/// would be a different path to git than to a looser reader.
+fn one_line(path: &Path) -> Option<String> {
+    let text = read_small(path)?;
+    let line = text.strip_suffix('\n').unwrap_or(&text);
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let plain = !line.chars().any(char::is_control) && line.trim_end() == line;
+    (plain && !line.is_empty()).then(|| line.to_string())
+}
+
+/// The clone's git folder is one git recognises, with no link in it. git would otherwise look for a repository
+/// further up, which may be one the owner works in, or write through the link.
+fn plain_git_dir(clone: &Path) -> Result<(), Refused> {
+    let dot_git = clone.join(".git");
+    let bad = |at: &Path| {
+        Refused(format!(
+            "the clone's git folder is not as git made it ({})",
+            at.display()
+        ))
+    };
+    let head = dot_git.join("HEAD");
+    let known = one_line(&head).is_some_and(|h| {
+        h.starts_with("ref: refs/")
+            || (matches!(h.len(), 40 | 64) && h.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    if !known {
+        return Err(bad(&head));
+    }
+    for name in ["objects", "refs"] {
+        real_folder(&dot_git.join(name)).map_err(|_| bad(&dot_git.join(name)))?;
+    }
+    let mut folders = vec![dot_git];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).map_err(|_| bad(&folder))? {
+            let path = entry.map_err(|_| bad(&folder))?.path();
+            let kind = fs::symlink_metadata(&path)
+                .map_err(|_| bad(&path))?
+                .file_type();
+            if kind.is_dir() {
+                real_folder(&path).map_err(|_| bad(&path))?;
+                folders.push(path);
+            } else if !kind.is_file() {
+                return Err(bad(&path));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The record `admin` under `.git/worktrees` is the one git made for the worktree of the same name in `trees`,
+/// and it leads back to the clone's git folder.
+fn own_record(admin: &Path, trees: &Path) -> bool {
+    let common = one_line(&admin.join("commondir"));
+    let back = one_line(&admin.join("gitdir"));
+    let Some(path) = back.as_deref().and_then(|b| b.strip_suffix("/.git")) else {
+        return false;
+    };
+    let path = Path::new(path);
+    common.as_deref() == Some("../..")
+        && path.is_absolute()
+        && path.file_name() == admin.file_name()
+        && path.parent().is_some_and(|p| shown(p) == shown(trees))
 }
 
 /// A path as git stored it. `None` where the bytes cannot be a path here.
@@ -403,6 +469,7 @@ fn open_clone(dir: &Path, name: &str) -> Result<PathBuf, Refused> {
             "the clone's configuration or hooks changed since it was made; nothing more is run in it",
         );
     }
+    plain_git_dir(&clone)?;
     Ok(clone)
 }
 
@@ -503,7 +570,8 @@ fn clone_name(job: i64) -> String {
 }
 
 /// A fresh worktree on a new `queue/` branch from the up to date default branch, for the job's current
-/// attempt. `item_text` only chooses the branch's words; the caller checks it against the approval.
+/// attempt. `item_text` only chooses the branch's words ([`job_slug`]): it is the scan's text of the item, so
+/// that the branch holds that item, and the caller checks it against the approval.
 pub fn create(
     enabled: &Enabled,
     data_dir: &Path,
@@ -527,8 +595,8 @@ fn create_from(
     if job.state != State::Launching || job.id <= 0 || job.attempts == 0 {
         return refuse("a worktree is made only for a job that is launching");
     }
-    new_enough(&run(data_dir, origin.protocol, &["version"], GIT_TIME)?)?;
-    let Some(words) = slug(item_text) else {
+    git_is_new_enough(data_dir, origin.protocol)?;
+    let Some(words) = job_slug(item_text) else {
         return refuse("the item has fewer than two plain words to name a branch after");
     };
     let slug = format!("{words}-j{}a{}", job.id, job.attempts);
@@ -589,16 +657,15 @@ fn check_worktree(clone: &Path, path: &Path, origin: &Origin) -> Result<(), Refu
     if !fs::symlink_metadata(&dot_git).map_err(|_| bad())?.is_file() {
         return Err(bad());
     }
-    let text = read_small(&dot_git).ok_or_else(bad)?;
-    let admin = PathBuf::from(text.trim_end().strip_prefix("gitdir: ").ok_or_else(bad)?);
-    // Nothing is read from where it points before that is known to be the clone.
-    let inside = shown(&clone.join(".git").join("worktrees"));
-    if !admin.is_absolute() || Path::new(&shown(&admin)).parent() != Some(Path::new(&inside)) {
+    let line = one_line(&dot_git).ok_or_else(bad)?;
+    let admin = Path::new(line.strip_prefix("gitdir: ").ok_or_else(bad)?);
+    let (Some(trees), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(bad());
-    }
-    let back = read_small(&admin.join("gitdir")).ok_or_else(bad)?;
-    let common = read_small(&admin.join("commondir")).ok_or_else(bad)?;
-    if shown(Path::new(back.trim_end())) != shown(&dot_git) || common.trim_end() != "../.." {
+    };
+    // Nothing is read from where it points before that is known to be this worktree's record in the clone.
+    let records = shown(&clone.join(".git").join("worktrees"));
+    let expected = format!("{records}/{}", name.to_string_lossy());
+    if !admin.is_absolute() || shown(admin) != expected || !own_record(admin, trees) {
         return Err(bad());
     }
     no_submodule(path, origin)
@@ -628,6 +695,12 @@ fn no_submodule(path: &Path, origin: &Origin) -> Result<(), Refused> {
 /// registered there is a plain worktree of this job, and no program is running in any.
 fn check_clone(clone: &Path, trees: &Path, job: i64, origin: &Origin) -> Result<(), Refused> {
     let unlisted = |e: std::io::Error| Refused(format!("cannot list the clone's worktrees: {e}"));
+    plain_git_dir(clone)?;
+    // `worktree-core` honours replacement refs, which can make unmerged work look merged.
+    let replaced = ["for-each-ref", "--format=%(refname)", "refs/replace/"];
+    if !run(clone, origin.protocol, &replaced, GIT_TIME)?.is_empty() {
+        return refuse("the clone has replacement refs");
+    }
     no_submodule(clone, origin)?;
     let mut folders = vec![shown(clone)];
     let admins = clone.join(".git").join("worktrees");
@@ -636,27 +709,17 @@ fn check_clone(clone: &Path, trees: &Path, job: i64, origin: &Origin) -> Result<
         for entry in fs::read_dir(&admins).map_err(unlisted)? {
             let admin = entry.map_err(unlisted)?.path();
             real_folder(&admin)?;
-            let stranger = || {
-                Refused(format!(
+            let name = admin.file_name().unwrap_or_default().to_string_lossy();
+            if !is_of_job(&name, job) || !own_record(&admin, trees) {
+                return refuse(format!(
                     "the clone has a worktree that is not one of this job's ({})",
                     admin.display()
-                ))
-            };
-            let back = read_small(&admin.join("gitdir")).ok_or_else(stranger)?;
-            let path = Path::new(back.trim_end())
-                .parent()
-                .filter(|_| back.trim_end().ends_with("/.git"))
-                .ok_or_else(stranger)?;
-            let ours = path
-                .file_name()
-                .is_some_and(|n| is_of_job(&n.to_string_lossy(), job))
-                && path.parent().is_some_and(|p| shown(p) == shown(trees));
-            if !ours {
-                return Err(stranger());
+                ));
             }
-            if exists(path)? {
-                check_worktree(clone, path, origin)?;
-                folders.push(shown(path));
+            let path = trees.join(name.as_ref());
+            if exists(&path)? {
+                check_worktree(clone, &path, origin)?;
+                folders.push(shown(&path));
             }
         }
     }
@@ -701,6 +764,21 @@ fn attempts_of(
     Ok(names)
 }
 
+/// Is the only thing between this worktree and its removal that git cannot see its commits as merged? Only
+/// then can its branch, as the thing a merged pull request proves, get it removed. Its branch, `None` when
+/// detached.
+fn waits_for_proof(clone: &Path, path: &Path) -> Result<Option<Option<String>>, Refused> {
+    let snap = git::snapshot(&shown(clone)).map_err(Refused)?;
+    Ok(snap
+        .worktrees
+        .into_iter()
+        .find(|w| git::norm_path(Path::new(&w.path)) == shown(path))
+        // Both statuses come after the checks for uncommitted and conflicted files.
+        .filter(|w| matches!(w.status.as_str(), "NEEDS PUSH" | "NEEDS MERGE"))
+        .filter(|w| !w.is_main && w.locked.is_none() && git::ignored_files(&w.path).is_empty())
+        .map(|w| w.branch.filter(|_| !w.detached)))
+}
+
 /// A squash or rebase merge of several commits leaves the worktree "not pushed" or "not merged" to git, so
 /// `remove_worktree` refuses it. Then GitHub is the proof: the worktree lets go of its branch without
 /// changing a file, `worktree-core` deletes the branch only if a merged pull request has exactly its tip,
@@ -714,20 +792,9 @@ fn settle_by_pr(
     done: &mut Cleaned,
 ) -> Result<(), Refused> {
     let branch = done.branch.clone();
-    let snap = git::snapshot(&shown(clone)).map_err(Refused)?;
-    let Some(w) = snap
-        .worktrees
-        .iter()
-        .find(|w| git::norm_path(Path::new(&w.path)) == shown(path))
-    else {
-        return Ok(());
-    };
-    // Both statuses come after the checks for uncommitted and conflicted files.
-    let clean = matches!(w.status.as_str(), "NEEDS PUSH" | "NEEDS MERGE");
-    let ours = w.branch.as_deref() == Some(branch.as_str()) || w.detached;
-    if !clean || !ours || w.is_main || w.locked.is_some() || !git::ignored_files(&w.path).is_empty()
-    {
-        return Ok(());
+    match waits_for_proof(clone, path)? {
+        Some(on) if on.is_none() || on.as_deref() == Some(branch.as_str()) => {}
+        _ => return Ok(()),
     }
     let git = |args: &[&str]| run(path, origin.protocol, args, GIT_TIME);
     let tip = |rev: &str| git(&["rev-parse", "--verify", rev]);
@@ -783,7 +850,7 @@ fn clean_up_from(
     if !job.merged || !settled || job.id <= 0 {
         return refuse("cleanup runs only after the job's pull request was merged");
     }
-    new_enough(&run(data_dir, origin.protocol, &["version"], GIT_TIME)?)?;
+    git_is_new_enough(data_dir, origin.protocol)?;
     let clones = place(data_dir, "runner-clones", &job.repository)?;
     let trees = place(data_dir, "runner-worktrees", &job.repository)?;
     let name = clone_name(job.id);
@@ -852,7 +919,8 @@ fn clean_attempt(
                 &["rev-parse", "--symbolic-full-name", "HEAD"],
                 GIT_TIME,
             )?;
-            if head.trim() == "HEAD" && !has_ref(clone, origin, &full)? {
+            let detached = head.trim() == "HEAD" && !has_ref(clone, origin, &full)?;
+            if detached && waits_for_proof(clone, path)?.is_some() {
                 run(
                     path,
                     origin.protocol,

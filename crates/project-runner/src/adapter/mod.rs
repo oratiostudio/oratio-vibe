@@ -9,7 +9,7 @@
 
 pub mod claude;
 pub mod fake;
-mod process;
+pub(crate) mod process;
 mod stream;
 
 use project_core::prices::PriceTable;

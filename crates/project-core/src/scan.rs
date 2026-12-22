@@ -314,7 +314,8 @@ fn read_runner_branches(root: &Path, p: &mut Project, data_dir: Option<&Path>) {
     let mut args = vec!["for-each-ref", "--format=%(refname:strip=3)"];
     args.extend(unmerged.as_deref());
     args.push("refs/remotes/origin/queue");
-    let mut found: Vec<String> = git::run(root, &args).map(|o| o.lines().map(String::from).collect()).unwrap_or_default();
+    // Only the pushed refs are capped: a job worktree's claim is never dropped.
+    let mut found: Vec<String> = git::run(root, &args).map(|o| o.lines().take(MAX_RUNNER_BRANCHES).map(String::from).collect()).unwrap_or_default();
 
     // The runner keys its folders by the lower-cased repository name.
     let repository = p.remote.as_deref().and_then(crate::links::remote_slug).map(|s| s.to_ascii_lowercase());
@@ -330,7 +331,6 @@ fn read_runner_branches(root: &Path, p: &mut Project, data_dir: Option<&Path>) {
     }
     found.sort();
     found.dedup();
-    found.truncate(MAX_RUNNER_BRANCHES);
     p.runner_branches = found;
 }
 
@@ -515,6 +515,35 @@ mod tests {
         p.remote = Some("https://github.com/owner/other".into());
         read_runner_branches(&repo, &mut p, Some(&data));
         assert_eq!(p.runner_branches, ["queue/add-export-screen-j2a1"]);
+    }
+
+    #[test]
+    fn pushed_branches_never_crowd_out_a_job_worktree() {
+        let t = tempfile::tempdir().unwrap();
+        let (repo, data) = (t.path().join("repo"), t.path().join("data"));
+        fs::create_dir_all(&repo).unwrap();
+        let sh = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["-c", "user.name=t", "-c", "user.email=t@e.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        for i in 0..=MAX_RUNNER_BRANCHES {
+            sh(&["update-ref", &format!("refs/remotes/origin/queue/a{i:04}"), "HEAD"]);
+        }
+        fs::create_dir_all(data.join("runner-worktrees/owner/name/zz-last-job-j3a1")).unwrap();
+
+        let mut p = Project { remote: Some("git@github.com:owner/name.git".into()), ..Default::default() };
+        read_runner_branches(&repo, &mut p, Some(&data));
+        assert!(p.runner_branches.iter().any(|b| b == "queue/zz-last-job-j3a1"));
+        assert_eq!(p.runner_branches.len(), MAX_RUNNER_BRANCHES + 1);
     }
 
     #[test]
