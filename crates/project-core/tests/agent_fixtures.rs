@@ -1,5 +1,6 @@
-//! Guards the public agent fingerprint fixtures: they may hold only allow-listed fields and values,
-//! so nothing from a private repository can slip in with a later edit.
+//! Guards the public agent fingerprint fixtures. The JSON files may hold only allow-listed fields, values and
+//! case ids, so a new one needs a deliberate edit here. The README is prose: it is only checked for links,
+//! addresses, SHA-like strings and `owner/name` shapes, so names written as plain words still need review.
 
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -7,6 +8,50 @@ use std::{collections::BTreeSet, fs, path::PathBuf};
 
 const FILES: &[&str] = &[
     "bot", "claude", "codex", "copilot", "cursor", "devin", "human",
+];
+const CASE_IDS: &[&str] = &[
+    "bot-dependabot-pr",
+    "bot-dependabot-commit",
+    "bot-dependabot-check",
+    "bot-actions-check",
+    "bot-code-scanning-review",
+    "claude-commit-coauthor-trailer",
+    "claude-commit-coauthor-lowercase-key",
+    "claude-commit-coauthor-no-model",
+    "claude-commit-coauthor-other-model",
+    "claude-commit-vendor-account",
+    "claude-commit-session-trailer",
+    "claude-pr-footer-and-branch",
+    "claude-pr-session-link",
+    "claude-pr-via-app",
+    "claude-pr-branch-prefix",
+    "claude-branch-prefix",
+    "codex-synthetic-branch-prefix",
+    "codex-synthetic-review",
+    "copilot-review",
+    "copilot-review-comment",
+    "copilot-swe-agent-review",
+    "copilot-review-event",
+    "copilot-agent-event",
+    "copilot-commit-swe-agent-trailer",
+    "copilot-commit-app-trailer",
+    "copilot-commit-short-name-trailer",
+    "copilot-commit-autofix-trailer",
+    "copilot-pr-via-app",
+    "copilot-synthetic-pr-bot-author",
+    "copilot-synthetic-branch-prefix",
+    "cursor-commit-agent-account",
+    "cursor-commit-bot-author",
+    "cursor-commit-trailer",
+    "cursor-pr-via-app-and-branch",
+    "cursor-pr-link",
+    "cursor-issue-via-app",
+    "devin-synthetic-branch-prefix",
+    "devin-synthetic-pr-bot-author",
+    "human-pr-feature-branch",
+    "human-commit-plain",
+    "human-commit-web-merge",
+    "human-branch",
 ];
 const KINDS: &[&str] = &[
     "branch",
@@ -58,7 +103,9 @@ const TRAILER_KEYS: &[&str] = &[
 ];
 const TRAILER_NAMES: &[&str] = &[
     "Claude",
+    "Claude Opus 5.5",
     "Claude Sonnet 5.5",
+    "Copilot",
     "Copilot App",
     "Copilot Autofix powered by AI",
     "Cursor Agent",
@@ -162,7 +209,6 @@ fn check_fixture(name: &str, v: &Value) -> Result<Vec<String>, String> {
     if file.get("agent").and_then(Value::as_str) != Some(name) {
         return Err(format!("{name}: agent does not match the file name"));
     }
-    let id = Regex::new(&format!("^{name}(-[a-z]+)+$")).unwrap();
     let mut ids = Vec::new();
     for case in file
         .get("cases")
@@ -175,10 +221,10 @@ fn check_fixture(name: &str, v: &Value) -> Result<Vec<String>, String> {
             name,
         )?;
         let get = |k: &str| c.get(k).ok_or(format!("{name}: case without `{k}`"));
-        let case_id = get("case")?
-            .as_str()
-            .filter(|s| id.is_match(s))
-            .ok_or(format!("{name}: bad case id"))?;
+        let case_id = one_of(get("case")?, CASE_IDS, name)?;
+        if !case_id.starts_with(&format!("{name}-")) {
+            return Err(format!("{case_id}: case is in the wrong file"));
+        }
         one_of(get("kind")?, KINDS, case_id)?;
         one_of(get("role")?, ROLES, case_id)?;
         let synthetic = get("synthetic")?
@@ -193,11 +239,42 @@ fn check_fixture(name: &str, v: &Value) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-/// Text-level check, applied to the README too: no links, no other addresses, no SHA-like strings.
+/// Rejects repeated keys: `serde_json` keeps only the last one, so the others would go unvalidated.
+fn parse(text: &str) -> Result<Value, String> {
+    fn keys(v: &Value) -> usize {
+        match v {
+            Value::Object(m) => m.len() + m.values().map(keys).sum::<usize>(),
+            Value::Array(a) => a.iter().map(keys).sum(),
+            _ => 0,
+        }
+    }
+    let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    // Matching whole strings keeps quotes and colons inside a value from counting as a key.
+    let written = Regex::new(r#""(?:[^"\\]|\\.)*"(\s*:)?"#)
+        .unwrap()
+        .captures_iter(text)
+        .filter(|c| c.get(1).is_some())
+        .count();
+    if written != keys(&value) {
+        return Err("has a duplicate key".into());
+    }
+    Ok(value)
+}
+
+/// Text-level check, applied to the README too: no links, no other addresses, no SHA-like strings and
+/// no `owner/name` shapes other than the placeholder branches and this test's path.
 fn check_text(text: &str) -> Result<(), String> {
     let mut rest = text.to_string();
     for email in EMAILS {
         rest = rest.replace(email, "");
+    }
+    let repo_like = Regex::new(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+").unwrap();
+    if repo_like
+        .find_iter(&rest)
+        .map(|m| m.as_str().trim_end_matches('.'))
+        .any(|m| m != "tests/agent_fixtures.rs" && !BRANCHES.contains(&m))
+    {
+        return Err("contains an owner/name shape".into());
     }
     for (what, pattern) in [
         ("URL", r"(?i)://|\bwww\.|\b[a-z0-9-]+\.(com|ai|io|dev)/"),
@@ -221,6 +298,8 @@ fn fixtures_hold_only_allow_listed_data() {
     let found: BTreeSet<String> = fs::read_dir(dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
+        // Finder creates this on macOS; it is never committed.
+        .filter(|f| f != ".DS_Store")
         .collect();
     assert_eq!(found, expected);
 
@@ -231,7 +310,7 @@ fn fixtures_hold_only_allow_listed_data() {
     for name in FILES {
         let text = fs::read_to_string(dir().join(format!("{name}.json"))).unwrap();
         check_text(&text).unwrap_or_else(|e| panic!("{name}.json {e}"));
-        let value: Value = serde_json::from_str(&text).unwrap();
+        let value = parse(&text).unwrap_or_else(|e| panic!("{name}.json {e}"));
         for id in check_fixture(name, &value).unwrap() {
             assert!(readme.contains(&format!("`{id}`")), "{id} not in README");
             assert!(all.insert(id), "duplicate case id");
@@ -241,12 +320,18 @@ fn fixtures_hold_only_allow_listed_data() {
 
 #[test]
 fn guard_rejects_leaks() {
-    let case = |signals: Value| {
+    let named = |id: &str, signals: Value| {
         serde_json::json!({"agent": "human", "cases": [{
-            "case": "human-x", "kind": "commit", "role": "none", "synthetic": false, "signals": signals
+            "case": id, "kind": "commit", "role": "none", "synthetic": false, "signals": signals
         }]})
     };
+    let case = |signals: Value| named("human-commit-plain", signals);
     assert!(check_fixture("human", &case(serde_json::json!({}))).is_ok());
+    for id in ["human-private-name", "bot-actions-check"] {
+        assert!(check_fixture("human", &named(id, serde_json::json!({}))).is_err());
+    }
+    assert!(parse(r#"{"a": "b\": c", "d": [{"a": 1}]}"#).is_ok());
+    assert!(parse(r#"{"signals": {"title": "x"}, "signals": {}}"#).is_err());
     for bad in [
         serde_json::json!({"title": "secret"}),
         serde_json::json!({"author": {"type": "User", "login": "someone"}}),
@@ -261,6 +346,7 @@ fn guard_rejects_leaks() {
         "example.com/path",
         "person@example.test",
         "commit 1a2b3c4",
+        "seen in someone/private-repo.",
     ] {
         assert!(check_text(bad).is_err(), "{bad}");
     }

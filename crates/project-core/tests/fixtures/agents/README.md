@@ -25,7 +25,8 @@ exactly below 10 and as a band above. They count records, not distinct pull requ
 
 | Signal | Cases | Confidence | Real examples |
 | --- | --- | --- | --- |
-| Claude co-author trailer on a commit (both key spellings, with or without a model name) | `claude-commit-coauthor-trailer`, `claude-commit-coauthor-lowercase-key` | High | 100+ each |
+| Claude co-author trailer on a commit (both key spellings; the model name varies) | `claude-commit-coauthor-trailer`, `claude-commit-coauthor-lowercase-key` | High | 100+ each |
+| Same, another model name | `claude-commit-coauthor-other-model` | High | 100+ |
 | Same, name without a model | `claude-commit-coauthor-no-model` | High | 6 |
 | Commit author and committer are the `claude` account | `claude-commit-vendor-account` | High | 10-99 |
 | `Claude-Session` trailer with a session link | `claude-commit-session-trailer` | High | 10-99 |
@@ -39,6 +40,7 @@ exactly below 10 and as a band above. They count records, not distinct pull requ
 | `copilot_work_started` event from the reviewer app | `copilot-review-event` | High, involvement only | 100+ |
 | `copilot_work_started` event from the agent app | `copilot-agent-event` | High, involvement only | 3 |
 | Copilot co-author trailers (agent, app, Autofix) | `copilot-commit-swe-agent-trailer`, `copilot-commit-app-trailer`, `copilot-commit-autofix-trailer` | High, involvement only | 8, 9, 4 |
+| Copilot co-author trailer under the plain name | `copilot-commit-short-name-trailer` | High, involvement only | 3 |
 | Pull request marked as performed through the `copilot-swe-agent` app | `copilot-pr-via-app` | Low: a single example | 1 |
 | Pull request opened by the `Copilot` bot from a `copilot/` branch | `copilot-synthetic-pr-bot-author` | Unverified | 0 (synthetic) |
 | `copilot/` branch | `copilot-synthetic-branch-prefix` | Unverified | 0 (synthetic) |
@@ -63,6 +65,11 @@ request **authored** by the Copilot coding agent and no `copilot/` branch was ob
 
 ## Things the classifier should know
 
+- The name in a Claude trailer is not fixed. `Claude` alone, `Claude Sonnet`, `Claude Haiku`, `Claude Sonnet 5.5`,
+  `Claude Sonnet 5.6`, `Claude Opus 5.5`, `Claude Haiku 5.5` and `Claude Fable 5.2` were all observed, and new models
+  will add more. Match on the vendor address or the `Claude` prefix, never on the full name.
+- A few Claude trailers had a full-width at sign in the address, so an exact address match misses them.
+- Copilot trailers also vary in name; match on the vendor address or the bot login.
 - The `claude` and `cursoragent` accounts have account type `User`, not `Bot`. Account type alone misses them.
 - A pull request created through an agent app still shows a person as its author (`app_slug` carries the signal).
 - No coding agent appeared as a check run app in the surveyed pull request heads.

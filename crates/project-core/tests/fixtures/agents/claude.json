@@ -50,6 +50,21 @@
       }
     },
     {
+      "case": "claude-commit-coauthor-other-model",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-Authored-By",
+            "name": "Claude Opus 5.5",
+            "email": "noreply@anthropic.com"
+          }
+        ]
+      }
+    },
+    {
       "case": "claude-commit-vendor-account",
       "kind": "commit",
       "synthetic": false,

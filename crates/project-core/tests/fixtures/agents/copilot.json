@@ -88,6 +88,21 @@
       }
     },
     {
+      "case": "copilot-commit-short-name-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "Copilot",
+            "email": "223556219+Copilot@users.noreply.github.com"
+          }
+        ]
+      }
+    },
+    {
       "case": "copilot-commit-autofix-trailer",
       "kind": "commit",
       "synthetic": false,
