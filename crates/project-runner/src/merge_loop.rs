@@ -403,6 +403,27 @@ fn branch_mark(branch: &str) -> String {
     store::sha256(&[branch.as_bytes()])
 }
 
+/// An auto-merge mark: the pull request and the head, so that a job's next pull request starts clean.
+fn merge_mark(number: u32, head: &str) -> String {
+    format!("{number}x{}", head.get(..40).unwrap_or(head))
+}
+
+/// The auto-merge marks of one kind that belong to this pull request, oldest first.
+fn merge_marks(store: &Store, job: i64, mark: Mark, number: u32) -> store::Result<Vec<String>> {
+    let of = format!("{number}x");
+    let mut all = store.marks(job, mark)?;
+    all.retain(|m| m.starts_with(&of));
+    Ok(all)
+}
+
+/// What the named reviewer wrote on a pull request that no agent turn was given yet.
+struct Feedback {
+    /// The comments a turn can be given: which mark, the id and the text.
+    new: Vec<(Mark, u64, String)>,
+    /// Something of theirs is not handled, or not all of it could be read.
+    outstanding: bool,
+}
+
 /// What the loop knows about a repository during one pass.
 struct Repo {
     name: String,
@@ -663,11 +684,13 @@ impl Runner<'_> {
             notes: Vec::new(),
         };
         let mut due = Vec::new();
+        let mut limited = false;
         for name in &repositories {
             match self.feed.poll(name, now) {
                 Signal::RateLimited => {
                     pass.note(name, None, "GitHub asked to wait");
-                    return Ok(pass.notes);
+                    limited = true;
+                    break;
                 }
                 Signal::Wait => {}
                 Signal::Unchanged
@@ -678,8 +701,11 @@ impl Runner<'_> {
                 Signal::Changed | Signal::Unchanged => due.push(name.clone()),
             }
         }
-        self.recover(&mut pass, &repositories)?;
-        // Not left to the feed: a stop or a pause must withdraw a request whether or not anything happened.
+        if !limited {
+            self.recover(&mut pass, &repositories)?;
+        }
+        // Not left to the feed: a stop or a pause must withdraw a request whether or not anything happened,
+        // and when GitHub asked to wait.
         for name in &repositories {
             if pass.stop.is_stopped()
                 || supervise::halted(&self.data_dir, name)
@@ -687,6 +713,9 @@ impl Runner<'_> {
             {
                 self.withdraw_all(&mut pass, name)?;
             }
+        }
+        if limited {
+            return Ok(pass.notes);
         }
         for name in due {
             if pass.stop.is_stopped() {
@@ -814,10 +843,13 @@ impl Runner<'_> {
             pause = pause_of(pass, &repo)?;
         }
         // Again, for what this pass changed: a state reached, a push made, a job that needs a decision.
-        // A turn may have taken hours, so the settings and the default branch are read again first.
-        if let Ok(enabled) = settings::load(&self.data_dir) {
-            if enabled.allows(name) {
-                pass.enabled = enabled;
+        // A turn may have taken hours, so the settings and the default branch are read again first. Turned
+        // off or taken off the list since: nothing more is done here, and nothing is sent.
+        match settings::load(&self.data_dir) {
+            Ok(enabled) if enabled.allows(name) => pass.enabled = enabled,
+            _ => {
+                pass.note(name, None, "no longer on the runner's list");
+                return Ok(());
             }
         }
         if pass.enabled.auto_merge(name).is_some() {
@@ -859,10 +891,11 @@ impl Runner<'_> {
     }
 
     /// Withdraws the runner's request on one pull request, if it made one. Needs only the pull request's
-    /// id, so it also works for one that was retargeted.
-    fn withdraw(&self, pass: &mut Pass, name: &str, job: &Job, number: u32) -> store::Result<()> {
-        if pass.store.marks(job.id, Mark::AutoMerge)?.is_empty() {
-            return Ok(());
+    /// id, so it also works for one that was retargeted. `false` when a request of the runner's may still be
+    /// on.
+    fn withdraw(&self, pass: &mut Pass, name: &str, job: &Job, number: u32) -> store::Result<bool> {
+        if merge_marks(pass.store, job.id, Mark::AutoMerge, number)?.is_empty() {
+            return Ok(true);
         }
         let url = format!("repos/{name}/pulls/{number}");
         let pull = json(pass.gh.as_ref(), &url, "a pull request").ok();
@@ -871,21 +904,37 @@ impl Runner<'_> {
             .as_ref()
             .is_some_and(|p| p.get("auto_merge").is_none_or(|a| !a.is_null()));
         match id {
-            Some(id) if on => {
-                self.switch_off(pass, name, job, id)?;
+            Some(id) if on => self.switch_off(pass, name, job, number, id),
+            Some(_) => Ok(true),
+            None => {
+                pass.note(
+                    name,
+                    Some(job.id),
+                    "cannot read its pull request, so auto-merge may still be on",
+                );
+                Ok(false)
             }
-            Some(_) => {}
-            None => pass.note(
-                name,
-                Some(job.id),
-                "cannot read its pull request, so auto-merge may still be on",
-            ),
         }
-        Ok(())
     }
 
-    /// Audited first. Says whether GitHub took it.
-    fn switch_off(&self, pass: &mut Pass, name: &str, job: &Job, id: &str) -> store::Result<bool> {
+    /// Audited first. Says whether GitHub took it. Sends nothing for a repository that is no longer listed.
+    fn switch_off(
+        &self,
+        pass: &mut Pass,
+        name: &str,
+        job: &Job,
+        number: u32,
+        id: &str,
+    ) -> store::Result<bool> {
+        // Read again: a turn may have taken hours.
+        if !settings::load(&self.data_dir).is_ok_and(|s| s.allows(name)) {
+            pass.note(
+                name,
+                Some(job.id),
+                "no longer on the runner's list, so auto-merge is left as it is",
+            );
+            return Ok(false);
+        }
         pass.store
             .audit_write(job.id, "turn off auto-merge", pass.now)?;
         match self
@@ -893,9 +942,10 @@ impl Runner<'_> {
             .auto_merge(&pass.enabled, name, id, Switch::Off, &pass.token)
         {
             Ok(()) => {
-                if let Some(head) = pass.store.marks(job.id, Mark::AutoMerge)?.pop() {
+                if let Some(mark) = merge_marks(pass.store, job.id, Mark::AutoMerge, number)?.pop()
+                {
                     pass.store
-                        .mark(job.id, Mark::AutoMergeOff, &head, pass.now)?;
+                        .mark(job.id, Mark::AutoMergeOff, &mark, pass.now)?;
                 }
                 pass.note(name, Some(job.id), "auto-merge turned off");
                 Ok(true)
@@ -950,7 +1000,18 @@ impl Runner<'_> {
         if let Err(why) = auto_merge::repository(&clearance, &repo.branch, choice) {
             return Ok(Some(why));
         }
-        Ok(auto_merge::change(pass.gh.as_ref(), &repo.name, number).err())
+        if let Err(why) = auto_merge::change(pass.gh.as_ref(), &repo.name, number) {
+            return Ok(Some(why));
+        }
+        // Last, so it is as fresh as it can be: GitHub must not merge past what was not acted on.
+        let Some(reviewer) = pass.enabled.reviewer(&repo.name).map(str::to_string) else {
+            return Ok(None);
+        };
+        Ok(match self.feedback(pass, repo, job, number, &reviewer)? {
+            None => Some("cannot read the reviewer's comments".into()),
+            Some(f) if f.outstanding => Some("the reviewer's comments are not handled".into()),
+            Some(_) => None,
+        })
     }
 
     /// Withdraws the runner's request where something no longer holds and, with `may_ask`, turns auto-merge
@@ -958,7 +1019,7 @@ impl Runner<'_> {
     fn auto_merge(&self, pass: &mut Pass, repo: &Repo, may_ask: bool) -> store::Result<()> {
         let choice = pass.enabled.auto_merge(&repo.name).cloned();
         for (job, number) in self.open_pulls(pass, &repo.name)? {
-            let asked = pass.store.marks(job.id, Mark::AutoMerge)?;
+            let asked = merge_marks(pass.store, job.id, Mark::AutoMerge, number)?;
             if asked.is_empty() && (choice.is_none() || !may_ask) {
                 continue;
             }
@@ -982,7 +1043,7 @@ impl Runner<'_> {
                 // What the owner turned on themselves is theirs.
                 if let Some(why) = refused.filter(|_| !asked.is_empty()) {
                     pass.note(&repo.name, Some(job.id), why);
-                    self.switch_off(pass, &repo.name, &job, &id)?;
+                    self.switch_off(pass, &repo.name, &job, number, &id)?;
                 }
                 continue;
             }
@@ -993,14 +1054,17 @@ impl Runner<'_> {
                 pass.note(&repo.name, Some(job.id), format!("no auto-merge: {why}"));
                 continue;
             }
-            let count = |all: &[String]| all.iter().filter(|h| **h == pull.head).count();
+            let key = merge_mark(number, &pull.head);
+            let count = |all: &[String]| all.iter().filter(|m| **m == key).count();
             let requested = count(&asked);
             let withdrawn = count(&pass.store.marks(job.id, Mark::AutoMergeOff)?);
             if requested > withdrawn || requested >= MAX_AUTO_MERGE_REQUESTS {
                 continue;
             }
-            // The repository check takes a while: a stop or a pause may have arrived during it.
-            if pass.stop.is_stopped()
+            // The repository check takes a while: a stop, a pause or a change of the settings may have
+            // arrived during it.
+            if !settings::load(&self.data_dir).is_ok_and(|s| s.auto_merge(&repo.name).is_some())
+                || pass.stop.is_stopped()
                 || supervise::halted(&self.data_dir, &repo.name)
                 || stop::is_paused(&self.data_dir, &repo.name)
             {
@@ -1009,8 +1073,7 @@ impl Runner<'_> {
             // Written first, so a restart knows the request may have been made.
             pass.store
                 .audit_write(job.id, "turn on auto-merge", pass.now)?;
-            pass.store
-                .mark(job.id, Mark::AutoMerge, &pull.head, pass.now)?;
+            pass.store.mark(job.id, Mark::AutoMerge, &key, pass.now)?;
             let to = Switch::On {
                 head: &pull.head,
                 method: choice.method,
@@ -1023,7 +1086,7 @@ impl Runner<'_> {
                 // Also when the pull request can be merged already: merging it is the owner's.
                 Err(why) => {
                     pass.store
-                        .mark(job.id, Mark::AutoMergeOff, &pull.head, pass.now)?;
+                        .mark(job.id, Mark::AutoMergeOff, &key, pass.now)?;
                     pass.note(&repo.name, Some(job.id), why.0);
                 }
             }
@@ -1207,13 +1270,19 @@ impl Runner<'_> {
         Ok(not_ours)
     }
 
-    /// New comments of the account the owner named, on the pull request's lines and reviews.
-    fn review(&self, pass: &mut Pass, repo: &Repo, job: &Job, number: u32) -> store::Result<()> {
-        let Some(reviewer) = pass.enabled.reviewer(&repo.name).map(str::to_string) else {
-            return Ok(());
-        };
+    /// What `reviewer` wrote on the pull request's lines and reviews since the last turn. `None` when it
+    /// cannot be read.
+    fn feedback(
+        &self,
+        pass: &mut Pass,
+        repo: &Repo,
+        job: &Job,
+        number: u32,
+        reviewer: &str,
+    ) -> store::Result<Option<Feedback>> {
         // Reviews first, so a summary that asks for changes is not the one left for later.
         let mut found = Vec::new();
+        let mut outstanding = false;
         for (mark, endpoint) in [(Mark::Review, "reviews"), (Mark::Line, "comments")] {
             let after: u64 = pass
                 .store
@@ -1230,21 +1299,32 @@ impl Runner<'_> {
                 );
                 let Ok(Value::Array(entries)) = json(pass.gh.as_ref(), &url, "review comments")
                 else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 for c in &entries {
-                    let Some(id) = c["id"].as_u64().filter(|id| *id > after) else {
+                    let Some(id) = c["id"].as_u64() else {
+                        outstanding = true;
                         continue;
                     };
+                    if id <= after {
+                        continue;
+                    }
                     let theirs = c["user"]["login"]
                         .as_str()
-                        .is_some_and(|l| l.eq_ignore_ascii_case(&reviewer))
+                        .is_some_and(|l| l.eq_ignore_ascii_case(reviewer))
                         && c["user"]["type"] == "User"
                         && c["performed_via_github_app"].is_null();
+                    if !theirs {
+                        continue;
+                    }
+                    // A request for changes counts even with nothing to hand to an agent.
+                    let state = c["state"].as_str();
+                    outstanding |= mark == Mark::Review
+                        && (state.is_none() || state == Some("CHANGES_REQUESTED"));
                     let asks = mark == Mark::Line
-                        || matches!(c["state"].as_str(), Some("COMMENTED" | "CHANGES_REQUESTED"));
+                        || matches!(state, Some("COMMENTED" | "CHANGES_REQUESTED"));
                     let body = c["body"].as_str().map(str::trim).unwrap_or_default();
-                    if !theirs || !asks || body.is_empty() {
+                    if !asks || body.is_empty() {
                         continue;
                     }
                     let on = c["path"].as_str().map(|p| format!("On {p}: "));
@@ -1253,9 +1333,28 @@ impl Runner<'_> {
                 if entries.len() < PAGE {
                     break;
                 }
+                // Oldest first, so what was not read is the newest.
+                outstanding |= page == MAX_PAGES;
             }
             found.extend(new.into_iter().map(|(id, piece)| (mark, id, piece)));
         }
+        outstanding |= !found.is_empty();
+        Ok(Some(Feedback {
+            new: found,
+            outstanding,
+        }))
+    }
+
+    /// New comments of the account the owner named start a further turn.
+    fn review(&self, pass: &mut Pass, repo: &Repo, job: &Job, number: u32) -> store::Result<()> {
+        let Some(reviewer) = pass.enabled.reviewer(&repo.name).map(str::to_string) else {
+            return Ok(());
+        };
+        let Some(Feedback { new: found, .. }) =
+            self.feedback(pass, repo, job, number, &reviewer)?
+        else {
+            return Ok(());
+        };
         if found.is_empty() {
             return Ok(());
         }
@@ -1576,6 +1675,18 @@ impl Runner<'_> {
             pass.note(&repo.name, Some(job.id), EARLIER_TURN);
             return Ok(());
         };
+        // The job will no longer wait for its merge: GitHub must not merge what is being changed. Where that
+        // cannot be made sure, no turn starts; the next pass tries again.
+        if let Some(pr) = job.pr.filter(|p| !p.closed) {
+            if !self.withdraw(pass, &repo.name, job, pr.number)? {
+                pass.note(
+                    &repo.name,
+                    Some(job.id),
+                    "auto-merge may still be on, so no further turn starts",
+                );
+                return Ok(());
+            }
+        }
         let text = found.items[found.at].text.clone();
         let started = pass.store.request_fix(
             job.id,
@@ -1594,10 +1705,6 @@ impl Runner<'_> {
         // Written before the turn, so a restart does not start the same one again.
         for (mark, value) in marks {
             pass.store.mark(job.id, *mark, value, pass.now)?;
-        }
-        // The job no longer waits for its merge: GitHub must not merge what is being changed.
-        if let Some(pr) = job.pr.filter(|p| !p.closed) {
-            self.withdraw(pass, &repo.name, &job, pr.number)?;
         }
         match self
             .workspace
@@ -1764,9 +1871,10 @@ impl Runner<'_> {
                     // Nothing new is pushed onto a pull request that would merge itself: the runner's
                     // request is withdrawn first, to be judged again on the new commit.
                     if p.auto_merge {
-                        let asked = !pass.store.marks(job.id, Mark::AutoMerge)?.is_empty();
+                        let asked = !merge_marks(pass.store, job.id, Mark::AutoMerge, pr.number)?
+                            .is_empty();
                         let off = match p.id.filter(|_| asked) {
-                            Some(id) => self.switch_off(pass, &repo.name, job, &id)?,
+                            Some(id) => self.switch_off(pass, &repo.name, job, pr.number, &id)?,
                             None => false,
                         };
                         if !off {

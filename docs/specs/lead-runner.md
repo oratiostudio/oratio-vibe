@@ -362,20 +362,30 @@ pushed head) and withdraws that request (`disablePullRequestAutoMerge`). Both ar
   repository is not paused or stopped and its default branch is green; the repository check of C6 passes with no review
   gap (code owner review for the paths in 7.1, no bypass, a non-admin identity, every required check bound to an app);
   a ruleset dismisses approvals on a new push; `review_check` is required, bound to `review_app`, which is not GitHub
-  Actions and reports no other required check; and every changed file's diff was read and passes the check below.
-- **The change check** refuses edits to build, check, dependency-lock and instruction files, removing or renaming a
+  Actions and reports no other required check; every changed file's diff was read and passes the check below; and,
+  where `reviewers` names an account, all its reviews and line comments were read and none is waiting for a turn (a
+  request for changes with no text is waiting too, so the owner merges that one).
+- **The change check** refuses edits to build, check, lint, format, dependency-lock and instruction files (a list of
+  known names, so not every tool's), removing or renaming a
   test file, any removed line in a test file, removed lines that look like tests or assertions elsewhere, added skip
   markers and most added `cfg` conditions. It reads file names and diff lines, so a test weakened by added lines alone
   passes it; the independent review is the barrier for that.
 - **Withdrawn** when any of these stops holding, on the next pass that reads the repository (at most five minutes
-  later while the loop runs; a stop or a pause every pass), before a further agent turn on the job, and always before
-  the runner pushes to the pull request again. Once the runner has asked for a job, it cannot tell its request from
-  one the owner made later, so it turns off either when a condition stops holding. If auto-merge is on and the runner cannot or may not turn it off (the owner turned it on), nothing is
-  pushed and the job needs a decision. Where the runner never asked, what the owner turned on is left alone.
-- A request turned off by the owner or GitHub is not repeated for the same head. A refused one is tried three times. A
-  pull request that could be merged already is refused by GitHub and left to the owner.
-- **Limits.** Withdrawal happens only while the loop runs: not when the runner is turned off, the repository is
-  removed from the list, the process is not running (`project-runner stop` alone withdraws nothing) or a long agent
+  later while the loop runs; a stop or a pause every pass, also while GitHub asks the runner to wait), before a
+  further agent turn on the job, and always before the runner pushes to the pull request again. No further turn starts
+  while the runner's request may still be on. Once the runner has asked on a pull request, it cannot tell its request
+  from one the owner made later on the same one, so it turns off either when a condition stops holding. A job's next
+  pull request starts clean. If auto-merge is on at push time and the runner cannot or may not turn it off (the owner
+  turned it on), nothing is pushed and the job needs a decision. Where the runner never asked, what the owner turned on
+  is left alone.
+- A request turned off by the owner or GitHub is not repeated for the same head. There are at most three requests for
+  one head, counting both those GitHub refused and those the runner withdrew itself (a stop, a pause, something
+  unreadable, a comment); after that it is the owner's. A pull request that could be merged already is refused by
+  GitHub and left to the owner.
+- **Limits.** A reviewer's comment made after the request is seen on a later pass, and GitHub may merge before that;
+  the required review check is the barrier. Withdrawal happens only while the loop runs, and nothing is sent once the
+  runner is turned off or the repository is removed from `repositories`, also when that happens during a turn
+  (removing it from `auto_merge` alone does withdraw). Nor is anything withdrawn when the process is not running (`project-runner stop` alone withdraws nothing) or a long agent
   turn blocks the pass. Turn auto-merge off on GitHub in those cases. GitHub itself counts a `neutral` or `skipped`
   required check as passed, so the reviewer must report `failure` when it does not approve. The runner cannot tell
   that the reviewer is independent: naming it is the owner's statement. None of this has been run against real GitHub.

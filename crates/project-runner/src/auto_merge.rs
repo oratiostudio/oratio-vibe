@@ -101,6 +101,29 @@ fn guarded(path: &str) -> bool {
             | ".cursorrules"
             | ".windsurfrules"
             | "gemini.md"
+            | "biome.json"
+            | "biome.jsonc"
+            | "ruff.toml"
+            | ".ruff.toml"
+            | ".flake8"
+            | "mypy.ini"
+            | ".mypy.ini"
+            | "pylintrc"
+            | ".pylintrc"
+            | ".coveragerc"
+            | "pyrightconfig.json"
+            | "deno.json"
+            | "deno.jsonc"
+            | "turbo.json"
+            | "turbo.jsonc"
+            | "nx.json"
+            | "go.work"
+            | "go.work.sum"
+            | ".editorconfig"
+            | ".prettierignore"
+            | ".eslintignore"
+            | "lefthook.yml"
+            | ".pre-commit-config.yml"
     ) || (name.starts_with("tauri.") && name.contains(".conf."))
         || (name.starts_with("requirements") && name.ends_with(".txt"))
         || name.starts_with(".mocharc")
@@ -111,6 +134,14 @@ fn guarded(path: &str) -> bool {
         || name.ends_with(".ps1")
         || name.ends_with(".gradle")
         || name.ends_with(".mk")
+        || name.ends_with(".gradle.kts")
+        || name.starts_with(".golangci.")
+        || name.starts_with("vitest.workspace.")
+        || name.starts_with("vitest.setup.")
+        || name.starts_with(".prettierrc")
+        || name.starts_with("prettier.config.")
+        || name.starts_with(".stylelintrc")
+        || name.starts_with("stylelint.config.")
 }
 
 /// Whether a diff takes away something a test relies on, or could turn one off.
@@ -282,6 +313,19 @@ mod tests {
             "requirements-dev.txt",
             "bun.lock",
             "run.cmd",
+            "biome.json",
+            "web/biome.jsonc",
+            "ruff.toml",
+            ".golangci.yml",
+            ".golangci.toml",
+            ".flake8",
+            "mypy.ini",
+            "vitest.workspace.ts",
+            "settings.gradle.kts",
+            "deno.json",
+            "turbo.json",
+            "go.work",
+            ".prettierrc.json",
         ] {
             assert!(one(path, "modified", "@@\n+x").is_err(), "{path}");
         }

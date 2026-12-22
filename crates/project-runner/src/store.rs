@@ -334,7 +334,8 @@ pub enum Mark {
     /// The newest line comment and review that already started a turn.
     Line,
     Review,
-    /// A head auto-merge was asked for, and one where the runner's request no longer stands.
+    /// A pull request and head auto-merge was asked for, and one where the runner's request no longer
+    /// stands.
     AutoMerge,
     AutoMergeOff,
 }

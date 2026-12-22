@@ -1522,18 +1522,158 @@ fn nothing_is_pushed_onto_a_pull_request_whose_auto_merge_stays_on() {
         let mut w = World::new();
         let (mut s, id) = waiting(&mut w);
         if own {
-            // The runner's own request, which GitHub will not take back.
+            // The runner's own request, shown on again only during the turn, which GitHub will not take
+            // back.
             w.tick(&mut s);
             w.ws.refuse_switch.set(true);
+            let hub = w.hub.clone();
+            w.agent
+                .meanwhile(move || pull_seven(&hub, 101, true, "src/a.rs"));
         } else {
             // Auto-merge not configured here: what is on is the owner's own.
             w.settings(r#","pull_request_checks":{"o/a":["review"]}"#);
+            pull_seven(&w.hub, 101, true, "src/a.rs");
         }
-        pull_seven(&w.hub, 101, true, "src/a.rs");
         w.hub.checks(&sha(101), r#""failure""#);
         w.tick(&mut s);
+        assert_eq!(w.turns(), 2, "{own}");
         assert_eq!(w.ws.called("push"), 1, "{own}");
         assert_eq!(state(&s, id), State::NeedsDecision, "{own}");
+    }
+}
+
+#[test]
+fn no_turn_starts_while_the_runners_auto_merge_cannot_be_withdrawn() {
+    let mut w = World::new();
+    let (mut s, id) = waiting(&mut w);
+    w.tick(&mut s);
+    w.ws.refuse_switch.set(true);
+    pull_seven(&w.hub, 101, true, "src/a.rs");
+    w.hub.checks(&sha(101), r#""failure""#);
+    let notes = w.tick(&mut s);
+    assert_eq!((w.turns(), w.ws.called("resume")), (1, 0));
+    assert!(notes.iter().any(|n| n.what.contains("no further turn")));
+    assert!(s.marks(id, Mark::Checks).unwrap().is_empty());
+    // Once GitHub takes it, the turn starts.
+    w.ws.refuse_switch.set(false);
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 2);
+}
+
+#[test]
+fn a_jobs_next_pull_request_counts_as_not_asked() {
+    let mut w = World::new();
+    let (mut s, id) = waiting(&mut w);
+    // Asked on an earlier pull request of the same job.
+    s.mark(id, Mark::AutoMerge, &merge_mark(6, &sha(101)), 1)
+        .unwrap();
+    // The owner's own auto-merge on the new one, with a reason the runner would withdraw its own for.
+    pull_seven(&w.hub, 101, true, "package.json");
+    w.tick(&mut s);
+    assert!(w.ws.switched.borrow().is_empty());
+    // Nor does the earlier request count against asking on this one.
+    pull_seven(&w.hub, 101, false, "src/a.rs");
+    w.tick(&mut s);
+    assert_eq!(*w.ws.switched.borrow(), [asked()]);
+}
+
+/// The named reviewer's comments, or with `None` a list that cannot be read.
+fn reviewer_says(w: &World, reviews: &str, comments: Option<&str>) {
+    w.hub
+        .set("repos/o/a/pulls/7/reviews", format!("[{reviews}]"));
+    match comments {
+        Some(c) => w.hub.set("repos/o/a/pulls/7/comments", format!("[{c}]")),
+        None => w.hub.fail("repos/o/a/pulls/7/comments"),
+    }
+}
+
+const SAID: &str = r#"{"id":5,"user":{"login":"owner","type":"User"},"body":"Rename it","performed_via_github_app":null}"#;
+const NO_CHANGES: &str = r#"{"id":6,"user":{"login":"owner","type":"User"},"body":"","state":"CHANGES_REQUESTED","performed_via_github_app":null}"#;
+
+fn with_reviewer(w: &mut World) -> (Store, i64) {
+    let (s, id) = waiting(w);
+    w.settings(&format!(r#"{CHOICE},"reviewers":{{"o/a":"owner"}}"#));
+    reviewer_says(w, "", Some(""));
+    (s, id)
+}
+
+#[test]
+fn auto_merge_waits_for_the_reviewers_comments_to_be_handled() {
+    for (reviews, comments) in [
+        ("", Some(SAID)),
+        (NO_CHANGES, Some("")),
+        ("", None),
+        ("", Some(r#"{"body":"no id"}"#)),
+    ] {
+        // Not asked while the checks still run, when no turn is given the comments yet.
+        let mut w = World::new();
+        let (mut s, _) = with_reviewer(&mut w);
+        reviewer_says(&w, reviews, comments);
+        w.tick(&mut s);
+        assert!(w.ws.switched.borrow().is_empty(), "{reviews}{comments:?}");
+
+        // Asked first, then withdrawn.
+        let mut w = World::new();
+        let (mut s, _) = with_reviewer(&mut w);
+        w.tick(&mut s);
+        pull_seven(&w.hub, 101, true, "src/a.rs");
+        reviewer_says(&w, reviews, comments);
+        w.tick(&mut s);
+        assert_eq!(
+            switched(&w),
+            [asked(), "off".into()],
+            "{reviews}{comments:?}"
+        );
+    }
+}
+
+#[test]
+fn auto_merge_is_withdrawn_for_comments_even_when_no_turn_can_start() {
+    let mut w = World::new();
+    let (mut s, _) = with_reviewer(&mut w);
+    w.tick(&mut s);
+    pull_seven(&w.hub, 101, true, "src/a.rs");
+    w.hub.checks(&sha(101), r#""success""#);
+    reviewer_says(&w, "", Some(SAID));
+    let lock = turn_lock_file(w.tmp.path());
+    lock.try_lock().unwrap();
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 1);
+    assert_eq!(switched(&w), [asked(), "off".into()]);
+}
+
+#[test]
+fn a_stop_withdraws_auto_merge_even_when_github_asked_to_wait() {
+    let mut w = World::new();
+    let (mut s, _) = waiting(&mut w);
+    w.tick(&mut s);
+    pull_seven(&w.hub, 101, true, "src/a.rs");
+    w.signal.set(Signal::RateLimited);
+    w.tick(&mut s);
+    assert_eq!(*w.ws.switched.borrow(), [asked()]);
+    crate::stop::stop(w.tmp.path()).unwrap();
+    w.tick(&mut s);
+    assert_eq!(switched(&w), [asked(), "off".into()]);
+}
+
+#[test]
+fn nothing_is_sent_for_a_repository_taken_off_the_list_during_a_turn() {
+    for now in [
+        r#"{"enabled":false}"#,
+        r#"{"enabled":true,"repositories":["o/b"]}"#,
+    ] {
+        let mut w = World::new();
+        let (mut s, _) = waiting(&mut w);
+        w.tick(&mut s);
+        w.hub.checks(&sha(101), r#""failure""#);
+        let (hub, file) = (w.hub.clone(), settings::settings_file(w.tmp.path()));
+        w.agent.meanwhile(move || {
+            std::fs::write(&file, now).unwrap();
+            pull_seven(&hub, 101, true, "src/a.rs");
+        });
+        w.tick(&mut s);
+        assert_eq!(w.turns(), 2, "{now}");
+        assert_eq!(*w.ws.switched.borrow(), [asked()], "{now}");
     }
 }
 
