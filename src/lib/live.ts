@@ -82,4 +82,7 @@ export function emptyNote(r: RunnerLive): string | null {
 
 export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
 
+/** A merged pull request that was read in full no longer changes, so it is not asked about again. */
+export const settled = (v: PullView): boolean => v.state === "merged" && !v.checksNote && !v.filesNote && v.checks.every((c) => c.state !== "pending");
+
 export interface PullRead { view?: PullView; error?: string }

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Slot } from "../lib/useProjects";
 import type { RunnerLive } from "../lib/types";
 import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
-import { emptyNote, privateRepository, pullKey, type PullRead } from "../lib/live";
+import { emptyNote, privateRepository, pullKey, settled, type PullRead } from "../lib/live";
 import { LiveLanes } from "./LiveLanes";
 
 const POLL_MS = 5_000;
@@ -30,6 +30,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
 
   // Pull requests are asked about far less often than the runner, and one at a time.
   const [pulls, setPulls] = useState<Record<string, PullRead>>({});
+  const final = useRef(new Set<string>());
   const jobs = reply?.type === "live" ? reply.jobs : [];
   const wanted = jobs.flatMap((j) => (pullKey(j) ? [pullKey(j)!] : [])).join(" ");
   useEffect(() => {
@@ -38,10 +39,12 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
       for (const key of wanted.split(" ")) {
+        if (final.current.has(key)) continue;
         const [repository, number] = key.split("#");
         const got: PullRead = await api.runnerPull(repository, Number(number)).then((view) => ({ view }), (e) => ({ error: String(e) }));
         if (!live) return;
         setPulls((m) => ({ ...m, [key]: got }));
+        if (got.view && settled(got.view)) final.current.add(key);
       }
       timer = setTimeout(read, PULL_MS);
     };

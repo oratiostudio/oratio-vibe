@@ -54,7 +54,7 @@ export function LiveLanes({ lanes, now, useGh, hideAmounts }: { lanes: Lane[]; n
       {lanes.map((lane) => {
         const { job: j, masked } = lane;
         const f = j.feed;
-        const estimate = f && estimateText(f.estimatedUsdMicros, f.estimateIncomplete, hideAmounts);
+        const estimate = f && estimateText(f.estimatedUsdMicros, f.estimateIncomplete || f.outcome === null, hideAmounts);
         return (
           <section className="lane" key={j.job.id} aria-label={`Job ${j.job.id}`}>
             <h3>{j.job.repository}{masked && " · 🔒"} · {j.job.itemId} · <Verdict m={stateMark(j.job.state)} /></h3>

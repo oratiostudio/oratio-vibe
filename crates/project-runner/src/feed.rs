@@ -162,10 +162,17 @@ pub fn run_recorded(
     stop: &StopFlag,
     sink: &mut dyn FnMut(&AgentEvent),
 ) -> Result<Report, Error> {
-    let mut feed = read(data_dir, job).unwrap_or_else(|| Feed {
-        started_at: now(),
-        ..Feed::default()
-    });
+    let mut feed = match read(data_dir, job) {
+        Some(mut earlier) => {
+            // A turn with no outcome never finished (its runner was killed), so it gave no estimate.
+            earlier.estimate_incomplete |= earlier.outcome.is_none();
+            earlier
+        }
+        None => Feed {
+            started_at: now(),
+            ..Feed::default()
+        },
+    };
     let before = feed.tokens;
     feed.updated_at = now();
     feed.outcome = None;
@@ -349,6 +356,20 @@ pub(crate) mod tests {
         assert!(second.estimate_incomplete);
         assert_eq!(second.step_count, MAX_STEPS as u64 + 6);
         assert_eq!(second.started_at, first.started_at);
+    }
+
+    #[test]
+    fn a_turn_that_never_finished_leaves_the_estimate_incomplete() {
+        let d = tempfile::tempdir().unwrap();
+        let j = job(1, "i1");
+        play(d.path(), &j, 1);
+        let mut cut = read(d.path(), &j).unwrap();
+        cut.outcome = None;
+        write(d.path(), &j, &cut).unwrap();
+        play(d.path(), &j, 1);
+        let after = read(d.path(), &j).unwrap();
+        assert_eq!(after.estimated_usd_micros, Some(500_000));
+        assert!(after.estimate_incomplete);
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LiveLanes, type Lane } from "../components/LiveLanes";
-import { duration, elapsed, emptyNote, estimateText, privateRepository, pullKey, stateMark, tokenText } from "./live";
+import { duration, elapsed, emptyNote, estimateText, privateRepository, pullKey, settled, stateMark, tokenText } from "./live";
 import type { LiveJob, Project, PullView } from "./types";
 
 const job = (over: Partial<LiveJob["job"]> = {}, feed: Partial<LiveJob["feed"]> | null = {}): LiveJob => ({
@@ -41,6 +41,14 @@ describe("live words", () => {
     expect(elapsed(job({}, null), 90)).toBe("1m 30s since approval");
   });
 
+  it("asks again about every pull request but a merged one read in full", () => {
+    const merged: PullView = { ...view, state: "merged" };
+    expect(settled(merged)).toBe(true);
+    for (const open of [view, { ...view, state: "closed" as const }, { ...merged, checksNote: "x" }, { ...merged, filesNote: "x" }, { ...merged, checks: [{ name: "a", state: "pending" as const }] }]) {
+      expect(settled(open)).toBe(false);
+    }
+  });
+
   it("says why there are no lanes", () => {
     expect(emptyNote({ type: "live", jobs: [], running: 0, truncated: false })).toBe("The runner has no jobs.");
     expect(emptyNote({ type: "live", jobs: [job()], running: 1, truncated: false })).toBeNull();
@@ -74,6 +82,11 @@ describe("LiveLanes", () => {
     expect(html).not.toContain("1,230");
     expect(html).not.toContain("1.50");
     expect(html).toContain("Skips tests");
+  });
+
+  it("marks the estimate as too low while a turn is unfinished", () => {
+    expect(render({ job: job(), masked: false })).toContain("at least about $1.50");
+    expect(render({ job: job({}, { outcome: "succeeded" }), masked: false })).not.toContain("at least");
   });
 
   it("never reads missing information as clean", () => {

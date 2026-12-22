@@ -77,6 +77,7 @@ fn check_file(path: &str) -> bool {
         || matches!(
             name,
             "package.json"
+                | "cargo.toml"
                 | "build.rs"
                 | "makefile"
                 | "justfile"
@@ -382,6 +383,7 @@ mod tests {
             "web/vite.config.ts",
             "tsconfig.base.json",
             "crates/a/build.rs",
+            "crates/a/Cargo.toml",
             "scripts/check.py",
             "release.sh",
             ".cargo/config.toml",
