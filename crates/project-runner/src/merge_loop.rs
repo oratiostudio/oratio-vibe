@@ -231,6 +231,7 @@ pub enum Pause {
     MergedNotGreen,
     NotOurCommit,
     NoDefaultCheck,
+    ParkedPullRequest,
 }
 
 impl Pause {
@@ -244,6 +245,7 @@ impl Pause {
             Pause::MergedNotGreen => "a merged pull request's required checks are not green",
             Pause::NotOurCommit => "checks fail on a commit the runner did not push",
             Pause::NoDefaultCheck => "every required check is listed in pull_request_checks",
+            Pause::ParkedPullRequest => "a parked job's pull request is still open",
         }
     }
 }
@@ -1181,6 +1183,14 @@ impl Runner<'_> {
             .any(|j| j.state.is_running() && j.state != State::Done)
         {
             return Ok(None);
+        }
+        // A stop during a further turn parks a job whose work is not merged yet: the next one waits for the
+        // owner to merge or close it.
+        if jobs
+            .iter()
+            .any(|j| j.state == State::Parked && !j.merged && j.pr.is_some_and(|p| !p.closed))
+        {
+            return Ok(Some(Pause::ParkedPullRequest));
         }
         for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
             if pass.stop.is_stopped() {

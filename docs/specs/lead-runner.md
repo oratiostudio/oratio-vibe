@@ -262,7 +262,8 @@ laptop catches up.
 - Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
   recorded in the live feed (D2). The loop adds no usage of its own.
 - The global stop, the settings and the job's ownership are looked at again before the commit, the push and the
-  pull request. A stop there parks the job; a parked job with an open pull request is the owner's to finish.
+  pull request. A stop there parks the job; a parked job with an open pull request is the owner's to finish, and nothing further is
+  launched in that repository until it is merged or closed.
 
 - When a merge is first seen, the default branch is read again, so its colour is never the one from before the
   merge.

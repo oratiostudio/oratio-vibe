@@ -1133,3 +1133,20 @@ fn a_job_over_its_limit_needs_a_decision_and_nothing_is_pushed() {
     assert_eq!(w.ws.called("push"), 0);
     assert_eq!(paused(&s).unwrap(), Pause::NeedsDecision.reason());
 }
+
+#[test]
+fn after_a_stopped_further_turn_the_next_job_waits_for_its_pull_request() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    let second = w.approve(&mut s, SECOND);
+    w.hub.checks(&sha(101), r#""failure""#);
+    let data = w.tmp.path().to_path_buf();
+    w.agent.meanwhile(move || crate::stop::stop(&data).unwrap());
+    w.tick(&mut s);
+    assert_eq!((state(&s, id), w.ws.called("push")), (State::Parked, 1));
+
+    crate::stop::resume(w.tmp.path()).unwrap();
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, second)), (2, State::Queued));
+    assert_eq!(paused(&s).unwrap(), Pause::ParkedPullRequest.reason());
+}
