@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LiveLanes, RunnerControls, type Lane } from "../components/LiveLanes";
 import { AuditLog } from "../components/AuditLog";
-import { duration, elapsed, emptyNote, estimateText, jobControls, privateRepository, pullKey, refusedNote, settled, stateMark, tokenText } from "./live";
+import { doneNote, duration, elapsed, emptyNote, estimateText, jobControls, privateRepository, pullKey, refusedNote, settled, stateMark, tokenText } from "./live";
 import type { LiveJob, Project, PullView, RunnerControl } from "./types";
 
 const job = (over: Partial<LiveJob["job"]> = {}, feed: Partial<LiveJob["feed"]> | null = {}): LiveJob => ({
@@ -147,6 +147,14 @@ describe("runner controls", () => {
     expect(refusedNote({ type: "start", job: 3 }, { type: "refused", reason: "notPossible" })).toBe("Queue again job 3: the job's state does not allow it.");
     expect(refusedNote({ type: "pause", repository: "o/a" }, { type: "refused", reason: "off" })).toBe("Pause o/a: the runner is off.");
     expect(refusedNote({ type: "stopAll" }, { type: "refused", reason: "invalid" })).toMatch(/^Stop all: .*older than this app/);
+  });
+
+  it("confirms a stop that the next read cannot show", () => {
+    const shown = { type: "live", jobs: [], running: 0, truncated: false, stopped: true, repositories: [], paused: [] } as const;
+    expect(doneNote({ type: "stopAll" }, { type: "refused", reason: "off" })).toBe("The global stop is set.");
+    expect(doneNote({ type: "stopAll" }, { ...shown, jobs: [], repositories: [], paused: [] })).toBeNull();
+    expect(doneNote({ type: "stop", job: 3 }, { type: "refused", reason: "off" })).toBeNull();
+    expect(doneNote(null, null)).toBeNull();
   });
 
   it("shows the audit log, with owner actions that belong to no job", () => {

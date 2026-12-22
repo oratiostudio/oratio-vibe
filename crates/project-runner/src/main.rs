@@ -70,9 +70,11 @@ fn global_stop(action: &str) -> ExitCode {
         let _ = Store::open(&dir).and_then(|mut s| s.record_owner_action(line, None, now));
     };
     let done = if action == "stop" {
-        let done = stop::stop(&dir);
-        record("stop all");
-        done.map(|()| "Stopped. No job starts until `project-runner resume`.")
+        // Only a stop that took effect is written down.
+        stop::stop(&dir).map(|()| {
+            record("stop all");
+            "Stopped. No job starts until `project-runner resume`."
+        })
     } else {
         record("resume all");
         stop::resume(&dir).map(|()| "The global stop is off.")

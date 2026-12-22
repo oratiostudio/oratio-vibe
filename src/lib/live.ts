@@ -107,6 +107,13 @@ export function refusedNote(control: RunnerControl, r: RunnerRefused): string {
   return `${CONTROLS[control.type]}${what}: ${REFUSALS[r.reason]}`;
 }
 
+/**
+ * What to say after a control that the lanes cannot show: with the runner off, or its records unreadable,
+ * "Stop all" works but the next read is refused and nothing on screen would change.
+ */
+export const doneNote = (control: RunnerControl | null, live: RunnerLive | null): string | null =>
+  control?.type === "stopAll" && live?.type !== "live" ? "The global stop is set." : null;
+
 export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
 
 /** A merged pull request that was read in full no longer changes, so it is not asked about again. */

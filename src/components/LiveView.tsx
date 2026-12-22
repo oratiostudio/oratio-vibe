@@ -3,7 +3,7 @@ import type { Slot } from "../lib/useProjects";
 import type { RunnerAudit, RunnerControl, RunnerLive } from "../lib/types";
 import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
-import { emptyNote, privateRepository, pullKey, refusedNote, settled, type PullRead } from "../lib/live";
+import { doneNote, emptyNote, privateRepository, pullKey, refusedNote, settled, type PullRead } from "../lib/live";
 import { LiveLanes, RunnerControls } from "./LiveLanes";
 import { AuditLog } from "./AuditLog";
 
@@ -23,6 +23,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   const [sent, setSent] = useState(0);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [done, setDone] = useState<RunnerControl | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -42,8 +43,9 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   const send = (control: RunnerControl) => {
     setBusy(true);
     setRefusal(null);
+    setDone(null);
     api.runnerControl(control)
-      .then((r) => { if (r.type === "refused") setRefusal(refusedNote(control, r)); }, (e) => setRefusal(e instanceof Error ? e.message : String(e)))
+      .then((r) => { if (r.type === "refused") setRefusal(refusedNote(control, r)); else setDone(control); }, (e) => setRefusal(e instanceof Error ? e.message : String(e)))
       .finally(() => { setBusy(false); setSent((n) => n + 1); });
   };
   const masked = (repository: string) => hidePrivate && privateRepository(repository, projects);
@@ -73,6 +75,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   }, [useGh, wanted]);
 
   const note = reply && emptyNote(reply);
+  const confirmed = doneNote(done, reply);
   const lanes = jobs.map((job) => {
     const key = pullKey(job);
     return { job, masked: masked(job.job.repository), pull: useGh && key ? pulls[key] : undefined };
@@ -87,6 +90,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
       <p className="muted small">Read from the lead runner on this computer. If it is not running, <code>project-runner stop</code> still stops it.</p>
       {error && <p className="small">⚠ {error}</p>}
       {refusal && <p className="small" role="alert">⚠ {refusal}</p>}
+      {confirmed && <p className="small" role="status">{confirmed}</p>}
       {!reply && !error && <div className="empty">Asking the runner…</div>}
       {reply && (
         <RunnerControls

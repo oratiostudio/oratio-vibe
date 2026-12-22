@@ -239,8 +239,8 @@ global stop of C5; `stopAll` also works with the runner turned off. **None of th
 until the merge loop (C4). `approve` is still refused, because approving needs the tracker row and the dev-lead prompt
 read from the default branch. The controls work only while `serve` runs; `project-runner stop` works without it. The
 audit log gains `stop all`, `resume all`, `pause` and `resume` lines, which have no job; a line that lets more happen is
-written before the change (and the change is refused if it cannot be), one that stops something after it. The tab shows
-the newest 100 lines.
+written before the change (and the change is refused if it cannot be), one that stops something after it. `project-runner
+stop` and `resume` write the same lines when they can, and never fail for want of one. The tab shows the newest 100 lines.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5); nothing in the binary calls it
 yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
