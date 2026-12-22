@@ -8,7 +8,9 @@
 //!   the settings every [`POLL`]. Counters are written as they arrive, so a restart does not lose them.
 //! - After it: a job over a limit becomes `needs decision`; a stopped one is `parked`.
 //!
-//! Usage arrives after it has been spent, so a limit can be overshot by about one model message.
+//! Usage arrives after it has been spent, so a limit can be overshot by about one model message. An
+//! adapter without [`live usage`](crate::adapter::Capabilities) can overshoot by a whole turn: only
+//! the time limit, the turn count and the stop act while it runs.
 
 use crate::adapter::{Adapter, AgentEvent, JobSpec, Outcome, Report, StopFlag, Tokens};
 use crate::limits::{micros, Limit, Spent};
@@ -407,6 +409,17 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
             },
         ),
     };
+    // An adapter that reports usage only at the end has none for a turn that never got there. What it
+    // spent is unknown, not nothing, so the owner is asked before there is another turn.
+    let limit = limit.or_else(|| {
+        let r = report.as_ref()?;
+        let worked = r.turns > 0 || matches!(r.outcome, Outcome::TimedOut | Outcome::Stalled);
+        (!can.live_usage
+            && !matches!(why.get(), Some(Why::Stopped))
+            && r.usage == Tokens::default()
+            && worked)
+            .then_some(Limit::UnknownCost)
+    });
     if let Some(limit) = limit {
         return limit_hit(store, job_id, limit, report, at);
     }

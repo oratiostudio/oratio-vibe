@@ -179,6 +179,17 @@ Each adapter declares what it can report and restrict (usage, turns, tool allowl
 whose limits or restrictions the adapter cannot honour; it never records them as enforced when they are not. Flags and
 event formats are confirmed against the installed tool's version when the adapter is built, not assumed from this spec.
 
+**As built (C8, Codex).** `adapter::codex` runs `codex exec --json` with the workspace-write sandbox, the network, MCP
+servers, web search and approval prompts turned off, the owner's Codex settings and command rules ignored, and the same
+prompt, environment and isolated `gh` and git settings as Claude Code. The agent is told not to commit. **It has only
+been run against a fake program.** No Codex was installed where it was built, so its flags, configuration keys, event
+shapes and token fields are unconfirmed, and it checks no minimum version. It refuses a job on Windows, a job that names
+folders to hide (its sandbox is expected to limit writes, not reads) and a repository with a `.codex` folder. It has no
+tool allowlist. It takes no dollar limit, so it needs a price table. Tokens are expected only when a turn ends, so during
+a turn only the time limit, the stop and a turn count (messages, commands and file changes) act; a turn that worked and
+reported no usage sends the job to `needs decision`. Nothing calls it yet, and C4 has to hide the `control/` folder, so
+it cannot use Codex until hiding folders from Codex is confirmed.
+
 ### 4.5 Telemetry
 
 Per job: wall time per state from job events; tokens in the four classes (input, output, cache creation, cache read) and
