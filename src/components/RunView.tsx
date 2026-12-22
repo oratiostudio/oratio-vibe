@@ -4,10 +4,11 @@ import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@prime
 import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
 import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
-import type { Ledger, Limits, Project, Queue, RunRecord, Session } from "../lib/types";
+import type { Ledger, Limits, Project, Queue, RunRecord, Session, LedgerRow, PriceTable } from "../lib/types";
 import { ago } from "../lib/format";
 import { exportKinds, exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
 import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
+import { latestPrice, mergeRunner, priceRunnerRows } from "../lib/runnerUsage";
 import { BudgetLine, TokenBudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
@@ -332,9 +333,41 @@ function Queue({ p: scanned, onRefresh }: { p: Project; onRefresh: () => void })
   );
 }
 
+/** The lead runner's jobs for this repository. Their tokens and minutes also count in the budgets and the forecast above. */
+function RunnerJobs({ rows, price }: { rows: LedgerRow[]; price: PriceTable | null }) {
+  const A = useAmounts();
+  const totals = A.usage(ledgerTotals(rows));
+  return (
+    <section aria-label="Lead runner jobs">
+      <p className="small">
+        Lead runner jobs: <b>{rows.length}</b>
+        {totals && <> · recorded: {totals}</>}
+        {price && !A.hidden && <span className="muted"> · amounts are estimates from tokens at price table v{price.version}</span>}
+      </p>
+      <ul className="ledger">
+        {rows.map((r, n) => {
+          const m = LEDGER_META[r.status];
+          return (
+            <li key={n}>
+              <Tag lane={m.lane}>{m.glyph} {m.label}</Tag>
+              <span className="ltext">
+                <span className="itext">{r.item}</span>
+                <span className="imeta">{r.note}{r.pr !== null && <> · #{r.pr}</>}{A.usage(r) && <> · {A.usage(r)}</>}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefresh: () => void }) {
   const [rec, setRec] = useState<RunRecord | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
+  const [runner, setRunner] = useState<Ledger | null>(null);
+  const [runnerErr, setRunnerErr] = useState<string | null>(null);
+  const [price, setPrice] = useState<PriceTable | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [path, setPath] = useState<string>(() => localStorage.getItem(LEDGER_KEY + p.path) ?? p.ledgers[0] ?? "");
   const [busy, setBusy] = useState(false);
@@ -357,6 +390,11 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
     setBusy(true); setErr(null);
     try {
       setRec(await api.latestRun(p.path));
+      setPrice(latestPrice(await api.priceHistory().catch(() => [])));
+      await api.runnerLedger(p.path).then(
+        (l) => { setRunner(l); setRunnerErr(null); },
+        (e) => { setRunner(null); setRunnerErr(String((e as Error)?.message ?? e)); },
+      );
       setLedger(path ? await api.readLedger(p.path, path, useGh) : null);
     } catch (e) {
       setLedger(null);
@@ -374,6 +412,8 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
   const A = useAmounts();
   // tokens and minutes show without cost tracking; the dollar amount only with it
   const totals = ledger ? A.usage(visibleUsage(ledgerTotals(ledger.rows), costOn)) : "";
+  // the runner's usage joins the ledger's in the budgets and forecast; it is priced only with cost tracking on
+  const combined = mergeRunner(ledger?.parsed ? ledger.rows : [], runner?.rows ?? [], costOn ? price : null);
   const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
 
   return (
@@ -409,11 +449,13 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
       {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
       {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
       {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} />}
-      {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} />}
-      <TokenBudgetLine projectPath={p.path} ledger={ledger} rec={rec} />
+      {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} />}
+      <TokenBudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} />
       {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} />}
       {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} />}
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
+      {runnerErr && <p className="muted small">Could not read the lead runner's figures: {runnerErr}</p>}
+      {runner?.parsed && <RunnerJobs rows={priceRunnerRows(runner.rows, costOn ? price : null)} price={costOn ? price : null} />}
       {ledger && ledger.parsed && (
         <>
           {!costOn && hasCostFigures(ledger.rows) && <p className="muted small">This ledger records cost (dollar) figures. They stay hidden while cost tracking is off. Tokens and minutes are shown.</p>}

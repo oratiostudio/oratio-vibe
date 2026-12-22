@@ -5,7 +5,7 @@ import { actualFromLedger, actualFromUsage, budgetSummary, computeCost, figureFr
 import { priceUsedText, pricesText, usageReadText, useAmounts } from "../lib/amounts";
 import { alerts, forecast, outliers } from "../lib/forecast";
 import { getTokenBudget, parseTokenInput, setTokenBudget, tokenAlert, tokenSummary, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
-import type { CostFigure, Ledger, PriceTable, Provenance, RunRecord, UsageTotals } from "../lib/types";
+import type { CostFigure, Ledger, LedgerRow, PriceTable, Provenance, RunRecord, UsageTotals } from "../lib/types";
 import { confirmConsent, getAlertShare, setAlertShare, getBudget, setBudget, setUsageLogs, usageLogsOn, USAGE_TOOL, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
 const NOTICE = "Cost tracking records and displays cost, budget and dollar-limit figures. These are sensitive. Token and minute counts are usage figures: they are shown without this notice, but they travel by the same paths below. This app keeps all of them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
@@ -216,7 +216,8 @@ function PriceEditor({ hidden, prices, onSaved }: { hidden: boolean; prices: Pri
 
 /** Budget, spend and remaining for the project, with cost per merged item, a forecast range, costly items and soft alerts.
  *  Spend is what the ledger or run record reports. Every figure honours the hide-amounts switch. */
-export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null }) {
+/** `combined` is the ledger's rows with the lead runner's added (see `mergeRunner`). */
+export function BudgetLine({ projectPath, ledger, rec, combined }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[] }) {
   const A = useAmounts();
   const [budget, setB] = useState<number | null>(() => getBudget(localStorage, projectPath));
   const [share, setShare] = useState<number>(() => getAlertShare(localStorage));
@@ -225,9 +226,9 @@ export function BudgetLine({ projectPath, ledger, rec }: { projectPath: string; 
   const [shareText, setShareText] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const rows = ledger?.parsed ? ledger.rows : [];
-  const sum = budgetSummary(budget, rows, rec?.actual);
-  const fc = forecast(rows);
-  const out = outliers(rows);
+  const sum = budgetSummary(budget, rows, rec?.actual, combined);
+  const fc = forecast(combined);
+  const out = outliers(combined);
   const warn = alerts({ budget, spend: sum.spend, runCap: rec?.limits.runUsd ?? null, remaining: fc.remaining, medianCost: out.median, sharePct: share });
   const save = () => {
     const raw = text.trim().replace(/[,$\s]/g, "");
@@ -350,14 +351,14 @@ export function ExportPanel({ projectPath, ledgerPath, full }: { projectPath: st
 }
 
 /** Token budget for the project. Tokens are usage, not money, so this shows with cost tracking off. A request with a soft alert: nothing is enforced. */
-export function TokenBudgetLine({ projectPath, ledger, rec }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null }) {
+export function TokenBudgetLine({ projectPath, ledger, rec, combined }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[] }) {
   const A = useAmounts();
   const [budget, setB] = useState<number | null>(() => getTokenBudget(localStorage, projectPath));
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null); }, [projectPath]);
-  const sum = tokenSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual);
+  const sum = tokenSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual, combined);
   const warn = tokenAlert(budget, sum.spent, getAlertShare(localStorage));
   const save = () => {
     const v = parseTokenInput(text);

@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "usage: project-runner <status|jobs|serve|check owner/name|token set|token status|token delete>
+    "usage: project-runner <status|jobs|export|serve|check owner/name|token set|token status|token delete>
 `token set` reads the token from standard input, never from an argument.";
 
 fn main() -> ExitCode {
@@ -29,6 +29,7 @@ fn main() -> ExitCode {
         ["token", action @ ("set" | "status" | "delete")] => return token(action),
         ["check", repository] => return check(repository),
         ["serve"] => return serve(),
+        ["export"] => return export(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -133,6 +134,24 @@ fn serve() -> ExitCode {
         }
         Err(e) => fail(e),
     }
+}
+
+/// Rewrites the ledger files the app reads. They are also written after every change.
+fn export() -> ExitCode {
+    let Some(dir) = project_core::exposure::data_dir() else {
+        return fail("The runner is off: there is no app data folder.");
+    };
+    let written = Store::open(&dir).and_then(|s| project_runner::ledger_export::write(&s, &dir));
+    match written {
+        Ok(files) if files.is_empty() => println!("No jobs."),
+        Ok(files) => {
+            for f in files {
+                println!("{}", f.display());
+            }
+        }
+        Err(e) => return fail(e),
+    }
+    ExitCode::SUCCESS
 }
 
 /// The database can be edited by hand, so nothing from it reaches the terminal able to steer it.

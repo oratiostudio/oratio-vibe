@@ -116,6 +116,18 @@ async fn runner_status_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, 
     .await?
 }
 
+/// The lead runner's ledger for the project's repository, from the app's data folder (read-only). `None` when the
+/// runner has written none.
+#[tauri::command]
+async fn runner_ledger_cmd(
+    app: tauri::AppHandle,
+    project: String,
+) -> Result<Option<Ledger>, String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || project_core::runner_ledger::for_project(&data, &dir)).await?
+}
+
 /// Whether guarded cleanup is turned on for this project.
 #[tauri::command]
 fn cleanup_enabled_cmd(app: tauri::AppHandle, project: String) -> Result<bool, String> {
@@ -1052,7 +1064,8 @@ pub fn run() {
             remote_visibility_cmd,
             open_url,
             home_dir,
-            runner_status_cmd
+            runner_status_cmd,
+            runner_ledger_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");

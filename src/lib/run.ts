@@ -86,6 +86,13 @@ export function ledgerTotals(rows: LedgerRow[]): { cost: number | null; tokens: 
   return { cost: sum((r) => r.cost), tokens: sum((r) => r.tokens), minutes: sum((r) => r.minutes) };
 }
 
+/** `base` (the session ledger's total, or a run record's figure standing in for it) plus what the runner added. */
+export function plusRunner(base: number | null, session: LedgerRow[], combined: LedgerRow[], key: "cost" | "tokens" | "minutes"): number | null {
+  const after = ledgerTotals(combined)[key];
+  const added = after === null ? 0 : after - (ledgerTotals(session)[key] ?? 0);
+  return added > 0 ? (base ?? 0) + added : base;
+}
+
 export function fmtTokens(n: number): string {
   return n >= 1e6 ? `${+(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);
 }
@@ -165,9 +172,9 @@ export interface BudgetSummary { budget: number | null; spend: number | null; re
 
 /** Budget, spend and what is left. Spend is the ledger's recorded cost, or the run's actual cost when the ledger has none.
  *  Cost per merged item is total spend divided by merged items, so work that did not merge still counts against it. */
-export function budgetSummary(budget: number | null, rows: LedgerRow[], actual: CostFigure | null | undefined): BudgetSummary {
-  const spend = ledgerTotals(rows).cost ?? actual?.cost ?? null;
-  const merged = rows.filter((r) => r.status === "merged" || r.prState === "merged").length;
+export function budgetSummary(budget: number | null, rows: LedgerRow[], actual: CostFigure | null | undefined, combined: LedgerRow[] = rows): BudgetSummary {
+  const spend = plusRunner(ledgerTotals(rows).cost ?? actual?.cost ?? null, rows, combined, "cost");
+  const merged = combined.filter((r) => r.status === "merged" || r.prState === "merged").length;
   return {
     budget, spend, merged,
     remaining: budget !== null && spend !== null ? budget - spend : null,

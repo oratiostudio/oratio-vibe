@@ -133,6 +133,7 @@ USAGE
   project-cli scan [ROOT] [--json] [--no-gh]   print a snapshot of every project under ROOT
   project-cli queue [ROOT] [--json] [--no-gh]  the work queue of every project: ready items in order, and on hold
   project-cli ledger FILE [--json] [--no-gh]   read a run ledger (status and one row per item)
+  project-cli jobs [ROOT] [--json] [--no-gh]   the lead runner's jobs for every project under ROOT
   project-cli org [NAME] [--root ROOT] [--json] [--no-gh]   the org view: what needs the owner, blocked, in flight, next up
   project-cli deps [NAME] [--root ROOT] [--json] [--no-gh]  links between repositories, declared and inferred
   project-cli mcp  [ROOT] [--no-gh]            run an MCP server on stdio (for Claude)
@@ -246,6 +247,47 @@ fn main() {
                 }
             }
         }
+        Some("jobs") => match scan_all(&root, !flag("--no-gh")) {
+            Ok(ps) => {
+                let data = project_core::exposure::data_dir();
+                let mut all = vec![];
+                for p in &ps {
+                    match mcp::jobs_for_output(p, data.as_deref()) {
+                        Ok(l) if l.rows.is_empty() => {}
+                        Ok(l) => all.push((p.name.clone(), l)),
+                        Err(e) => eprintln!("{}: {e}", p.name),
+                    }
+                }
+                if flag("--json") {
+                    let v: Vec<_> = all
+                        .iter()
+                        .map(|(n, l)| serde_json::json!({ "project": n, "status": l.status, "jobs": l.rows }))
+                        .collect();
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                } else if all.is_empty() {
+                    println!("No runner jobs.");
+                } else {
+                    for (name, l) in all {
+                        println!("{name}");
+                        for r in &l.rows {
+                            println!(
+                                "  {:<14} {}{}{}",
+                                r.status,
+                                r.item,
+                                r.pr.map(|n| format!("  #{n}")).unwrap_or_default(),
+                                r.tokens
+                                    .map(|t| format!("  {t} tokens"))
+                                    .unwrap_or_default()
+                            );
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        },
         Some(cmd @ ("org" | "deps")) => {
             // `org [NAME]`: the optional name comes first, and ROOT is given with --root so the two never mix.
             let at = args.iter().position(|a| a == "--root");

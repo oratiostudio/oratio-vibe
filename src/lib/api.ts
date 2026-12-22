@@ -116,6 +116,8 @@ export const api = {
   clearCostRecords: (): Promise<ClearedCosts> =>
     isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),
   // In a plain browser a ledger comes from /mock/ledger.json (made with `project-cli ledger FILE --json`).
+  /** The lead runner's ledger for the project's repository, from the app's data folder; null when it has written none. */
+  runnerLedger: (project: string): Promise<Ledger | null> => (isDesktop ? invoke<Ledger | null>("runner_ledger_cmd", { project }) : Promise.resolve(null)),
   readLedger: (project: string, path: string, useGh: boolean): Promise<Ledger> =>
     isDesktop
       ? invoke<Ledger>("read_ledger_cmd", { project, path, useGh })

@@ -1,3 +1,4 @@
+use project_runner::adapter::Tokens;
 use project_runner::settings::{settings_file, Off};
 use project_runner::state::{DecisionReason, Event, FailReason, State};
 use project_runner::store::{database_file, Approval, Error, Job, Store};
@@ -905,4 +906,120 @@ fn an_idle_older_runner_cannot_judge_a_job_a_newer_one_took_over() {
         assert_eq!(count(d.path(), "run_locks"), 1);
         assert_eq!(state_of(&new, id), State::ChecksRunning);
     }
+}
+
+fn turn(input: u64, output: u64, cache_creation: u64, cache_read: u64) -> Tokens {
+    Tokens {
+        input,
+        output,
+        cache_creation,
+        cache_read,
+    }
+}
+
+#[test]
+fn usage_adds_up_over_turns_and_attempts_and_only_from_the_holder() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    assert!(matches!(
+        s.record_usage(id, turn(1, 1, 1, 1), 1, 2),
+        Err(Error::NotHolder)
+    ));
+    assert!(s.usage().unwrap().is_empty());
+
+    // Launching at 100, the pull request at 190: 90 seconds of agent time.
+    launch(&mut s, id, 100).unwrap();
+    s.apply(id, Event::AgentStarted, 110).unwrap();
+    s.record_usage(id, turn(10, 20, 30, 1000), 2, 180).unwrap();
+    s.apply(id, Event::PrOpened { number: 5 }, 190).unwrap();
+    // Waiting for checks and review is not agent time; a fix turn is.
+    s.apply(id, Event::ChecksStarted, 200).unwrap();
+    fix(&mut s, id, "one", 1000).unwrap();
+    s.record_usage(id, turn(1, 2, 3, 4), 1, 1020).unwrap();
+    // An attempt that failed still spent what it spent, and so does the next one.
+    s.apply(id, Event::Fail(FailReason::ChecksFailed), 1030)
+        .unwrap();
+    s.record_usage(id, turn(0, 1, 0, 0), 1, 1031).unwrap();
+
+    let u = s.usage().unwrap();
+    assert_eq!(u.len(), 1);
+    assert_eq!(
+        (u[0].job_id, u[0].tokens, u[0].cache_read, u[0].seconds),
+        (id, Some(67), Some(1004), Some(120))
+    );
+    assert_eq!(count(d.path(), "usage"), 1);
+    // no dollar figure is stored
+    let dollars: i64 = raw(d.path())
+        .query_row("SELECT COUNT(estimated_usd_micros) FROM usage", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(dollars, 0);
+
+    let mut other = Store::open(d.path()).unwrap();
+    assert!(matches!(
+        other.record_usage(id, turn(1, 1, 1, 1), 1, 1040),
+        Err(Error::NotHolder)
+    ));
+    // counts too large for the database are capped, not wrapped
+    s.record_usage(id, turn(u64::MAX, 0, 0, 0), 1, 1050)
+        .unwrap();
+    assert!(s.usage().unwrap()[0].tokens.unwrap() > 1 << 49);
+}
+
+#[test]
+fn the_ledger_export_is_read_back_by_project_core() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    let waiting = queue(&mut s, "o/b", "two");
+    let read = |repo: &str| {
+        project_core::runner_ledger::read(d.path(), repo)
+            .unwrap()
+            .unwrap()
+    };
+    // written as soon as a job is approved
+    let l = read("o/b");
+    assert_eq!((l.rows.len(), l.rows[0].status.as_str()), (1, "queued"));
+    assert_eq!((l.rows[0].tokens, l.rows[0].minutes), (None, None));
+
+    launch(&mut s, id, 100).unwrap();
+    assert_eq!(read("o/a").status.as_deref(), Some("running"));
+    s.apply(id, Event::AgentStarted, 100).unwrap();
+    s.record_usage(id, turn(1000, 200, 300, 9999), 3, 150)
+        .unwrap();
+    s.apply(id, Event::PrOpened { number: 5 }, 250).unwrap();
+
+    let l = read("o/a");
+    let r = &l.rows[0];
+    assert_eq!(
+        (r.item.as_str(), r.status.as_str(), r.pr),
+        ("i1", "inReview", Some(5))
+    );
+    assert_eq!((r.tokens, r.minutes, r.cost), (Some(1500), Some(2.5), None));
+    assert_eq!(r.note, format!("job {id}"));
+    s.apply(id, Event::Merged, 300).unwrap();
+    s.apply(id, Event::DefaultGreen, 300).unwrap();
+    assert_eq!(read("o/a").status.as_deref(), Some("finished"));
+    assert_eq!(read("o/a").rows[0].status, "merged");
+
+    // one file per repository, and rewriting them gives the same
+    let files = project_runner::ledger_export::write(&s, d.path()).unwrap();
+    assert_eq!(files.len(), 2);
+    let text = fs::read_to_string(&files[0]).unwrap();
+    assert!(!text.contains("one") && !text.contains('$'), "{text}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&files[0]).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    s.apply(waiting, Event::Park, 301).unwrap();
+    assert_eq!(read("o/b").rows[0].status, "parked");
+    // nothing is left behind by the replace
+    assert_eq!(
+        fs::read_dir(project_core::runner_ledger::ledger_dir(d.path()))
+            .unwrap()
+            .count(),
+        2
+    );
 }

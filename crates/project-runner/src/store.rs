@@ -8,6 +8,7 @@
 //!   prompt, no agent output, no file contents, no credentials.
 //! - A database that is corrupt, altered, foreign or newer than this build is refused.
 
+use crate::adapter::Tokens;
 use crate::settings::{self, Off};
 use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State};
 use rusqlite::types::Type;
@@ -15,7 +16,7 @@ use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -244,6 +245,21 @@ pub struct AuditEntry {
     pub to: State,
     pub reason: Option<String>,
 }
+
+/// What a job's agent turns used, summed over its attempts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobUsage {
+    pub job_id: i64,
+    /// Input, output and cache creation, as budgets count them. `None` when no turn reported.
+    pub tokens: Option<u64>,
+    pub cache_read: Option<u64>,
+    /// Time spent launching or building, not waiting for checks or a review. A turn still under way is
+    /// not counted.
+    pub seconds: Option<u64>,
+}
+
+/// The largest count a turn may add, so sums stay inside SQLite's integers.
+const MAX_COUNT: u64 = 1 << 50;
 
 /// The open run of a job that may have been left behind.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -714,6 +730,7 @@ impl Store {
         let job = load_job(&tx, id)?;
         record(&tx, &job, "approve", None, State::Queued, None, None, now)?;
         tx.commit()?;
+        self.export();
         Ok(id)
     }
 
@@ -752,6 +769,7 @@ impl Store {
             now,
         )?;
         tx.commit()?;
+        self.export();
         Ok(())
     }
 
@@ -871,6 +889,7 @@ impl Store {
         }
         let job = transition(&tx, &self.holder, job_id, Event::PrFound { number }, now)?;
         tx.commit()?;
+        self.export();
         Ok(job)
     }
 
@@ -932,6 +951,7 @@ impl Store {
         if event.starts_an_agent() {
             self.held.insert(job_id);
         }
+        self.export();
         Ok(job)
     }
 
@@ -1000,7 +1020,102 @@ impl Store {
                 recovered.push(run.job_id);
             }
         }
+        if !recovered.is_empty() {
+            self.export();
+        }
         Ok(recovered)
+    }
+
+    /// Adds one agent turn's usage to the job's latest run, from the adapter's report. Only the process
+    /// that holds that run may. Accepted when the run has ended or the runner was turned off since: the
+    /// tokens were spent. The agent tool's dollar estimate is not stored: the app prices tokens itself,
+    /// behind the cost switch.
+    pub fn record_usage(
+        &mut self,
+        job_id: i64,
+        tokens: Tokens,
+        turns: u64,
+        now: i64,
+    ) -> Result<()> {
+        let count = |n: u64| n.min(MAX_COUNT) as i64;
+        let n = self.conn.execute(
+            "INSERT INTO usage (run_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, turns, updated_at)
+             SELECT id, ?3, ?4, ?5, ?6, ?7, ?8 FROM runs
+             WHERE id = (SELECT id FROM runs WHERE job_id = ?1 ORDER BY attempt DESC LIMIT 1) AND holder = ?2
+             ON CONFLICT (run_id) DO UPDATE SET
+               input_tokens = input_tokens + excluded.input_tokens,
+               output_tokens = output_tokens + excluded.output_tokens,
+               cache_creation_tokens = cache_creation_tokens + excluded.cache_creation_tokens,
+               cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
+               turns = turns + excluded.turns,
+               updated_at = excluded.updated_at",
+            params![
+                job_id,
+                self.holder,
+                count(tokens.input),
+                count(tokens.output),
+                count(tokens.cache_creation),
+                count(tokens.cache_read),
+                count(turns),
+                now
+            ],
+        )?;
+        if n != 1 {
+            return Err(Error::NotHolder);
+        }
+        self.export();
+        Ok(())
+    }
+
+    /// Tokens and agent time of every job that has either.
+    pub fn usage(&self) -> Result<Vec<JobUsage>> {
+        let mut all: BTreeMap<i64, JobUsage> = BTreeMap::new();
+        fn entry(all: &mut BTreeMap<i64, JobUsage>, job_id: i64) -> &mut JobUsage {
+            all.entry(job_id).or_insert(JobUsage {
+                job_id,
+                tokens: None,
+                cache_read: None,
+                seconds: None,
+            })
+        }
+        let mut q = self.conn.prepare(
+            "SELECT r.job_id, SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens), SUM(u.cache_read_tokens)
+             FROM usage u JOIN runs r ON r.id = u.run_id GROUP BY r.job_id",
+        )?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let e = entry(&mut all, r.get(0)?);
+            e.tokens = Some(r.get::<_, i64>(1)?.max(0) as u64);
+            e.cache_read = Some(r.get::<_, i64>(2)?.max(0) as u64);
+        }
+        let mut q = self
+            .conn
+            .prepare("SELECT job_id, at, to_state FROM job_events ORDER BY job_id, id")?;
+        let mut rows = q.query([])?;
+        // The job whose agent is at work, and since when.
+        let mut since: Option<(i64, i64)> = None;
+        while let Some(r) = rows.next()? {
+            let (job, at): (i64, i64) = (r.get(0)?, r.get(1)?);
+            let working = matches!(state_col(r.get(2)?)?, State::Launching | State::Building);
+            match since {
+                Some((j, start)) if j == job => {
+                    if !working {
+                        let e = entry(&mut all, job);
+                        let spent = at.saturating_sub(start).max(0) as u64;
+                        e.seconds = Some(e.seconds.unwrap_or(0).saturating_add(spent));
+                        since = None;
+                    }
+                }
+                _ => since = working.then_some((job, at)),
+            }
+        }
+        Ok(all.into_values().collect())
+    }
+
+    /// Keeps the ledger files in step. The database is the record, so a file that cannot be written only
+    /// leaves the view stale; `project-runner export` reports why.
+    fn export(&self) {
+        let _ = crate::ledger_export::write(self, &self.data_dir);
     }
 
     pub fn job(&self, id: i64) -> Result<Job> {
