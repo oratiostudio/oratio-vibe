@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYou } from "../components/NeedsYou";
 import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
+import { remoteState } from "./useRemote";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
@@ -115,5 +116,28 @@ describe("Home heading", () => {
     const html = render([secret()], { hidePrivate: true });
     expect(html).toContain('aria-label="Details: Private item (vault)"');
     expect(html.match(/<button/g)).toHaveLength(6);
+  });
+  it("does not claim zero while repositories not checked out are unanswered", () => {
+    expect(heading(render([proj("a")], { remoteState: "reading" }))).toBe("Checking what needs you");
+    expect(heading(render([prs(2)], { remoteState: "reading" }))).toBe("2 things need you so far");
+    expect(heading(render([proj("a")], { remoteState: "failed" }))).toBe("Not everything has been read");
+  });
+});
+
+describe("remote repository state", () => {
+  const local = [proj("a")];
+  const orgs = ["acme"];
+  it("is reading until this exact request is answered", () => {
+    expect(remoteState(true, false, local, null, null)).toBe("reading");
+    expect(remoteState(true, false, local, orgs, null)).toBe("reading");
+    expect(remoteState(true, false, local, orgs, { local: [...local], orgs, failed: false })).toBe("reading");
+    expect(remoteState(true, false, local, orgs, { local, orgs, failed: false })).toBeUndefined();
+    expect(remoteState(true, false, local, orgs, { local, orgs, failed: true })).toBe("failed");
+  });
+  it("has nothing to wait for when nothing is asked", () => {
+    expect(remoteState(false, false, local, orgs, null)).toBeUndefined();
+    expect(remoteState(true, false, local, [], null)).toBeUndefined();
+    expect(remoteState(true, true, local, orgs, null)).toBeUndefined();
+    expect(remoteState(true, false, [], orgs, null)).toBeUndefined();
   });
 });

@@ -91,6 +91,8 @@ describe("theme tokens", () => {
     for (const [k, bg] of grounds) check(`accent on accent-muted over ${k}`, rgb(t["--fgColor-accent"]), rgb(t["--bgColor-accent-muted"], bg));
     check("on emphasis", rgb(t["--fgColor-onEmphasis"]), rgb(t["--bgColor-accent-emphasis"]));
     for (const s of ["rest", "hover", "active"]) check(`primary button ${s}`, rgb(t["--button-primary-fgColor-rest"]), rgb(t[`--button-primary-bgColor-${s}`]));
+    // Primer's disabled primary button is green, so the disabled state (Scan while scanning) has tokens too.
+    check("primary button disabled", rgb(t["--button-primary-fgColor-disabled"]), rgb(t["--button-primary-bgColor-disabled"]));
     expect(low).toEqual([]);
   });
 });

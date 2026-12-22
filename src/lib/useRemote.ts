@@ -12,9 +12,26 @@ export interface Remote {
   /** How many could not be read (they stay placeholders) and how many were left for the cap. */
   unreadable: number;
   skipped: number;
+  /** Set while an answer is awaited, or when asking failed, so nothing is claimed about these repositories. */
+  state?: RemoteState;
+}
+
+export type RemoteState = "reading" | "failed";
+
+/** What was asked, and whether the answer came. */
+export interface Asked { local: Project[]; orgs: string[]; failed: boolean }
+
+/** `orgs` is null until the opted-in list is known. A running scan is reported by the scan itself. */
+export function remoteState(useGh: boolean, scanning: boolean, local: Project[], orgs: string[] | null, asked: Asked | null): RemoteState | undefined {
+  if (!useGh) return undefined;
+  if (orgs === null) return "reading";
+  if (!orgs.length || scanning || !local.length) return undefined;
+  if (asked?.local !== local || asked.orgs !== orgs) return "reading";
+  return asked.failed ? "failed" : undefined;
 }
 
 const NONE: Remote["projects"] = [];
+const NO_ORGS: string[] = [];
 
 /** Slots plus the remote projects, so the org view and the links see both. */
 export function withRemote(slots: Record<string, Slot>, remote: Project[]): Record<string, Slot> {
@@ -27,7 +44,9 @@ export function withRemote(slots: Record<string, Slot>, remote: Project[]): Reco
  * scan is running. Results are cached by the app, so re-reading after a scan is cheap.
  */
 export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning: boolean): Remote {
-  const [orgs, setOrgs] = useState<string[]>([]);
+  const [known, setOrgs] = useState<string[] | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const orgs = known ?? NO_ORGS;
   const [projects, setProjects] = useState<Project[]>(NONE);
   const [counts, setCounts] = useState({ unreadable: 0, skipped: 0 });
   const local = useMemo(() => Object.values(slots).flatMap((s) => (s.data && !s.data.remoteOnly ? [s.data] : [])), [slots]);
@@ -35,13 +54,13 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
   const enabled = useGh && orgs.length > 0;
   useEffect(() => {
     let live = true;
-    if (!enabled || scanning || !local.length) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); return; }
+    if (!enabled || scanning || !local.length) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked(null); return; }
     api.remoteProjects(local, true).then(
-      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); } },
-      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); } },
+      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ local, orgs, failed: false }); } },
+      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ local, orgs, failed: true }); } },
     );
     return () => { live = false; };
   }, [enabled, scanning, local, orgs]);
   const setOrg = useCallback((org: string, on: boolean) => { api.setRemoteOrg(org, on).then(setOrgs, () => {}); }, []);
-  return { orgs, setOrg, projects, ...counts };
+  return { orgs, setOrg, projects, ...counts, state: remoteState(useGh, scanning, local, known, asked) };
 }

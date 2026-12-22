@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
 import { isRemote, shown } from "../lib/org";
 import type { Project } from "../lib/types";
+import type { RemoteState } from "../lib/useRemote";
 
 const SHOWN = 5;
 
@@ -13,6 +14,8 @@ interface Props {
   scanning?: boolean;
   /** Repositories not checked out that could not be read, or were left over the limit. */
   remoteMissed?: number;
+  /** Set while repositories that are not checked out are being asked for, or when asking failed. */
+  remoteState?: RemoteState;
   useGh: boolean; hidePrivate: boolean;
   onOpen: (path: string, itemId?: string) => void;
 }
@@ -71,18 +74,18 @@ function headline(total: number, settled: boolean, complete: boolean): string {
 }
 
 /** What waits for the owner, across every project. Built from the scan: it asks nothing of the network itself. */
-export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, useGh, hidePrivate, onOpen }: Props) {
+export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen }: Props) {
   const n = useMemo(() => homeNeeds(projects), [projects]);
   const total = needCount(n);
   const unread = useGh ? unreadPulls(projects) : 0;
   const unasked = useGh ? unaskedPulls(projects) : 0;
   // only items and links are read for these, never pull requests
   const remote = projects.filter((p) => p.remoteOnly).length;
-  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !remoteMissed && useGh;
+  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !remoteMissed && !remoteState && useGh;
   const counts = ORDER.filter((k) => n[k].length > 0).map((k) => `${n[k].length} ${n[k].length === 1 ? KINDS[k].one : KINDS[k].many}`);
   return (
     <section aria-label="Needs you">
-      <h1 className="lead">{headline(total, !scanning && !reading, complete)}</h1>
+      <h1 className="lead">{headline(total, !scanning && !reading && remoteState !== "reading", complete)}</h1>
       <div className="panel">
         <h2 className="ph">Needs you{counts.length > 0 && <span className="phsub">{counts.join(" · ")}</span>}</h2>
         {total === 0 && (
@@ -94,6 +97,8 @@ export function NeedsYou({ projects, reading, failed, scanning = false, remoteMi
       </div>
       {reading > 0 && <p className="muted small">Still reading {reading} {reading === 1 ? "project" : "projects"}.</p>}
       {failed > 0 && <p className="muted small">⚠ {failed} {failed === 1 ? "folder" : "folders"} could not be read.</p>}
+      {remoteState === "reading" && <p className="muted small">Still reading repositories that are not checked out.</p>}
+      {remoteState === "failed" && <p className="muted small">⚠ Repositories that are not checked out could not be read.</p>}
       {!useGh && <p className="muted small">Pull requests are not read: GitHub PRs is off.</p>}
       {unread > 0 && <p className="muted small">⚠ Pull requests could not be read for {unread} {unread === 1 ? "project" : "projects"}.</p>}
       {unasked > 0 && <p className="muted small">Pull requests are not read yet for {unasked} {unasked === 1 ? "project" : "projects"}: scan again.</p>}

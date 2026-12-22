@@ -8,6 +8,7 @@ import { Programmes } from "./Programmes";
 import { NeedsYou } from "./NeedsYou";
 import { ProjectList, RunningNow, type FlightRow } from "./HomePanels";
 import { warningsFor } from "../lib/useLinks";
+import type { RemoteState } from "../lib/useRemote";
 import type { LinkReport } from "../lib/types";
 import type { useProgrammes } from "../lib/useProgrammes";
 
@@ -15,7 +16,7 @@ const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Uses AI"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
@@ -54,7 +55,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
     <div className="home">
       {(all.length > 0 || scanning) && (
         <NeedsYou
-          projects={needProjects} scanning={scanning} remoteMissed={remoteMissed}
+          projects={needProjects} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
           reading={scanning ? all.filter(([, s]) => !s.data && !s.error).length : 0} failed={all.filter(([, s]) => s.error).length}
           useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
         />
