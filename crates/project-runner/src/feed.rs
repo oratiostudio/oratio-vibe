@@ -199,6 +199,8 @@ pub fn run_recorded(
                 feed.steps.drain(..extra);
             }
             AgentEvent::Usage(running) => feed.tokens = plus(before, *running),
+            // The turn count is for the job limits; the feed does not show it.
+            AgentEvent::Turn(_) => {}
         }
         let _ = write(data_dir, job, &feed);
         sink(event);

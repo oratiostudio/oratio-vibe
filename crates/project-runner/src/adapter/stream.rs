@@ -156,6 +156,9 @@ impl Parser {
                 let old = before.unwrap_or_default();
                 let new = max(old, api_usage(u));
                 self.messages.insert(id, new);
+                if before.is_none() {
+                    out.push(AgentEvent::Turn(self.messages.len() as u64));
+                }
                 if new != old {
                     let r = &mut self.running;
                     r.input = r.input.saturating_add(new.input - old.input);

@@ -8,7 +8,8 @@
 //! over the network), to the runner's own clone and job worktrees in that folder. `serve` also keeps its socket,
 //! secret and lock there, and [`feed`] (which nothing calls yet) keeps each job's live telemetry beside them. All of it happens only when
 //! the owner has turned the runner on in its settings file. A missing or malformed settings file means off.
-//! [`adapter`] can start an agent process when called (phase C2); nothing calls it yet. `serve` answers the
+//! [`adapter`] can start an agent process when called (phase C2), through [`supervise`], which holds it
+//! to the job's [`limits`] and the owner's global [`stop`] (phase C5); nothing in the binary calls it yet. `serve` answers the
 //! app over a local socket ([`control`], phase D1).
 
 pub mod adapter;
@@ -16,9 +17,12 @@ pub mod control;
 pub mod credentials;
 pub mod feed;
 pub mod github;
+pub mod limits;
 pub mod preflight;
 pub mod settings;
 pub mod state;
+pub mod stop;
 pub mod store;
+pub mod supervise;
 pub mod workflows;
 pub mod worktree;

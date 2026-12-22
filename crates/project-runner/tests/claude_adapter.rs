@@ -220,6 +220,7 @@ fn a_turn_is_reported() {
                 session_id: "sess-1".into(),
                 model: "fake".into()
             },
+            AgentEvent::Turn(1),
             AgentEvent::Usage(usage),
             AgentEvent::Step {
                 tool: "Read".into(),

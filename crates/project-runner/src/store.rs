@@ -8,6 +8,8 @@
 //!   prompt, no agent output, no file contents, no credentials.
 //! - A database that is corrupt, altered, foreign or newer than this build is refused.
 
+use crate::adapter::Tokens;
+use crate::limits::Spent;
 use crate::settings::{self, Off};
 use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State};
 use rusqlite::types::Type;
@@ -29,7 +31,8 @@ pub const MAX_RUNNING: i64 = 3;
 const APPLICATION_ID: i64 = 0x5058_524e;
 
 /// Schema changes in order. `user_version` is the number applied. Never edit a released entry: add one.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE jobs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   repo TEXT NOT NULL,
@@ -111,7 +114,12 @@ CREATE TRIGGER approvals_no_update BEFORE UPDATE ON approvals BEGIN SELECT RAISE
 CREATE TRIGGER approvals_no_delete BEFORE DELETE ON approvals BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
 CREATE TRIGGER approvals_no_replace BEFORE INSERT ON approvals
   WHEN EXISTS (SELECT 1 FROM approvals WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
-"#];
+"#,
+    r#"
+ALTER TABLE usage ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage ADD COLUMN unpriced_turns INTEGER NOT NULL DEFAULT 0;
+"#,
+];
 
 pub fn database_file(data_dir: &Path) -> PathBuf {
     data_dir.join("runner.db")
@@ -135,6 +143,8 @@ pub enum Error {
     CannotReapprove,
     /// The tracker row or the dev-lead prompt is not what the owner last approved.
     ApprovalChanged,
+    /// The owner's global stop is on (see [`crate::stop`]).
+    Stopped,
     /// An agent turn goes through [`Store::launch`] or [`Store::request_fix`], which check the approval.
     ApprovalNotChecked,
     /// This process does not own the job's open run, or another runner has replaced it.
@@ -162,6 +172,7 @@ impl std::fmt::Display for Error {
             Error::ApprovalChanged => {
                 f.write_str("the item or the prompt changed since the owner approved it")
             }
+            Error::Stopped => f.write_str("the owner's global stop is on"),
             Error::ApprovalNotChecked => f.write_str("starting an agent must check the approval"),
             Error::NotHolder => f.write_str("this process does not hold the job's run"),
             Error::Invalid(what) => write!(f, "not a valid {what}"),
@@ -890,6 +901,10 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Looked at inside the transaction, as late as it can be.
+        if event.starts_an_agent() && crate::stop::is_stopped(&self.data_dir) {
+            return Err(Error::Stopped);
+        }
         if let Some((file, item, prompt)) = approved {
             if !matches_approval(&tx, job_id, file, item, prompt)? {
                 return Err(Error::ApprovalChanged);
@@ -1003,6 +1018,91 @@ impl Store {
         Ok(recovered)
     }
 
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// What all the job's turns have used so far, over every attempt.
+    pub fn spent(&self, job_id: i64) -> Result<Spent> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(SUM(u.input_tokens),0), COALESCE(SUM(u.output_tokens),0),
+             COALESCE(SUM(u.cache_creation_tokens),0), COALESCE(SUM(u.cache_read_tokens),0),
+             COALESCE(SUM(u.turns),0), COALESCE(SUM(u.duration_ms),0),
+             COALESCE(SUM(u.estimated_usd_micros),0), COALESCE(SUM(u.unpriced_turns),0)
+             FROM usage u JOIN runs r ON r.id = u.run_id WHERE r.job_id = ?1",
+            [job_id],
+            |r| {
+                // The counters are never negative unless edited by hand.
+                let n = |i| r.get::<_, i64>(i).map(|v| u64::try_from(v).unwrap_or(0));
+                Ok(Spent {
+                    tokens: Tokens {
+                        input: n(0)?,
+                        output: n(1)?,
+                        cache_creation: n(2)?,
+                        cache_read: n(3)?,
+                    },
+                    turns: n(4)?,
+                    duration: Duration::from_millis(n(5)?),
+                    charged_usd_micros: n(6)?,
+                    unpriced_turns: r.get(7)?,
+                })
+            },
+        )?)
+    }
+
+    /// The id of the job's open run, if this process holds it.
+    pub(crate) fn held_run(&self, job_id: i64) -> Result<i64> {
+        self.conn
+            .query_row(
+                "SELECT id FROM runs WHERE job_id = ?1 AND holder = ?2 AND ended_at IS NULL",
+                params![job_id, self.holder],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotHolder)
+    }
+
+    /// Adds to a run's counters. Spent is spent, so this is accepted for a run that has since ended or
+    /// been taken over; adding, not overwriting, means neither side can lose the other's figures.
+    pub(crate) fn add_usage(&mut self, run_id: i64, add: &Spent, now: i64) -> Result<()> {
+        // SQLite's integers are signed.
+        let n = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let t = add.tokens;
+        self.conn.execute(
+            "INSERT INTO usage (run_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
+             turns, duration_ms, estimated_usd_micros, unpriced_turns, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,MAX(?9,0),?10)
+             ON CONFLICT(run_id) DO UPDATE SET
+             input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3,
+             cache_creation_tokens = cache_creation_tokens + ?4, cache_read_tokens = cache_read_tokens + ?5,
+             turns = turns + ?6, duration_ms = duration_ms + ?7,
+             estimated_usd_micros = COALESCE(estimated_usd_micros,0) + ?8,
+             unpriced_turns = MAX(unpriced_turns + ?9, 0), updated_at = ?10",
+            params![
+                run_id,
+                n(t.input),
+                n(t.output),
+                n(t.cache_creation),
+                n(t.cache_read),
+                n(add.turns),
+                n(u64::try_from(add.duration.as_millis()).unwrap_or(u64::MAX)),
+                n(add.charged_usd_micros),
+                add.unpriced_turns,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The agent tool's session id of a run.
+    pub(crate) fn set_session(&mut self, run_id: i64, session_id: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE runs SET session_id = ?2 WHERE id = ?1",
+            params![run_id, session_id],
+        )?;
+        Ok(())
+    }
+
     pub fn job(&self, id: i64) -> Result<Job> {
         load_job(&self.conn, id)
     }
@@ -1052,5 +1152,24 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_database_without_the_new_counters_is_migrated() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=1;"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(version(&conn).unwrap(), MIGRATIONS.len());
+        conn.prepare("SELECT duration_ms, unpriced_turns FROM usage")
+            .unwrap();
     }
 }
