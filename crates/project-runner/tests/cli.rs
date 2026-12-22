@@ -1,0 +1,57 @@
+//! The binary, with the data folder override that only debug builds honour.
+#![cfg(debug_assertions)]
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_project-runner"))
+        .args(args)
+        .env("PROJECT_EXPLORER_DATA", dir)
+        .output()
+        .unwrap()
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+#[test]
+fn off_by_default_and_creates_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    for args in [["status"], ["jobs"]] {
+        let o = run(d.path(), &args);
+        assert!(o.status.success());
+        assert!(out(&o).starts_with("The runner is off"));
+    }
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn on_without_a_database_still_creates_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(
+        d.path().join("runner.json"),
+        r#"{"enabled":true,"repositories":["o/a"]}"#,
+    )
+    .unwrap();
+    assert!(out(&run(d.path(), &["status"])).contains("Jobs: 0 (0 running)"));
+    assert!(out(&run(d.path(), &["jobs"])).contains("No jobs."));
+    assert!(!d.path().join("runner.db").exists());
+
+    fs::write(
+        d.path().join("runner.db"),
+        b"garbage garbage garbage garbage garbage",
+    )
+    .unwrap();
+    assert!(!run(d.path(), &["status"]).status.success());
+}
+
+#[test]
+fn unknown_arguments_are_refused() {
+    let d = tempfile::tempdir().unwrap();
+    for args in [&[][..], &["enable"], &["jobs", "extra"]] {
+        assert_eq!(run(d.path(), args).status.code(), Some(2));
+    }
+}
