@@ -410,10 +410,12 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
         ),
     };
     // An adapter that reports usage only at the end has none for a turn that never got there. What it
-    // spent is unknown, not nothing, so the owner is asked before there is another turn.
+    // spent is unknown, not nothing, so the owner is asked before there is another turn. Only an agent
+    // error with no work counted, such as a failed login, is taken to have spent nothing: any other
+    // ending, success included, means the model ran or may have.
     let limit = limit.or_else(|| {
         let r = report.as_ref()?;
-        let worked = r.turns > 0 || matches!(r.outcome, Outcome::TimedOut | Outcome::Stalled);
+        let worked = r.turns > 0 || r.outcome != Outcome::AgentError;
         (!can.live_usage
             && !matches!(why.get(), Some(Why::Stopped))
             && r.usage == Tokens::default()

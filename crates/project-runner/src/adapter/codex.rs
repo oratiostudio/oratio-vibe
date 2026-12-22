@@ -21,7 +21,7 @@ use super::*;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
@@ -106,8 +106,8 @@ impl CodexAdapter {
             return Err(bad("the repository has a .codex folder"));
         }
         let home = std::env::var_os("CODEX_HOME").map(PathBuf::from);
-        if home.is_some_and(|h| h.is_absolute() && within(&h, &job.worktree)) {
-            return Err(bad("CODEX_HOME is inside the worktree"));
+        if home.is_some_and(|h| !safe_home(&h, &job.worktree)) {
+            return Err(bad("CODEX_HOME is relative or inside the worktree"));
         }
         let mut command = Command::new(&self.program);
         command.args([
@@ -139,6 +139,12 @@ impl CodexAdapter {
             .stderr(Stdio::piped());
         Ok(command)
     }
+}
+
+/// A relative `CODEX_HOME` is read from where the agent starts, the worktree, so the repository would
+/// supply Codex's own folder. An empty one is taken as unset.
+fn safe_home(home: &Path, worktree: &Path) -> bool {
+    home.as_os_str().is_empty() || (home.is_absolute() && !within(home, worktree))
 }
 
 impl Adapter for CodexAdapter {
@@ -436,6 +442,18 @@ mod tests {
             let mut p = Parser::default();
             feed(&mut p, &[line]);
             assert!(p.unsafe_start, "{line}");
+        }
+    }
+
+    #[test]
+    fn codex_home_must_be_absolute_and_outside_the_worktree() {
+        let d = tempfile::tempdir().unwrap();
+        let wt = d.path().join("wt");
+        fs::create_dir(&wt).unwrap();
+        assert!(safe_home(Path::new(""), &wt));
+        assert!(safe_home(&d.path().join("codex-home"), &wt));
+        for bad in [PathBuf::from(".codex-home"), wt.clone(), wt.join("h")] {
+            assert!(!safe_home(&bad, &wt), "{bad:?}");
         }
     }
 

@@ -186,9 +186,9 @@ been run against a fake program.** No Codex was installed where it was built, so
 shapes and token fields are unconfirmed, and it checks no minimum version. It refuses a job on Windows, a job that names
 folders to hide (its sandbox is expected to limit writes, not reads) and a repository with a `.codex` folder. It has no
 tool allowlist. It takes no dollar limit, so it needs a price table. Tokens are expected only when a turn ends, so during
-a turn only the time limit, the stop and a turn count (messages, commands and file changes) act; a turn that worked and
-reported no usage sends the job to `needs decision`. Nothing calls it yet, and C4 has to hide the `control/` folder, so
-it cannot use Codex until hiding folders from Codex is confirmed.
+a turn only the time limit, the stop and a turn count (messages, commands and file changes) act; a turn that reported
+no usage sends the job to `needs decision`, unless it was stopped or was an agent error with nothing counted.
+Nothing calls it yet, and C4 has to hide the `control/` folder, so it cannot use Codex until hiding folders from Codex is confirmed.
 
 ### 4.5 Telemetry
 

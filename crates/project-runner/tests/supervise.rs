@@ -382,6 +382,11 @@ fn a_turn_without_live_usage_that_never_reported_it_asks_the_owner() {
     for (events, outcome) in [
         (vec![started(), AgentEvent::Turn(1)], Outcome::AgentError),
         (vec![started()], Outcome::Stalled),
+        // No item was counted, but the model ran or may have.
+        (vec![started()], Outcome::Succeeded),
+        (vec![started()], Outcome::OutputTooLarge),
+        (vec![started()], Outcome::Refused),
+        (vec![started()], Outcome::Malformed),
     ] {
         let (_d, mut s, id) = setup("{}");
         let mut a = agent(events, Then::End(outcome));
