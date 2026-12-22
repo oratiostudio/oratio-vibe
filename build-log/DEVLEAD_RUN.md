@@ -30,7 +30,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C2 Agent adapters | in review | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
-| C1 follow-up: fence stale runners, late pull requests, approval on fix | building | | branch queue/runner-store-fencing |
+| C1 follow-up: fence stale runners, late pull requests, approval on fix | in review | #84 | branch queue/runner-store-fencing; nothing calls recover_pr or request_fix yet |
 
 ## Decisions asked
 
