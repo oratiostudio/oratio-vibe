@@ -191,15 +191,6 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .act:hover:not(:disabled) { border-color: var(--fgColor-accent); }
 .act:disabled { cursor: default; color: var(--fgColor-muted); border-style: dashed; }
 .hmore > summary { min-height: var(--target); padding: 12px 20px; border-top: 1px solid var(--borderColor-default); cursor: pointer; font-size: var(--font-sub); }
-.duo { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
-.duo > .running { flex: 1 1 380px; min-width: 0; }
-.duo > .projlist { flex: 1 1 300px; min-width: 0; }
-.projrow { display: flex; flex-direction: column; gap: 8px; width: 100%; min-height: var(--target); padding: 14px 20px; border: 0; border-top: 1px solid var(--borderColor-default); background: transparent; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.projrow:hover { background: var(--bgColor-muted); }
-.projtop { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
-.projtop span:last-child { color: var(--fgColor-muted); font-weight: 400; }
-.meter { display: block; height: 6px; border-radius: 3px; overflow: hidden; background: var(--borderColor-default); }
-.meter i { display: block; height: 6px; background: var(--fgColor-success); }
 .strip { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
 .stat { display: flex; flex-direction: column; justify-content: center; min-width: 110px; padding: 12px 18px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); background: var(--surface); }
 .stat b { font-size: 30px; line-height: 1.1; }
@@ -313,7 +304,17 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .costpaths li { margin-bottom: 6px; }
 .costswitches { border: 0; padding: 0; margin: 8px 0; }
 .costmarker { display: inline-block; }
-.programme { cursor: default; text-align: left; }
+.programme { text-align: left; }
+/* A card that filters Home: the toggle's hit area covers the card, and the other controls sit above it. */
+.pickable { position: relative; }
+.pickable.on { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 2px var(--borderColor-accent-emphasis); }
+.pick { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.pick::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
+.pickable .actions > *, .pickable .proglog, .pickable .foot > .act { position: relative; z-index: 1; }
+.onmark { display: inline-block; font-size: 12px; font-weight: 700; color: var(--fgColor-accent); }
+.card-title .onmark { margin-left: 8px; }
+.showing { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--target); padding: 0 20px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); overflow-wrap: anywhere; }
+.showing .linkbtn { min-height: var(--target); }
 .proglog { padding-left: 18px; margin: 8px 0; }
 .proglog li { margin-bottom: 4px; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }

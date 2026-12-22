@@ -65,3 +65,8 @@ export function useCopy() {
     },
   };
 }
+
+/** The toggle that filters Home to a group or a repository. Its hit area covers the whole card (see `.pick` in styles.css). */
+export function PickButton({ name, selected, onPick }: { name: string; selected: boolean; onPick: () => void }) {
+  return <button type="button" className="pick" aria-pressed={selected} aria-label={`Show only ${name}`} onClick={onPick}>{name}</button>;
+}

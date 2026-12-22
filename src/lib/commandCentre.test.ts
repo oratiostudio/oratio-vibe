@@ -2,12 +2,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ProjectList, projectStatus, RunningNow } from "../components/HomePanels";
+import { RunningNow } from "../components/HomePanels";
 import { Sidebar } from "../components/Sidebar";
-import type { Item, Project, State } from "./types";
+import type { Project } from "./types";
 import css from "../styles.css?raw";
 
-const item = (text: string, state: State): Item => ({ id: "i0", text, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: "h", rowId: null });
 const proj = (name: string, o: Partial<Project> = {}) => ({
   path: `/r/${name}`, name, items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 }, percent: 0, prs: [], branches: [], dirty: 0,
   manifest: { state: "absent" }, ...o,
@@ -32,19 +31,6 @@ describe("sidebar", () => {
 });
 
 describe("Home panels", () => {
-  it("says one line about each project", () => {
-    expect(projectStatus(proj("a"), false)).toBe("No task list");
-    const todo = proj("a", { items: [item("Share a link", "todo")] });
-    expect(projectStatus(todo, false)).toBe("Next: Share a link");
-    expect(projectStatus(todo, true)).toBe("Next: Private item");
-    expect(projectStatus(proj("a", { items: [item("x", "blocked")], counts: { done: 0, partial: 0, todo: 0, blocked: 1 } }), false)).toBe("1 blocked");
-    expect(projectStatus(proj("a", { items: [item("x", "done")] }), false)).toBe("All done");
-  });
-  it("lists a few projects and says how many are below", () => {
-    const html = renderToStaticMarkup(createElement(ProjectList, { ...common, projects: "abcdefgh".split("").map((n) => proj(n)) }));
-    expect(html.match(/<button/g)).toHaveLength(6);
-    expect(html).toContain("2 more in the full list below");
-  });
   it("masks running items of a private project", () => {
     const rows = [{ p: proj("vault"), text: "Ship the llama", kind: "item" as const }];
     const html = renderToStaticMarkup(createElement(RunningNow, { ...common, hidePrivate: true, rows }));

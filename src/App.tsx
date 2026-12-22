@@ -9,6 +9,7 @@ import { applyHolds } from "./lib/programme";
 import { useAmounts } from "./lib/amounts";
 import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
+import type { Pick } from "./lib/homeFilter";
 import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
 import { AgentsView } from "./components/AgentsView";
@@ -35,6 +36,7 @@ export default function App() {
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
   const [view, setView] = useState<View>("projects");
+  const [pick, setPick] = useState<Pick | null>(null);
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
     return { projects: needCount(homeNeeds(projects)), org: projects.length };
@@ -103,7 +105,7 @@ export default function App() {
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
           </main>
           </div>

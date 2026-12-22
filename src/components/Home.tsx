@@ -1,12 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Select, SegmentedControl } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project } from "../lib/types";
 import { activityScore, ago, needsAttention } from "../lib/format";
-import { AgentBadge, Bar, Pill, Ring } from "./ui";
+import { AgentBadge, Bar, PickButton, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
 import { NeedsYou } from "./NeedsYou";
-import { ProjectList, RunningNow, type FlightRow } from "./HomePanels";
+import { RunningNow, type FlightRow } from "./HomePanels";
+import { scopeOf, togglePick, type Pick } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
 import type { RemoteState } from "../lib/useRemote";
 import type { LinkReport } from "../lib/types";
@@ -16,28 +17,39 @@ const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
 const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Uses AI"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
-export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, links, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
   const needProjects = useMemo(() => Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : [])), [needSlots]);
 
+  const scope = useMemo(() => scopeOf(pick, prog.list, slots), [pick, prog.list, slots]);
+  // the group was deleted or renamed, or the repository is no longer found: drop the filter
+  useEffect(() => { if (pick && !scope) onPick(null); }, [pick, scope, onPick]);
+  const inScope = (path: string) => !scope || scope.paths.has(path);
+  const here = loaded.filter((p) => inScope(p.path));
+  const unloaded = all.filter(([path, s]) => !s.data && inScope(path));
+  const missing = scope ? [...scope.paths].filter((path) => !needSlots[path]).length : 0;
+  const only = useMemo(() => (scope ? { ...scope, missing } : undefined), [scope, missing]);
+  const pickedGroup = scope && pick?.kind === "group" ? pick.name : null;
+  const pickedRepo = scope && pick?.kind === "repo" ? pick.path : null;
+
   const totals = useMemo(() => {
-    const t = { projects: loaded.length, agentic: loaded.filter((p) => p.agentic).length, now: 0, blocked: 0, next: 0, done: 0, prs: 0 };
-    for (const p of loaded) { t.now += p.counts.partial; t.blocked += p.counts.blocked; t.next += p.counts.todo; t.done += p.counts.done; t.prs += p.prs.length; }
+    const t = { projects: here.length, agentic: here.filter((p) => p.agentic).length, now: 0, blocked: 0, next: 0, done: 0, prs: 0 };
+    for (const p of here) { t.now += p.counts.partial; t.blocked += p.counts.blocked; t.next += p.counts.todo; t.done += p.counts.done; t.prs += p.prs.length; }
     const total = t.now + t.blocked + t.next + t.done;
     return { ...t, percent: total ? Math.round(((t.done + t.now * 0.5) / total) * 100) : 0 };
-  }, [loaded]);
+  }, [here]);
 
   const flight = useMemo(() => {
     const rows: FlightRow[] = [];
-    for (const p of loaded) {
+    for (const p of here) {
       for (const pr of p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch)).slice(0, 3)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
       for (const it of p.items.filter((i) => i.state === "partial").slice(0, 3)) rows.push({ p, text: it.text, id: it.id, kind: "item" });
     }
     return rows.slice(0, 8);
-  }, [loaded]);
+  }, [here]);
 
   const shown = useMemo(() => {
     const keep = (p: Project) => filter === "all" || (filter === "agentic" && p.agentic) || (filter === "attention" && needsAttention(p)) || (filter === "roadmap" && p.items.length > 0);
@@ -46,30 +58,21 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
       name: (a, b) => a.name.localeCompare(b.name),
       progress: (a, b) => b.percent - a.percent,
     };
-    return loaded.filter(keep).sort(cmp[sort]);
-  }, [loaded, filter, sort]);
+    return here.filter(keep).sort(cmp[sort]);
+  }, [here, filter, sort]);
 
-  const pending = all.filter(([, s]) => !s.data).length;
+  const pending = unloaded.length;
 
   return (
     <div className="home">
-      {(all.length > 0 || scanning) && (
-        <NeedsYou
-          projects={needProjects} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
-          reading={scanning ? all.filter(([, s]) => !s.data && !s.error).length : 0} failed={all.filter(([, s]) => s.error).length}
-          useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
-        />
-      )}
-
-      {(all.length > 0 || scanning) && (
-        <div className="duo">
-          <RunningNow rows={flight} scanning={scanning} unread={pending} hidePrivate={hidePrivate} onOpen={onOpen} />
-          <ProjectList projects={loaded} scanning={scanning} unread={pending} hidePrivate={hidePrivate} onOpen={onOpen} />
+      {scope && (
+        <div className="showing" role="status">
+          <span>Showing <b>{scope.name}</b></span> <span aria-hidden="true">·</span> <button type="button" className="linkbtn" onClick={() => onPick(null)}>Show all</button>
         </div>
       )}
 
       <section className="strip" aria-label="Snapshot">
-        <Stat n={totals.projects} label="projects" />
+        <Stat n={totals.projects} label={totals.projects === 1 ? "project" : "projects"} />
         <Stat n={totals.agentic} label="with AI agents" />
         <Stat n={totals.now} label="in progress" tone="now" />
         <Stat n={totals.blocked} label="blocked" tone="blocked" />
@@ -77,7 +80,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
         <div className="stat big"><Ring percent={totals.percent} size={72} empty={totals.next + totals.done + totals.now + totals.blocked === 0} /><span>overall</span></div>
       </section>
 
-      {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
+      {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} selected={pickedGroup} onPick={(name) => onPick(togglePick(pick, { kind: "group", name }))} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
 
       <div className="toolbar">
         <SegmentedControl aria-label="Filter projects" onChange={(i) => setFilter(FILTERS[i][0])}>
@@ -90,13 +93,26 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
 
       {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
+      {scope && shown.length === 0 && pending === 0 && !scanning && (
+        <p className="muted">{here.length ? `No repository in ${scope.name} matches this filter.` : `No checked-out repository of ${scope.name} is in this scan.`}</p>
+      )}
 
       <div className="grid">
-        {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}
-        {all.filter(([, s]) => !s.data).map(([path, s]) => (
+        {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} selected={pickedRepo === p.path} onPick={() => onPick(togglePick(pick, { kind: "repo", path: p.path }))} onOpen={() => onOpen(p.path)} />)}
+        {unloaded.map(([path, s]) => (
           <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
         ))}
       </div>
+
+      {(all.length > 0 || scanning) && (
+        <NeedsYou
+          projects={needProjects} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
+          reading={scanning ? unloaded.filter(([, s]) => !s.error).length : 0} failed={unloaded.filter(([, s]) => s.error).length}
+          useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
+        />
+      )}
+
+      {(all.length > 0 || scanning) && <RunningNow rows={flight} within={scope?.name} scanning={scanning} unread={pending + missing} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );
 }
@@ -105,15 +121,17 @@ function Stat({ n, label, tone }: { n: number; label: string; tone?: string }) {
   return <div className={`stat ${tone ?? ""}`}><b>{n}</b><span>{label}</span></div>;
 }
 
-function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; onOpen: () => void }) {
+/** A repository card. Clicking it filters Home to the repository; "Open" goes to its page. */
+export function Card({ p, warnings, selected, onPick, onOpen }: { p: Project; warnings: string[]; selected: boolean; onPick: () => void; onOpen: () => void }) {
   const none = p.items.length === 0;
   return (
-    <button className="card" onClick={onOpen} aria-label={`Open ${p.name}`}>
+    <div className={`card pickable${selected ? " on" : ""}`}>
       <div className="card-top">
         <Ring percent={p.percent} size={64} empty={none} />
         <div className="card-title">
-          <h3>{p.name}</h3>
+          <h3><PickButton name={p.name} selected={selected} onPick={onPick} /></h3>
           <AgentBadge agentic={p.agentic} signals={p.signals} />
+          {selected && <span className="onmark">✓ Selected</span>}
         </div>
       </div>
       {none ? (
@@ -135,7 +153,8 @@ function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; onOpen:
         {p.prs.length > 0 && <span>{p.prs.length} PR{p.prs.length > 1 ? "s" : ""}</span>}
         <span className="spacer" />
         <span className="muted">{ago(p.lastCommitTs)}</span>
+        <button type="button" className="act" aria-label={`Open ${p.name}`} onClick={onOpen}>Open</button>
       </div>
-    </button>
+    </div>
   );
 }

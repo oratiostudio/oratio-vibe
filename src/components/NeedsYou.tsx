@@ -18,6 +18,11 @@ interface Props {
   remoteState?: RemoteState;
   useGh: boolean; hidePrivate: boolean;
   onOpen: (path: string, itemId?: string) => void;
+  /**
+   * Set while Home is filtered to a group or a repository: only its rows are listed and the words speak about it.
+   * `missing` counts its members that are not in what was scanned or read.
+   */
+  only?: { name: string; paths: Set<string>; missing: number };
 }
 
 type Tone = "attention" | "accent" | "danger";
@@ -67,34 +72,49 @@ function Group({ kind, rows, review, hide, onOpen }: { kind: Kind; rows: NeedRow
 }
 
 /** The large heading. Zero is only claimed when everything was read. */
-function headline(total: number, settled: boolean, complete: boolean): string {
-  if (total > 0) return `${total} ${total === 1 ? "thing needs" : "things need"} you${settled ? "" : " so far"}`;
-  if (complete) return "Nothing needs you";
-  return settled ? "Not everything has been read" : "Checking what needs you";
+function headline(total: number, settled: boolean, complete: boolean, name?: string): string {
+  const within = name ? ` in ${name}` : "";
+  if (total > 0) return `${total} ${total === 1 ? "thing needs" : "things need"} you${within}${settled ? "" : " so far"}`;
+  if (complete) return `Nothing needs you${within}`;
+  return settled ? `Not everything${within} has been read` : `Checking what needs you${within}`;
 }
 
 /** What waits for the owner, across every project. Built from the scan: it asks nothing of the network itself. */
-export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen }: Props) {
-  const n = useMemo(() => homeNeeds(projects), [projects]);
+export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen, only }: Props) {
+  // Rows are worked out across every project, then narrowed, so what an item blocks elsewhere is still counted.
+  const whole = useMemo(() => homeNeeds(projects), [projects]);
+  const n = useMemo(() => {
+    if (!only) return whole;
+    const some = (rows: NeedRow[]) => rows.filter((r) => only.paths.has(r.path));
+    return { decisions: some(whole.decisions), approvals: some(whole.approvals), reviews: some(whole.reviews), blocked: some(whole.blocked) };
+  }, [whole, only]);
+  const scoped = only ? projects.filter((p) => only.paths.has(p.path)) : projects;
   const total = needCount(n);
-  const unread = useGh ? unreadPulls(projects) : 0;
-  const unasked = useGh ? unaskedPulls(projects) : 0;
+  const unread = useGh ? unreadPulls(scoped) : 0;
+  const unasked = useGh ? unaskedPulls(scoped) : 0;
   // only items and links are read for these, never pull requests
-  const remote = projects.filter((p) => p.remoteOnly).length;
-  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !remoteMissed && !remoteState && useGh;
+  const remote = scoped.filter((p) => p.remoteOnly).length;
+  const missing = only?.missing ?? 0;
+  // A selection has its own count of unread members, so other repositories that are not checked out do not hold it back.
+  const waiting = only ? undefined : remoteState;
+  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !missing && !(only ? 0 : remoteMissed) && !waiting && useGh;
   const counts = ORDER.filter((k) => n[k].length > 0).map((k) => `${n[k].length} ${n[k].length === 1 ? KINDS[k].one : KINDS[k].many}`);
   return (
     <section aria-label="Needs you">
-      <h1 className="lead">{headline(total, !scanning && !reading && remoteState !== "reading", complete)}</h1>
+      <h1 className="lead">{headline(total, !scanning && !reading && waiting !== "reading", complete, only?.name)}</h1>
       <div className="panel">
         <h2 className="ph">Needs you{counts.length > 0 && <span className="phsub">{counts.join(" · ")}</span>}</h2>
         {total === 0 && (
           <p className="pnote">
-            {(scanning || reading) && !projects.length ? "Reading projects…" : complete ? "Nothing needs you: no open decisions, approvals, pull requests to review or blocked work." : "Nothing needs you in what has been read so far."}
+            {(scanning || reading) && !scoped.length ? (only ? `Reading ${only.name}…` : "Reading projects…")
+              : complete ? `Nothing needs you${only ? ` in ${only.name}` : ""}: no open decisions, approvals, pull requests to review or blocked work.`
+              : `Nothing needs you in what has been read${only ? ` of ${only.name}` : ""} so far.`}
           </p>
         )}
         {ORDER.map((k) => <Group key={k} kind={KINDS[k]} rows={n[k]} review={k === "reviews"} hide={hidePrivate} onOpen={onOpen} />)}
       </div>
+      {only && scanning && !reading && <p className="muted small">Still scanning.</p>}
+      {only && !scanning && missing > 0 && <p className="muted small">⚠ {missing} {missing === 1 ? "repository" : "repositories"} in {only.name} {missing === 1 ? "is" : "are"} not in what was read.</p>}
       {reading > 0 && <p className="muted small">Still reading {reading} {reading === 1 ? "project" : "projects"}.</p>}
       {failed > 0 && <p className="muted small">⚠ {failed} {failed === 1 ? "folder" : "folders"} could not be read.</p>}
       {remoteState === "reading" && <p className="muted small">Still reading repositories that are not checked out.</p>}

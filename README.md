@@ -75,7 +75,7 @@ written to the project until you click the button.
 
 | View | Shows |
 |---|---|
-| Home | A heading with how many things need you, then one **Needs you** panel across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Beside each other below it: **Running now** (items marked in progress and draft pull requests) and **Projects** (progress and one line of status each). Then snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
+| Home | Snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. Below them, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). Click a group or a card to show only its repositories and work items; click it again or **Show all** to go back. **Open** on a card goes to the project page. |
 | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
