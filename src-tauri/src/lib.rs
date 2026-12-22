@@ -603,6 +603,20 @@ fn add_price_version_cmd(app: tauri::AppHandle, per_million_tokens: f64, per_hou
     prices::add_version(&data_dir(&app)?, per_million_tokens, per_hour, &iso_utc(secs), prices::ClassPrices { input: per_million_input, output: per_million_output, cache_creation: per_million_cache_creation, cache_read: per_million_cache_read })
 }
 
+/// Which coding agent works where in one project (read-only: `git` queries, and `gh api` GET calls when `use_gh`). The
+/// project's rows are only used to count the finished ones an agent's merged pull requests cite.
+#[tauri::command]
+async fn agent_activity_cmd(project: Project, use_gh: bool) -> Result<project_core::activity::RepoActivity, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    blocking(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        project_core::activity::read(&project, use_gh, Some(deadline))
+    })
+    .await
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -670,7 +684,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![append_adopter_snippet, manifest_starter_cmd, share_private_cmd, set_share_private_cmd, worktree_evidence_cmd, discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, remote_orgs_cmd, set_remote_org_cmd, remote_projects_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
+        .invoke_handler(tauri::generate_handler![agent_activity_cmd, append_adopter_snippet, manifest_starter_cmd, share_private_cmd, set_share_private_cmd, worktree_evidence_cmd, discover_projects, scan_project_cmd, open_in_vscode, open_in_claude, open_worktree_in_vscode, open_worktree_in_claude, cleanup_enabled_cmd, set_cleanup_enabled_cmd, cleanup_plan_cmd, cleanup_run_cmd, worktrees_cmd, list_sessions_cmd, approve_run, create_starter_lead, latest_run, set_run_cost_cmd, clear_cost_records_cmd, price_history_cmd, add_price_version_cmd, programmes_cmd, save_programmes_cmd, cross_holds_cmd, org_links_cmd, remote_orgs_cmd, set_remote_org_cmd, remote_projects_cmd, read_ledger_cmd, preview_handoff_cmd, cost_exposure_cmd, set_cost_exposure_cmd, export_report_cmd, exports_dir_cmd, usage_folders_cmd, read_usage_cmd, remote_visibility_cmd, open_url, home_dir])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
 }

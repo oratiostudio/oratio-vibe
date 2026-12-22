@@ -402,6 +402,18 @@ pub fn classify(kind: Kind, s: &Signals) -> Classification {
     combine(found)
 }
 
+/// Put several records' classifications together, for example the commits of a pull request into the pull request. The rules of
+/// [`classify`] hold: authorship wins over involvement and weak signals do not add up.
+pub fn roll_up<'a>(parts: impl IntoIterator<Item = &'a Classification>) -> Classification {
+    let mut found = Found::new();
+    for a in parts.into_iter().flat_map(|c| &c.agents) {
+        for m in &a.signals {
+            add(&mut found, a.agent, m.signal, m.role, m.confidence);
+        }
+    }
+    combine(found)
+}
+
 fn combine(found: Found) -> Classification {
     let mut agents: Vec<Attribution> = Vec::new();
     for (agent, m) in found {
