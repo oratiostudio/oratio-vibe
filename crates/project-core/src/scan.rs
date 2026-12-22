@@ -623,7 +623,7 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
     out
 }
 
-fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+pub(crate) fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let path = e.path();

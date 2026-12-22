@@ -53,6 +53,8 @@ pub struct PullRecord {
     pub commits: usize,
     /// False when the commits could not be read, so the attribution may be missing signals.
     pub commits_read: bool,
+    /// Seconds since the Unix epoch.
+    pub merged_at: Option<i64>,
     /// From the first commit to the merge.
     pub lead_time_secs: Option<i64>,
     /// The pull request's own signals and its commits', rolled up.
@@ -106,6 +108,9 @@ pub struct RepoActivity {
     pub conflicts: u32,
     /// More pull requests or commits exist than were read.
     pub limited: bool,
+    /// The pull request list was cut at [`MAX_PULLS`], so an older one can be missing.
+    #[serde(skip)]
+    pub older_pulls: bool,
 }
 
 impl RepoActivity {
@@ -202,7 +207,7 @@ fn text_flags(s: &mut Signals, text: &str) {
         || text.contains("https://cursor.com/background-agent");
 }
 
-fn commit_signals(message: &str) -> Signals {
+pub(crate) fn commit_signals(message: &str) -> Signals {
     let mut s = Signals {
         trailers: trailers(message),
         ..Signals::default()
@@ -366,6 +371,7 @@ fn raw_pull(v: &Value, apps: &HashMap<u32, String>) -> Option<RawPull> {
             state,
             commits: 0,
             commits_read: false,
+            merged_at,
             lead_time_secs: None,
             agents: vec![],
             conflict: false,
@@ -522,11 +528,13 @@ fn read_with(
     // a repository that is not checked out has no folder, so nothing is run for it
     let local = !p.remote_only && p.git;
     let (mut pulls, mut limited) = (vec![], false);
+    let mut older_pulls = false;
     let github = match (off, local.then(|| slug(root)).flatten()) {
         (Some(why), _) => why.to_string(),
         (None, None) => "no-remote".to_string(),
         (None, Some(slug)) => match github_pulls(fetch, &slug, deadline) {
             Ok((found, complete, more)) => {
+                older_pulls = found.len() >= MAX_PULLS;
                 pulls = found;
                 limited = more;
                 if complete { "ok" } else { "partial" }.to_string()
@@ -542,7 +550,10 @@ fn read_with(
         (vec![], vec![])
     };
     limited |= commits.len() >= MAX_LOCAL_COMMITS;
-    assemble(&p.items, github, limited, pulls, commits, branches)
+    RepoActivity {
+        older_pulls,
+        ..assemble(&p.items, github, limited, pulls, commits, branches)
+    }
 }
 
 #[derive(Default)]
@@ -720,6 +731,7 @@ fn assemble(
         unknown,
         conflicts,
         limited,
+        older_pulls: false,
     }
 }
 

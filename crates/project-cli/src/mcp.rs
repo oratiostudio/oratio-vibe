@@ -1189,6 +1189,7 @@ mod tests {
             },
         );
         RepoActivity {
+            older_pulls: false,
             github: "ok".into(),
             agents: vec![AgentSummary {
                 agent: Agent::Claude,
@@ -1212,6 +1213,7 @@ mod tests {
                 state: PullState::Merged,
                 commits: 3,
                 commits_read: true,
+                merged_at: None,
                 lead_time_secs: Some(5400),
                 agents: found.agents,
                 conflict: false,

@@ -11,7 +11,7 @@ const summary = (over: Partial<AgentSummary>): AgentSummary => ({
 });
 const activity = (over: Partial<RepoActivity> = {}): RepoActivity => ({
   github: "ok", agents: [summary({})], unknown: { pulls: 1, commits: 2, branches: 3 }, conflicts: 0, limited: false,
-  pulls: [{ number: 7, title: "secret title", branch: "claude/secret-slug", url: "", state: "merged", commits: 1, commitsRead: true, leadTimeSecs: 1, conflict: false, agents: [{ agent: "claude", role: "authored", confidence: "medium" }] }],
+  pulls: [{ number: 7, title: "secret title", branch: "claude/secret-slug", url: "", state: "merged", commits: 1, commitsRead: true, mergedAt: 1, leadTimeSecs: 1, conflict: false, agents: [{ agent: "claude", role: "authored", confidence: "medium" }] }],
   ...over,
 });
 

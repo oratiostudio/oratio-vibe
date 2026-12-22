@@ -120,6 +120,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] B1 project-core::agents: classify PRs, commits and branches by agent with confidence (PR #81)
 - [x] B2 Agents view in the app and get_agents MCP tool (PR #85)
 - [x] B3 Read-only GitHub event feed with ETag polling (PR #78)
+- [x] B4 Product timeline: progress over time, lead time and agent per item (PR #88)
 - [x] C1 project-runner crate: SQLite store, job state machine, run lock, audit log (PR #80)
 - [x] C1 follow-up: fence stale runners, record late pull requests, re-check approval on fix (PR #84)
 - [x] C2 Agent adapter trait, fake adapter and Claude Code headless adapter (PR #82)
