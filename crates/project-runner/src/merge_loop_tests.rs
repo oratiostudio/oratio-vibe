@@ -2,6 +2,7 @@
 //! repository, a keychain or a real agent.
 
 use super::*;
+use crate::adapter::acp::AcpAdapter;
 use crate::adapter::codex::CodexAdapter;
 use crate::adapter::{Capabilities, Containment, Report, Tokens};
 use crate::credentials::FakeStore;
@@ -1163,12 +1164,25 @@ fn after_a_stopped_further_turn_the_next_job_waits_for_its_pull_request() {
 
 #[test]
 fn codex_is_refused_before_a_launch_and_before_a_further_turn() {
-    let codex = CodexAdapter::new(std::env::temp_dir().join("no-such-codex"));
+    refused_without_an_allowlist(&CodexAdapter::new(
+        std::env::temp_dir().join("no-such-codex"),
+    ));
+}
+
+#[test]
+fn a_generic_acp_agent_is_refused_before_a_launch_and_before_a_further_turn() {
+    refused_without_an_allowlist(&AcpAdapter::new(
+        std::env::temp_dir().join("no-such-agent"),
+        vec!["acp".into()],
+    ));
+}
+
+fn refused_without_an_allowlist(agent: &(dyn Adapter + Sync)) {
     let reason = Some(Pause::NoAllowlist.reason().to_string());
     let mut w = World::new();
     let mut s = w.store();
     let id = w.approve(&mut s, ITEM);
-    w.tick_with(&mut s, Some(&codex));
+    w.tick_with(&mut s, Some(agent));
     assert_eq!(state(&s, id), State::Queued);
     assert!(w.ws.calls.borrow().is_empty());
     assert_eq!(paused(&s), reason);
@@ -1178,7 +1192,7 @@ fn codex_is_refused_before_a_launch_and_before_a_further_turn() {
     assert_eq!(state(&s, id), State::PrOpen);
     w.hub.pull(7, 101, "open", false);
     w.hub.checks(&sha(101), r#""failure""#);
-    w.tick_with(&mut s, Some(&codex));
+    w.tick_with(&mut s, Some(agent));
     assert_eq!((w.turns(), w.ws.called("resume")), (1, 0));
     assert!(s.marks(id, Mark::Checks).unwrap().is_empty());
     assert_eq!(paused(&s), reason);

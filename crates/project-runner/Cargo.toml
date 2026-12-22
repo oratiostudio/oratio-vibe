@@ -42,6 +42,10 @@ windows-native-keyring-store = { version = "1", default-features = false }
 
 # Each of these test programs is also the fake agent executable, so it has its own `main`.
 [[test]]
+name = "acp_adapter"
+harness = false
+
+[[test]]
 name = "claude_adapter"
 harness = false
 

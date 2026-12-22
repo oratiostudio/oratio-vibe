@@ -191,6 +191,20 @@ no usage sends the job to `needs decision`, unless it was stopped or was an agen
 The merge loop (C4) refuses it: Codex has no tool allowlist and cannot be run without a shell, so it could run any
 command. It also could not hide the `control/` folder from it.
 
+**As built (C9, generic ACP).** `adapter::acp` starts a given program with given arguments and speaks the Agent Client
+Protocol (version 1) over its standard input and output: `initialize`, `session/new`, `session/prompt`, with the same
+prompt, environment and isolated `gh` and git settings as the other adapters. It offers no file or terminal methods and
+no MCP servers, allows one call at a time of a file tool whose paths are all in the worktree and outside `.git` (and,
+for a change, are not the worktree itself), rejects every other permission request, and ends a turn whose agent reports
+running another kind of tool or a rejected call, or changing a file elsewhere. A call reported failed without having been
+rejected counts as run, and only the paths in a call's locations and diffs are seen. **It has only been run against a fake program**, so method names, fields, tool kinds, stop reasons and token
+fields are unconfirmed against any real agent. **The protocol cannot enforce any of this inside the agent**: an agent
+runs its own tools, asks permission only when it chooses to and names their kind itself, so the checks on what it reports
+act after the fact. The adapter therefore declares no tool allowlist, no sandbox, no dollar or turn limit and no live
+usage, and **the merge loop refuses it**. It refuses a job with a shell, allowed commands, denied folders, a model or a
+dollar limit. Usage is read from the answer to the prompt when both main counts are there; a turn without it sends the
+job to `needs decision`, unless it was stopped.
+
 ### 4.5 Telemetry
 
 Per job: wall time per state from job events; tokens in the four classes (input, output, cache creation, cache read) and
