@@ -141,12 +141,16 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 Design and threat model: [docs/specs/lead-runner.md](docs/specs/lead-runner.md), section 7. Setup, commands and settings are
 in the [README](README.md#lead-runner-project-runner). The app still starts no unattended session.
 
-**State of this version.** No command starts the merge loop and nothing approves a job, so the binary launches no agent and
-writes to no repository. The agent adapters have not been run against real tools and the GitHub calls have not been run
+**State of this version.** No command starts the merge loop, so the binary launches no agent and
+writes to no repository. You can approve items, which queues them. The agent adapters have not been run against real tools and the GitHub calls have not been run
 against real GitHub: everything below about them is what the code and its tests do, not what has been seen in use.
 
 - **Off by default.** Only a `runner.json` you write turns it on, for the repositories it lists. A missing, malformed or
   partly understood file means off. It is not in the release downloads.
+- **Approval** is your own confirmed action, in the app or typed at a terminal, only while the runner is on and only for a
+  listed repository. It reads the item and dev-lead prompt from the default branch with the stored token and records their
+  hashes in the database and audit log; the item text is shown, not stored. The terminal requirement and the confirmation
+  protect you from a slip, not from a program running as you, which can use the local link or edit `runner.db`.
 - **Writes** are limited to what [AGENTS.md](AGENTS.md) lists: its own data folder, clones and worktrees; the push of a job's
   `queue/` branch (never forced, never one that changes `.github/workflows/` or `.github/actions/`); opening that pull
   request; and, per repository opt-in, turning GitHub auto-merge on and off. It has no merge, comment or label call.

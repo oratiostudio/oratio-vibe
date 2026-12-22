@@ -6,6 +6,7 @@ import { useAmounts } from "../lib/amounts";
 import { doneNote, emptyNote, privateRepository, pullKey, refusedNote, settled, type PullRead } from "../lib/live";
 import { LiveLanes, RunnerControls } from "./LiveLanes";
 import { AuditLog } from "./AuditLog";
+import { ApproveItem } from "./ApproveItem";
 
 const POLL_MS = 5_000;
 const PULL_MS = 60_000;
@@ -101,6 +102,12 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
           send={send}
           busy={busy}
         />
+      )}
+      {reply?.type === "live" && (
+        <details>
+          <summary>Approve an item</summary>
+          <ApproveItem repositories={reply.repositories} masked={masked} send={send} busy={busy} />
+        </details>
       )}
       {note ? <div className="empty">{note}</div> : <LiveLanes lanes={lanes} now={now} useGh={useGh} hideAmounts={hidden} send={send} busy={busy} />}
       {audit?.type === "audit" && (

@@ -39,6 +39,7 @@ impl<T: GitHub + ?Sized> GitHub for Box<T> {
 pub struct Gh {
     bin: PathBuf,
     token: Token,
+    deadline: Option<Instant>,
 }
 
 /// Reads a pipe on its own thread, keeping at most [`MAX_BYTES`] and one more.
@@ -60,7 +61,17 @@ impl Gh {
     }
 
     pub fn new(bin: PathBuf, token: Token) -> Gh {
-        Gh { bin, token }
+        Gh {
+            bin,
+            token,
+            deadline: None,
+        }
+    }
+
+    /// Every call from now on ends by `deadline`, for an answer someone is waiting for.
+    pub fn until(mut self, deadline: Instant) -> Gh {
+        self.deadline = Some(deadline);
+        self
     }
 
     fn command(&self, endpoint: &str, accept: &str) -> Command {
@@ -88,7 +99,13 @@ impl Gh {
     }
 
     fn call(&self, endpoint: &str, accept: &str) -> Reply {
-        run(self.command(endpoint, accept), None, TIMEOUT)
+        let left = self.deadline.map_or(TIMEOUT, |d| {
+            TIMEOUT.min(d.saturating_duration_since(Instant::now()))
+        });
+        if left.is_zero() {
+            return Reply::Unreadable;
+        }
+        run(self.command(endpoint, accept), None, left)
     }
 }
 
@@ -183,6 +200,12 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn nothing_is_started_after_the_deadline() {
+        let gh = Gh::new("/nonexistent".into(), Token::parse(FAKE).unwrap()).until(Instant::now());
+        assert_eq!(gh.get("repos/o/a"), Reply::Unreadable);
     }
 
     /// `sh` stands in for `gh`, so no test executes a file it has just written.

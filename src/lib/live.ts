@@ -90,7 +90,7 @@ export const jobControls = (state: string): { stop: boolean; again: boolean } =>
 });
 
 const CONTROLS: Record<RunnerControl["type"], string> = {
-  start: "Retry", stop: "Stop", pause: "Pause", resume: "Resume", stopAll: "Stop all", resumeAll: "Undo Stop all",
+  approve: "Approve", start: "Retry", stop: "Stop", pause: "Pause", resume: "Resume", stopAll: "Stop all", resumeAll: "Undo Stop all",
 };
 
 const REFUSALS: Record<RunnerRefused["reason"], string> = {
@@ -100,6 +100,10 @@ const REFUSALS: Record<RunnerRefused["reason"], string> = {
   unsupported: "this runner cannot do it.",
   unavailable: "the runner could not read or write its records.",
   notPossible: "the job's state does not allow it.",
+  noToken: "no token is stored for the runner (see project-runner token set).",
+  unreadable: "the task list file or prompts/dev-lead.md could not be read from the default branch.",
+  changed: "the item or the dev-lead prompt changed since you read it. Read the items again.",
+  duplicate: "that item already has a job that is not done.",
 };
 
 export function refusedNote(control: RunnerControl, r: RunnerRefused): string {
@@ -107,12 +111,19 @@ export function refusedNote(control: RunnerControl, r: RunnerRefused): string {
   return `${CONTROLS[control.type]}${what}: ${REFUSALS[r.reason]}`;
 }
 
+/** Why the items could not be read. */
+export const listingNote = (r: RunnerRefused): string =>
+  r.reason === "invalid"
+    ? "Name a Markdown file inside the repository. If it is one, the running runner is older than this app: restart project-runner from the same build."
+    : `The items could not be read: ${REFUSALS[r.reason]}`;
+
 /**
  * What to say after a control that the lanes cannot show: with the runner off, or its records unreadable,
  * "Stop all" works but the next read is refused and nothing on screen would change.
  */
 export const doneNote = (control: RunnerControl | null, live: RunnerLive | null): string | null =>
-  control?.type === "stopAll" && live?.type !== "live" ? "Stop all is on." : null;
+  control?.type === "approve" ? "Approved and queued. Nothing starts it yet."
+    : control?.type === "stopAll" && live?.type !== "live" ? "Stop all is on." : null;
 
 export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
 

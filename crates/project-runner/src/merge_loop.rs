@@ -41,7 +41,6 @@ use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
 use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
-use project_core::parse;
 use project_core::queue::{branch_names_item, build_queue_with, unfinished_dependency};
 use project_core::runner_ledger::ledger_dir;
 use project_core::starter::STARTER_LEAD_PATH;
@@ -1416,13 +1415,7 @@ impl Runner<'_> {
             (Ok(t), Ok(p)) => (t, p),
             (Err(e), _) | (_, Err(e)) => return Ok(Err(e)),
         };
-        let role = parse::role_for(&file).unwrap_or_else(|| {
-            parse::role_for_kind(&file, project_core::manifest::TrackerKind::Roadmap)
-        });
-        let mut items = parse::parse_markdown(&file, &tracker, &role);
-        for (n, item) in items.iter_mut().enumerate() {
-            item.id = format!("i{n}");
-        }
+        let items = crate::approve::items(&file, &tracker);
         let mut found = Vec::new();
         for (n, item) in items.iter().enumerate() {
             if pass

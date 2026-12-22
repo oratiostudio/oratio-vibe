@@ -25,8 +25,8 @@ mod sys;
 
 use auth::{Speaker, BYTES};
 pub use protocol::{
-    AuditRecord, Feed, JobSummary, LiveJob, Refusal, Reply, Request, Step, Tokens, MAX_REPLY,
-    MAX_REQUEST,
+    AuditRecord, Candidate, Feed, JobSummary, LiveJob, Refusal, Reply, Request, Step, Tokens,
+    MAX_REPLY, MAX_REQUEST,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;

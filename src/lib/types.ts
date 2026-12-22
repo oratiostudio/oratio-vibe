@@ -138,12 +138,18 @@ export interface LiveJob {
   job: { id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number };
   createdAt: number; feed: LiveFeed | null;
 }
-export type RunnerRefused = { type: "refused"; reason: "off" | "invalid" | "notEnabled" | "unsupported" | "unavailable" | "notPossible" };
+export type RunnerRefused = { type: "refused"; reason: "off" | "invalid" | "notEnabled" | "unsupported" | "unavailable" | "notPossible" | "noToken" | "unreadable" | "changed" | "duplicate" };
 export type RunnerLive =
   | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean; stopped: boolean; repositories: string[]; paused: string[] }
   | RunnerRefused;
-/** `start` queues a stopped job again. None of these starts an agent. */
+/** One unfinished tracker row. `digest` is null when it cannot be shown in full, so it cannot be approved. */
+export interface RunnerCandidate { itemId: string; text: string; line: number; section: string; digest: string | null }
+export type RunnerCandidates =
+  | { type: "candidates"; repository: string; file: string; branch: string; prompt: string; items: RunnerCandidate[]; truncated: boolean }
+  | RunnerRefused;
+/** `start` queues a stopped job again, `approve` queues an item. None of these starts an agent. */
 export type RunnerControl =
+  | { type: "approve"; repository: string; file: string; itemId: string; digest: string }
   | { type: "start"; job: number }
   | { type: "stop"; job: number }
   | { type: "pause"; repository: string }

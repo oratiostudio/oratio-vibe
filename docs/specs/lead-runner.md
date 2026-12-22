@@ -240,7 +240,7 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
 - **App to runner:** a local socket (a named pipe on Windows) owned by the user, not a network port. Status reads and a
   fixed set of control messages: approve, start, pause, stop. Messages are size-capped and parsed strictly.
 - **MCP and CLI:** stay read-only and gain job and agent read tools, including `get_agents`. They follow the same
-  private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app.
+  private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app. (Amended: the `project-runner` binary also takes an approval typed at a terminal; see "As built (approval)" below.)
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
 **As built (D2).** The app's Live tab asks the socket for `live` every 5 s while it is open: the 20 jobs that matter most,
@@ -258,7 +258,7 @@ the next start replaces them. D1 answered only `status`; D3 (below) answers the 
 agents the `control/` folder (not the whole data folder, which also holds the job clones) and, before a turn, makes it
 closed to other users, as `serve` does.
 
-**As built (D3, controls and audit log).** The Live tab sends one message per click. `stop` parks one job, which ends a
+**As built (D3, controls and audit log).** (`approve` was answered later, see below.) The Live tab sends one message per click. `stop` parks one job, which ends a
 running turn at its next heartbeat (about a second). `start` queues a parked, blocked, failed or needs-decision job
 again, only for a listed repository. `pause` and `resume` hold one repository (a file under `paused/` in the data
 folder): no launch or fix turn starts there, and a running turn finishes. `stopAll` and `resumeAll` set and lift the
@@ -268,6 +268,17 @@ read from the default branch. The controls work only while `serve` runs; `projec
 audit log gains `stop all`, `resume all`, `pause` and `resume` lines, which have no job; a line that lets more happen is
 written before the change (and the change is refused if it cannot be), one that stops something after it. `project-runner
 stop` and `resume` write the same lines when they can, and never fail for want of one. The tab shows the newest 100 lines.
+
+**As built (approval).** `approve`, left open by D3, is answered by `project-runner::approve`, in the app over the socket and on
+the command line as `project-runner approve`; `project-cli` and the MCP server stay read-only, as above. A second read,
+`candidates`, lists a tracker file's unfinished rows. Both read the default branch with the runner's stored token, only with
+the runner on and for a listed repository. The owner is shown a row and confirms; the message carries a digest of the
+repository, file, row and prompt, and the runner reads again and refuses if it differs. The record is the one of C1: a SHA-256
+of the file with the row, and of `prompts/dev-lead.md`. The row is as the tracker parser gives it (formatting and link
+targets removed; of a table row, the first two filled cells besides the status), so a row the parser cuts at 240 characters
+cannot be approved, and nor can one with hidden or invisible characters. The command line also asks for a typed
+confirmation at a terminal. Neither can approve an existing job again after its row changed (`Store::reapprove`); the changed
+row can be approved as a new job. Approving starts nothing.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it, but no
 command runs the loop yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never

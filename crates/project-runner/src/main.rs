@@ -1,7 +1,8 @@
-//! `project-runner`: looks at the runner's state, stores the owner's token, checks a repository and
-//! answers the app over a local socket. It launches nothing, and nothing here turns the runner on: the owner does that by writing `runner.json`
+//! `project-runner`: looks at the runner's state, stores the owner's token, checks a repository, takes the
+//! owner's approval of an item and answers the app over a local socket. It launches nothing, and nothing here turns the runner on: the owner does that by writing `runner.json`
 //! in the app's data folder.
 
+use project_runner::approve;
 use project_runner::control;
 use project_runner::credentials::{read_token, CredentialStore, Keychain};
 use project_runner::github::Gh;
@@ -15,7 +16,8 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const USAGE: &str =
-    "usage: project-runner <status|jobs|export|serve|stop|resume|check owner/name|token set|token status|token delete>
+    "usage: project-runner <status|jobs|export|serve|stop|resume|check owner/name|approve owner/name [item] [--file ROADMAP.md]|token set|token status|token delete>
+`approve` lists the unfinished items on the default branch; with an item it shows it and asks you to confirm.
 `stop` halts every job and starts none until `resume`.
 `token set` reads the token from standard input, never from an argument.";
 
@@ -31,6 +33,7 @@ fn main() -> ExitCode {
         ["jobs"] => true,
         ["token", action @ ("set" | "status" | "delete")] => return token(action),
         ["check", repository] => return check(repository),
+        ["approve", rest @ ..] => return approve_item(rest),
         ["serve"] => return serve(),
         ["export"] => return export(),
         [action @ ("stop" | "resume")] => return global_stop(action),
@@ -155,6 +158,31 @@ fn check(repository: &str) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(refusal) => fail(format!("No job may start: {refusal}.")),
+    }
+}
+
+fn approve_item(args: &[&str]) -> ExitCode {
+    let Some(dir) = project_core::exposure::data_dir() else {
+        return fail("The runner is off: there is no app data folder.");
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let input = std::io::stdin();
+    let interactive = input.is_terminal() && std::io::stdout().is_terminal();
+    let done = approve::command(
+        &dir,
+        args,
+        interactive,
+        &mut input.lock(),
+        &mut std::io::stdout(),
+        &Keychain,
+        Gh::find,
+        now,
+    );
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(e),
     }
 }
 
