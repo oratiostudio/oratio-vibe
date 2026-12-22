@@ -138,9 +138,21 @@ export interface LiveJob {
   job: { id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number };
   createdAt: number; feed: LiveFeed | null;
 }
+export type RunnerRefused = { type: "refused"; reason: "off" | "invalid" | "notEnabled" | "unsupported" | "unavailable" | "notPossible" };
 export type RunnerLive =
-  | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean }
-  | { type: "refused"; reason: "off" | "invalid" | "notEnabled" | "unsupported" | "unavailable" };
+  | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean; stopped: boolean; repositories: string[]; paused: string[] }
+  | RunnerRefused;
+/** `start` queues a stopped job again. None of these starts an agent. */
+export type RunnerControl =
+  | { type: "start"; job: number }
+  | { type: "stop"; job: number }
+  | { type: "pause"; repository: string }
+  | { type: "resume"; repository: string }
+  | { type: "stopAll" }
+  | { type: "resumeAll" };
+export type RunnerControlReply = { type: "done" } | RunnerRefused;
+export interface AuditRecord { id: number; at: number; action: string; job: number | null; repository: string | null; state: string | null; reason: string | null }
+export type RunnerAudit = { type: "audit"; entries: AuditRecord[]; truncated: boolean } | RunnerRefused;
 
 export type PullCheckState = "passed" | "failed" | "pending" | "skipped";
 export type PullFlagKind = "check-file" | "removed-test-file" | "removed-test" | "skipped-test";

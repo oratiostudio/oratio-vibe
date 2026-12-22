@@ -12,6 +12,7 @@ use project_runner::store::{database_file, is_unsafe_to_show, Store};
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const USAGE: &str =
     "usage: project-runner <status|jobs|export|serve|stop|resume|check owner/name|token set|token status|token delete>
@@ -61,9 +62,21 @@ fn global_stop(action: &str) -> ExitCode {
     let Some(dir) = project_core::exposure::data_dir() else {
         return fail("There is no app data folder.");
     };
+    // Written down as for the app's buttons, when the runner is on and its database can be written.
+    let record = |line| {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let _ = Store::open(&dir).and_then(|mut s| s.record_owner_action(line, None, now));
+    };
     let done = if action == "stop" {
-        stop::stop(&dir).map(|()| "Stopped. No job starts until `project-runner resume`.")
+        // Only a stop that took effect is written down.
+        stop::stop(&dir).map(|()| {
+            record("stop all");
+            "Stopped. No job starts until `project-runner resume`."
+        })
     } else {
+        record("resume all");
         stop::resume(&dir).map(|()| "The global stop is off.")
     };
     match done {
@@ -226,6 +239,11 @@ fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
             enabled.repositories().collect::<Vec<_>>().join(", ")
         );
         println!("Jobs: {} ({running} running)", jobs.len());
+        for repository in enabled.repositories() {
+            if stop::is_paused(dir, repository) {
+                println!("Paused by you: {repository}");
+            }
+        }
     }
     Ok(())
 }

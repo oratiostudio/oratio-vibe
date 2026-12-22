@@ -40,6 +40,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | D2 Live tab | in review | #91 | branch queue/live-tab; nothing calls feed::run_recorded yet, so no agent telemetry until the job loop does; not run against real GitHub or clicked through in the desktop app |
 | C5 Job limits and global stop | in review | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
 | D4 Runner usage in cost, forecast and programme views | in review | #92 | branch queue/runner-costs; nothing records usage until the merge loop calls it; not clicked through in the desktop app |
+| D3 Runner start, pause and stop controls and audit log | in review | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
 
 ## Decisions asked
 
