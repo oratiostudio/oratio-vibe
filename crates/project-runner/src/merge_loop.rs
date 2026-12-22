@@ -10,6 +10,9 @@
 //! global stop, records its usage and sends heartbeats, and is recorded in the live [`feed`]. The stop is
 //! looked at again before each write that reaches outside the runner: commit, push and pull request.
 //!
+//! **Only an agent with a tool allowlist is run** ([`Capabilities::tool_allowlist`]): one without it, such as
+//! Codex, can run any command, so nothing is launched with it and no further turn is started.
+//!
 //! **Nothing calls this yet.** The `project-runner` binary has no command that runs it.
 //!
 //! GitHub is read again on every pass that does anything; the event feed only says when to look. Text from
@@ -37,6 +40,7 @@ use project_core::runner_ledger::ledger_dir;
 use project_core::starter::STARTER_LEAD_PATH;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -47,6 +51,7 @@ const STALE_SECS: i64 = 300;
 /// The most further turns one job gets, whatever asks for them.
 const MAX_FIX_TURNS: usize = 4;
 const MAX_FEEDBACK: usize = 6000;
+const EARLIER_TURN: &str = "an earlier agent turn in this repository is still ending";
 /// How far GitHub's clock and this machine's may differ.
 const CLOCK_SKEW: i64 = 300;
 /// A required check that reached one of these has failed. `cancelled` and `skipped` are "not yet".
@@ -232,6 +237,7 @@ pub enum Pause {
     NotOurCommit,
     NoDefaultCheck,
     ParkedPullRequest,
+    NoAllowlist,
 }
 
 impl Pause {
@@ -246,6 +252,7 @@ impl Pause {
             Pause::NotOurCommit => "checks fail on a commit the runner did not push",
             Pause::NoDefaultCheck => "every required check is listed in pull_request_checks",
             Pause::ParkedPullRequest => "a parked job's pull request is still open",
+            Pause::NoAllowlist => "the agent cannot be held to the allowed commands",
         }
     }
 }
@@ -508,6 +515,8 @@ struct Pass<'p> {
     token: Token,
     now: i64,
     stop: &'p StopFlag,
+    /// Whether the agent can be held to the commands it is allowed.
+    allowlisted: bool,
     notes: Vec<Note>,
 }
 
@@ -617,6 +626,7 @@ impl Runner<'_> {
             token,
             now,
             stop,
+            allowlisted: self.adapter.capabilities().tool_allowlist,
             notes: Vec::new(),
         };
         let mut due = Vec::new();
@@ -1163,6 +1173,25 @@ impl Runner<'_> {
         (claimed || on_hold).then_some("the item is claimed, blocked or waits on another")
     }
 
+    /// One agent turn per repository, across processes. Parking a job frees the repository's run lock up
+    /// to about a second before its turn notices and ends the agent, so that lock alone does not say the
+    /// repository is idle. `None` while another turn holds it.
+    fn turn_lock(&self, repository: &str) -> store::Result<Option<File>> {
+        let folder = self.data_dir.join("runner-turns");
+        std::fs::create_dir_all(&folder)?;
+        // `+` is in no GitHub name.
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(folder.join(format!("{}.lock", repository.replace('/', "+"))))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e.into()),
+        }
+    }
+
     /// The check before every launch of an agent (phase C6).
     fn check(&self, pass: &mut Pass, repo: &str, job: i64) -> bool {
         let connect = self.connect;
@@ -1223,6 +1252,11 @@ impl Runner<'_> {
             if !self.check(pass, &repo.name, job.id) {
                 return Ok(Some(Pause::CheckRefused));
             }
+            // Held until the turn and what follows it are over.
+            let Some(_turn) = self.turn_lock(&repo.name)? else {
+                pass.note(&repo.name, Some(job.id), EARLIER_TURN);
+                return Ok(None);
+            };
             let text = found.items[found.at].text.clone();
             let launched = pass.store.launch(
                 job.id,
@@ -1278,6 +1312,10 @@ impl Runner<'_> {
         if !self.check(pass, &repo.name, job.id) {
             return Ok(());
         }
+        let Some(_turn) = self.turn_lock(&repo.name)? else {
+            pass.note(&repo.name, Some(job.id), EARLIER_TURN);
+            return Ok(());
+        };
         let text = found.items[found.at].text.clone();
         let started = pass.store.request_fix(
             job.id,
@@ -1557,6 +1595,9 @@ fn pause_of(pass: &Pass, repo: &Repo) -> store::Result<Option<Pause>> {
         .any(|j| j.state == State::NeedsDecision)
     {
         return Ok(Some(Pause::NeedsDecision));
+    }
+    if !pass.allowlisted {
+        return Ok(Some(Pause::NoAllowlist));
     }
     // Nothing would ever turn the default branch green.
     if repo.on_default.is_empty() && !repo.required.is_empty() {

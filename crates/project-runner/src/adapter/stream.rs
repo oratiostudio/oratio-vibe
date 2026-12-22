@@ -44,16 +44,29 @@ pub struct Parser {
     final_usage: Tokens,
 }
 
-fn clean(s: &str, max: usize) -> String {
+pub(super) fn clean(s: &str, max: usize) -> String {
     s.chars()
         .filter(|&c| !is_unsafe_to_show(c))
         .take(max)
         .collect()
 }
 
+/// The path relative to the worktree when it is inside it.
+pub(super) fn shown_path(roots: &[PathBuf], p: &str) -> String {
+    let path = std::path::Path::new(p);
+    let relative = roots
+        .iter()
+        .find_map(|r| path.strip_prefix(r).ok())
+        .and_then(|r| r.to_str());
+    clean(relative.unwrap_or(p), 300)
+}
+
 /// A session id is only ever letters, digits, `-` and `_`.
 fn session_id(v: &Value) -> Option<String> {
-    let s = v.get("session_id")?.as_str()?;
+    plain_id(v.get("session_id")?.as_str()?)
+}
+
+pub(super) fn plain_id(s: &str) -> Option<String> {
     (!s.is_empty()
         && s.len() <= 128
         && !s.starts_with('-')
@@ -62,7 +75,7 @@ fn session_id(v: &Value) -> Option<String> {
     .then(|| s.to_string())
 }
 
-fn number(v: &Value, key: &str) -> u64 {
+pub(super) fn number(v: &Value, key: &str) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
@@ -206,13 +219,7 @@ impl Parser {
     }
 
     fn shown_path(&self, p: &str) -> String {
-        let path = std::path::Path::new(p);
-        let relative = self
-            .roots
-            .iter()
-            .find_map(|r| path.strip_prefix(r).ok())
-            .and_then(|r| r.to_str());
-        clean(relative.unwrap_or(p), 300)
+        shown_path(&self.roots, p)
     }
 
     fn finish(&mut self, v: &Value) {

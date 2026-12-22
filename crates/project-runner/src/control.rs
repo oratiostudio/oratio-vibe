@@ -1,20 +1,25 @@
 //! What the runner answers on the app's local socket (`runner-link`, phase D1).
 //!
-//! Only the reads `status` and `live` are answered. `approve`, `start`, `pause` and `stop` are checked and then refused as
-//! unsupported, so nothing here changes a job or starts anything (the controls are phase D3).
+//! The reads are `status`, `live` and `audit`. The controls (phase D3) park a job, queue a stopped one
+//! again, pause or resume a repository and set or lift the global stop. **None of them launches an
+//! agent**, and `approve` is checked and then refused as unsupported. What the owner does is written to
+//! the audit log: before the change when it lets more happen, after it when it stops something, so a
+//! database that cannot be written never keeps the owner from stopping.
 
-use crate::state::State;
-use crate::store::{is_unsafe_to_show, Job, Store};
-use crate::{feed, settings};
-use runner_link::{JobSummary, LiveJob, Refusal, Reply, Request, Server, MAX_REPLY};
+use crate::state::{Event, State};
+use crate::store::{self, is_unsafe_to_show, Job, Store};
+use crate::{feed, settings, stop};
+use runner_link::{AuditRecord, JobSummary, LiveJob, Refusal, Reply, Request, Server, MAX_REPLY};
 use std::cmp::Reverse;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The most jobs that are reported.
 const MAX_JOBS: usize = 200;
 /// The most jobs with their feeds in one answer.
 const MAX_LIVE_JOBS: usize = 20;
+/// The most audit entries in one answer.
+const MAX_AUDIT: usize = 100;
 /// Shorter than the time the app waits, so a locked database is answered with a refusal.
 const DATABASE_WAIT: Duration = Duration::from_secs(2);
 
@@ -30,18 +35,25 @@ pub fn handle(data_dir: &Path, request: Request) -> Reply {
 }
 
 fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
+    // Stopping works with the runner on or off, as `project-runner stop` does.
+    if request == (Request::StopAll {}) {
+        stop::stop(data_dir).map_err(|_| Refusal::Unavailable)?;
+        let _ = record(data_dir, "stop all", None);
+        return Ok(Reply::Done {});
+    }
     let enabled = settings::load(data_dir).map_err(|_| Refusal::Off)?;
     let listed = |name: &str| {
         let name = settings::repository(name).ok_or(Refusal::Invalid)?;
         enabled
             .allows(&name)
-            .then_some(())
+            .then_some(name)
             .ok_or(Refusal::NotEnabled)
     };
     let numbered = |job: i64| (job > 0).then_some(()).ok_or(Refusal::Invalid);
     match request {
         Request::Status {} => return status(data_dir),
-        Request::Live {} => return live(data_dir),
+        Request::Live {} => return live(data_dir, &enabled),
+        Request::Audit {} => return audit(data_dir),
         Request::Approve {
             repository,
             item_id,
@@ -51,11 +63,92 @@ fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
                 && item_id.len() <= 64
                 && !item_id.chars().any(is_unsafe_to_show);
             ok.then_some(()).ok_or(Refusal::Invalid)?;
+            return Err(Refusal::Unsupported);
         }
-        Request::Pause { repository } => listed(&repository)?,
-        Request::Start { job } | Request::Stop { job } => numbered(job)?,
+        Request::Pause { repository } => {
+            let name = listed(&repository)?;
+            stop::pause(data_dir, &name).map_err(|_| Refusal::Unavailable)?;
+            let _ = record(data_dir, "pause", Some(&name));
+        }
+        Request::Resume { repository } => {
+            let name = listed(&repository)?;
+            record(data_dir, "resume", Some(&name))?;
+            stop::unpause(data_dir, &name).map_err(|_| Refusal::Unavailable)?;
+        }
+        Request::ResumeAll {} => {
+            record(data_dir, "resume all", None)?;
+            stop::resume(data_dir).map_err(|_| Refusal::Unavailable)?;
+        }
+        // Stopping a job needs no listing: it only holds things back.
+        Request::Stop { job } => {
+            numbered(job)?;
+            change(data_dir, job, Event::Park, |_| Ok(()))?;
+        }
+        Request::Start { job } => {
+            numbered(job)?;
+            change(data_dir, job, Event::Requeue, |repository| {
+                listed(repository).map(drop)
+            })?;
+        }
+        Request::StopAll {} => unreachable!("answered above"),
     }
-    Err(Refusal::Unsupported)
+    Ok(Reply::Done {})
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn record(data_dir: &Path, action: &'static str, repository: Option<&str>) -> Result<(), Refusal> {
+    Store::open_within(data_dir, DATABASE_WAIT)
+        .and_then(|mut s| s.record_owner_action(action, repository, now()))
+        .map_err(|_| Refusal::Unavailable)
+}
+
+/// One owner's event for one job, after `allowed` has seen its repository.
+fn change(
+    data_dir: &Path,
+    job: i64,
+    event: Event,
+    allowed: impl FnOnce(&str) -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    let refusal = |e| match e {
+        store::Error::NoSuchJob | store::Error::Illegal(_) => Refusal::NotPossible,
+        _ => Refusal::Unavailable,
+    };
+    let mut store = Store::open_within(data_dir, DATABASE_WAIT).map_err(refusal)?;
+    allowed(&store.job(job).map_err(refusal)?.repository)?;
+    store.apply(job, event, now()).map_err(refusal)?;
+    Ok(())
+}
+
+fn audit(data_dir: &Path) -> Result<Reply, Refusal> {
+    let read = || -> store::Result<_> {
+        Ok(
+            match Store::open_read_only_within(data_dir, DATABASE_WAIT)? {
+                Some(store) => store.latest_audit(MAX_AUDIT + 1)?,
+                None => Vec::new(),
+            },
+        )
+    };
+    let mut lines = read().map_err(|_| Refusal::Unavailable)?;
+    let truncated = lines.len() > MAX_AUDIT;
+    lines.truncate(MAX_AUDIT);
+    let entries = lines
+        .into_iter()
+        .map(|l| AuditRecord {
+            id: l.id,
+            at: l.at,
+            action: shown(&l.action),
+            job: l.job_id,
+            repository: l.repository.as_deref().map(shown),
+            state: l.to.as_deref().map(shown),
+            reason: l.reason.as_deref().map(shown),
+        })
+        .collect();
+    Ok(Reply::Audit { entries, truncated })
 }
 
 /// At most `max`, in id order. Running jobs are kept first, then other unfinished ones, then done
@@ -115,7 +208,7 @@ fn status(data_dir: &Path) -> Result<Reply, Refusal> {
     })
 }
 
-fn live(data_dir: &Path) -> Result<Reply, Refusal> {
+fn live(data_dir: &Path, enabled: &settings::Enabled) -> Result<Reply, Refusal> {
     let (jobs, running) = read_jobs(data_dir)?;
     let truncated = jobs.len() > MAX_LIVE_JOBS;
     let jobs = reported(jobs, MAX_LIVE_JOBS)
@@ -126,26 +219,36 @@ fn live(data_dir: &Path) -> Result<Reply, Refusal> {
             feed: feed::read(data_dir, j),
         })
         .collect();
-    Ok(fitted(jobs, running, truncated))
+    let repositories: Vec<String> = enabled.repositories().map(String::from).collect();
+    let paused = repositories
+        .iter()
+        .filter(|r| stop::is_paused(data_dir, r))
+        .cloned()
+        .collect();
+    Ok(fitted(Reply::Live {
+        jobs,
+        running,
+        truncated,
+        stopped: stop::is_stopped(data_dir),
+        repositories,
+        paused,
+    }))
 }
 
 /// Long paths can fill more than one answer holds, so the oldest steps go first.
-fn fitted(mut jobs: Vec<LiveJob>, running: u32, truncated: bool) -> Reply {
+fn fitted(mut reply: Reply) -> Reply {
     let mut keep = feed::MAX_STEPS;
     loop {
-        let reply = Reply::Live {
-            jobs: jobs.clone(),
-            running,
-            truncated,
-        };
         let fits = serde_json::to_vec(&reply).is_ok_and(|b| b.len() <= MAX_REPLY);
         if fits || keep == 0 {
             return reply;
         }
         keep /= 2;
-        for f in jobs.iter_mut().filter_map(|j| j.feed.as_mut()) {
-            let extra = f.steps.len().saturating_sub(keep);
-            f.steps.drain(..extra);
+        if let Reply::Live { jobs, .. } = &mut reply {
+            for f in jobs.iter_mut().filter_map(|j| j.feed.as_mut()) {
+                let extra = f.steps.len().saturating_sub(keep);
+                f.steps.drain(..extra);
+            }
         }
     }
 }
@@ -301,11 +404,18 @@ mod tests {
             jobs,
             running,
             truncated,
+            stopped,
+            repositories,
+            paused,
         } = reply
         else {
             panic!("not live")
         };
         assert_eq!((jobs.len(), running, truncated), (2, 0, false));
+        assert_eq!(
+            (stopped, repositories, paused),
+            (false, vec!["o/a".into()], vec![])
+        );
         let feed = jobs[0].feed.as_ref().unwrap();
         assert_eq!((feed.step_count, feed.steps.len()), (3, 3));
         assert_eq!(feed.session_id.as_deref(), Some("s"));
@@ -338,11 +448,11 @@ mod tests {
     }
 
     #[test]
-    fn controls_are_checked_and_change_nothing() {
+    fn bad_controls_are_refused_and_change_nothing() {
         let d = folder(Some(ON));
         let mut store = Store::open(d.path()).unwrap();
         approve(&mut store, 1);
-        let before = (store.jobs().unwrap(), store.audit().unwrap());
+        let before = (store.jobs().unwrap(), store.latest_audit(99).unwrap());
 
         let approval = |repository: &str, item_id: &str| Request::Approve {
             repository: repository.into(),
@@ -351,18 +461,24 @@ mod tests {
         let pause = |repository: &str| Request::Pause {
             repository: repository.into(),
         };
+        let resume = |repository: &str| Request::Resume {
+            repository: repository.into(),
+        };
         for (request, reason) in [
             (approval("O/A", "i2"), Refusal::Unsupported),
             (approval("o/b", "i2"), Refusal::NotEnabled),
             (approval("o/a", " "), Refusal::Invalid),
             (approval("o/a", "a\u{1b}b"), Refusal::Invalid),
             (approval("o/a", &"x".repeat(65)), Refusal::Invalid),
-            (pause("o/a"), Refusal::Unsupported),
+            (pause("o/b"), Refusal::NotEnabled),
             (pause("../a"), Refusal::Invalid),
-            (Request::Start { job: 1 }, Refusal::Unsupported),
+            (resume("o/b"), Refusal::NotEnabled),
             (Request::Start { job: 0 }, Refusal::Invalid),
-            (Request::Stop { job: 1 }, Refusal::Unsupported),
+            (Request::Start { job: 9 }, Refusal::NotPossible),
+            // Already queued.
+            (Request::Start { job: 1 }, Refusal::NotPossible),
             (Request::Stop { job: -1 }, Refusal::Invalid),
+            (Request::Stop { job: 9 }, Refusal::NotPossible),
         ] {
             assert_eq!(
                 handle(d.path(), request.clone()),
@@ -370,7 +486,149 @@ mod tests {
                 "{request:?}"
             );
         }
-        assert_eq!((store.jobs().unwrap(), store.audit().unwrap()), before);
+        assert_eq!(
+            (store.jobs().unwrap(), store.latest_audit(99).unwrap()),
+            before
+        );
+        assert!(!d.path().join("paused").exists());
+    }
+
+    /// Action, job, repository and state.
+    type Line = (String, Option<i64>, Option<String>, Option<String>);
+
+    fn actions(dir: &Path) -> Vec<Line> {
+        let Reply::Audit { entries, .. } = handle(dir, Request::Audit {}) else {
+            panic!("not an audit")
+        };
+        entries
+            .into_iter()
+            .map(|e| (e.action, e.job, e.repository, e.state))
+            .collect()
+    }
+
+    #[test]
+    fn stop_parks_a_job_and_start_queues_it_without_launching() {
+        let d = folder(Some(ON));
+        let mut store = Store::open(d.path()).unwrap();
+        approve(&mut store, 1);
+        store
+            .launch(1, "ROADMAP.md", "item text 1", b"prompt", 2)
+            .unwrap();
+
+        assert_eq!(handle(d.path(), Request::Stop { job: 1 }), Reply::Done {});
+        assert_eq!(store.job(1).unwrap().state, State::Parked);
+        assert_eq!(store.running().unwrap(), 0);
+        // The process that held the turn learns it here, which ends the turn.
+        assert!(store.heartbeat(1, 3).is_err());
+
+        assert_eq!(handle(d.path(), Request::Start { job: 1 }), Reply::Done {});
+        let job = store.job(1).unwrap();
+        assert_eq!((job.state, job.attempts), (State::Queued, 1));
+        let repo = Some("o/a".to_string());
+        let line = |a: &str, s: &str| (a.to_string(), Some(1), repo.clone(), Some(s.to_string()));
+        assert_eq!(
+            actions(d.path())[..2],
+            [line("requeue", "queued"), line("park", "parked")]
+        );
+    }
+
+    #[test]
+    fn a_job_of_an_unlisted_repository_can_be_stopped_but_not_started() {
+        let d = folder(Some(ON));
+        approve(&mut Store::open(d.path()).unwrap(), 1);
+        fs::write(
+            settings::settings_file(d.path()),
+            r#"{"enabled":true,"repositories":["o/b"]}"#,
+        )
+        .unwrap();
+        assert_eq!(handle(d.path(), Request::Stop { job: 1 }), Reply::Done {});
+        assert_eq!(
+            handle(d.path(), Request::Start { job: 1 }),
+            refused(Refusal::NotEnabled)
+        );
+    }
+
+    #[test]
+    fn pause_and_stop_all_hold_back_every_launch_and_are_audited() {
+        let d = folder(Some(ON));
+        let mut store = Store::open(d.path()).unwrap();
+        approve(&mut store, 1);
+        let launch = |store: &mut Store| store.launch(1, "ROADMAP.md", "item text 1", b"prompt", 2);
+        let repository = || "o/a".to_string();
+        let flags = || match handle(d.path(), Request::Live {}) {
+            Reply::Live {
+                stopped, paused, ..
+            } => (stopped, paused),
+            other => panic!("{other:?}"),
+        };
+
+        let pause = Request::Pause {
+            repository: repository(),
+        };
+        assert_eq!(handle(d.path(), pause), Reply::Done {});
+        assert_eq!(flags(), (false, vec![repository()]));
+        assert!(matches!(launch(&mut store), Err(store::Error::Paused)));
+        assert_eq!(handle(d.path(), Request::StopAll {}), Reply::Done {});
+        assert_eq!(flags(), (true, vec![repository()]));
+        assert!(matches!(launch(&mut store), Err(store::Error::Stopped)));
+
+        let resume = Request::Resume {
+            repository: repository(),
+        };
+        assert_eq!(handle(d.path(), resume), Reply::Done {});
+        assert_eq!(handle(d.path(), Request::ResumeAll {}), Reply::Done {});
+        assert_eq!(flags(), (false, vec![]));
+
+        let owner = |a: &str, r: Option<String>| (a.to_string(), None, r, None);
+        assert_eq!(
+            actions(d.path())[..4],
+            [
+                owner("resume all", None),
+                owner("resume", Some(repository())),
+                owner("stop all", None),
+                owner("pause", Some(repository())),
+            ]
+        );
+        // The job's own history has none of them.
+        assert_eq!(store.audit().unwrap().len(), 1);
+        assert!(launch(&mut store).is_ok());
+    }
+
+    #[test]
+    fn stopping_works_when_off_or_without_a_database_but_resuming_does_not() {
+        let d = folder(Some(r#"{"enabled":false}"#));
+        assert_eq!(handle(d.path(), Request::StopAll {}), Reply::Done {});
+        assert!(stop::is_stopped(d.path()));
+        assert_eq!(
+            handle(d.path(), Request::ResumeAll {}),
+            refused(Refusal::Off)
+        );
+        assert!(stop::is_stopped(d.path()));
+
+        // A database that cannot be written: stop, and do not resume unrecorded.
+        let d = folder(Some(ON));
+        fs::write(crate::store::database_file(d.path()), b"not a database").unwrap();
+        assert_eq!(handle(d.path(), Request::StopAll {}), Reply::Done {});
+        assert_eq!(
+            handle(d.path(), Request::ResumeAll {}),
+            refused(Refusal::Unavailable)
+        );
+        assert!(stop::is_stopped(d.path()));
+    }
+
+    #[test]
+    fn the_audit_answer_holds_the_newest_entries() {
+        let d = folder(Some(ON));
+        assert!(actions(d.path()).is_empty());
+        let mut store = Store::open(d.path()).unwrap();
+        for n in 0..=MAX_AUDIT {
+            approve(&mut store, n);
+        }
+        let Reply::Audit { entries, truncated } = handle(d.path(), Request::Audit {}) else {
+            panic!("not an audit")
+        };
+        assert_eq!((entries.len(), truncated), (MAX_AUDIT, true));
+        assert_eq!(entries[0].job, Some(MAX_AUDIT as i64 + 1));
     }
 
     #[test]

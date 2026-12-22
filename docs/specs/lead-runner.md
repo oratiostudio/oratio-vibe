@@ -162,7 +162,7 @@ and the owner's price table, on top of the turns before it; a turn that ended wi
 turns until there is a price table. The global stop is
 `project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
 is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
-built, and the socket's `stop` control is still phase D3.
+built.
 
 ### 4.4 Agent adapters
 
@@ -178,6 +178,18 @@ One trait: start a job, stream events, stop, report usage and session id.
 Each adapter declares what it can report and restrict (usage, turns, tool allowlist, sandbox). The runner refuses a job
 whose limits or restrictions the adapter cannot honour; it never records them as enforced when they are not. Flags and
 event formats are confirmed against the installed tool's version when the adapter is built, not assumed from this spec.
+
+**As built (C8, Codex).** `adapter::codex` runs `codex exec --json` with the workspace-write sandbox, the network, MCP
+servers, web search and approval prompts turned off, the owner's Codex settings and command rules ignored, and the same
+prompt, environment and isolated `gh` and git settings as Claude Code. The agent is told not to commit. **It has only
+been run against a fake program.** No Codex was installed where it was built, so its flags, configuration keys, event
+shapes and token fields are unconfirmed, and it checks no minimum version. It refuses a job on Windows, a job that names
+folders to hide (its sandbox is expected to limit writes, not reads) and a repository with a `.codex` folder. It has no
+tool allowlist. It takes no dollar limit, so it needs a price table. Tokens are expected only when a turn ends, so during
+a turn only the time limit, the stop and a turn count (messages, commands and file changes) act; a turn that reported
+no usage sends the job to `needs decision`, unless it was stopped or was an agent error with nothing counted.
+The merge loop (C4) refuses it: Codex has no tool allowlist, so it could run commands beyond the git ones and those the
+owner allowed. It also could not hide the `control/` folder from it.
 
 ### 4.5 Telemetry
 
@@ -222,15 +234,26 @@ each with what its agent reported (tokens, estimate, containment warning, latest
 report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
 command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and
 removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
-The flags are hints from file names and diff lines. The stop and pause buttons come with D3.
+The flags are hints from file names and diff lines.
 
 **As built (D1).** `crates/runner-link` holds the protocol, the client the app uses and the transport; `project-runner
 serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
 socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
 they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
-the next start replaces them. Only `status` and `live` are answered: the four control messages are
-checked and refused as unsupported until D3. C4 denies agents the `control/` folder (not the whole data folder, which
-also holds the job clones) and, before a turn, makes it closed to other users, as `serve` does.
+the next start replaces them. D1 answered only `status`; D3 (below) answers the controls but `approve`. C4 denies
+agents the `control/` folder (not the whole data folder, which also holds the job clones) and, before a turn, makes it
+closed to other users, as `serve` does.
+
+**As built (D3, controls and audit log).** The Live tab sends one message per click. `stop` parks one job, which ends a
+running turn at its next heartbeat (about a second). `start` queues a parked, blocked, failed or needs-decision job
+again, only for a listed repository. `pause` and `resume` hold one repository (a file under `paused/` in the data
+folder): no launch or fix turn starts there, and a running turn finishes. `stopAll` and `resumeAll` set and lift the
+global stop of C5; `stopAll` also works with the runner turned off. **None of them launches an agent**: nothing does
+until the merge loop (C4). `approve` is still refused, because approving needs the tracker row and the dev-lead prompt
+read from the default branch. The controls work only while `serve` runs; `project-runner stop` works without it. The
+audit log gains `stop all`, `resume all`, `pause` and `resume` lines, which have no job; a line that lets more happen is
+written before the change (and the change is refused if it cannot be), one that stops something after it. `project-runner
+stop` and `resume` write the same lines when they can, and never fail for want of one. The tab shows the newest 100 lines.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it, but no
 command runs the loop yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
@@ -300,6 +323,11 @@ laptop catches up.
 - Review comments under "Changes requested" or "Comment" and line comments are read; plain conversation comments are not.
 - The stored token is in the OS keychain and may be within reach of an agent that is not contained. Required
   review on the default branch is the barrier against such an agent, not the runner.
+- Only an agent with a tool allowlist is run, so Codex is refused before a launch and before a further turn, and the
+  reason is stored.
+- Parking a job frees its run lock up to about a second before the turn notices (D3). The loop therefore holds a lock
+  of its own for the repository (a file under `runner-turns/`) from before a turn starts until its push and pull
+  request are done, and starts nothing while another process holds it.
 
 ## 6. Agent tracking signals and confidence
 

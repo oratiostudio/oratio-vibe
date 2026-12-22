@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Slot } from "../lib/useProjects";
-import type { RunnerLive } from "../lib/types";
+import type { RunnerAudit, RunnerControl, RunnerLive } from "../lib/types";
 import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
-import { emptyNote, privateRepository, pullKey, settled, type PullRead } from "../lib/live";
-import { LiveLanes } from "./LiveLanes";
+import { doneNote, emptyNote, privateRepository, pullKey, refusedNote, settled, type PullRead } from "../lib/live";
+import { LiveLanes, RunnerControls } from "./LiveLanes";
+import { AuditLog } from "./AuditLog";
 
 const POLL_MS = 5_000;
 const PULL_MS = 60_000;
 
-/** The lead runner's jobs, read over its local socket only while this view is open. Sends no control message. */
+/** The lead runner's jobs and audit log, read over its local socket only while this view is open. A control is sent only on a click. */
 export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, Slot>; useGh: boolean; hidePrivate: boolean }) {
   const { hidden } = useAmounts();
   const projects = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])), [slots]);
@@ -17,16 +18,37 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
 
+  const [audit, setAudit] = useState<RunnerAudit | null>(null);
+  // Counts the controls sent, so that each one is followed by a fresh read.
+  const [sent, setSent] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [done, setDone] = useState<RunnerControl | null>(null);
+
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
-    const read = () => api.runnerLive().then(
-      (r) => { if (live) { setReply(r); setError(null); } },
-      (e) => { if (live) { setReply(null); setError(e instanceof Error ? e.message : String(e)); } },
-    ).finally(() => { if (live) { setNow(Date.now() / 1000); timer = setTimeout(read, POLL_MS); } });
+    const read = () => Promise.all([
+      api.runnerLive().then(
+        (r) => { if (live) { setReply(r); setError(null); } },
+        (e) => { if (live) { setReply(null); setError(e instanceof Error ? e.message : String(e)); } },
+      ),
+      // An older runner refuses this one; the jobs still show.
+      api.runnerAudit().then((r) => { if (live) setAudit(r); }, () => { if (live) setAudit(null); }),
+    ]).finally(() => { if (live) { setNow(Date.now() / 1000); timer = setTimeout(read, POLL_MS); } });
     read();
     return () => { live = false; clearTimeout(timer); };
-  }, []);
+  }, [sent]);
+
+  const send = (control: RunnerControl) => {
+    setBusy(true);
+    setRefusal(null);
+    setDone(null);
+    api.runnerControl(control)
+      .then((r) => { if (r.type === "refused") setRefusal(refusedNote(control, r)); else setDone(control); }, (e) => setRefusal(e instanceof Error ? e.message : String(e)))
+      .finally(() => { setBusy(false); setSent((n) => n + 1); });
+  };
+  const masked = (repository: string) => hidePrivate && privateRepository(repository, projects);
 
   // Pull requests are asked about far less often than the runner, and one at a time.
   const [pulls, setPulls] = useState<Record<string, PullRead>>({});
@@ -53,9 +75,10 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   }, [useGh, wanted]);
 
   const note = reply && emptyNote(reply);
+  const confirmed = doneNote(done, reply);
   const lanes = jobs.map((job) => {
     const key = pullKey(job);
-    return { job, masked: hidePrivate && privateRepository(job.job.repository, projects), pull: useGh && key ? pulls[key] : undefined };
+    return { job, masked: masked(job.job.repository), pull: useGh && key ? pulls[key] : undefined };
   });
 
   return (
@@ -64,10 +87,28 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
         <h2 className="h2">Live</h2>
         {reply?.type === "live" && <span className="muted small">{reply.running} running{reply.truncated && " · older jobs are not shown"}</span>}
       </div>
-      <p className="muted small">Read from the lead runner on this computer. Stop and pause controls are not here yet.</p>
+      <p className="muted small">Read from the lead runner on this computer. If it is not running, <code>project-runner stop</code> still stops it.</p>
       {error && <p className="small">⚠ {error}</p>}
+      {refusal && <p className="small" role="alert">⚠ {refusal}</p>}
+      {confirmed && <p className="small" role="status">{confirmed}</p>}
       {!reply && !error && <div className="empty">Asking the runner…</div>}
-      {note ? <div className="empty">{note}</div> : <LiveLanes lanes={lanes} now={now} useGh={useGh} hideAmounts={hidden} />}
+      {reply && (
+        <RunnerControls
+          stopped={reply.type === "live" && reply.stopped}
+          repositories={reply.type === "live" ? reply.repositories : []}
+          paused={reply.type === "live" ? reply.paused : []}
+          masked={masked}
+          send={send}
+          busy={busy}
+        />
+      )}
+      {note ? <div className="empty">{note}</div> : <LiveLanes lanes={lanes} now={now} useGh={useGh} hideAmounts={hidden} send={send} busy={busy} />}
+      {audit?.type === "audit" && (
+        <details>
+          <summary>Audit log</summary>
+          <AuditLog entries={audit.entries} truncated={audit.truncated} masked={masked} />
+        </details>
+      )}
     </div>
   );
 }

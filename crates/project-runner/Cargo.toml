@@ -40,9 +40,13 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 # The keychain store.
 windows-native-keyring-store = { version = "1", default-features = false }
 
-# The test program is also the fake `claude` executable, so it has its own `main`.
+# Each of these test programs is also the fake agent executable, so it has its own `main`.
 [[test]]
 name = "claude_adapter"
+harness = false
+
+[[test]]
+name = "codex_adapter"
 harness = false
 
 [dev-dependencies]

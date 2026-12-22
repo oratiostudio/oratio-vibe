@@ -8,6 +8,8 @@
 //! or message text.
 
 pub mod claude;
+pub mod codex;
+mod common;
 pub mod fake;
 pub(crate) mod process;
 mod stream;
@@ -154,6 +156,9 @@ pub struct Report {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     pub usage: bool,
+    /// Usage arrives while the turn runs. Without it, a token or dollar limit is only checked when the
+    /// turn ends.
+    pub live_usage: bool,
     pub estimated_cost: bool,
     pub dollar_limit: bool,
     pub turn_limit: bool,

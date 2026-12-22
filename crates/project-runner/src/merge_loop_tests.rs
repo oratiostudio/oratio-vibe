@@ -2,6 +2,7 @@
 //! repository, a keychain or a real agent.
 
 use super::*;
+use crate::adapter::codex::CodexAdapter;
 use crate::adapter::{Capabilities, Containment, Report, Tokens};
 use crate::credentials::FakeStore;
 use crate::store::Approval;
@@ -228,10 +229,11 @@ impl Adapter for Agent {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             usage: true,
+            live_usage: true,
             estimated_cost: true,
             dollar_limit: true,
             turn_limit: false,
-            tool_allowlist: false,
+            tool_allowlist: true,
             sandbox: false,
         }
     }
@@ -336,6 +338,15 @@ impl World {
     }
 
     fn tick(&mut self, store: &mut Store) -> Vec<Note> {
+        self.tick_with(store, None)
+    }
+
+    /// `adapter` stands in for the fake agent.
+    fn tick_with(
+        &mut self,
+        store: &mut Store,
+        adapter: Option<&(dyn Adapter + Sync)>,
+    ) -> Vec<Note> {
         self.now += 60;
         let hub = self.hub.clone();
         let connect = move |_: Token| Some(Box::new(hub.clone()) as Box<dyn GitHub>);
@@ -357,7 +368,7 @@ impl World {
                 max_usd: None,
                 accept_not_contained: true,
             },
-            adapter: &self.agent,
+            adapter: adapter.unwrap_or(&self.agent),
             credentials: &self.credentials,
             connect: &connect,
             workspace: &self.ws,
@@ -1149,4 +1160,68 @@ fn after_a_stopped_further_turn_the_next_job_waits_for_its_pull_request() {
     w.tick(&mut s);
     assert_eq!((w.turns(), state(&s, second)), (2, State::Queued));
     assert_eq!(paused(&s).unwrap(), Pause::ParkedPullRequest.reason());
+}
+
+#[test]
+fn codex_is_refused_before_a_launch_and_before_a_further_turn() {
+    let codex = CodexAdapter::new(std::env::temp_dir().join("no-such-codex"));
+    let reason = Some(Pause::NoAllowlist.reason().to_string());
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.tick_with(&mut s, Some(&codex));
+    assert_eq!(state(&s, id), State::Queued);
+    assert!(w.ws.calls.borrow().is_empty());
+    assert_eq!(paused(&s), reason);
+
+    // A pull request opened with another agent, and then a failing check.
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::PrOpen);
+    w.hub.pull(7, 101, "open", false);
+    w.hub.checks(&sha(101), r#""failure""#);
+    w.tick_with(&mut s, Some(&codex));
+    assert_eq!((w.turns(), w.ws.called("resume")), (1, 0));
+    assert!(s.marks(id, Mark::Checks).unwrap().is_empty());
+    assert_eq!(paused(&s), reason);
+}
+
+fn turn_lock_file(data_dir: &std::path::Path) -> std::fs::File {
+    let folder = data_dir.join("runner-turns");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("o+a.lock"))
+        .unwrap()
+}
+
+/// A parked job has given up the run lock while its agent may still be ending.
+#[test]
+fn nothing_starts_while_an_earlier_turn_is_still_ending() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    let earlier = turn_lock_file(w.tmp.path());
+    earlier.lock().unwrap();
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (0, State::Queued));
+
+    // A turn holds the same lock for as long as it runs, a further one too.
+    drop(earlier);
+    let data = w.tmp.path().to_path_buf();
+    w.agent
+        .meanwhile(move || assert!(turn_lock_file(&data).try_lock().is_err()));
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::PrOpen);
+    w.hub.pull(7, 101, "open", false);
+    w.hub.checks(&sha(101), r#""failure""#);
+    let earlier = turn_lock_file(w.tmp.path());
+    earlier.lock().unwrap();
+    w.tick(&mut s);
+    assert_eq!((w.turns(), w.ws.called("resume")), (1, 0));
+    assert!(s.marks(id, Mark::Checks).unwrap().is_empty());
+    drop(earlier);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), w.ws.called("resume")), (2, 1));
 }

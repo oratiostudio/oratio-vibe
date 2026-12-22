@@ -16,6 +16,7 @@ impl Adapter for FakeAdapter {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             usage: true,
+            live_usage: true,
             estimated_cost: true,
             dollar_limit: false,
             turn_limit: false,

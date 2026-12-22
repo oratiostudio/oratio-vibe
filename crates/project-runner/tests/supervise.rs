@@ -43,6 +43,7 @@ fn agent(events: Vec<AgentEvent>, then: Then) -> Agent {
         duration: Duration::ZERO,
         can: Capabilities {
             usage: true,
+            live_usage: true,
             estimated_cost: true,
             dollar_limit: true,
             turn_limit: false,
@@ -382,6 +383,38 @@ fn a_limit_the_adapter_cannot_be_held_to_refuses_the_job() {
     a.can.dollar_limit = false;
     assert!(matches!(turn(&mut s, id, &a), Err(Error::CannotEnforce(_))));
     assert!(a.given.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_turn_without_live_usage_that_never_reported_it_asks_the_owner() {
+    // Cut off after some work: what it spent is unknown, not nothing.
+    for (events, outcome) in [
+        (vec![started(), AgentEvent::Turn(1)], Outcome::AgentError),
+        (vec![started()], Outcome::Stalled),
+        // No item was counted, but the model ran or may have.
+        (vec![started()], Outcome::Succeeded),
+        (vec![started()], Outcome::OutputTooLarge),
+        (vec![started()], Outcome::Refused),
+        (vec![started()], Outcome::Malformed),
+    ] {
+        let (_d, mut s, id) = setup("{}");
+        let mut a = agent(events, Then::End(outcome));
+        (a.can.live_usage, a.usd) = (false, None);
+        a.can.dollar_limit = true;
+        let end = turn(&mut s, id, &a).unwrap();
+        assert!(
+            matches!(end, TurnEnd::LimitHit(Limit::UnknownCost, Some(_))),
+            "{end:?}"
+        );
+        assert_eq!(state(&s, id), State::NeedsDecision);
+    }
+    // A turn that reported its usage, or failed before doing anything, is left to the caller.
+    for events in [vec![started(), used(10)], vec![started()]] {
+        let (_d, mut s, id) = setup("{}");
+        let mut a = agent(events, Then::End(Outcome::AgentError));
+        a.can.live_usage = false;
+        assert!(matches!(turn(&mut s, id, &a), Ok(TurnEnd::Finished(_))));
+    }
 }
 
 #[test]

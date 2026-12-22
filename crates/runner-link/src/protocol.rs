@@ -21,24 +21,43 @@ pub enum Request {
     Status {},
     /// The jobs with what their agents reported, for the app's Live tab. Reads only.
     Live {},
-    /// The control messages. Their names and arguments are checked; no runner acts on them yet.
+    /// The latest entries of the audit log. Reads only.
+    Audit {},
+    /// The control messages. None of them starts an agent. `approve` is not answered yet.
     #[serde(rename_all = "camelCase")]
     Approve {
         repository: String,
         item_id: String,
     },
+    /// Puts a stopped job back in the queue.
     Start {
         job: i64,
     },
+    /// No agent turn starts in the repository until `resume`. A running turn finishes.
     Pause {
         repository: String,
     },
+    Resume {
+        repository: String,
+    },
+    /// Parks one job, which ends its running turn.
     Stop {
         job: i64,
     },
+    /// The owner's global stop, on and off.
+    StopAll {},
+    ResumeAll {},
 }
 
 impl Request {
+    /// Whether the message asks for a change.
+    pub fn is_control(&self) -> bool {
+        !matches!(
+            self,
+            Request::Status {} | Request::Live {} | Request::Audit {}
+        )
+    }
+
     /// The only way the server reads a request.
     pub(crate) fn parse(json: &str) -> Option<Request> {
         if json.len() > MAX_REQUEST || !is_object(json.as_bytes()) {
@@ -66,7 +85,38 @@ pub enum Reply {
         running: u32,
         /// Older jobs were left out.
         truncated: bool,
+        /// The global stop is on.
+        #[serde(default)]
+        stopped: bool,
+        /// The repositories the settings file lists.
+        #[serde(default)]
+        repositories: Vec<String>,
+        /// Those of them the owner paused.
+        #[serde(default)]
+        paused: Vec<String>,
     },
+    /// Newest first.
+    Audit {
+        entries: Vec<AuditRecord>,
+        /// Older entries were left out.
+        truncated: bool,
+    },
+    /// The control message took effect.
+    Done {},
+}
+
+/// One entry of the runner's audit log: fixed codes, ids and a repository name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditRecord {
+    pub id: i64,
+    pub at: i64,
+    pub action: String,
+    /// `None` for what the owner did to a repository or to everything.
+    pub job: Option<i64>,
+    pub repository: Option<String>,
+    pub state: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,8 +130,10 @@ pub enum Refusal {
     NotEnabled,
     /// This version of the runner cannot do it.
     Unsupported,
-    /// The runner could not read its own records.
+    /// The runner could not read or write its own records.
     Unavailable,
+    /// There is no such job, or its state does not allow it.
+    NotPossible,
 }
 
 /// One job, without any item text.
@@ -171,8 +223,24 @@ mod tests {
             r#"{"type":"start","job":1}"#,
             r#"{"type":"pause","repository":"o/n"}"#,
             r#"{"type":"stop","job":1}"#,
+            r#"{"type":"resume","repository":"o/n"}"#,
+            r#"{"type":"stopAll"}"#,
+            r#"{"type":"resumeAll"}"#,
         ] {
             assert!(parse(text).is_some(), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_the_reads_are_not_controls() {
+        for (text, control) in [
+            (r#"{"type":"status"}"#, false),
+            (r#"{"type":"live"}"#, false),
+            (r#"{"type":"audit"}"#, false),
+            (r#"{"type":"stop","job":1}"#, true),
+            (r#"{"type":"resumeAll"}"#, true),
+        ] {
+            assert_eq!(parse(text).unwrap().is_control(), control, "{text}");
         }
     }
 
@@ -189,6 +257,8 @@ mod tests {
             r#"{"type":"merge"}"#,
             r#"{"type":"status","extra":1}"#,
             r#"{"type":"live","job":1}"#,
+            r#"{"type":"stopAll","job":1}"#,
+            r#"{"type":"resume"}"#,
             r#"{"type":"status"}{}"#,
             r#"{"type":"status","type":"status"}"#,
             r#"{"type":"stop"}"#,

@@ -159,6 +159,8 @@ pub enum Error {
     ApprovalChanged,
     /// The owner's global stop is on (see [`crate::stop`]).
     Stopped,
+    /// The owner paused the repository.
+    Paused,
     /// An agent turn goes through [`Store::launch`] or [`Store::request_fix`], which check the approval.
     ApprovalNotChecked,
     /// This process does not own the job's open run, or another runner has replaced it.
@@ -187,6 +189,7 @@ impl std::fmt::Display for Error {
                 f.write_str("the item or the prompt changed since the owner approved it")
             }
             Error::Stopped => f.write_str("the owner's global stop is on"),
+            Error::Paused => f.write_str("the owner paused the repository"),
             Error::ApprovalNotChecked => f.write_str("starting an agent must check the approval"),
             Error::NotHolder => f.write_str("this process does not hold the job's run"),
             Error::Invalid(what) => write!(f, "not a valid {what}"),
@@ -225,6 +228,18 @@ impl From<Illegal> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// One line of the audit log, job changes and the owner's actions alike.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogLine {
+    pub id: i64,
+    pub at: i64,
+    pub action: String,
+    pub job_id: Option<i64>,
+    pub repository: Option<String>,
+    pub to: Option<String>,
+    pub reason: Option<String>,
+}
 
 /// One item the owner approved. The text and prompt are hashed, never stored.
 pub struct Approval<'a> {
@@ -699,6 +714,11 @@ fn transition(tx: &Transaction, holder: &str, id: i64, event: Event, now: i64) -
 impl Store {
     /// Opens or creates the database, only if the settings file turns the runner on.
     pub fn open(data_dir: &Path) -> Result<Store> {
+        Self::open_within(data_dir, BUSY_WAIT)
+    }
+
+    /// As [`Store::open`], waiting at most `wait` for each lock another process holds.
+    pub(crate) fn open_within(data_dir: &Path, wait: Duration) -> Result<Store> {
         settings::load(data_dir).map_err(Error::Off)?;
         let path = database_file(data_dir);
         match check_regular(&path) {
@@ -707,7 +727,7 @@ impl Store {
         }
         #[cfg(unix)]
         fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        let mut conn = connect(&path)?;
+        let mut conn = connect_within(&path, wait)?;
         migrate(&mut conn)?;
         Ok(Store::new(conn, data_dir))
     }
@@ -958,8 +978,13 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Looked at inside the transaction, as late as it can be.
-        if event.starts_an_agent() && crate::stop::is_stopped(&self.data_dir) {
-            return Err(Error::Stopped);
+        if event.starts_an_agent() {
+            if crate::stop::is_stopped(&self.data_dir) {
+                return Err(Error::Stopped);
+            }
+            if crate::stop::is_paused(&self.data_dir, &load_job(&tx, job_id)?.repository) {
+                return Err(Error::Paused);
+            }
         }
         if let Some((file, item, prompt)) = approved {
             if !matches_approval(&tx, job_id, file, item, prompt)? {
@@ -1335,9 +1360,45 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Writes down what the owner did that is not a change to one job: the global stop and pauses.
+    /// Such a line has no job, state or, for the global stop, repository.
+    pub fn record_owner_action(
+        &mut self,
+        action: &'static str,
+        repository: Option<&str>,
+        now: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO audit (at, action, job_id, repo, to_state) VALUES (?1,?2,0,?3,'')",
+            params![now, action, repository.unwrap_or_default()],
+        )?;
+        Ok(())
+    }
+
+    /// The newest `max` lines of the audit log, newest first.
+    pub fn latest_audit(&self, max: usize) -> Result<Vec<LogLine>> {
+        let mut q = self.conn.prepare(
+            "SELECT id, at, action, job_id, repo, to_state, reason FROM audit ORDER BY id DESC LIMIT ?1",
+        )?;
+        let text = |s: String| (!s.is_empty()).then_some(s);
+        let rows = q.query_map([i64::try_from(max).unwrap_or(i64::MAX)], |r| {
+            Ok(LogLine {
+                id: r.get(0)?,
+                at: r.get(1)?,
+                action: r.get(2)?,
+                job_id: Some(r.get(3)?).filter(|id| *id > 0),
+                repository: text(r.get(4)?),
+                to: text(r.get(5)?),
+                reason: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The changes to jobs, oldest first.
     pub fn audit(&self) -> Result<Vec<AuditEntry>> {
         let mut q = self.conn.prepare(
-            "SELECT id, at, action, job_id, repo, to_state, reason FROM audit ORDER BY id",
+            "SELECT id, at, action, job_id, repo, to_state, reason FROM audit WHERE job_id > 0 ORDER BY id",
         )?;
         let rows = q.query_map([], |r| {
             Ok(AuditEntry {

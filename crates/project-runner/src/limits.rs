@@ -103,7 +103,7 @@ pub enum Limit {
     Turns,
     Minutes,
     /// An earlier turn's cost is unknown, so the dollar limit cannot be checked. A price table in the
-    /// app settles it.
+    /// app settles it. Also a turn of an adapter without live usage that ended without reporting any.
     UnknownCost,
 }
 
