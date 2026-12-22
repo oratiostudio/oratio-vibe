@@ -51,7 +51,7 @@ export function timelineNotes(t: Timeline, masked: boolean): string[] {
   if (t.status !== "ok") notes.push(status[t.status] ?? (masked ? "The history could not be read." : `The history could not be read: ${t.status}`));
   if (t.limited) notes.push("Only the most recent history was read.");
   if (t.incomplete && t.status === "ok") notes.push("Some versions of a tracker file could not be read.");
-  if (t.pullsLimited) notes.push("Only the most recently updated pull requests were read: rows citing older ones have no lead time, and their agent is read from the ticking commit.");
+  if (t.pullsLimited) notes.push("Only the most recently updated pull requests were read: rows citing older ones have no lead time, and when none they cite was read, their agent comes from the ticking commit.");
   const github = sourceNote({ github: t.github, agents: [], pulls: [], unknown: { pulls: 0, commits: 0, branches: 0 }, conflicts: 0, limited: false });
   if (github && t.status === "ok") notes.push(`${github}. Lead times need the pull requests.`);
   return notes;

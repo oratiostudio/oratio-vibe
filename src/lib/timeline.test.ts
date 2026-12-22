@@ -45,7 +45,7 @@ describe("timelineNotes", () => {
 
 describe("notes and picking", () => {
   it("says when older pull requests were not read, and why a partial clone is not", () => {
-    expect(timelineNotes(timeline({ pullsLimited: true }), false)[0]).toContain("no lead time");
+    expect(timelineNotes(timeline({ pullsLimited: true }), false)[0]).toContain("when none they cite was read");
     const partial = timelineNotes(timeline({ status: "partial-clone", incomplete: true }), false);
     expect(partial).toHaveLength(1);
     expect(partial[0]).toContain("partial clone");
