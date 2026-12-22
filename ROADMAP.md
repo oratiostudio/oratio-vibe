@@ -127,6 +127,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] C3 Job worktree and branch creation, clean-start checks, cleanup via worktree-core (PR #83)
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
 - [~] D1 App to runner link over a local socket (PR #89)
+- [~] D2 Live tab: runner jobs, agent telemetry, checks and test flags
 
 ## Related work and follow-ups
 

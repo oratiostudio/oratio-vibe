@@ -1,0 +1,85 @@
+import { MASK, usdText } from "./amounts";
+import { isPrivate } from "./org";
+import type { LiveJob, LiveTokens, Project, PullCheckState, PullFlagKind, PullView, RunnerLive } from "./types";
+
+type Tone = "ok" | "warn" | "bad" | "idle";
+export interface Mark { glyph: string; word: string; tone: Tone }
+
+/** Every state has a glyph and a word, never colour alone. */
+const STATES: Record<string, Mark> = {
+  queued: { glyph: "○", word: "Queued", tone: "idle" },
+  launching: { glyph: "▷", word: "Launching", tone: "warn" },
+  building: { glyph: "▶", word: "Building", tone: "warn" },
+  "PR open": { glyph: "⑂", word: "PR open", tone: "warn" },
+  "checks running": { glyph: "◐", word: "Checks running", tone: "warn" },
+  "in review": { glyph: "◉", word: "In review", tone: "warn" },
+  merged: { glyph: "⇒", word: "Merged, waiting for green", tone: "ok" },
+  done: { glyph: "✓", word: "Done", tone: "ok" },
+  parked: { glyph: "‖", word: "Parked", tone: "idle" },
+  blocked: { glyph: "■", word: "Blocked", tone: "bad" },
+  "needs decision": { glyph: "!", word: "Needs your decision", tone: "bad" },
+  failed: { glyph: "✕", word: "Failed", tone: "bad" },
+};
+export const stateMark = (s: string): Mark => STATES[s] ?? { glyph: "?", word: s, tone: "idle" };
+
+export const CHECKS: Record<PullCheckState, Mark> = {
+  passed: { glyph: "✓", word: "passed", tone: "ok" },
+  failed: { glyph: "✕", word: "failed", tone: "bad" },
+  pending: { glyph: "◐", word: "pending", tone: "warn" },
+  skipped: { glyph: "–", word: "skipped", tone: "idle" },
+};
+
+export const FLAGS: Record<PullFlagKind, string> = {
+  "check-file": "Edits a build or check file",
+  "removed-test-file": "Removes or moves away a test file",
+  "removed-test": "Removes tests",
+  "skipped-test": "Skips tests",
+};
+
+export function duration(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+}
+
+/** States in which the job's clock no longer runs: it ends at the last change. */
+const STOPPED = new Set(["done", "parked", "failed", "blocked", "needs decision"]);
+
+export function elapsed(j: LiveJob, now: number): string {
+  const end = STOPPED.has(j.job.state) ? j.job.updatedAt : now;
+  return j.feed ? `${duration(end - j.feed.startedAt)} since the agent started` : `${duration(end - j.createdAt)} since approval`;
+}
+
+/** The budget figure is input plus output plus cache creation; cache reads are shown but not counted. */
+export function tokenText(t: LiveTokens, hidden: boolean): string {
+  if (hidden) return `Tokens ${MASK}`;
+  const n = (v: number) => v.toLocaleString("en-US");
+  return `${n(t.input + t.output + t.cacheCreation)} tokens (input ${n(t.input)}, output ${n(t.output)}, cache creation ${n(t.cacheCreation)}), plus ${n(t.cacheRead)} cache reads`;
+}
+
+export function estimateText(micros: number | null, incomplete: boolean, hidden: boolean): string | null {
+  if (micros === null) return null;
+  return `${incomplete && !hidden ? "at least " : ""}about ${usdText(micros / 1e6, hidden)} (estimate)`;
+}
+
+const REMOTE = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/;
+
+/** Whether a repository's paths and check names must be masked: every one not known to be public. */
+export function privateRepository(repository: string, projects: Project[]): boolean {
+  const same = projects.filter((p) => REMOTE.exec(p.remote?.trim() ?? "")?.[1].toLowerCase() === repository.toLowerCase() || p.path.toLowerCase() === `remote:${repository}`.toLowerCase());
+  return !same.length || same.some(isPrivate);
+}
+
+/** Why there are no lanes, or null when there are some. */
+export function emptyNote(r: RunnerLive): string | null {
+  if (r.type === "live") return r.jobs.length ? null : "The runner has no jobs.";
+  if (r.reason === "off") return "The runner is off.";
+  if (r.reason === "invalid") return "The running runner is older than this app and cannot answer. Restart project-runner from the same build.";
+  return "The runner could not read its own records.";
+}
+
+export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
+
+export interface PullRead { view?: PullView; error?: string }

@@ -116,6 +116,25 @@ async fn runner_status_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, 
     .await?
 }
 
+/// The lead runner's jobs with what their agents reported, for the Live tab. Sends no control message.
+#[tauri::command]
+async fn runner_live_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || {
+        runner_link::request(&dir, &runner_link::Request::Live {}).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
+/// One pull request's checks and test flags, through fixed `gh` queries. The app asks only with "GitHub PRs" on.
+#[tauri::command]
+async fn runner_pull_cmd(
+    repository: String,
+    number: u32,
+) -> Result<project_core::pull_view::PullView, String> {
+    blocking(move || project_core::pull_view::read(&repository, number, None)).await?
+}
+
 /// Whether guarded cleanup is turned on for this project.
 #[tauri::command]
 fn cleanup_enabled_cmd(app: tauri::AppHandle, project: String) -> Result<bool, String> {
@@ -1052,7 +1071,9 @@ pub fn run() {
             remote_visibility_cmd,
             open_url,
             home_dir,
-            runner_status_cmd
+            runner_status_cmd,
+            runner_live_cmd,
+            runner_pull_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running Project Explorer");
