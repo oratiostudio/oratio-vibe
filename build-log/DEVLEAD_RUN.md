@@ -41,6 +41,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C5 Job limits and global stop | in review | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
 | D4 Runner usage in cost, forecast and programme views | in review | #92 | branch queue/runner-costs; nothing records usage until the merge loop calls it; not clicked through in the desktop app |
 | C8 Codex adapter | in review | #94 | branch queue/codex-adapter; fake codex only, no Codex installed so the real CLI is unverified; nothing calls it |
+| D3 Runner start, pause and stop controls and audit log | in review | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
 
 ## Decisions asked
 

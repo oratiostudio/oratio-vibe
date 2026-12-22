@@ -1,6 +1,6 @@
 import { MASK, usdText } from "./amounts";
 import { isPrivate } from "./org";
-import type { LiveJob, LiveTokens, Project, PullCheckState, PullFlagKind, PullView, RunnerLive } from "./types";
+import type { LiveJob, LiveTokens, Project, PullCheckState, PullFlagKind, PullView, RunnerControl, RunnerLive, RunnerRefused } from "./types";
 
 type Tone = "ok" | "warn" | "bad" | "idle";
 export interface Mark { glyph: string; word: string; tone: Tone }
@@ -79,6 +79,40 @@ export function emptyNote(r: RunnerLive): string | null {
   if (r.reason === "invalid") return "The running runner is older than this app and cannot answer. Restart project-runner from the same build.";
   return "The runner could not read its own records.";
 }
+
+/**
+ * Which buttons a job gets. The runner has the last word: it refuses what the job's state does not allow
+ * (a merged job waiting for a decision cannot be queued again, for one).
+ */
+export const jobControls = (state: string): { stop: boolean; again: boolean } => ({
+  stop: !["done", "merged", "parked"].includes(state),
+  again: ["parked", "blocked", "needs decision", "failed"].includes(state),
+});
+
+const CONTROLS: Record<RunnerControl["type"], string> = {
+  start: "Queue again", stop: "Stop", pause: "Pause", resume: "Resume", stopAll: "Stop all", resumeAll: "Lift the global stop",
+};
+
+const REFUSALS: Record<RunnerRefused["reason"], string> = {
+  off: "the runner is off.",
+  invalid: "the running runner is older than this app. Restart project-runner from the same build.",
+  notEnabled: "the repository is not in the runner's list.",
+  unsupported: "this runner cannot do it.",
+  unavailable: "the runner could not read or write its records.",
+  notPossible: "the job's state does not allow it.",
+};
+
+export function refusedNote(control: RunnerControl, r: RunnerRefused): string {
+  const what = "job" in control ? ` job ${control.job}` : "repository" in control ? ` ${control.repository}` : "";
+  return `${CONTROLS[control.type]}${what}: ${REFUSALS[r.reason]}`;
+}
+
+/**
+ * What to say after a control that the lanes cannot show: with the runner off, or its records unreadable,
+ * "Stop all" works but the next read is refused and nothing on screen would change.
+ */
+export const doneNote = (control: RunnerControl | null, live: RunnerLive | null): string | null =>
+  control?.type === "stopAll" && live?.type !== "live" ? "The global stop is set." : null;
 
 export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
 

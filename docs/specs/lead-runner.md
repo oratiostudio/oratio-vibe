@@ -162,7 +162,7 @@ and the owner's price table, on top of the turns before it; a turn that ended wi
 turns until there is a price table. The global stop is
 `project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
 is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
-built, and the socket's `stop` control is still phase D3.
+built.
 
 ### 4.4 Agent adapters
 
@@ -233,15 +233,25 @@ each with what its agent reported (tokens, estimate, containment warning, latest
 report in `control/live/`, written by `feed::run_recorded` around an adapter turn; the loop that starts jobs has to call
 it, and until then the lanes show state, time and pull request only. Checks and the flags for build or check files and
 removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
-The flags are hints from file names and diff lines. The stop and pause buttons come with D3.
+The flags are hints from file names and diff lines.
 
 **As built (D1).** `crates/runner-link` holds the protocol, the client the app uses and the transport; `project-runner
 serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
 socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
 they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
-the next start replaces them. Of the messages above only `status` was answered: the four control messages are
-checked and refused as unsupported until D3. C4 must deny agents the `control/` folder (not the whole data folder, which
+the next start replaces them. D1 answered only `status`; D3 (below) answers the controls but `approve`. C4 must deny agents the `control/` folder (not the whole data folder, which
 also holds the job clones).
+
+**As built (D3, controls and audit log).** The Live tab sends one message per click. `stop` parks one job, which ends a
+running turn at its next heartbeat (about a second). `start` queues a parked, blocked, failed or needs-decision job
+again, only for a listed repository. `pause` and `resume` hold one repository (a file under `paused/` in the data
+folder): no launch or fix turn starts there, and a running turn finishes. `stopAll` and `resumeAll` set and lift the
+global stop of C5; `stopAll` also works with the runner turned off. **None of them launches an agent**: nothing does
+until the merge loop (C4). `approve` is still refused, because approving needs the tracker row and the dev-lead prompt
+read from the default branch. The controls work only while `serve` runs; `project-runner stop` works without it. The
+audit log gains `stop all`, `resume all`, `pause` and `resume` lines, which have no job; a line that lets more happen is
+written before the change (and the change is refused if it cannot be), one that stops something after it. `project-runner
+stop` and `resume` write the same lines when they can, and never fail for want of one. The tab shows the newest 100 lines.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5); nothing in the binary calls it
 yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never

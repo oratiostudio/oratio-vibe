@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, PullView } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerControl, RunnerControlReply, PullView } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -117,6 +117,14 @@ export const api = {
     isDesktop
       ? invoke<RunnerLive>("runner_live_cmd")
       : fetch("/mock/live.json").then((r) => (r.ok ? (r.json() as Promise<RunnerLive>) : Promise.reject(new Error("The Live tab needs the desktop app (npm run tauri dev)")))),
+  /** The newest entries of the lead runner's audit log. A plain browser reads /mock/audit.json. */
+  runnerAudit: (): Promise<RunnerAudit> =>
+    isDesktop
+      ? invoke<RunnerAudit>("runner_audit_cmd")
+      : fetch("/mock/audit.json").then((r) => (r.ok ? (r.json() as Promise<RunnerAudit>) : Promise.reject(new Error("The audit log needs the desktop app (npm run tauri dev)")))),
+  /** One owner control of the lead runner. None of them launches an agent. */
+  runnerControl: (request: RunnerControl): Promise<RunnerControlReply> =>
+    isDesktop ? invoke<RunnerControlReply>("runner_control_cmd", { request }) : needsDesktop("The runner's controls"),
   /** One pull request's checks and test flags through gh. A plain browser reads /mock/pulls.json, keyed by owner/name#number. */
   runnerPull: (repository: string, number: number): Promise<PullView> =>
     isDesktop
