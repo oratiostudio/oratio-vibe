@@ -121,6 +121,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] B3 Read-only GitHub event feed with ETag polling (PR #78)
 - [x] C1 project-runner crate: SQLite store, job state machine, run lock, audit log (PR #80)
 - [x] C2 Agent adapter trait, fake adapter and Claude Code headless adapter (PR #82)
+- [x] C1 follow-up: fence stale runners, record late pull requests, re-check approval on fix (PR #84)
 
 ## Related work and follow-ups
 
