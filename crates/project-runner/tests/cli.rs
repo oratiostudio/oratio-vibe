@@ -93,3 +93,32 @@ fn unknown_arguments_are_refused() {
         assert_eq!(run(d.path(), args).status.code(), Some(2));
     }
 }
+
+/// Only refusals: each ends before the OS keychain is opened, which no test may touch.
+#[test]
+fn a_token_is_never_taken_from_arguments_and_bad_input_is_not_stored() {
+    let d = tempfile::tempdir().unwrap();
+    let o = run(d.path(), &["token", "set", "test_token_0000000000000000"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(!String::from_utf8_lossy(&o.stderr).contains("test_token"));
+    // `output` gives the program an empty standard input.
+    let o = run(d.path(), &["token", "set"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("not a GitHub token"));
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn check_needs_the_runner_on_and_the_repository_listed() {
+    let d = tempfile::tempdir().unwrap();
+    let o = run(d.path(), &["check", "o/a"]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("The runner is off"));
+    fs::write(
+        d.path().join("runner.json"),
+        r#"{"enabled":true,"repositories":["o/a"]}"#,
+    )
+    .unwrap();
+    let o = run(d.path(), &["check", "o/other"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("not enabled"));
+}

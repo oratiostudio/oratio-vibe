@@ -1,12 +1,19 @@
-//! `project-runner`: looks at the runner's state. It launches nothing, and nothing here turns the runner
-//! on: the owner does that by writing `runner.json` in the app's data folder.
+//! `project-runner`: looks at the runner's state, stores the owner's token and checks a repository. It
+//! launches nothing, and nothing here turns the runner on: the owner does that by writing `runner.json`
+//! in the app's data folder.
 
+use project_runner::credentials::{read_token, CredentialStore, Keychain};
+use project_runner::github::Gh;
+use project_runner::preflight;
 use project_runner::settings::{self, Off};
 use project_runner::store::{database_file, is_unsafe_to_show, Store};
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: project-runner <status|jobs>";
+const USAGE: &str =
+    "usage: project-runner <status|jobs|check owner/name|token set|token status|token delete>
+`token set` reads the token from standard input, never from an argument.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,6 +25,8 @@ fn main() -> ExitCode {
     {
         ["status"] => false,
         ["jobs"] => true,
+        ["token", action @ ("set" | "status" | "delete")] => return token(action),
+        ["check", repository] => return check(repository),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -33,6 +42,81 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn fail(message: impl std::fmt::Display) -> ExitCode {
+    eprintln!("{message}");
+    ExitCode::FAILURE
+}
+
+fn token(action: &str) -> ExitCode {
+    let keychain = Keychain;
+    let result = match action {
+        "set" => {
+            let input = std::io::stdin();
+            // A terminal would show the token on screen as it is typed or pasted.
+            if input.is_terminal() {
+                return fail(
+                    "Pipe the token in, for example from a password manager's command line tool \
+                     into `project-runner token set`.",
+                );
+            }
+            let token = match read_token(input.lock()) {
+                Ok(t) => t,
+                Err(e) => return fail(e),
+            };
+            keychain
+                .set(&token)
+                .map(|()| "The token is stored in the OS keychain.")
+        }
+        "status" => keychain.get().map(|t| match t {
+            Some(_) => "A token is stored.",
+            None => "No token is stored.",
+        }),
+        _ => keychain.delete().map(|deleted| {
+            if deleted {
+                "The token was deleted."
+            } else {
+                "No token was stored."
+            }
+        }),
+    };
+    match result {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(e),
+    }
+}
+
+fn check(repository: &str) -> ExitCode {
+    let Some(dir) = project_core::exposure::data_dir() else {
+        return fail("The runner is off: there is no app data folder.");
+    };
+    let enabled = match settings::load(&dir) {
+        Ok(e) => e,
+        Err(why) => return fail(format!("The runner is off: {why}.")),
+    };
+    match preflight::check(&enabled, repository, &Keychain, Gh::find) {
+        Ok(clearance) => {
+            println!("A job may start in {}.", clearance.repository());
+            println!(
+                "Required checks: {}",
+                shown(&clearance.required_checks().join(", "))
+            );
+            if clearance.review_gaps().is_empty() {
+                println!("The review path is confirmed.");
+            } else {
+                println!("Auto-merge must stay off:");
+                for gap in clearance.review_gaps() {
+                    println!("  {gap}");
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(refusal) => fail(format!("No job may start: {refusal}.")),
     }
 }
 
