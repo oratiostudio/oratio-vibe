@@ -1,8 +1,10 @@
 //! Which coding agent worked on a pull request, commit, branch or other GitHub record, judged from a fixed table of
 //! metadata signals. Pure: no network, no processes, no files, and never a guess from writing style.
 //!
-//! The table follows the survey in `tests/fixtures/agents/README.md`. Signals the survey did not observe are
-//! [`Confidence::Low`].
+//! The table follows the survey in `tests/fixtures/agents/README.md`. Codex, Devin, Gemini and Aider signals and
+//! Copilot authorship, none of which the survey observed, are [`Confidence::Low`]. Not every unobserved form is: a
+//! check run by an agent app, a Claude model name with no address and the Claude Code footer away from a `claude/`
+//! branch are [`Confidence::Medium`].
 //!
 //! - An empty result means **unknown**, never "a person". Ordinary bots (Dependabot, Actions, code scanning) match
 //!   nothing.
@@ -33,11 +35,13 @@ pub enum Kind {
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum Agent {
+    Aider,
     Claude,
     Codex,
     Copilot,
     Cursor,
     Devin,
+    Gemini,
 }
 
 /// Ordered so that the stronger one is greater.
@@ -54,7 +58,7 @@ pub enum Role {
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum Confidence {
-    /// Seen once, or never observed in the survey.
+    /// Seen once, or a form taken on trust because the survey did not observe it.
     Low,
     /// Easy to imitate by hand: a branch name or a pasted link.
     Medium,
@@ -231,6 +235,8 @@ fn trailer(found: &mut Found, t: &Trailer) {
         (Agent::Copilot, Confidence::High)
     } else if email.is_empty() && claude_model_name(name) {
         (Agent::Claude, Confidence::Medium)
+    } else if let Some(agent) = unsurveyed_trailer(name, email) {
+        (agent, Confidence::Low)
     } else {
         return;
     };
@@ -241,6 +247,38 @@ fn trailer(found: &mut Found, t: &Trailer) {
         Role::Authored
     };
     add(found, agent, Signal::CoAuthorTrailer, role, confidence);
+}
+
+/// A trailer naming an agent in a form the survey did not observe. Only whole names and bot logins count: `Devin`
+/// alone, or a longer name that merely contains one of these words, can be a person.
+fn unsurveyed_trailer(name: &str, email: &str) -> Option<Agent> {
+    let name = name.to_ascii_lowercase();
+    let email = address(email);
+    // `<account id>+<login>` in GitHub's noreply form.
+    let login = email
+        .strip_suffix("@users.noreply.github.com")
+        .and_then(|local| local.split_once('+'))
+        .filter(|(id, _)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .map(|(_, login)| login);
+    for bot in [name.as_str(), login.unwrap_or("")] {
+        match bot {
+            "chatgpt-codex-connector[bot]" => return Some(Agent::Codex),
+            "devin-ai-integration[bot]" => return Some(Agent::Devin),
+            _ => {}
+        }
+    }
+    match name.as_str() {
+        "codex" => Some(Agent::Codex),
+        "devin ai" => Some(Agent::Devin),
+        "gemini" => Some(Agent::Gemini),
+        "aider" => Some(Agent::Aider),
+        // Aider puts the model in brackets after its name.
+        n if n.starts_with("aider (") && n.ends_with(')') => Some(Agent::Aider),
+        // With an address these two are matched by the address alone.
+        "copilot" if email.is_empty() => Some(Agent::Copilot),
+        "cursor agent" if email.is_empty() => Some(Agent::Cursor),
+        _ => None,
+    }
 }
 
 /// `Claude <model family> ...`. A bare `Claude` or any other second word can be a person's name.

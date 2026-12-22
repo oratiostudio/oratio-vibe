@@ -221,3 +221,72 @@ fn committing_anothers_work_is_involvement() {
         [(Agent::Cursor, Role::Involved, Confidence::High)]
     );
 }
+
+#[test]
+fn a_trailer_naming_an_unsurveyed_agent_is_a_low_match() {
+    for (name, email, agent, role) in [
+        (
+            "Codex",
+            Some("codex@example.test"),
+            Agent::Codex,
+            Role::Authored,
+        ),
+        (
+            "chatgpt-codex-connector[bot]",
+            None,
+            Agent::Codex,
+            Role::Authored,
+        ),
+        ("Devin AI", None, Agent::Devin, Role::Authored),
+        (
+            "Devin",
+            Some("1+devin-ai-integration[bot]@users.noreply.github.com"),
+            Agent::Devin,
+            Role::Authored,
+        ),
+        ("Gemini", None, Agent::Gemini, Role::Authored),
+        ("aider", None, Agent::Aider, Role::Authored),
+        (
+            "aider (some-model)",
+            Some("aider@example.test"),
+            Agent::Aider,
+            Role::Authored,
+        ),
+        ("Copilot", None, Agent::Copilot, Role::Involved),
+        ("Cursor Agent", None, Agent::Cursor, Role::Authored),
+    ] {
+        let got = classify(Kind::Commit, &trailer(name, email));
+        assert_eq!(summary(&got), [(agent, role, Confidence::Low)], "{name}");
+    }
+}
+
+#[test]
+fn a_person_whose_name_resembles_an_agent_is_not_one() {
+    for (name, email) in [
+        ("Devin", None),
+        ("Devin Jones", Some("devin@example.test")),
+        ("Gemini Jones", None),
+        ("Aider Jones", None),
+        ("Copilot", Some("copilot@example.test")),
+        ("Cursor Agent", Some("agent@example.test")),
+        (
+            "Someone",
+            Some("x+devin-ai-integration[bot]@users.noreply.github.com"),
+        ),
+    ] {
+        let got = classify(Kind::Commit, &trailer(name, email));
+        assert_eq!(got, Classification::default(), "{name}");
+    }
+}
+
+#[test]
+fn the_footer_away_from_a_claude_branch_is_a_weaker_match() {
+    let s = Signals {
+        has_generated_footer: true,
+        ..Signals::default()
+    };
+    assert_eq!(
+        summary(&classify(Kind::PullRequest, &s)),
+        [(Agent::Claude, Role::Authored, Confidence::Medium)]
+    );
+}
