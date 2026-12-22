@@ -1,0 +1,84 @@
+{
+  "agent": "cursor",
+  "cases": [
+    {
+      "case": "cursor-commit-agent-account",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "login": "cursoragent",
+          "type": "User"
+        },
+        "committer": {
+          "login": "cursoragent",
+          "type": "User"
+        },
+        "author_email": "cursoragent@cursor.com",
+        "committer_email": "cursoragent@cursor.com"
+      }
+    },
+    {
+      "case": "cursor-commit-bot-author",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "login": "cursor[bot]",
+          "type": "Bot"
+        }
+      }
+    },
+    {
+      "case": "cursor-commit-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "Cursor Agent",
+            "email": "cursoragent@cursor.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "cursor-pr-via-app-and-branch",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "branch": "cursor/placeholder",
+        "app_slug": "cursor"
+      }
+    },
+    {
+      "case": "cursor-pr-link",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "has_cursor_link": true
+      }
+    },
+    {
+      "case": "cursor-issue-via-app",
+      "kind": "issue",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "app_slug": "cursor"
+      }
+    }
+  ]
+}

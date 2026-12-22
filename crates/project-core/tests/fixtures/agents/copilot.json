@@ -1,0 +1,140 @@
+{
+  "agent": "copilot",
+  "cases": [
+    {
+      "case": "copilot-review",
+      "kind": "review",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "author": {
+          "login": "copilot-pull-request-reviewer[bot]",
+          "type": "Bot"
+        }
+      }
+    },
+    {
+      "case": "copilot-review-comment",
+      "kind": "review_comment",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "author": {
+          "login": "Copilot",
+          "type": "Bot"
+        }
+      }
+    },
+    {
+      "case": "copilot-swe-agent-review",
+      "kind": "review",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "author": {
+          "login": "copilot-swe-agent[bot]",
+          "type": "Bot"
+        }
+      }
+    },
+    {
+      "case": "copilot-review-event",
+      "kind": "event",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "event": "copilot_work_started",
+        "app_slug": "copilot-pull-request-reviewer"
+      }
+    },
+    {
+      "case": "copilot-agent-event",
+      "kind": "event",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "event": "copilot_work_started",
+        "app_slug": "copilot-swe-agent"
+      }
+    },
+    {
+      "case": "copilot-commit-swe-agent-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "copilot-swe-agent[bot]",
+            "email": "198982749+Copilot@users.noreply.github.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "copilot-commit-app-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "Copilot App",
+            "email": "223556219+Copilot@users.noreply.github.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "copilot-commit-autofix-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "Copilot Autofix powered by AI",
+            "email": "175728472+Copilot@users.noreply.github.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "copilot-pr-via-app",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "involved",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "app_slug": "copilot-swe-agent"
+      }
+    },
+    {
+      "case": "copilot-synthetic-pr-bot-author",
+      "kind": "pull_request",
+      "synthetic": true,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "login": "Copilot",
+          "type": "Bot"
+        },
+        "branch": "copilot/placeholder"
+      }
+    },
+    {
+      "case": "copilot-synthetic-branch-prefix",
+      "kind": "branch",
+      "synthetic": true,
+      "role": "authored",
+      "signals": {
+        "branch": "copilot/placeholder"
+      }
+    }
+  ]
+}
