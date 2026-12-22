@@ -7,9 +7,11 @@ next item when the previous one's pull request is merged. It is described in the
 
 **Status.** The example is documentation. It is not installed in this repository and has not been run on GitHub. No agent
 session was run with it. The inputs of the Claude Code GitHub Action (`anthropic_api_key`, `github_token`, `prompt`,
-`claude_args`) and the command line flags passed through it are written from knowledge of the action's version 1 and the
-runner's Claude Code adapter. Check them against the `action.yml` of the commit you pin, and try it on a repository you
-can afford to break.
+`claude_args`, `allowed_bots`) and the command line flags passed through it are written from knowledge of the action's
+version 1 and the runner's Claude Code adapter. Check them against the `action.yml` of the commit you pin, and try it on
+a repository you can afford to break. Some of the example's shell steps (the green check, item picking and publishing)
+are tested with a fake `gh` in `crates/project-runner/tests/actions_example.rs`; that says nothing about how GitHub or the
+action behave.
 
 ## Do not use it on a public repository
 
@@ -31,7 +33,8 @@ one by hand (**Actions**, **Agent queue**, **Run workflow**, on the default bran
 whatever stopped the queue.
 
 A run for a merged pull request hands over with `workflow_dispatch` rather than running the agent itself, so the
-workflow file and the branch the key is released to are always the default branch.
+workflow file and the branch the key is released to are always the default branch. That run is started by the Actions
+bot, which the action is expected to refuse unless `allowed_bots` names it.
 
 ## The queue lives in the repository
 
@@ -68,7 +71,7 @@ These steps need the repository owner. Nothing here does them for you.
   workflow on any branch could read. Use a key with a spending limit of its own.
 - [ ] Allow GitHub Actions to create pull requests (repository **Settings**, **Actions**, **General**).
 - [ ] Protect the default branch: require a pull request with a review, require your checks, and require code-owner review
-  for `.github/`, `AGENTS.md`, `CLAUDE.md` and `prompts/`.
+  for `.github/`, `AGENTS.md`, `CLAUDE.md`, `prompts/` and any `CODEOWNERS` file.
 - [ ] Copy the example to `.github/workflows/agent-queue.yml`, keep that file name (`chain` starts it by name), list your
   required check names in `REQUIRED_CHECKS`, and replace each `FULL_COMMIT_SHA` with a commit you have checked. The
   `actions/checkout` pin is the one this repository uses. Never pin a tag or a branch.
@@ -81,6 +84,9 @@ These steps need the repository owner. Nothing here does them for you.
   permission).
 - **Your CI then runs the agent's code** before you have reviewed it, with whatever secrets and permissions your pull
   request jobs have. Remove them, or put them behind a protected environment, first.
+- **Allowing Actions to create pull requests also lets them approve.** GitHub has one setting for both, so any workflow
+  with `pull-requests: write` can then add an approval. Check that such an approval cannot satisfy your review rule
+  (requiring code-owner review is one way).
 - **The agent has no shell**, so it cannot build or test. Your checks do that. There is no automatic further turn when a
   check fails: push a fix yourself, or close the pull request, delete the branch and run the workflow again.
 - **It is weaker than the local runner.** The only limits are the job's `timeout-minutes` and `--max-budget-usd`, per
