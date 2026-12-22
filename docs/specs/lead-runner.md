@@ -194,9 +194,10 @@ command. It also could not hide the `control/` folder from it.
 **As built (C9, generic ACP).** `adapter::acp` starts a given program with given arguments and speaks the Agent Client
 Protocol (version 1) over its standard input and output: `initialize`, `session/new`, `session/prompt`, with the same
 prompt, environment and isolated `gh` and git settings as the other adapters. It offers no file or terminal methods and
-no MCP servers, allows one call at a time of a file tool whose paths are all in the worktree and outside `.git`, rejects
-every other permission request, and ends a turn whose agent reports running another kind of tool or changing a file
-elsewhere. **It has only been run against a fake program**, so method names, fields, tool kinds, stop reasons and token
+no MCP servers, allows one call at a time of a file tool whose paths are all in the worktree and outside `.git` (and,
+for a change, are not the worktree itself), rejects every other permission request, and ends a turn whose agent reports
+running another kind of tool or a rejected call, or changing a file elsewhere. A call reported failed without having been
+rejected counts as run, and only the paths in a call's locations and diffs are seen. **It has only been run against a fake program**, so method names, fields, tool kinds, stop reasons and token
 fields are unconfirmed against any real agent. **The protocol cannot enforce any of this inside the agent**: an agent
 runs its own tools, asks permission only when it chooses to and names their kind itself, so the checks on what it reports
 act after the fact. The adapter therefore declares no tool allowlist, no sandbox, no dollar or turn limit and no live

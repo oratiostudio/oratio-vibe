@@ -104,11 +104,7 @@ fn fake_agent() {
         }}));
     };
     let file = cwd.join("src").join("a.rs");
-    let mut ask = |n: u64, kind: &str, path: Option<&Path>| {
-        let mut call = json!({ "toolCallId": format!("p{n}"), "kind": kind, "status": "pending" });
-        if let Some(path) = path {
-            call["locations"] = json!([{ "path": path }]);
-        }
+    let mut request = |n: u64, call: Value| {
         say(
             json!({ "id": n, "method": "session/request_permission", "params": {
                 "sessionId": "sess-1", "toolCall": call, "options": [
@@ -120,6 +116,15 @@ fn fake_agent() {
         );
         read();
     };
+    let call = |n: u64, kind: &str, path: Option<&Path>| {
+        let mut call = json!({ "toolCallId": format!("p{n}"), "kind": kind, "status": "pending" });
+        if let Some(path) = path {
+            call["locations"] = json!([{ "path": path }]);
+        }
+        call
+    };
+    let diff = |path: &Path| json!([{ "type": "diff", "path": path, "newText": "SECRET" }]);
+    let mut ask = |n: u64, kind: &str, path: Option<&Path>| request(n, call(n, kind, path));
     match mode.as_str() {
         "permissions" => {
             ask(1, "edit", Some(&file));
@@ -131,10 +136,27 @@ fn fake_agent() {
             ask(7, "edit", None);
             ask(8, "other", Some(&file));
             ask(9, "fetch", None);
+            ask(10, "delete", Some(&cwd));
+            ask(11, "move", Some(&cwd.join(".")));
+            let mut wide = call(12, "edit", Some(&file));
+            wide["content"] = diff(&cwd.parent().unwrap().join("outside"));
+            request(12, wide);
+            let mut unread = call(13, "edit", Some(&file));
+            unread["locations"] = json!([{ "path": &file }, { "path": 1 }]);
+            request(13, unread);
+            #[cfg(windows)]
+            request(
+                14,
+                call(
+                    14,
+                    "edit",
+                    Some(&cwd.join(".git::$INDEX_ALLOCATION/config")),
+                ),
+            );
             #[cfg(unix)]
             {
                 std::os::unix::fs::symlink(cwd.parent().unwrap(), cwd.join("link")).unwrap();
-                ask(10, "edit", Some(&cwd.join("link/outside")));
+                request(14, call(14, "edit", Some(&cwd.join("link/outside"))));
             }
             say(json!({ "id": "x", "method": "something/else" }));
             read();
@@ -158,6 +180,45 @@ fn fake_agent() {
                 "completed",
                 Some(&cwd.parent().unwrap().join("x")),
             );
+            sleep(Duration::from_secs(60));
+        }
+        // What an earlier update said still counts when a later one adds to it.
+        "late-path" => {
+            tool("t", "edit", "in_progress", None);
+            update(
+                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t",
+                           "locations": [{ "path": cwd.parent().unwrap().join("x") }] }),
+            );
+            sleep(Duration::from_secs(60));
+        }
+        "late-kind" => {
+            tool("t", "read", "completed", None);
+            update(
+                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t",
+                           "kind": "execute" }),
+            );
+            sleep(Duration::from_secs(60));
+        }
+        "diff-outside" => {
+            update(
+                json!({ "sessionUpdate": "tool_call", "toolCallId": "t", "kind": "edit",
+                           "status": "completed",
+                           "content": diff(&cwd.parent().unwrap().join("x")) }),
+            );
+            sleep(Duration::from_secs(60));
+        }
+        "root" => {
+            tool("t", "delete", "completed", Some(&cwd));
+            sleep(Duration::from_secs(60));
+        }
+        "unasked-failure" => {
+            tool("t", "execute", "pending", None);
+            tool("t", "execute", "failed", None);
+            sleep(Duration::from_secs(60));
+        }
+        "ignored-rejection" => {
+            ask(1, "edit", None);
+            tool("p1", "edit", "completed", None);
             sleep(Duration::from_secs(60));
         }
         "terminal" => {
@@ -371,7 +432,9 @@ fn permissions() {
     let chosen = |a: &Value| a["result"]["outcome"]["optionId"].clone();
     assert_eq!(chosen(&answers[0]), "yes", "an edit in the worktree");
     assert_eq!(chosen(&answers[1]), "yes", "a read in the worktree");
-    let asked = if cfg!(unix) { 10 } else { 9 };
+    // Requests 3 to 14, then the unknown method.
+    let asked = 14;
+    assert_eq!(answers.len(), asked + 1);
     for (n, a) in answers[2..asked].iter().enumerate() {
         assert_eq!(chosen(a), "no", "request {}", n + 3);
     }
@@ -379,7 +442,19 @@ fn permissions() {
 }
 
 fn wide_access() {
-    for mode in ["command", "relabel", "outside", "terminal", "write"] {
+    for mode in [
+        "command",
+        "relabel",
+        "outside",
+        "late-path",
+        "late-kind",
+        "diff-outside",
+        "root",
+        "unasked-failure",
+        "ignored-rejection",
+        "terminal",
+        "write",
+    ] {
         let began = Instant::now();
         assert_eq!(report(mode).outcome, Outcome::Refused, "{mode}");
         assert!(began.elapsed() < Duration::from_secs(20), "{mode}");

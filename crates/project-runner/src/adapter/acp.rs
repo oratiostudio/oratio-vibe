@@ -13,10 +13,12 @@
 //! - it offers no file or terminal methods, so the runner reads and writes no file for the agent, and a
 //!   request for one ends the turn;
 //! - it asks for no MCP servers;
-//! - it allows one call at a time of a file tool whose paths are all in the worktree and outside `.git`,
-//!   and rejects every other permission request;
-//! - it ends a turn whose agent reports running a tool that is not a file tool, or changing a file that
-//!   is not such a path. That is noticed after the fact and prevents nothing.
+//! - it allows one call at a time of a file tool whose paths are all in the worktree and outside `.git`
+//!   (and, for a change, are not the worktree itself), and rejects every other permission request;
+//! - it ends a turn whose agent reports running a tool that is not a file tool or a call that was
+//!   rejected, or changing a file that is not such a path. A call reported as failed without having
+//!   been rejected counts as run. All of that is noticed after the fact and prevents nothing. Only the
+//!   paths in a call's locations and diffs are seen, not those in its raw input.
 //!
 //! It takes no model, dollar or turn setting. Tokens are read from the answer to the prompt, if the agent
 //! gives them there; a turn without them is of unknown cost (see [`crate::supervise`]).
@@ -270,11 +272,28 @@ fn file_tool(kind: &str) -> bool {
     changes(kind) || matches!(kind, "read" | "search" | "think")
 }
 
-fn paths(call: &Value) -> Vec<&str> {
-    let locations = call.get("locations").and_then(Value::as_array);
-    let all = locations.into_iter().flatten();
-    all.filter_map(|l| l.get("path").and_then(Value::as_str))
-        .collect()
+/// The paths a message names, in its locations and its diffs, and whether one of them is unreadable.
+fn paths(call: &Value) -> (Vec<&str>, bool) {
+    let list = |key| {
+        call.get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let diffs = list("content").filter(|c| c.get("type").and_then(Value::as_str) == Some("diff"));
+    let (mut named, mut unreadable) = (Vec::new(), false);
+    for entry in list("locations").chain(diffs) {
+        match entry.get("path").and_then(Value::as_str) {
+            Some(path) => named.push(path),
+            None => unreadable = true,
+        }
+    }
+    (named, unreadable)
+}
+
+fn call_id(v: &Value) -> Option<&str> {
+    let id = v.get("toolCallId").and_then(Value::as_str);
+    id.filter(|i| !i.is_empty() && i.len() <= 256)
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +302,18 @@ struct Call {
     /// Every path named so far is one the agent may work on.
     inside: bool,
     named: bool,
+    /// A path named so far is the worktree itself, which holds `.git`.
+    whole: bool,
+    rejected: bool,
+    /// An update has said it ran.
+    ran: bool,
+}
+
+impl Call {
+    /// A file tool, with no path that it may not work on.
+    fn harmless(&self) -> bool {
+        file_tool(self.kind) && (!changes(self.kind) || (self.inside && !self.whole))
+    }
 }
 
 /// The conversation: reads the agent's messages, keeping only ids, numbers, tool kinds and file paths,
@@ -348,6 +379,10 @@ impl Parser {
             let Component::Normal(name) = part else {
                 return false;
             };
+            // On Windows a colon names a stream: `.git::$INDEX_ALLOCATION` is `.git`.
+            if cfg!(windows) && name.to_string_lossy().contains(':') {
+                return false;
+            }
             // Windows drops trailing dots and spaces from a name.
             let plain = name.to_string_lossy();
             let plain = plain.trim_end_matches(['.', ' ']);
@@ -364,13 +399,16 @@ impl Parser {
 
     /// Takes in what one message says about a tool call, and returns the call as known now.
     fn call(&mut self, v: &Value, out: &mut Vec<AgentEvent>) -> Option<Call> {
-        let id = v.get("toolCallId").and_then(Value::as_str);
-        let Some(id) = id.filter(|i| !i.is_empty() && i.len() <= 256) else {
+        let Some(id) = call_id(v) else {
             self.bad_lines += 1;
             return None;
         };
-        let named = paths(v);
-        let inside = named.iter().all(|p| self.may_touch(p));
+        let (named, unreadable) = paths(v);
+        let inside = !unreadable && named.iter().all(|p| self.may_touch(p));
+        let whole = named.iter().any(|p| {
+            let path = Path::new(p);
+            self.roots.iter().any(|r| path == r)
+        });
         let new = !self.calls.contains_key(id);
         if new && self.calls.len() >= MAX_CALLS {
             self.unsafe_start = true;
@@ -380,6 +418,9 @@ impl Parser {
             kind: "other",
             inside: true,
             named: false,
+            whole: false,
+            rejected: false,
+            ran: false,
         });
         if let Some(kind) = kind_of(v) {
             // A call cannot be made to look harmless after the fact.
@@ -389,6 +430,7 @@ impl Parser {
         }
         call.inside &= inside;
         call.named |= !named.is_empty();
+        call.whole |= whole;
         let call = call.clone();
         if new {
             self.in_message = false;
@@ -420,19 +462,28 @@ impl Parser {
                 if !self.prompted || v.get("sessionId").and_then(Value::as_str) != self.session() {
                     self.unsafe_start = true;
                 }
-                let Some(call) = self.call(update, out) else {
+                if self.call(update, out).is_none() {
                     return;
-                };
-                let status = update.get("status").and_then(Value::as_str);
-                // Pending may still be rejected, and a rejected call ends as failed.
-                let ran = matches!(status, Some("in_progress" | "completed"));
-                if ran && (!file_tool(call.kind) || (changes(call.kind) && !call.inside)) {
-                    self.unsafe_start = true;
                 }
+                self.judge(update, update.get("status").and_then(Value::as_str));
             }
             // Plans, modes, commands on offer and the size of the context.
             Some(_) => {}
             None => self.bad_lines += 1,
+        }
+    }
+
+    /// Ends the turn if a call that has run was not one the agent may make. A later update can name
+    /// another path or kind for a call that ran, so what it said before is kept.
+    fn judge(&mut self, v: &Value, status: Option<&str>) {
+        let Some(call) = call_id(v).and_then(|id| self.calls.get_mut(id)) else {
+            return;
+        };
+        let started = matches!(status, Some("in_progress" | "completed"));
+        // A rejected call ends as failed. One never rejected that failed may have run.
+        call.ran |= started || (status == Some("failed") && !call.rejected);
+        if (started && call.rejected) || (call.ran && !call.harmless()) {
+            self.unsafe_start = true;
         }
     }
 
@@ -450,12 +501,19 @@ impl Parser {
         }
         if method == "session/request_permission" {
             let params = v.get("params").unwrap_or(&Value::Null);
+            let tool = params.get("toolCall").unwrap_or(&Value::Null);
             let allowed = self.prompted
                 && params.get("sessionId").and_then(Value::as_str) == self.session()
-                && params.get("toolCall").is_some_and(|c| {
-                    self.call(c, out)
-                        .is_some_and(|c| file_tool(c.kind) && c.named && c.inside)
+                && tool.is_object()
+                && self.call(tool, out).is_some_and(|c| {
+                    file_tool(c.kind) && c.named && c.inside && !(changes(c.kind) && c.whole)
                 });
+            self.judge(tool, None);
+            if !allowed {
+                if let Some(call) = call_id(tool).and_then(|id| self.calls.get_mut(id)) {
+                    call.rejected = true;
+                }
+            }
             // Never `allow_always`, which would stop the agent asking.
             let wanted = if allowed { "allow_once" } else { "reject_once" };
             let options = params.get("options").and_then(Value::as_array);
