@@ -1,0 +1,392 @@
+//! Which coding agent worked on a pull request, commit, branch or other GitHub record, judged from a fixed table of
+//! metadata signals. Pure: no network, no processes, no files, and never a guess from writing style.
+//!
+//! The table follows the survey in `tests/fixtures/agents/README.md`. Signals the survey did not observe are
+//! [`Confidence::Low`].
+//!
+//! - An empty result means **unknown**, never "a person". Ordinary bots (Dependabot, Actions, code scanning) match
+//!   nothing.
+//! - Each agent is judged by its own signals. [`Role::Authored`] wins over [`Role::Involved`], and the confidence is
+//!   the highest among the signals for that role: weak signals do not add up, and a strong involvement signal never
+//!   raises a weak claim of authorship.
+//! - Several agents are all listed. More than one claiming authorship sets [`Classification::conflict`]; none of them
+//!   is picked over the others.
+//! - Trailers, branch names, addresses and links can be typed by anyone. The result is for reporting only and **must
+//!   never grant trust**: no security or scheduling decision may read it.
+
+use serde::{Deserialize, Serialize};
+
+/// What the signals were read from.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    PullRequest,
+    Commit,
+    Branch,
+    Review,
+    ReviewComment,
+    Event,
+    CheckRun,
+    Issue,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum Agent {
+    Claude,
+    Codex,
+    Copilot,
+    Cursor,
+    Devin,
+}
+
+/// Ordered so that the stronger one is greater.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    /// Reviewed, commented, was asked to work or added a trailer.
+    Involved,
+    /// Made it.
+    Authored,
+}
+
+/// Ordered so that the stronger one is greater.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum Confidence {
+    /// Seen once, or never observed in the survey.
+    Low,
+    /// Easy to imitate by hand: a branch name or a pasted link.
+    Medium,
+    High,
+}
+
+/// Which row of the table matched.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Signal {
+    AuthorAccount,
+    CommitterAccount,
+    AuthorEmail,
+    CommitterEmail,
+    CoAuthorTrailer,
+    SessionTrailer,
+    GeneratedFooter,
+    SessionLink,
+    CursorLink,
+    App,
+    CheckApp,
+    WorkStartedEvent,
+    BranchPrefix,
+}
+
+/// A GitHub account in the form the REST API gives it (bot logins end in `[bot]`).
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Account {
+    #[serde(default)]
+    pub login: Option<String>,
+    /// `User` or `Bot`.
+    #[serde(rename = "type", default)]
+    pub account_type: String,
+}
+
+/// One `Key: Name <email>` line at the end of a commit message.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Trailer {
+    pub key: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+/// The metadata of one record. Leave out what was not read.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Signals {
+    pub author: Option<Account>,
+    pub committer: Option<Account>,
+    pub author_email: Option<String>,
+    pub committer_email: Option<String>,
+    /// The GitHub App the record was made through.
+    pub app_slug: Option<String>,
+    /// The app that ran a check.
+    pub check_app_slug: Option<String>,
+    pub event: Option<String>,
+    /// Head branch name, without `refs/heads/` or a remote name.
+    pub branch: Option<String>,
+    pub trailers: Vec<Trailer>,
+    /// The text carries the "Generated with Claude Code" footer.
+    pub has_generated_footer: bool,
+    /// The text or a trailer carries a Claude session link.
+    pub has_session_link: bool,
+    /// The text carries a Cursor agent link.
+    pub has_cursor_link: bool,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Match {
+    pub signal: Signal,
+    pub role: Role,
+    pub confidence: Confidence,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Attribution {
+    pub agent: Agent,
+    pub role: Role,
+    pub confidence: Confidence,
+    /// Everything that matched for this agent, including signals for the weaker role.
+    pub signals: Vec<Match>,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Classification {
+    /// Authors first, then by confidence. Empty means unknown.
+    pub agents: Vec<Attribution>,
+    /// The signals name more than one agent as the author.
+    pub conflict: bool,
+}
+
+type Found = Vec<(Agent, Match)>;
+
+fn add(found: &mut Found, agent: Agent, signal: Signal, role: Role, confidence: Confidence) {
+    let m = Match {
+        signal,
+        role,
+        confidence,
+    };
+    if !found.contains(&(agent, m)) {
+        found.push((agent, m));
+    }
+}
+
+/// Lower case, with the full-width at sign some trailers carry turned into the plain one.
+fn address(email: &str) -> String {
+    email.trim().replace('\u{ff20}', "@").to_lowercase()
+}
+
+/// The agent whose own address this is.
+fn vendor_address(email: &str) -> Option<Agent> {
+    let email = address(email);
+    match email.as_str() {
+        "noreply@anthropic.com" => Some(Agent::Claude),
+        "cursoragent@cursor.com" => Some(Agent::Cursor),
+        // GitHub's noreply form is `<account id>+<login>`; the id differs between Copilot's apps.
+        _ => email
+            .strip_suffix("+copilot@users.noreply.github.com")
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            .map(|_| Agent::Copilot),
+    }
+}
+
+fn account(found: &mut Found, account: &Account, signal: Signal, kind: Kind, role: Role) {
+    let Some(login) = account.login.as_deref() else {
+        return;
+    };
+    let is_bot = account.account_type.eq_ignore_ascii_case("bot");
+    // The survey saw the Copilot accounts review and comment, never make a pull request or commit.
+    let copilot = if matches!(kind, Kind::PullRequest | Kind::Commit | Kind::Branch) {
+        Confidence::Low
+    } else {
+        Confidence::High
+    };
+    let (agent, role, confidence) = match login.to_ascii_lowercase().as_str() {
+        // These two are ordinary `User` accounts.
+        "claude" => (Agent::Claude, role, Confidence::High),
+        "cursoragent" => (Agent::Cursor, role, Confidence::High),
+        "cursor[bot]" => (Agent::Cursor, role, Confidence::High),
+        "copilot" if is_bot => (Agent::Copilot, role, copilot),
+        "copilot-swe-agent[bot]" => (Agent::Copilot, role, copilot),
+        "copilot-pull-request-reviewer[bot]" => (Agent::Copilot, Role::Involved, Confidence::High),
+        "chatgpt-codex-connector[bot]" => (Agent::Codex, role, Confidence::Low),
+        "devin-ai-integration[bot]" => (Agent::Devin, role, Confidence::Low),
+        _ => return,
+    };
+    add(found, agent, signal, role, confidence);
+}
+
+fn trailer(found: &mut Found, t: &Trailer) {
+    if t.key.eq_ignore_ascii_case("claude-session") {
+        add(
+            found,
+            Agent::Claude,
+            Signal::SessionTrailer,
+            Role::Authored,
+            Confidence::High,
+        );
+        return;
+    }
+    if !t.key.eq_ignore_ascii_case("co-authored-by") {
+        return;
+    }
+    let name = t.name.as_deref().unwrap_or("").trim();
+    let email = t.email.as_deref().map(str::trim).unwrap_or("");
+    let (agent, confidence) = if let Some(agent) = vendor_address(email) {
+        (agent, Confidence::High)
+    } else if name.eq_ignore_ascii_case("copilot-swe-agent[bot]") {
+        (Agent::Copilot, Confidence::High)
+    } else if email.is_empty() && claude_model_name(name) {
+        (Agent::Claude, Confidence::Medium)
+    } else {
+        return;
+    };
+    // Copilot's trailers are added to work someone else made.
+    let role = if agent == Agent::Copilot {
+        Role::Involved
+    } else {
+        Role::Authored
+    };
+    add(found, agent, Signal::CoAuthorTrailer, role, confidence);
+}
+
+/// `Claude <model family> ...`. A bare `Claude` or any other second word can be a person's name.
+fn claude_model_name(name: &str) -> bool {
+    let mut words = name.split_whitespace();
+    words.next() == Some("Claude")
+        && matches!(words.next(), Some("Sonnet" | "Opus" | "Haiku" | "Fable"))
+}
+
+fn app(found: &mut Found, slug: &str, kind: Kind) {
+    let (agent, role, confidence) = match slug {
+        "claude" => (Agent::Claude, Role::Authored, Confidence::High),
+        "cursor" => (Agent::Cursor, Role::Authored, Confidence::High),
+        // On a pull request this was seen once; on the events it sends it is common.
+        "copilot-swe-agent" if kind == Kind::PullRequest => {
+            (Agent::Copilot, Role::Involved, Confidence::Low)
+        }
+        "copilot-swe-agent" | "copilot-pull-request-reviewer" => {
+            (Agent::Copilot, Role::Involved, Confidence::High)
+        }
+        _ => return,
+    };
+    add(found, agent, Signal::App, role, confidence);
+}
+
+/// A check says an agent's app ran something, not that it wrote the code.
+fn check_app(found: &mut Found, slug: &str) {
+    let agent = match slug {
+        "claude" => Agent::Claude,
+        "cursor" => Agent::Cursor,
+        "copilot-swe-agent" | "copilot-pull-request-reviewer" => Agent::Copilot,
+        _ => return,
+    };
+    add(
+        found,
+        agent,
+        Signal::CheckApp,
+        Role::Involved,
+        Confidence::Medium,
+    );
+}
+
+/// Classify one record. See the module notes for how signals combine.
+pub fn classify(kind: Kind, s: &Signals) -> Classification {
+    let mut found = Found::new();
+    let f = &mut found;
+    if let Some(a) = &s.author {
+        account(f, a, Signal::AuthorAccount, kind, Role::Authored);
+    }
+    // Committing someone else's commit (a rebase, say) is involvement, not authorship.
+    if let Some(a) = &s.committer {
+        account(f, a, Signal::CommitterAccount, kind, Role::Involved);
+    }
+    for (email, signal, role) in [
+        (&s.author_email, Signal::AuthorEmail, Role::Authored),
+        (&s.committer_email, Signal::CommitterEmail, Role::Involved),
+    ] {
+        if let Some(agent) = email.as_deref().and_then(vendor_address) {
+            add(f, agent, signal, role, Confidence::High);
+        }
+    }
+    for t in &s.trailers {
+        trailer(f, t);
+    }
+    let branch = s.branch.as_deref().unwrap_or("");
+    for (prefix, agent, confidence) in [
+        ("claude/", Agent::Claude, Confidence::Medium),
+        ("cursor/", Agent::Cursor, Confidence::Medium),
+        ("codex/", Agent::Codex, Confidence::Low),
+        ("copilot/", Agent::Copilot, Confidence::Low),
+        ("devin/", Agent::Devin, Confidence::Low),
+    ] {
+        if branch.starts_with(prefix) {
+            add(f, agent, Signal::BranchPrefix, Role::Authored, confidence);
+        }
+    }
+    if s.has_generated_footer {
+        // The survey saw the footer together with a `claude/` branch; alone it could be pasted.
+        let confidence = if branch.starts_with("claude/") {
+            Confidence::High
+        } else {
+            Confidence::Medium
+        };
+        add(
+            f,
+            Agent::Claude,
+            Signal::GeneratedFooter,
+            Role::Authored,
+            confidence,
+        );
+    }
+    for (present, agent, signal) in [
+        (s.has_session_link, Agent::Claude, Signal::SessionLink),
+        (s.has_cursor_link, Agent::Cursor, Signal::CursorLink),
+    ] {
+        if present {
+            add(f, agent, signal, Role::Authored, Confidence::Medium);
+        }
+    }
+    if let Some(slug) = &s.app_slug {
+        app(f, slug, kind);
+    }
+    if let Some(slug) = &s.check_app_slug {
+        check_app(f, slug);
+    }
+    if s.event.as_deref() == Some("copilot_work_started") {
+        add(
+            f,
+            Agent::Copilot,
+            Signal::WorkStartedEvent,
+            Role::Involved,
+            Confidence::High,
+        );
+    }
+    // A review, comment, event, check or issue by an agent is never authorship of the code.
+    if !matches!(kind, Kind::PullRequest | Kind::Commit | Kind::Branch) {
+        for (_, m) in &mut found {
+            m.role = Role::Involved;
+        }
+    }
+    combine(found)
+}
+
+fn combine(found: Found) -> Classification {
+    let mut agents: Vec<Attribution> = Vec::new();
+    for (agent, m) in found {
+        match agents.iter_mut().find(|a| a.agent == agent) {
+            Some(a) => {
+                if (m.role, m.confidence) > (a.role, a.confidence) {
+                    (a.role, a.confidence) = (m.role, m.confidence);
+                }
+                a.signals.push(m);
+            }
+            None => agents.push(Attribution {
+                agent,
+                role: m.role,
+                confidence: m.confidence,
+                signals: vec![m],
+            }),
+        }
+    }
+    agents.sort_by(|a, b| {
+        (b.role, b.confidence)
+            .cmp(&(a.role, a.confidence))
+            .then(a.agent.cmp(&b.agent))
+    });
+    let conflict = agents.iter().filter(|a| a.role == Role::Authored).count() > 1;
+    Classification { agents, conflict }
+}

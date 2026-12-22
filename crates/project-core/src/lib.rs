@@ -4,6 +4,7 @@
 //! files in `starter` and `adopter`.
 
 pub mod adopter;
+pub mod agents;
 pub mod cleanup;
 pub mod discover;
 pub mod events;
