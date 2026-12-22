@@ -1,9 +1,11 @@
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import css from "../styles.css?raw";
 import { Card, Home } from "../components/Home";
 import { PickButton } from "../components/ui";
-import { scopeOf, togglePick, type Pick } from "./homeFilter";
+import { focusPicked, scopeOf, togglePick, type Pick } from "./homeFilter";
+import { maskLog, type LogEntry } from "./programme";
 import type { Item, Programme, Project, State } from "./types";
 import type { Slot } from "./useProjects";
 
@@ -100,6 +102,27 @@ describe("Home filter", () => {
     expect(html).not.toContain("apple underway");
     expect(html).not.toContain("apple review");
   });
+  it("masks private text in a group's decision and blocker log under Hide private", () => {
+    const open = proj("open", { manifest: { state: "valid", value: { visibility: "public" } } as unknown as Project["manifest"] });
+    const log: LogEntry[] = [apple.path, open.path, "/r/unknown"].map((path) => ({ project: "p", path, kind: "blocked", text: "secret plan", ageSecs: null, source: "roadmap" }));
+    const projects = { [apple.path]: apple, [open.path]: open };
+    expect(maskLog(log, projects, true).map((e) => e.text === "secret plan")).toEqual([false, true, false]);
+    expect(maskLog(log, projects, false).every((e) => e.text === "secret plan")).toBe(true);
+  });
+  it("does not claim nothing is in progress for a member that is not checked out", () => {
+    const busy = proj("busy", { path: "remote:o/busy", git: false, remoteOnly: true, prs: [] });
+    const list = [{ name: "Away", projects: [busy.path], budgetUsd: null }];
+    const html = render({ kind: "group", name: "Away" }, { needSlots: slotsOf(apple, busy), programmes: { list, error: null, save: async () => true, reload: () => {} } });
+    expect(html).toContain("Nothing in progress in what has been read of Away.");
+    expect(html).not.toContain("Nothing is marked in progress");
+  });
+  it("moves focus to the pressed toggle when the filter is cleared", () => {
+    const focus = vi.fn(), querySelector = vi.fn(() => ({ focus }));
+    focusPicked({ querySelector } as unknown as ParentNode);
+    expect(querySelector).toHaveBeenCalledWith('.pick[aria-pressed="true"]');
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(() => focusPicked(null)).not.toThrow();
+  });
   it("ignores a group or repository that has gone", () => {
     for (const pick of [{ kind: "group", name: "Deleted" }, { kind: "repo", path: "/r/gone" }] as Pick[]) {
       expect(scopeOf(pick, groups, slotsOf(apple))).toBeNull();
@@ -118,6 +141,9 @@ describe("Home filter", () => {
 });
 
 describe("repository card", () => {
+  it("keeps tooltips and controls above the card-wide filter hit area", () => {
+    expect(css).toMatch(/\.pickable \[title\][^{]*\{[^}]*z-index: 1/);
+  });
   type El = ReactElement<{ children?: ReactNode; onClick?: () => void; onPick?: () => void }>;
   const find = (node: ReactNode, match: (e: El) => boolean): El[] =>
     Array.isArray(node) ? node.flatMap((n) => find(n, match)) : isValidElement(node) ? [...(match(node as El) ? [node as El] : []), ...find((node as El).props.children, match)] : [];

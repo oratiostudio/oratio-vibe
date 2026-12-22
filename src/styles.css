@@ -310,7 +310,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .pickable.on { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 2px var(--borderColor-accent-emphasis); }
 .pick { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pick::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
-.pickable .actions > *, .pickable .proglog, .pickable .foot > .act { position: relative; z-index: 1; }
+.pickable .actions > *, .pickable .proglog, .pickable .foot > .act, .pickable [title] { position: relative; z-index: 1; }
 .onmark { display: inline-block; font-size: 12px; font-weight: 700; color: var(--fgColor-accent); }
 .card-title .onmark { margin-left: 8px; }
 .showing { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--target); padding: 0 20px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); overflow-wrap: anywhere; }

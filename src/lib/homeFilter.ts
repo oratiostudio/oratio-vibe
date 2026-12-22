@@ -13,6 +13,11 @@ export const samePick = (a: Pick | null, b: Pick | null): boolean =>
 /** Clicking what is already selected removes the filter. */
 export const togglePick = (current: Pick | null, next: Pick): Pick | null => (samePick(current, next) ? null : next);
 
+/** "Show all" goes away with the filter, so focus moves to the toggle that was pressed instead of the top of the page. */
+export function focusPicked(home: ParentNode | null): void {
+  home?.querySelector<HTMLElement>('.pick[aria-pressed="true"]')?.focus({ preventScroll: true });
+}
+
 /**
  * Null when nothing is picked, or the picked group or repository is gone. A group holds the paths it lists and nothing
  * else: a repository that is not checked out belongs to it only when listed.

@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { PickButton } from "./ui";
 import { loadConsent, projectCostOn } from "../lib/cost";
 import { useAmounts } from "../lib/amounts";
-import { fmtAge, rollup, type LogEntry, type Rollup } from "../lib/programme";
+import { fmtAge, maskLog, rollup, type LogEntry, type Rollup } from "../lib/programme";
 import { latestPrice } from "../lib/runnerUsage";
 import type { Ledger, PriceTable, Programme, Project, RunRecord } from "../lib/types";
 import type { Slot } from "../lib/useProjects";
@@ -13,9 +13,9 @@ const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blo
 const MAX_LEDGERS = 3;
 
 /** Programmes on the home view: roll-up, decision and risk log, and a small editor. */
-export function Programmes({ slots, list, error, selected = null, onPick, onSave, onOpen }: {
+export function Programmes({ slots, list, error, selected = null, hidePrivate = false, onPick, onSave, onOpen }: {
   /** Name of the group Home is filtered to. */
-  selected?: string | null; onPick: (name: string) => void;
+  selected?: string | null; hidePrivate?: boolean; onPick: (name: string) => void;
   slots: Record<string, Slot>; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
 }) {
   const { usd, hidden } = useAmounts();
@@ -84,7 +84,7 @@ export function Programmes({ slots, list, error, selected = null, onPick, onSave
               <Button size="small" onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions and blockers (${r.log.length})`}</Button>
               <Button size="small" onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
             </div>
-            {open === r.programme.name && <Log entries={r.log} onOpen={onOpen} />}
+            {open === r.programme.name && <Log entries={maskLog(r.log, projects, hidePrivate)} onOpen={onOpen} />}
           </div>
         ))}
       </div>

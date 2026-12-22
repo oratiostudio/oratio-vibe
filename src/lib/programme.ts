@@ -1,6 +1,7 @@
 import type { Ledger, OnHold, PriceTable, Programme, Project, RunRecord } from "./types";
 import { ledgerTotals, plusRunner } from "./run";
 import { mergeRunner } from "./runnerUsage";
+import { isPrivate, shown } from "./org";
 
 export type LogKind = "decision" | "blocked" | "parked";
 /** One line of the decision and risk log. `ageSecs` is how long the file it came from has been unchanged: rows carry no date. */
@@ -100,6 +101,13 @@ export function applyHolds(p: Project, holds: OnHold[]): Project {
   const ids = new Set(add.map((h) => h.id));
   return { ...p, queue: { ready: p.queue.ready.filter((e) => !ids.has(e.id)), onHold: [...p.queue.onHold, ...add] } };
 }
+
+/** The log as the screen may show it: with "Hide private" on, the text of a private repository's rows is masked. */
+export const maskLog = (log: LogEntry[], projects: Record<string, Project | undefined>, hidePrivate: boolean): LogEntry[] =>
+  log.map((e) => {
+    const p = projects[e.path];
+    return { ...e, text: shown({ text: e.text, private: !p || isPrivate(p) }, hidePrivate) };
+  });
 
 export function fmtAge(secs: number | null): string {
   if (secs === null) return "age unknown";

@@ -7,7 +7,7 @@ import { AgentBadge, Bar, PickButton, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
 import { NeedsYou } from "./NeedsYou";
 import { RunningNow, type FlightRow } from "./HomePanels";
-import { scopeOf, togglePick, type Pick } from "../lib/homeFilter";
+import { focusPicked, scopeOf, togglePick, type Pick } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
 import type { RemoteState } from "../lib/useRemote";
 import type { LinkReport } from "../lib/types";
@@ -31,6 +31,8 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
   const here = loaded.filter((p) => inScope(p.path));
   const unloaded = all.filter(([path, s]) => !s.data && inScope(path));
   const missing = scope ? [...scope.paths].filter((path) => !needSlots[path]).length : 0;
+  // Running now lists checkouts only, so a selected repository that is not checked out counts as unread there.
+  const elsewhere = scope ? [...scope.paths].filter((path) => needSlots[path]?.data?.remoteOnly).length : 0;
   const only = useMemo(() => (scope ? { ...scope, missing } : undefined), [scope, missing]);
   const pickedGroup = scope && pick?.kind === "group" ? pick.name : null;
   const pickedRepo = scope && pick?.kind === "repo" ? pick.path : null;
@@ -67,7 +69,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
     <div className="home">
       {scope && (
         <div className="showing" role="status">
-          <span>Showing <b>{scope.name}</b></span> <span aria-hidden="true">·</span> <button type="button" className="linkbtn" onClick={() => onPick(null)}>Show all</button>
+          <span>Showing <b>{scope.name}</b></span> <span aria-hidden="true">·</span> <button type="button" className="linkbtn" onClick={(e) => { focusPicked(e.currentTarget.closest(".home")); onPick(null); }}>Show all</button>
         </div>
       )}
 
@@ -80,7 +82,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
         <div className="stat big"><Ring percent={totals.percent} size={72} empty={totals.next + totals.done + totals.now + totals.blocked === 0} /><span>overall</span></div>
       </section>
 
-      {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} selected={pickedGroup} onPick={(name) => onPick(togglePick(pick, { kind: "group", name }))} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
+      {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} selected={pickedGroup} hidePrivate={hidePrivate} onPick={(name) => onPick(togglePick(pick, { kind: "group", name }))} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
 
       <div className="toolbar">
         <SegmentedControl aria-label="Filter projects" onChange={(i) => setFilter(FILTERS[i][0])}>
@@ -112,7 +114,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
         />
       )}
 
-      {(all.length > 0 || scanning) && <RunningNow rows={flight} within={scope?.name} scanning={scanning} unread={pending + missing} hidePrivate={hidePrivate} onOpen={onOpen} />}
+      {(all.length > 0 || scanning) && <RunningNow rows={flight} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );
 }
