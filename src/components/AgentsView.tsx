@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project, RepoActivity } from "../lib/types";
 import { api } from "../lib/api";
 import { groupByOrg, isPrivate } from "../lib/org";
+import { latestReads } from "../lib/agents";
 import { AgentTables } from "./AgentTables";
 
 type Read = { activity?: RepoActivity; error?: string };
@@ -17,23 +18,21 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
 
   const [reads, setReads] = useState<Record<string, Read>>({});
   const [round, setRound] = useState(0);
-  // what has been asked for, so a scan arriving does not read the same repository again
-  const asked = useRef(new Set<string>());
-  const queue = useRef(Promise.resolve());
+  // a scan arriving does not read the same repository again, and a switch of org does not wait for the old reads
+  const [want] = useState(latestReads);
   const keyOf = (path: string) => `${round}:${useGh}:${path}`;
   useEffect(() => {
-    for (const p of projects) {
+    want(projects.map((p) => {
       const key = `${round}:${useGh}:${p.path}`;
-      if (asked.current.has(key)) continue;
-      asked.current.add(key);
-      queue.current = queue.current.then(() =>
-        api.agentActivity(p, useGh).then(
+      return {
+        key,
+        run: () => api.agentActivity(p, useGh).then(
           (activity) => setReads((m) => ({ ...m, [key]: { activity } })),
           (e) => setReads((m) => ({ ...m, [key]: { error: String(e) } })),
         ),
-      );
-    }
-  }, [projects, useGh, round]);
+      };
+    }));
+  }, [projects, useGh, round, want]);
 
   if (!current) return <div className="empty">No projects scanned yet.</div>;
   const repos = projects.map((p) => ({ path: p.path, project: p.name, private: isPrivate(p), ...reads[keyOf(p.path)] }));

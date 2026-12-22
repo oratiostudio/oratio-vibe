@@ -13,7 +13,9 @@ use crate::git::{self, find_bin};
 use crate::model::{Item, Project, State};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -24,6 +26,9 @@ pub const MAX_PULLS: usize = 30;
 pub const MAX_LOCAL_COMMITS: usize = 300;
 /// Commits read per pull request (one page).
 const MAX_PULL_COMMITS: usize = 100;
+/// Pages of the issue list read while looking for the listed pull requests' apps.
+const MAX_ISSUE_PAGES: u32 = 5;
+const ISSUES_PER_PAGE: usize = 100;
 const TIMEOUT_SECS: u64 = 12;
 const WORKERS: usize = 4;
 
@@ -110,12 +115,23 @@ impl RepoActivity {
     }
 }
 
+/// Author address, author time and a hash of the message. A rebase or cherry-pick keeps all three and changes the SHA.
+type Work = (String, i64, u64);
+
 #[derive(Debug, Default)]
 struct CommitRecord {
     sha: String,
-    /// Seconds since the Unix epoch.
+    /// Author time, seconds since the Unix epoch.
     time: Option<i64>,
+    work: Option<Work>,
     signals: Signals,
+}
+
+fn work(email: Option<&str>, time: Option<i64>, message: &str) -> Option<Work> {
+    let mut hash = DefaultHasher::new();
+    // line by line, so that line endings and a trailing newline do not matter
+    message.trim_end().lines().for_each(|l| l.hash(&mut hash));
+    Some((email?.to_string(), time?, hash.finish()))
 }
 
 struct RawPull {
@@ -124,6 +140,8 @@ struct RawPull {
     merge_sha: Option<String>,
     merged_at: Option<i64>,
     commits: Vec<CommitRecord>,
+    /// Every commit of the pull request was read, not only the first page.
+    whole: bool,
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` (the form GitHub gives) as seconds since the Unix epoch.
@@ -216,7 +234,7 @@ fn local_commits(root: &Path) -> Vec<CommitRecord> {
             "-n",
             &limit,
             "--no-show-signature",
-            "--format=%x00%H%x1f%ae%x1f%ce%x1f%ct%x1f%B",
+            "--format=%x00%H%x1f%ae%x1f%ce%x1f%at%x1f%B",
         ],
     ) else {
         return vec![];
@@ -229,9 +247,11 @@ fn local_commits(root: &Path) -> Vec<CommitRecord> {
             let mut signals = commit_signals(message);
             signals.author_email = Some(author.to_string());
             signals.committer_email = Some(committer.to_string());
+            let time = time.parse().ok();
             Some(CommitRecord {
                 sha: sha.to_string(),
-                time: time.parse().ok(),
+                time,
+                work: work(Some(author), time, message),
                 signals,
             })
         })
@@ -304,14 +324,17 @@ fn get_list(fetch: &Fetch, endpoint: &str) -> Result<Vec<Value>, String> {
 }
 
 fn pull_commit(v: &Value) -> Option<CommitRecord> {
-    let mut signals = commit_signals(v["commit"]["message"].as_str().unwrap_or(""));
+    let message = v["commit"]["message"].as_str().unwrap_or("");
+    let mut signals = commit_signals(message);
     signals.author = account(&v["author"]);
     signals.committer = account(&v["committer"]);
     signals.author_email = text(&v["commit"]["author"]["email"]);
     signals.committer_email = text(&v["commit"]["committer"]["email"]);
+    let time = v["commit"]["author"]["date"].as_str().and_then(parse_iso);
     Some(CommitRecord {
         sha: v["sha"].as_str()?.to_string(),
-        time: v["commit"]["author"]["date"].as_str().and_then(parse_iso),
+        time,
+        work: work(signals.author_email.as_deref(), time, message),
         signals,
     })
 }
@@ -352,6 +375,20 @@ fn raw_pull(v: &Value, apps: &HashMap<u32, String>) -> Option<RawPull> {
         merge_sha: merged_at.and_then(|_| text(&v["merge_commit_sha"])),
         merged_at,
         commits: vec![],
+        whole: false,
+    })
+}
+
+fn past(deadline: Option<Instant>) -> bool {
+    deadline.is_some_and(|d| Instant::now() >= d)
+}
+
+/// The time limit of one `gh` call: never much past the deadline.
+fn call_secs(deadline: Option<Instant>) -> u64 {
+    deadline.map_or(TIMEOUT_SECS, |d| {
+        d.saturating_duration_since(Instant::now())
+            .as_secs()
+            .clamp(1, TIMEOUT_SECS)
     })
 }
 
@@ -367,23 +404,38 @@ fn github_pulls(
     )?;
     let mut complete = true;
     let mut limited = list.len() >= MAX_PULLS;
-    // only the issue list says which app a pull request was made through
+    // only the issue list says which app a pull request was made through; it mixes in issues, so page until all are seen
     let mut apps = HashMap::new();
-    match get_list(
-        fetch,
-        &format!("repos/{slug}/issues?state=all&sort=updated&direction=desc&per_page=100"),
-    ) {
-        Ok(issues) => {
-            for i in issues.iter().filter(|i| !i["pull_request"].is_null()) {
-                if let (Some(n), Some(app)) = (
-                    i["number"].as_u64().and_then(|n| u32::try_from(n).ok()),
-                    text(&i["performed_via_github_app"]["slug"]),
-                ) {
-                    apps.insert(n, app);
-                }
+    let mut wanted: HashSet<u64> = list.iter().filter_map(|v| v["number"].as_u64()).collect();
+    for page in 1..=MAX_ISSUE_PAGES {
+        if wanted.is_empty() {
+            break;
+        }
+        if past(deadline) {
+            complete = false;
+            break;
+        }
+        let ep = format!("repos/{slug}/issues?state=all&sort=updated&direction=desc&per_page={ISSUES_PER_PAGE}&page={page}");
+        let Ok(issues) = get_list(fetch, &ep) else {
+            complete = false;
+            break;
+        };
+        for i in issues.iter().filter(|i| !i["pull_request"].is_null()) {
+            let Some(n) = i["number"].as_u64() else {
+                continue;
+            };
+            wanted.remove(&n);
+            if let (Ok(n), Some(app)) = (
+                u32::try_from(n),
+                text(&i["performed_via_github_app"]["slug"]),
+            ) {
+                apps.insert(n, app);
             }
         }
-        Err(_) => complete = false,
+        if issues.len() < ISSUES_PER_PAGE {
+            break;
+        }
+        limited |= page == MAX_ISSUE_PAGES && !wanted.is_empty();
     }
     let pulls: Vec<RawPull> = list.iter().filter_map(|v| raw_pull(v, &apps)).collect();
     let queue = Mutex::new(
@@ -391,16 +443,17 @@ fn github_pulls(
             .iter()
             .map(|p| p.record.number)
             .enumerate()
-            .collect::<Vec<_>>(),
+            // taken from the front, so the most recently updated are read first
+            .collect::<VecDeque<_>>(),
     );
     let read = Mutex::new(HashMap::new());
     std::thread::scope(|s| {
         for _ in 0..WORKERS {
             s.spawn(|| loop {
-                let Some((i, n)) = queue.lock().unwrap().pop() else {
+                let Some((i, n)) = queue.lock().unwrap().pop_front() else {
                     break;
                 };
-                if deadline.is_some_and(|d| Instant::now() >= d) {
+                if past(deadline) {
                     break;
                 }
                 let ep = format!("repos/{slug}/pulls/{n}/commits?per_page={MAX_PULL_COMMITS}");
@@ -417,7 +470,8 @@ fn github_pulls(
         .map(|(i, mut p)| {
             match read.remove(&i) {
                 Some(rows) => {
-                    limited |= rows.len() >= MAX_PULL_COMMITS;
+                    p.whole = rows.len() < MAX_PULL_COMMITS;
+                    limited |= !p.whole;
                     p.commits = rows.iter().filter_map(pull_commit).collect();
                     p.record.commits_read = true;
                 }
@@ -439,7 +493,7 @@ pub fn read(p: &Project, use_gh: bool, deadline: Option<Instant>) -> RepoActivit
             gh,
             root,
             &["api", "--method", "GET", endpoint],
-            TIMEOUT_SECS,
+            call_secs(deadline),
         ),
         None => Err("gh not found".into()),
     };
@@ -449,7 +503,7 @@ pub fn read(p: &Project, use_gh: bool, deadline: Option<Instant>) -> RepoActivit
         Some("off")
     } else if gh.is_none() {
         Some("no-gh")
-    } else if deadline.is_some_and(|d| Instant::now() >= d) {
+    } else if past(deadline) {
         // the call's time is spent: ask nothing more for this repository
         Some("partial")
     } else {
@@ -477,6 +531,8 @@ fn read_with(
                 limited = more;
                 if complete { "ok" } else { "partial" }.to_string()
             }
+            // a call cut short by the deadline is not a fault of the repository
+            Err(_) if past(deadline) => "partial".to_string(),
             Err(e) => format!("error: {e}"),
         },
     };
@@ -530,7 +586,14 @@ fn assemble(
     let mut by: BTreeMap<Agent, Tally> = BTreeMap::new();
     let mut unknown = Unknown::default();
     let mut conflicts = 0;
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut shas: HashSet<String> = HashSet::new();
+    let mut works: HashSet<Work> = HashSet::new();
+    // false for a commit already counted, under this SHA or as a rebased copy
+    let mut first_time = |shas: &mut HashSet<String>, c: &CommitRecord| {
+        let new_sha = shas.insert(c.sha.clone());
+        let new_work = c.work.clone().map(|w| works.insert(w));
+        new_sha && new_work != Some(false)
+    };
     let mut heads: HashSet<String> = HashSet::new();
     let mut records = vec![];
     // one commit counts once, however many pull requests carry it
@@ -551,13 +614,16 @@ fn assemble(
         let mut parts = vec![classify(Kind::PullRequest, &raw.signals)];
         for c in &raw.commits {
             let found = classify(Kind::Commit, &c.signals);
-            if seen.insert(c.sha.clone()) {
+            if first_time(&mut shas, c) {
                 count_commit(&mut by, &found);
                 conflicts += u32::from(found.conflict);
             }
             parts.push(found);
         }
-        seen.extend(raw.merge_sha);
+        // with commits unread, the squash or merge commit is the only place their signals can still be seen
+        if raw.whole {
+            shas.extend(raw.merge_sha);
+        }
         let all = roll_up(&parts);
         record.commits = raw.commits.len();
         record.lead_time_secs = raw
@@ -598,7 +664,7 @@ fn assemble(
         records.push(record);
     }
     for c in commits {
-        if seen.insert(c.sha.clone()) {
+        if first_time(&mut shas, &c) {
             let found = classify(Kind::Commit, &c.signals);
             conflicts += u32::from(found.conflict);
             count_commit(&mut by, &found);
@@ -837,6 +903,149 @@ mod tests {
         p.remote_only = true;
         let a = read_with(&p, Some("remote-only"), None, &never);
         assert!(a.agents.is_empty() && a.unknown == Unknown::default());
+    }
+
+    fn merged_pull(number: u32, merge_sha: &str, whole: bool, commits: &[Value]) -> RawPull {
+        let v = json!({ "number": number, "state": "closed", "merged_at": "2026-01-02T00:00:00Z",
+                        "merge_commit_sha": merge_sha, "head": { "ref": "work" } });
+        let mut p = raw_pull(&v, &HashMap::new()).unwrap();
+        p.commits = commits.iter().filter_map(pull_commit).collect();
+        p.record.commits_read = !commits.is_empty();
+        p.whole = whole;
+        p
+    }
+
+    fn api_commit(sha: &str, message: &str) -> Value {
+        json!({ "sha": sha, "commit": { "message": message,
+                "author": { "email": "t@example.invalid", "date": "2026-01-01T00:00:00Z" } } })
+    }
+
+    fn on_main(sha: &str, message: &str) -> CommitRecord {
+        let time = parse_iso("2026-01-01T00:00:00Z");
+        CommitRecord {
+            sha: sha.into(),
+            time,
+            work: work(Some("t@example.invalid"), time, message),
+            signals: commit_signals(message),
+        }
+    }
+
+    fn roll(pulls: Vec<RawPull>, commits: Vec<CommitRecord>) -> (u32, u32) {
+        let a = assemble(&[], "ok".into(), false, pulls, commits, vec![]);
+        let claude = a.agents.iter().find(|x| x.agent == Agent::Claude);
+        (claude.map_or(0, |x| x.commits), a.unknown.commits)
+    }
+
+    #[test]
+    fn rebased_copies_are_counted_once() {
+        let helped = format!("helped\n\n{CLAUDE}");
+        let pull = merged_pull(
+            1,
+            "new2",
+            true,
+            &[api_commit("old1", &helped), api_commit("old2", "more")],
+        );
+        // the API gives no trailing newline, git does
+        let main = vec![
+            on_main("new2", "more\n"),
+            on_main("new1", &format!("{helped}\n")),
+            on_main("x", "something else"),
+        ];
+        assert_eq!(roll(vec![pull], main), (1, 2));
+        // two copies on local branches alone
+        assert_eq!(
+            roll(vec![], vec![on_main("a", &helped), on_main("b", &helped)]),
+            (1, 0)
+        );
+    }
+
+    #[test]
+    fn a_squash_commit_counts_while_the_pull_requests_commits_are_not_all_read() {
+        let squashed = || vec![on_main("m1", &format!("squashed\n\n{CLAUDE}"))];
+        assert_eq!(
+            roll(vec![merged_pull(1, "m1", false, &[])], squashed()),
+            (1, 0)
+        );
+        let first_page = [api_commit("a1", "work")];
+        assert_eq!(
+            roll(vec![merged_pull(1, "m1", false, &first_page)], squashed()),
+            (1, 1)
+        );
+        assert_eq!(
+            roll(vec![merged_pull(1, "m1", true, &first_page)], squashed()),
+            (0, 1)
+        );
+    }
+
+    fn numbered(range: std::ops::RangeInclusive<u32>) -> String {
+        let pulls: Vec<Value> = range
+            .map(|n| json!({ "number": n, "state": "open", "head": { "ref": "b" } }))
+            .collect();
+        Value::from(pulls).to_string()
+    }
+
+    #[test]
+    fn the_deadline_leaves_out_the_oldest_pull_requests() {
+        let fetch = |ep: &str| {
+            if ep.contains("/pulls?") {
+                return Ok(numbered(1..=10));
+            }
+            if ep.contains("/commits") {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            }
+            Ok("[]".to_string())
+        };
+        let deadline = Instant::now() + std::time::Duration::from_millis(1000);
+        let (pulls, complete, _) = github_pulls(&fetch, "o/r", Some(deadline)).unwrap();
+        let read: Vec<u32> = pulls
+            .iter()
+            .filter(|p| p.record.commits_read)
+            .map(|p| p.record.number)
+            .collect();
+        assert_eq!((read, complete), (vec![1, 2, 3, 4], false));
+    }
+
+    #[test]
+    fn nothing_more_is_asked_past_the_deadline() {
+        let fetch = |ep: &str| {
+            assert!(ep.contains("/pulls?"), "asked {ep}");
+            Ok(numbered(1..=2))
+        };
+        let (_, complete, _) = github_pulls(&fetch, "o/r", Some(Instant::now())).unwrap();
+        assert!(!complete);
+        assert_eq!(call_secs(None), TIMEOUT_SECS);
+        assert_eq!(call_secs(Some(Instant::now())), 1);
+        let soon = Instant::now() + std::time::Duration::from_secs(5);
+        assert!((4..=5).contains(&call_secs(Some(soon))));
+    }
+
+    #[test]
+    fn the_issue_list_is_paged_until_every_pull_request_is_seen() {
+        let page = |with: Option<u32>| {
+            let mut rows = vec![json!({ "number": 900 }); ISSUES_PER_PAGE];
+            if let Some(n) = with {
+                rows[0] = json!({ "number": n, "pull_request": {}, "performed_via_github_app": { "slug": "cursor" } });
+            }
+            Ok(Value::from(rows).to_string())
+        };
+        let fetch = |ep: &str| match ep {
+            e if e.contains("/pulls?") => Ok(numbered(1..=1)),
+            e if e.ends_with("&page=1") => page(None),
+            e if e.ends_with("&page=2") => page(Some(1)),
+            e if e.contains("/issues?") => panic!("asked {e}"),
+            _ => Ok("[]".into()),
+        };
+        let (pulls, complete, limited) = github_pulls(&fetch, "o/r", None).unwrap();
+        assert_eq!(pulls[0].signals.app_slug.as_deref(), Some("cursor"));
+        assert!(complete && !limited);
+        // never found: stop at the cap and say the read was limited
+        let never = |ep: &str| match ep {
+            e if e.contains("/pulls?") => Ok(numbered(1..=1)),
+            e if e.contains("/issues?") => page(None),
+            _ => Ok("[]".into()),
+        };
+        let (_, complete, limited) = github_pulls(&never, "o/r", None).unwrap();
+        assert!(complete && limited);
     }
 
     #[test]
