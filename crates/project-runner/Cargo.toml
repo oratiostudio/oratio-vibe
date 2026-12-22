@@ -16,6 +16,17 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+# The OS keychain, one store per platform; nothing is kept in a file of ours.
+keyring-core = "1"
+# Reads workflow files for the exposure check. Pure Rust; anchors and aliases are refused before loading.
+yaml-rust2 = "0.11"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+# The Secret Service over D-Bus, with Rust cryptography (no system library needed to build).
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
 
 # Killing an agent's whole process tree.
 [target.'cfg(unix)'.dependencies]
@@ -23,6 +34,8 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+# The keychain store.
+windows-native-keyring-store = { version = "1", default-features = false }
 
 # The test program is also the fake `claude` executable, so it has its own `main`.
 [[test]]
