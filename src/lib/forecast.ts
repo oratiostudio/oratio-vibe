@@ -32,12 +32,13 @@ export function rangeFor(history: number[], remaining: number): Range | null {
   return { low: remaining * percentile(history, 0.25)!, mid: remaining * median(history)!, high: remaining * percentile(history, 0.75)! };
 }
 
-/** Forecast for the rest of the queue from what merged items cost. Needs at least three merged items with a figure. */
-export function forecast(rows: LedgerRow[]): Forecast {
+/** Forecast for the rest of the queue from what merged items cost. Needs at least three merged items with a figure.
+ *  `queue` is where what remains is counted, when it differs from the history. */
+export function forecast(rows: LedgerRow[], queue: LedgerRow[] = rows): Forecast {
   const done = rows.filter(merged);
   const costs = done.flatMap((r) => (typeof r.cost === "number" ? [r.cost] : []));
   const tokens = done.flatMap((r) => (typeof r.tokens === "number" ? [r.tokens] : []));
-  const remaining = rows.filter((r) => OPEN.has(r.status) && !merged(r)).length;
+  const remaining = queue.filter((r) => OPEN.has(r.status) && !merged(r)).length;
   return { remaining, basedOn: Math.max(costs.length, tokens.length), cost: rangeFor(costs, remaining), tokens: rangeFor(tokens, remaining) };
 }
 

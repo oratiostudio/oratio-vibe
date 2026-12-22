@@ -232,6 +232,16 @@ the next start replaces them. Of the messages above only `status` was answered: 
 checked and refused as unsupported until D3. C4 must deny agents the `control/` folder (not the whole data folder, which
 also holds the job clones).
 
+**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5); nothing in the binary calls it
+yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
+into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
+building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure: the
+dollar counter the runner's database keeps to enforce limits (C5) is not exported, and "delete every cost record" does
+not clear it. The app prices the tokens at the newest price table's blended price, only with cost tracking on. The Run tab and programme roll-up add these figures to
+budgets, token budgets and forecasts; a pull request the session ledger already lists is not counted again. The CSV and
+Markdown exports still cover the session ledger only. `get_jobs` and `project-cli jobs` read the same files, under the
+run ledger's two switches. The app reads the files, not the socket, so figures show while `serve` is not running.
+
 ## 5. How a merge starts the next job
 
 1. The event source sees pull request 12 merged into the default branch and matches it to job 12.

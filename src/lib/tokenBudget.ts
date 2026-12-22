@@ -1,5 +1,5 @@
 import { COST_PREFIX } from "./cost";
-import { ledgerTotals } from "./run";
+import { ledgerTotals, plusRunner } from "./run";
 import type { CostFigure, LedgerRow } from "./types";
 
 // A token budget is a usage figure, not money, so it is not behind the cost notice or the per-project cost switch.
@@ -38,8 +38,8 @@ export const TOKEN_LIMIT_ERROR = "A token limit must be a whole number, zero or 
 export interface TokenSummary { budget: number | null; spent: number | null; remaining: number | null }
 
 /** Tokens spent are the ledger's token total, or the run's actual tokens when the ledger has none. */
-export function tokenSummary(budget: number | null, rows: LedgerRow[], actual: CostFigure | null | undefined): TokenSummary {
-  const spent = ledgerTotals(rows).tokens ?? actual?.tokens ?? null;
+export function tokenSummary(budget: number | null, rows: LedgerRow[], actual: CostFigure | null | undefined, combined: LedgerRow[] = rows): TokenSummary {
+  const spent = plusRunner(ledgerTotals(rows).tokens ?? actual?.tokens ?? null, rows, combined, "tokens");
   return { budget, spent, remaining: budget !== null && spent !== null ? budget - spent : null };
 }
 

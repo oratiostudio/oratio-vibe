@@ -233,6 +233,14 @@ fn a_turn_within_limits_is_counted_and_left_to_the_caller() {
     let spent = s.spent(id).unwrap();
     assert_eq!((spent.tokens.input, spent.turns), (60, 2));
     assert_eq!(spent.charged_usd_micros, 1_000_000);
+    // The ledger the app reads has the tokens of both turns, without the cache reads.
+    let ledger = project_core::runner_ledger::read(_d.path(), "o/a")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (ledger.rows[0].tokens, ledger.rows[0].cost),
+        (Some(60), None)
+    );
 }
 
 #[test]

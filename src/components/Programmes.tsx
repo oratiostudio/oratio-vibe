@@ -4,7 +4,8 @@ import { api } from "../lib/api";
 import { loadConsent, projectCostOn } from "../lib/cost";
 import { useAmounts } from "../lib/amounts";
 import { fmtAge, rollup, type LogEntry, type Rollup } from "../lib/programme";
-import type { Ledger, Programme, Project, RunRecord } from "../lib/types";
+import { latestPrice } from "../lib/runnerUsage";
+import type { Ledger, PriceTable, Programme, Project, RunRecord } from "../lib/types";
 import type { Slot } from "../lib/useProjects";
 
 const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "parked" };
@@ -18,6 +19,8 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
   const projects = useMemo(() => Object.fromEntries(Object.entries(slots).flatMap(([k, s]) => (s.data ? [[k, s.data]] : []))) as Record<string, Project>, [slots]);
   const [ledgers, setLedgers] = useState<Record<string, Ledger[]>>({});
   const [runs, setRuns] = useState<Record<string, RunRecord | null>>({});
+  const [runner, setRunner] = useState<Record<string, Ledger | null>>({});
+  const [price, setPrice] = useState<PriceTable | null>(null);
   const [editing, setEditing] = useState<{ at: number; draft: Programme } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -27,13 +30,15 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
   useEffect(() => {
     let live = true;
     (async () => {
-      const L: Record<string, Ledger[]> = {}, R: Record<string, RunRecord | null> = {};
+      const L: Record<string, Ledger[]> = {}, R: Record<string, RunRecord | null> = {}, J: Record<string, Ledger | null> = {};
+      const latest = latestPrice(await api.priceHistory().catch(() => []));
       await Promise.all(paths.map(async (path) => {
         const got = await Promise.all(projects[path].ledgers.slice(0, MAX_LEDGERS).map((l) => api.readLedger(path, l, false).catch(() => null)));
         L[path] = got.filter((x): x is Ledger => !!x);
+        J[path] = await api.runnerLedger(path).catch(() => null);
         if (projectCostOn(localStorage, path)) R[path] = await api.latestRun(path).catch(() => null);
       }));
-      if (live) { setLedgers(L); setRuns(R); }
+      if (live) { setLedgers(L); setRuns(R); setRunner(J); setPrice(latest); }
     })();
     return () => { live = false; };
   }, [paths, projects, tick]);
@@ -41,8 +46,8 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
   const consent = loadConsent(localStorage) !== null;
   const now = Date.now() / 1000;
   const rolls: Rollup[] = useMemo(
-    () => list.map((p) => rollup(p, projects, ledgers, runs, (path) => projectCostOn(localStorage, path), consent, now)),
-    [list, projects, ledgers, runs, consent, tick], // eslint-disable-line react-hooks/exhaustive-deps
+    () => list.map((p) => rollup(p, projects, ledgers, runs, (path) => projectCostOn(localStorage, path), consent, now, runner, price)),
+    [list, projects, ledgers, runs, runner, price, consent, tick], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const persist = async (next: Programme[]) => { if (await onSave(next)) { setEditing(null); setTick((n) => n + 1); } };
@@ -100,7 +105,7 @@ function Log({ entries, onOpen }: { entries: LogEntry[]; onOpen: (path: string) 
           <li key={i}>
             <Label variant={e.kind === "decision" ? "attention" : e.kind === "blocked" ? "danger" : "secondary"}>{KIND[e.kind]}</Label>{" "}
             <button className="linkbtn" onClick={() => onOpen(e.path)}>{e.project}</button>: {e.text}
-            <span className="muted small"> · {e.source === "ledger" ? `ledger unchanged ${fmtAge(e.ageSecs)}` : "roadmap"}</span>
+            <span className="muted small"> · {e.source === "ledger" ? `ledger unchanged ${fmtAge(e.ageSecs)}` : e.source === "runner" ? "lead runner" : "roadmap"}</span>
           </li>
         ))}
       </ul>
