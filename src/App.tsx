@@ -11,6 +11,7 @@ import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
 import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
+import { AgentsView } from "./components/AgentsView";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
 import { useRemote, withRemote } from "./lib/useRemote";
@@ -29,7 +30,7 @@ export default function App() {
   const remote = useRemote(r.slots, r.useGh, r.scanning);
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
-  const [view, setView] = useState<"projects" | "org">("projects");
+  const [view, setView] = useState<View>("projects");
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
   const [held, setHeld] = useState<Project | null>(null);
@@ -89,6 +90,11 @@ export default function App() {
                 <ViewSwitch view={view} setView={setView} />
                 <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
               </>
+            ) : view === "agents" ? (
+              <>
+                <ViewSwitch view={view} setView={setView} />
+                <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
+              </>
             ) : (
               <><ViewSwitch view={view} setView={setView} /><Home links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
             )}
@@ -99,11 +105,15 @@ export default function App() {
   );
 }
 
-function ViewSwitch({ view, setView }: { view: "projects" | "org"; setView: (v: "projects" | "org") => void }) {
+const VIEWS = ["projects", "org", "agents"] as const;
+type View = (typeof VIEWS)[number];
+
+function ViewSwitch({ view, setView }: { view: View; setView: (v: View) => void }) {
   return (
-    <SegmentedControl aria-label="View" onChange={(i) => setView(i === 0 ? "projects" : "org")}>
+    <SegmentedControl aria-label="View" onChange={(i) => setView(VIEWS[i])}>
       <SegmentedControl.Button selected={view === "projects"}>Projects</SegmentedControl.Button>
       <SegmentedControl.Button selected={view === "org"}>Org view</SegmentedControl.Button>
+      <SegmentedControl.Button selected={view === "agents"}>Agents</SegmentedControl.Button>
     </SegmentedControl>
   );
 }

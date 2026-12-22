@@ -78,6 +78,7 @@ written to the project until you click the button.
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
 | Org view | Switch from Projects to Org view at the top. One page per org: Needs you, Blocked, In flight, Next up, then the repository map. See [Org view and map](#org-view-and-map). |
+| Agents | Switch to Agents at the top. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
@@ -325,6 +326,7 @@ Tools, all read-only (each carries `readOnlyHint`):
 | `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
 | `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
 | `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason); its run ledger's progress |
+| `get_agents` | Which coding agent works where, per repository and org: pull requests, commits, branches and lead time, with confidence in words. Reporting only |
 | `get_org` | Orgs found; for one org its repositories (role, visibility, counts) and the four band totals |
 | `whats_needed_from_owner` | Open owner and decision rows for an org or project, with id, priority and what each blocks |
 | `get_dependencies` | Links between repositories, declared and inferred, with the files and lines behind each |

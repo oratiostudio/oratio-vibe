@@ -183,3 +183,6 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .verdict[data-tone="ok"] { color: var(--fgColor-success); }
 .verdict[data-tone="warn"] { color: var(--fgColor-attention); }
 .verdict[data-tone="bad"] { color: var(--fgColor-danger); }
+table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; display: block; overflow-x: auto; }
+.agents th, .agents td { border: 1px solid var(--borderColor-default); padding: 4px 8px; text-align: left; }
+.agents caption { text-align: left; }
