@@ -216,7 +216,7 @@ also holds the job clones).
 **As built (D4).** `Store::record_usage` adds an adapter's report to the job's run; nothing calls it until the merge loop
 does. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
-building, from job events). `project-runner export` rewrites them. The files carry no dollar figure and the agent tool's
+building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure and the agent tool's
 estimate is not stored, so deleting cost records leaves nothing behind in the runner: the app prices the tokens at the
 newest price table's blended price, only with cost tracking on. The Run tab and programme roll-up add these figures to
 budgets, token budgets and forecasts; a pull request the session ledger already lists is not counted again. The CSV and

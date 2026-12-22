@@ -174,7 +174,9 @@ export interface BudgetSummary { budget: number | null; spend: number | null; re
  *  Cost per merged item is total spend divided by merged items, so work that did not merge still counts against it. */
 export function budgetSummary(budget: number | null, rows: LedgerRow[], actual: CostFigure | null | undefined, combined: LedgerRow[] = rows): BudgetSummary {
   const spend = plusRunner(ledgerTotals(rows).cost ?? actual?.cost ?? null, rows, combined, "cost");
-  const merged = combined.filter((r) => r.status === "merged" || r.prState === "merged").length;
+  // `combined` starts with the ledger's own rows. A runner row added after them counts only with an amount, so that
+  // unpriced jobs do not lower the cost per merged item.
+  const merged = combined.filter((r, i) => (r.status === "merged" || r.prState === "merged") && (i < rows.length || r.cost !== null)).length;
   return {
     budget, spend, merged,
     remaining: budget !== null && spend !== null ? budget - spend : null,

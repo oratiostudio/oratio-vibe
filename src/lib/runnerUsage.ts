@@ -22,10 +22,12 @@ export function mergeRunner(session: LedgerRow[], runner: LedgerRow[], price: Pr
       continue;
     }
     filled.add(at);
-    // an amount only where the session row has neither its own amount nor its own tokens: otherwise it may be the same spend
-    if (at.cost == null && at.tokens == null) at.cost = r.cost;
-    at.tokens ??= r.tokens;
-    at.minutes ??= r.minutes;
+    // Another row for the same pull request (a second ledger) may hold the figures: then the runner adds nothing, since
+    // it may be the same spend. An amount is also left out where any of those rows records tokens of its own.
+    const held = (k: "cost" | "tokens" | "minutes") => session.some((s) => s.pr === r.pr && s[k] != null);
+    if (!held("cost") && !held("tokens")) at.cost = r.cost;
+    if (!held("tokens")) at.tokens = r.tokens;
+    if (!held("minutes")) at.minutes = r.minutes;
   }
   return [...out, ...extra];
 }

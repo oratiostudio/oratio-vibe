@@ -55,6 +55,14 @@ describe("programme roll-up with the lead runner", () => {
     expect(rollup(prog, projects, session, {}, () => false, true, NOW, { "/a": jobs }, price)).toMatchObject({ spend: null, decisions: 1 });
     expect(rollup(prog, projects, session, {}, () => true, true, NOW, { "/a": jobs })).toMatchObject({ spend: 3 });
   });
+
+  it("keeps runner spend when only the second checkout tracks cost, and matches pull requests across checkouts", () => {
+    const both = { "/a": jobs, "/a2": jobs };
+    // cost tracking on for /a2 only: $10 for i1, $5 for i2
+    expect(rollup(prog, projects, {}, {}, (p) => p === "/a2", true, NOW, both, price)).toMatchObject({ spend: 15 });
+    // the second checkout's ledger lists pull request 9 with its own $3
+    expect(rollup(prog, projects, { "/a2": session["/a"] }, {}, () => true, true, NOW, both, price)).toMatchObject({ spend: 13 });
+  });
 });
 
 describe("cross-project holds", () => {

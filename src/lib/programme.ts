@@ -39,8 +39,8 @@ export function rollup(
   const missing: string[] = [];
   let found = 0, costProjects = 0;
   let spend: number | null = null;
-  // two checkouts of one repository share the runner's ledger, which counts once
-  const counted = new Set<string>();
+  // two checkouts of one repository share the runner's ledger, which counts once, against the ledgers of both
+  const shared = new Map<string, { project: string; path: string; jobs: Ledger["rows"]; session: Ledger["rows"]; cost: boolean }>();
   for (const path of prog.projects) {
     const p = projects[path];
     if (!p) { missing.push(path); continue; }
@@ -55,12 +55,11 @@ export function rollup(
     }
     const session = ls.flatMap((l) => l.rows);
     const theirs = runner[path];
-    const jobs = theirs && !counted.has(theirs.path) ? theirs.rows : [];
-    if (theirs) counted.add(theirs.path);
-    for (const r of jobs) {
-      if (r.pr !== null && session.some((s) => s.pr === r.pr)) continue;
-      const kind: LogKind | null = r.status === "needsDecision" ? "decision" : r.status === "blocked" ? "blocked" : r.status === "parked" ? "parked" : null;
-      if (kind) log.push({ project: p.name, path, kind, text: r.item, ageSecs: null, source: "runner" });
+    if (theirs) {
+      const s = shared.get(theirs.path) ?? { project: p.name, path, jobs: theirs.rows, session: [], cost: false };
+      s.session.push(...session);
+      s.cost ||= costOn(path);
+      shared.set(theirs.path, s);
     }
     for (const it of p.items.filter((i) => i.state === "blocked" && i.kind !== "codeTodo")) {
       log.push({ project: p.name, path, kind: "blocked", text: it.text, ageSecs: null, source: "roadmap" });
@@ -69,9 +68,17 @@ export function rollup(
       costProjects++;
       const fromLedgers = ls.map((l) => ledgerTotals(l.rows).cost).filter((c): c is number => c !== null);
       const own = fromLedgers.length ? fromLedgers.reduce((a, b) => a + b, 0) : runs[path]?.actual?.cost ?? null;
-      const cost = plusRunner(own, session, mergeRunner(session, jobs, price), "cost");
-      if (cost !== null) spend = (spend ?? 0) + cost;
+      if (own !== null) spend = (spend ?? 0) + own;
     }
+  }
+  for (const { project, path, jobs, session, cost } of shared.values()) {
+    for (const r of jobs) {
+      if (r.pr !== null && session.some((s) => s.pr === r.pr)) continue;
+      const kind: LogKind | null = r.status === "needsDecision" ? "decision" : r.status === "blocked" ? "blocked" : r.status === "parked" ? "parked" : null;
+      if (kind) log.push({ project, path, kind, text: r.item, ageSecs: null, source: "runner" });
+    }
+    const added = cost ? plusRunner(null, session, mergeRunner(session, jobs, price), "cost") : null;
+    if (added !== null) spend = (spend ?? 0) + added;
   }
   log.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (b.ageSecs ?? -1) - (a.ageSecs ?? -1) || a.project.localeCompare(b.project));
   const decisions = log.filter((e) => e.kind === "decision");

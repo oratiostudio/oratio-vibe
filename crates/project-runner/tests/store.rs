@@ -1023,3 +1023,15 @@ fn the_ledger_export_is_read_back_by_project_core() {
         2
     );
 }
+
+#[test]
+fn a_recovered_attempt_counts_agent_time_only_to_its_last_heartbeat() {
+    let (_d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    launch(&mut s, id, 100).unwrap();
+    s.apply(id, Event::AgentStarted, 100).unwrap();
+    s.heartbeat(id, 160).unwrap();
+    // noticed a day later
+    assert_eq!(s.recover_stale(1000, 90_000, |_| true).unwrap(), [id]);
+    assert_eq!(s.usage().unwrap()[0].seconds, Some(60));
+}

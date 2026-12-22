@@ -254,7 +254,7 @@ pub struct JobUsage {
     pub tokens: Option<u64>,
     pub cache_read: Option<u64>,
     /// Time spent launching or building, not waiting for checks or a review. A turn still under way is
-    /// not counted.
+    /// not counted, and a recovered one only up to its last heartbeat.
     pub seconds: Option<u64>,
 }
 
@@ -1088,10 +1088,15 @@ impl Store {
             e.tokens = Some(r.get::<_, i64>(1)?.max(0) as u64);
             e.cache_read = Some(r.get::<_, i64>(2)?.max(0) as u64);
         }
-        let mut q = self
-            .conn
-            .prepare("SELECT job_id, at, to_state FROM job_events ORDER BY job_id, id")?;
-        let mut rows = q.query([])?;
+        // A recovered attempt stopped at some unknown time before it was noticed: count only up to its
+        // last heartbeat, not the hours the runner was gone.
+        let mut q = self.conn.prepare(
+            "SELECT e.job_id, e.at, e.to_state, CASE WHEN e.reason = ?1 THEN
+               (SELECT r.heartbeat_at FROM runs r WHERE r.job_id = e.job_id AND r.ended_at = e.at
+                ORDER BY r.attempt DESC LIMIT 1) END
+             FROM job_events e ORDER BY e.job_id, e.id",
+        )?;
+        let mut rows = q.query([FailReason::RunnerStopped.code()])?;
         // The job whose agent is at work, and since when.
         let mut since: Option<(i64, i64)> = None;
         while let Some(r) = rows.next()? {
@@ -1101,7 +1106,8 @@ impl Store {
                 Some((j, start)) if j == job => {
                     if !working {
                         let e = entry(&mut all, job);
-                        let spent = at.saturating_sub(start).max(0) as u64;
+                        let end = r.get::<_, Option<i64>>(3)?.map_or(at, |beat| beat.min(at));
+                        let spent = end.saturating_sub(start).max(0) as u64;
                         e.seconds = Some(e.seconds.unwrap_or(0).saturating_add(spent));
                         since = None;
                     }

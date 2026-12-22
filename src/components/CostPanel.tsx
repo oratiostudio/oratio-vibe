@@ -227,7 +227,8 @@ export function BudgetLine({ projectPath, ledger, rec, combined }: { projectPath
   const [err, setErr] = useState<string | null>(null);
   const rows = ledger?.parsed ? ledger.rows : [];
   const sum = budgetSummary(budget, rows, rec?.actual, combined);
-  const fc = forecast(combined);
+  // the session ledger's queue says what remains; the runner's jobs may be the same items
+  const fc = forecast(combined, rows.length ? rows : combined);
   const out = outliers(combined);
   const warn = alerts({ budget, spend: sum.spend, runCap: rec?.limits.runUsd ?? null, remaining: fc.remaining, medianCost: out.median, sharePct: share });
   const save = () => {

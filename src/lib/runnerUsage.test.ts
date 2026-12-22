@@ -29,6 +29,19 @@ describe("runner usage", () => {
     expect(session[1].tokens).toBeNull();
   });
 
+  it("adds nothing for a pull request whose figures sit on another session row", () => {
+    const session = [row("A", { pr: 1 }), row("A again", { pr: 1, tokens: 100, cost: 3 })];
+    const all = mergeRunner(session, [row("i1", { pr: 1, tokens: 900 })], price);
+    expect(ledgerTotals(all)).toMatchObject({ tokens: 100, cost: 3 });
+  });
+
+  it("does not count an unpriced runner job as merged work, nor add it to what remains", () => {
+    const session = [row("A", { cost: 6 }), row("B", { status: "queued" })];
+    const all = mergeRunner(session, [row("i1", { tokens: 5 }), row("B", { status: "building", tokens: 5 })], null);
+    expect(budgetSummary(10, session, null, all)).toMatchObject({ spend: 6, merged: 1, perMerged: 6 });
+    expect(forecast(all, session).remaining).toBe(1);
+  });
+
   it("adds runner rows without usage only when there is no session ledger", () => {
     const runner = [row("i1", { status: "queued" }), row("i2", { tokens: 5 })];
     expect(mergeRunner([row("A")], runner, null).map((r) => r.item)).toEqual(["A", "i2"]);

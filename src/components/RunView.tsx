@@ -398,6 +398,7 @@ function Progress({ p, useGh, onRefresh }: { p: Project; useGh: boolean; onRefre
       setLedger(path ? await api.readLedger(p.path, path, useGh) : null);
     } catch (e) {
       setLedger(null);
+      setRunner(null);
       setErr(String((e as Error)?.message ?? e));
     } finally {
       setBusy(false);
