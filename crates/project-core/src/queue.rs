@@ -87,7 +87,8 @@ fn claim_by(p: &Project, it: &Item) -> Option<Claim> {
             return Some(Claim { reason: format!("claimed by branch {}", b.name), branch: Some(b.name.clone()) });
         }
     }
-    None
+    // The runner's branches are not in this checkout, so their age is unknown and they never read as stale.
+    p.runner_branches.iter().find(|b| branch_names_item(b, it)).map(|b| Claim { reason: format!("claimed by branch {b}"), branch: None })
 }
 
 /// A branch claim goes stale after this many days without a commit.
@@ -114,8 +115,48 @@ pub fn stale_reason(branch: &Branch, wt: Option<&WorktreeInfo>, now: i64) -> Opt
     None
 }
 
-/// An agent-named branch (`claude/…`, `codex/…`) whose name carries at least two significant words of the item and nothing else.
+/// The lead runner's job branches. Their names end in the job and attempt (`-j3a1`), which is not part of the item.
+const RUNNER_PREFIX: &str = "queue/";
+
+fn without_job_tag(rest: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match rest.rsplit_once('-') {
+        Some((words, tag)) if tag.strip_prefix('j').and_then(|t| t.split_once('a')).is_some_and(|(j, a)| digits(j) && digits(a)) => words,
+        _ => rest,
+    }
+}
+
+const MAX_JOB_WORDS: usize = 6;
+const MAX_JOB_SLUG: usize = 48;
+
+/// The words of the runner's branch for an item: plain words only, never its text as it stands, and at least two. The runner
+/// names its branches with this and [`branch_names_item`] reads them back with it.
+pub fn job_slug(item_text: &str) -> Option<String> {
+    let lower = item_text.to_lowercase();
+    let mut out = String::new();
+    let mut words = 0;
+    for w in lower.split(|c: char| !c.is_alphanumeric()) {
+        if words == MAX_JOB_WORDS {
+            break;
+        }
+        if w.len() < 3 || !w.bytes().all(|b| b.is_ascii_alphanumeric()) || out.len() + w.len() + 1 > MAX_JOB_SLUG {
+            continue;
+        }
+        if words > 0 {
+            out.push('-');
+        }
+        out.push_str(w);
+        words += 1;
+    }
+    (words >= 2).then_some(out)
+}
+
+/// An agent-named branch (`claude/…`, `codex/…`) whose name carries at least two significant words of the item and nothing else,
+/// or the runner's `queue/` branch for exactly this item (see [`job_slug`]).
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
+    if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
+        return job_slug(&it.text).is_some_and(|s| s == without_job_tag(rest));
+    }
     let Some(rest) = AGENT_PREFIXES.iter().find_map(|pre| branch.strip_prefix(pre)) else { return false };
     let (bw, item_words) = (words(rest), words(&it.text));
     bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
@@ -313,7 +354,7 @@ pub(crate) mod tests {
         Project {
             path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
             default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, worktree_detail: vec![], items, counts: Counts::default(),
-            percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], gh: "off".into(),
+            percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], runner_branches: vec![], gh: "off".into(),
             queue: Queue::default(), lead_prompt: None, ledgers: vec![], manifest: Default::default(), tracked: vec![], no_tracker: false, remote_only: false, remote_visibility: Default::default(), share_private_items: false,
         }
     }
@@ -324,6 +365,37 @@ pub(crate) mod tests {
 
     fn branch(name: &str) -> Branch {
         Branch { name: name.into(), is_default: false, current: false, ahead: 1, behind: 0, last_commit_ts: 0, last_subject: String::new(), status: "active".into(), pr: None, worktree: None }
+    }
+
+    #[test]
+    fn a_branch_only_the_runner_has_holds_its_item() {
+        let mut p = project(vec![item(0, "Add the export screen", State::Todo, vec![])]);
+        p.runner_branches = vec!["queue/add-the-export-screen-j1a1".into()];
+        assert_eq!(why(&build_queue(&p), "i0"), "claimed by branch queue/add-the-export-screen-j1a1");
+    }
+
+    #[test]
+    fn a_runner_job_branch_claims_its_item() {
+        let it = item(1, "Add the export screen", State::Todo, vec![]);
+        assert!(branch_names_item("queue/add-the-export-screen-j12a1", &it));
+        assert!(branch_names_item("queue/add-the-export-screen", &it));
+        assert!(!branch_names_item("queue/export-screen", &it), "some of the words may be another item's branch");
+        assert!(!branch_names_item("queue/add-the-export-screen-j100", &it), "not a job and attempt tag");
+        assert!(!branch_names_item("claude/add-the-export-screen-j1a1", &it), "the tag is the runner's alone");
+        assert!(!branch_names_item("feature/add-the-export-screen", &it));
+    }
+
+    #[test]
+    fn a_runner_claim_holds_only_its_own_item() {
+        let mut p = project(vec![
+            item(0, "Add the export screen", State::Todo, vec![]),
+            item(1, "Add the export screen for admins", State::Todo, vec![]),
+            item(2, "Export screen", State::Todo, vec![]),
+        ]);
+        p.runner_branches = vec!["queue/add-the-export-screen-j1a1".into()];
+        assert_eq!(ids(&build_queue(&p)), vec!["i1", "i2"]);
+        p.runner_branches = vec!["queue/add-the-export-screen-for-admins-j2a1".into()];
+        assert_eq!(ids(&build_queue(&p)), vec!["i0", "i2"]);
     }
 
     fn ids(q: &Queue) -> Vec<&str> {

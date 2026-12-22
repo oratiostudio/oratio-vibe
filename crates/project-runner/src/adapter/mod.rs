@@ -9,7 +9,7 @@
 
 pub mod claude;
 pub mod fake;
-mod process;
+pub(crate) mod process;
 mod stream;
 
 use project_core::prices::PriceTable;
@@ -35,7 +35,9 @@ pub struct JobSpec {
     pub model: Option<String>,
     /// Commands the agent may run besides the built-in git ones, such as `cargo test *`.
     pub allow_commands: Vec<String>,
-    /// Folders the agent must not read, the runner's data folder among them.
+    /// Folders and files the agent must not read, such as the runner's database and settings. Not the
+    /// whole data folder: the job's clone and worktree are in it (see [`crate::worktree`]), so an adapter
+    /// refuses that.
     pub deny_read: Vec<PathBuf>,
     /// Name and email for the agent's commits.
     pub commit_name: String,

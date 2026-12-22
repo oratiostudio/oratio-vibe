@@ -2693,6 +2693,7 @@ dependencies = [
  "tempfile",
  "windows-native-keyring-store",
  "windows-sys 0.61.2",
+ "worktree-core",
  "yaml-rust2",
  "zbus-secret-service-keyring-store",
 ]
