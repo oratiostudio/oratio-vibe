@@ -1,0 +1,860 @@
+//! What a project's work is made with: the MCP servers in `.mcp.json`, the tools declared in `.agentic/project.toml`,
+//! the asset folders they fill, and the branches and pull requests the work lands in. For the app's Toolchain tab only:
+//! nothing here is part of [`Project`], so MCP, command-line and export answers never carry it.
+//!
+//! Read-only: files, `git` query commands and the `gh` reads of [`crate::activity`]. No tool is ever run.
+//!
+//! `.mcp.json` can hold secrets. It is read into a shape that has room for each server's name and command and nothing
+//! else; the command is used for one look-up and dropped, and a parse error is never quoted.
+
+use crate::activity::{self, PullState, RepoActivity};
+use crate::agents::{classify, Agent, Kind, Role, Signals};
+use crate::git::{self, find_bin};
+use crate::manifest::{self, safe_rel_path};
+use crate::model::Project;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+const MCP_FILE: &str = ".mcp.json";
+const MAX_MCP_BYTES: u64 = 256 * 1024;
+const MAX_SERVERS: usize = 30;
+const MAX_TOOLS: usize = 30;
+const MAX_NAME: usize = 60;
+const MAX_PATTERNS: usize = 10;
+const MAX_TARGETS: usize = 12;
+const MAX_MERGED: usize = 4;
+const MAX_COMMITS: &str = "100";
+const MAX_HISTORY: &str = "200";
+/// Programs that version managers install where a desktop app does not look. Not finding one says nothing.
+const RUNTIMES: &[&str] = &[
+    "bun", "bunx", "deno", "java", "node", "npm", "npx", "pipx", "pnpm", "python", "python3",
+    "ruby", "uv", "uvx", "yarn",
+];
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolKind {
+    Mcp,
+    App,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Availability {
+    Found,
+    Missing,
+    /// It cannot be told from files and the program search path.
+    Unknown,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Tool {
+    pub name: String,
+    pub kind: ToolKind,
+    pub status: Availability,
+    /// Listed in `.mcp.json`.
+    pub detected: bool,
+    /// Listed in `.agentic/project.toml`.
+    pub declared: bool,
+    pub makes: Option<String>,
+    /// Index into [`Toolchain::folders`].
+    pub folder: Option<usize>,
+    pub branches: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub path: String,
+    pub makes: Option<String>,
+    /// Git-tracked files; `None` when git could not say.
+    pub files: Option<u32>,
+}
+
+/// An agent, or a commit author with no sign of one. Authors are numbered: their names and addresses are not returned.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Who {
+    pub agent: Option<Agent>,
+    pub author: Option<u32>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Work {
+    /// Index into [`Toolchain::who`].
+    pub who: usize,
+    /// Commits read. 0 when only the pull request's own details name it.
+    pub commits: u32,
+    /// Only reviewed or helped, as far as the records say.
+    pub involved_only: bool,
+    /// Asset folders its commits changed.
+    pub folders: Vec<usize>,
+    /// It also changed files outside them, or no files were read.
+    pub other: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    pub branch: String,
+    pub pr: Option<u32>,
+    pub title: Option<String>,
+    pub url: Option<String>,
+    /// `open` | `merged` | `branch`
+    pub state: &'static str,
+    pub work: Vec<Work>,
+    /// Asset folders changed here.
+    pub folders: Vec<usize>,
+    /// Indexes of the tools whose branch patterns match.
+    pub needs: Vec<usize>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Toolchain {
+    pub tools: Vec<Tool>,
+    pub folders: Vec<Folder>,
+    pub who: Vec<Who>,
+    pub targets: Vec<Target>,
+    /// Branches and pull requests left out to keep the picture readable.
+    pub more: u32,
+    /// Fixed sentences: they never quote a file.
+    pub warnings: Vec<String>,
+    /// As [`RepoActivity::github`].
+    pub github: String,
+}
+
+/// The machine the availability check looks at.
+struct Machine<'a> {
+    on_path: &'a dyn Fn(&str) -> bool,
+    /// Folders that hold app bundles; empty where there are no bundles.
+    app_dirs: Vec<PathBuf>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// .mcp.json
+
+#[derive(Deserialize)]
+struct McpFile {
+    #[serde(default, rename = "mcpServers")]
+    servers: BTreeMap<String, McpServer>,
+}
+
+/// Every other key (arguments, environment, headers, URL) is skipped while parsing and never held.
+#[derive(Deserialize)]
+struct McpServer {
+    #[serde(default)]
+    command: Option<String>,
+}
+
+fn label(s: &str) -> Option<String> {
+    let s = s.trim();
+    (!s.is_empty() && s.chars().count() <= MAX_NAME && !s.chars().any(char::is_control))
+        .then(|| s.to_string())
+}
+
+/// Server names with their commands, from `.mcp.json` inside `root`.
+fn mcp_servers(root: &Path, warnings: &mut Vec<String>) -> Vec<(String, Option<String>)> {
+    let file = root.join(MCP_FILE);
+    if fs::symlink_metadata(&file).is_err() {
+        return vec![];
+    }
+    let mut refuse = |why: &str| {
+        warnings.push(format!(".mcp.json was not read: {why}."));
+        vec![]
+    };
+    let (Ok(full), Ok(base)) = (fs::canonicalize(&file), fs::canonicalize(root)) else {
+        return refuse("its link could not be followed");
+    };
+    if !full.starts_with(&base) {
+        return refuse("it links to a file outside the repository");
+    }
+    if !fs::metadata(&full).is_ok_and(|m| m.is_file()) {
+        return refuse("it is not a regular file");
+    }
+    let mut text = String::new();
+    let read =
+        fs::File::open(&full).and_then(|f| f.take(MAX_MCP_BYTES + 1).read_to_string(&mut text));
+    if read.is_err() {
+        return refuse("it could not be read as UTF-8 text");
+    }
+    if text.len() as u64 > MAX_MCP_BYTES {
+        return refuse("it is larger than 256 KiB");
+    }
+    // the parser's message can quote a value from the file, so it is dropped
+    let Ok(parsed) = serde_json::from_str::<McpFile>(&text) else {
+        return refuse("it is not in the expected form");
+    };
+    let total = parsed.servers.len();
+    let out: Vec<_> = parsed
+        .servers
+        .into_iter()
+        .filter_map(|(name, s)| Some((label(&name)?, s.command)))
+        .take(MAX_SERVERS)
+        .collect();
+    if out.len() < total {
+        warnings.push("Some servers in .mcp.json were left out.".into());
+    }
+    out
+}
+
+/// Can the server's program be found? Only looks; runs nothing.
+fn command_status(root: &Path, command: Option<&str>, machine: &Machine) -> Availability {
+    let Some(c) = command.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Availability::Unknown;
+    };
+    // a variable is filled in by the program that starts the server
+    if c.contains('$') || c.starts_with('~') {
+        return Availability::Unknown;
+    }
+    let spaced = c.chars().any(char::is_whitespace);
+    if c.contains('/') || c.contains('\\') {
+        let path = Path::new(c);
+        let full = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        };
+        return match fs::metadata(full) {
+            Ok(m) if m.is_file() => Availability::Found,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && path.is_absolute() && !spaced => {
+                Availability::Missing
+            }
+            _ => Availability::Unknown,
+        };
+    }
+    if (machine.on_path)(c) {
+        Availability::Found
+    } else if spaced || RUNTIMES.contains(&c) {
+        Availability::Unknown
+    } else {
+        Availability::Missing
+    }
+}
+
+/// Is an app with this name installed? A bundle that only contains the name (a versioned one, say) is not proof either way.
+fn app_status(name: &str, machine: &Machine) -> Availability {
+    let want = name.to_lowercase();
+    if (machine.on_path)(&want) {
+        return Availability::Found;
+    }
+    let mut near = false;
+    let mut looked = false;
+    let mut pending: Vec<(PathBuf, bool)> =
+        machine.app_dirs.iter().map(|d| (d.clone(), true)).collect();
+    while let Some((dir, top)) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        looked = true;
+        for e in entries.flatten() {
+            let file = e.file_name().to_string_lossy().to_lowercase();
+            match file.strip_suffix(".app") {
+                Some(stem) if stem == want => return Availability::Found,
+                Some(stem) => near |= stem.contains(&want),
+                // apps sit one folder down at most (suites, Utilities)
+                None if top && e.path().is_dir() => pending.push((e.path(), false)),
+                None => {}
+            }
+        }
+    }
+    if looked && !near {
+        Availability::Missing
+    } else {
+        Availability::Unknown
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// .agentic/project.toml [[tools]]
+
+#[derive(Debug, PartialEq)]
+struct Declared {
+    name: String,
+    kind: ToolKind,
+    makes: Option<String>,
+    folder: Option<String>,
+    branches: Vec<String>,
+}
+
+/// A folder inside the repository, without `./` and trailing slashes. The repository itself is not an asset folder.
+fn folder_name(s: &str) -> Option<String> {
+    if !safe_rel_path(s) || s.chars().any(char::is_control) {
+        return None;
+    }
+    let parts: Vec<&str> = s
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+fn declared_entry(v: &toml::Value) -> Result<(Declared, bool), &'static str> {
+    let t = v.as_table().ok_or("it is not a table")?;
+    let text = |k: &str| t.get(k).map(|v| v.as_str());
+    let name = text("name")
+        .flatten()
+        .and_then(label)
+        // the name is used to look for an app, so it cannot be a path
+        .filter(|n| !n.contains(['/', '\\']) && !n.starts_with('.'))
+        .ok_or("name must be short text without slashes")?;
+    let kind = match text("kind").flatten() {
+        Some("mcp") => ToolKind::Mcp,
+        Some("app") => ToolKind::App,
+        _ => return Err("kind must be \"mcp\" or \"app\""),
+    };
+    let makes = match text("makes") {
+        None => None,
+        Some(v) => Some(v.and_then(label).ok_or("makes must be short text")?),
+    };
+    let folder = match text("folder") {
+        None => None,
+        Some(v) => Some(
+            v.and_then(folder_name)
+                .ok_or("folder must be a path inside the repository, without \"..\"")?,
+        ),
+    };
+    let branches = match t.get("branches") {
+        None => vec![],
+        Some(v) => v
+            .as_array()
+            .filter(|a| a.len() <= MAX_PATTERNS)
+            .and_then(|a| {
+                a.iter()
+                    .map(|p| p.as_str().and_then(label))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or("branches must be a short list of branch patterns")?,
+    };
+    let unknown_keys = t
+        .keys()
+        .any(|k| !["name", "kind", "makes", "folder", "branches"].contains(&k.as_str()));
+    let d = Declared {
+        name,
+        kind,
+        makes,
+        folder,
+        branches,
+    };
+    Ok((d, unknown_keys))
+}
+
+fn declared_tools(root: &Path, warnings: &mut Vec<String>) -> Vec<Declared> {
+    let text = match manifest::read_text(root) {
+        Ok(Some(t)) => t,
+        Ok(None) => return vec![],
+        Err(_) => {
+            warnings.push(".agentic/project.toml could not be read.".into());
+            return vec![];
+        }
+    };
+    if !matches!(manifest::parse(&text), manifest::ManifestState::Valid(_)) {
+        warnings.push(".agentic/project.toml was not used, so no tools were read from it.".into());
+        return vec![];
+    }
+    let Some(value) = toml::from_str::<toml::Table>(&text)
+        .ok()
+        .and_then(|mut t| t.remove("tools"))
+    else {
+        return vec![];
+    };
+    let Some(list) = value.as_array() else {
+        warnings.push("tools in .agentic/project.toml must be written as [[tools]].".into());
+        return vec![];
+    };
+    if list.len() > MAX_TOOLS {
+        warnings.push(format!("Only the first {MAX_TOOLS} tools were read."));
+    }
+    let mut out: Vec<Declared> = vec![];
+    for (i, v) in list.iter().take(MAX_TOOLS).enumerate() {
+        let n = i + 1;
+        match declared_entry(v) {
+            Ok((d, unknown_keys)) => {
+                if out.iter().any(|x| x.name == d.name) {
+                    warnings.push(format!("Tool {n} was ignored: its name is already listed."));
+                    continue;
+                }
+                if unknown_keys {
+                    warnings.push(format!("Tool {n} has a field this app does not know."));
+                }
+                out.push(d);
+            }
+            Err(why) => warnings.push(format!("Tool {n} was ignored: {why}.")),
+        }
+    }
+    out
+}
+
+/// `*` stands for any run of characters, slashes included. Everything else is literal.
+fn matches(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or("");
+    let Some(mut rest) = name.strip_prefix(first) else {
+        return false;
+    };
+    let mut tail: Vec<&str> = parts.collect();
+    let Some(last) = tail.pop() else {
+        return rest.is_empty();
+    };
+    for part in tail {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.ends_with(last)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Git history
+
+struct Commit {
+    author: String,
+    signals: Signals,
+    files: Vec<String>,
+}
+
+fn query(root: &Path, args: &[&str]) -> Option<String> {
+    let mut all = vec!["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"];
+    all.extend_from_slice(args);
+    git::run(root, &all).ok()
+}
+
+/// The first of the local and `origin` refs of a branch that exists. Full ref names cannot be read as options.
+fn branch_ref(root: &Path, branch: &str) -> Option<String> {
+    [
+        format!("refs/heads/{branch}"),
+        format!("refs/remotes/origin/{branch}"),
+    ]
+    .into_iter()
+    .find(|r| query(root, &["rev-parse", "--verify", "--quiet", r]).is_some())
+}
+
+fn commits(root: &Path, limit: &str, range: &str) -> Vec<Commit> {
+    let Some(out) = query(
+        root,
+        &[
+            "log",
+            "-n",
+            limit,
+            "--no-show-signature",
+            "--no-renames",
+            "--name-only",
+            "--format=%x00%ae%x1f%ce%x1f%B%x1f",
+            range,
+            "--",
+        ],
+    ) else {
+        return vec![];
+    };
+    out.split('\0')
+        .filter_map(|entry| {
+            let mut f = entry.splitn(4, '\u{1f}');
+            let (author, committer, message, files) = (f.next()?, f.next()?, f.next()?, f.next()?);
+            let mut signals = activity::commit_signals(message);
+            signals.author_email = Some(author.to_string());
+            signals.committer_email = Some(committer.to_string());
+            Some(Commit {
+                author: author.to_lowercase(),
+                signals,
+                files: files
+                    .lines()
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// The commit on the default branch that brought a pull request in, going by the subject GitHub writes for a merge or a
+/// squash.
+fn landed(history: &str, number: u32) -> Option<&str> {
+    let squash = format!("(#{number})");
+    let merge = format!("Merge pull request #{number} ");
+    history.lines().find_map(|l| {
+        let (sha, subject) = l.split_once(' ')?;
+        (subject.ends_with(&squash) || subject.starts_with(&merge)).then_some(sha)
+    })
+}
+
+#[derive(Default)]
+struct People {
+    who: Vec<Who>,
+    authors: Vec<String>,
+}
+
+impl People {
+    fn index(&mut self, w: Who) -> usize {
+        match self.who.iter().position(|x| *x == w) {
+            Some(i) => i,
+            None => {
+                self.who.push(w);
+                self.who.len() - 1
+            }
+        }
+    }
+    fn agent(&mut self, a: Agent) -> usize {
+        self.index(Who {
+            agent: Some(a),
+            author: None,
+        })
+    }
+    fn author(&mut self, email: &str) -> usize {
+        let n = match self.authors.iter().position(|a| a == email) {
+            Some(i) => i,
+            None => {
+                self.authors.push(email.to_string());
+                self.authors.len() - 1
+            }
+        };
+        self.index(Who {
+            agent: None,
+            author: Some(n as u32 + 1),
+        })
+    }
+}
+
+fn in_folder(folders: &[Folder], file: &str) -> Option<usize> {
+    folders.iter().position(|f| {
+        file.strip_prefix(&f.path)
+            .is_some_and(|r| r.starts_with('/'))
+    })
+}
+
+/// Who did what among these commits and the pull request's own attribution.
+fn work_on(
+    people: &mut People,
+    folders: &[Folder],
+    list: &[Commit],
+    named: &[(Agent, Role)],
+) -> (Vec<Work>, Vec<usize>) {
+    let mut by: BTreeMap<usize, (u32, bool, BTreeSet<usize>, bool)> = BTreeMap::new();
+    let mut touched = BTreeSet::new();
+    for c in list {
+        let found = classify(Kind::Commit, &c.signals);
+        let mut who: Vec<(usize, bool)> = found
+            .agents
+            .iter()
+            .map(|a| (people.agent(a.agent), a.role == Role::Authored))
+            .collect();
+        // no agent claims to have made it, so its author did
+        if !who.iter().any(|(_, authored)| *authored) {
+            who.push((people.author(&c.author), true));
+        }
+        let inside: BTreeSet<usize> = c
+            .files
+            .iter()
+            .filter_map(|f| in_folder(folders, f))
+            .collect();
+        let other = c.files.is_empty() || c.files.iter().any(|f| in_folder(folders, f).is_none());
+        touched.extend(inside.iter().copied());
+        for (i, authored) in who {
+            let e = by.entry(i).or_default();
+            e.0 += 1;
+            e.1 |= authored;
+            e.2.extend(inside.iter().copied());
+            e.3 |= other;
+        }
+    }
+    for (agent, role) in named {
+        let e = by.entry(people.agent(*agent)).or_default();
+        e.1 |= *role == Role::Authored;
+        e.3 |= e.0 == 0;
+    }
+    let work = by
+        .into_iter()
+        .map(|(who, (commits, authored, folders, other))| Work {
+            who,
+            commits,
+            involved_only: !authored,
+            folders: folders.into_iter().collect(),
+            other,
+        })
+        .collect();
+    (work, touched.into_iter().collect())
+}
+
+struct Candidate {
+    branch: String,
+    pr: Option<u32>,
+    title: Option<String>,
+    url: Option<String>,
+    state: &'static str,
+    agents: Vec<(Agent, Role)>,
+}
+
+/// Open pull requests, then branches without one, then the latest merged pull requests.
+fn candidates(p: &Project, a: &RepoActivity, tools: &[Tool]) -> (Vec<Candidate>, u32) {
+    let named = |x: &activity::PullRecord| x.agents.iter().map(|a| (a.agent, a.role)).collect();
+    let from = |x: &activity::PullRecord, state| Candidate {
+        branch: x.branch.clone(),
+        pr: Some(x.number),
+        title: Some(x.title.clone()),
+        url: Some(x.url.clone()),
+        state,
+        agents: named(x),
+    };
+    let mut open: Vec<Candidate> = a
+        .pulls
+        .iter()
+        .filter(|x| x.state == PullState::Open)
+        .map(|x| from(x, "open"))
+        .collect();
+    // what the scan listed, when GitHub could not be asked again
+    for x in &p.prs {
+        if !a.pulls.iter().any(|y| y.number == x.number) {
+            open.push(Candidate {
+                branch: x.branch.clone(),
+                pr: Some(x.number),
+                title: Some(x.title.clone()),
+                url: Some(x.url.clone()),
+                state: "open",
+                agents: vec![],
+            });
+        }
+    }
+    let mut merged: Vec<&activity::PullRecord> = a
+        .pulls
+        .iter()
+        .filter(|x| x.state == PullState::Merged)
+        .collect();
+    merged.sort_by_key(|x| std::cmp::Reverse(x.merged_at));
+    let has_pull =
+        |b: &str| open.iter().any(|c| c.branch == b) || merged.iter().any(|x| x.branch == b);
+    let needed = |b: &str| {
+        tools
+            .iter()
+            .any(|t| t.branches.iter().any(|x| matches(x, b)))
+    };
+    let mut branches: Vec<&crate::model::Branch> = p
+        .branches
+        .iter()
+        .filter(|b| !b.is_default && !has_pull(&b.name))
+        .filter(|b| needed(&b.name) || b.status != "merged" && b.ahead > 0)
+        .collect();
+    branches.sort_by_key(|b| (!needed(&b.name), std::cmp::Reverse(b.last_commit_ts)));
+    let mut all = open;
+    all.extend(branches.into_iter().map(|b| Candidate {
+        branch: b.name.clone(),
+        pr: None,
+        title: None,
+        url: None,
+        state: "branch",
+        agents: vec![],
+    }));
+    let total = all.len() + merged.len();
+    let room = MAX_TARGETS - merged.len().min(MAX_MERGED);
+    all.truncate(room);
+    let left = MAX_TARGETS - all.len();
+    all.extend(
+        merged
+            .into_iter()
+            .take(left.min(MAX_MERGED))
+            .map(|x| from(x, "merged")),
+    );
+    let more = (total - all.len()) as u32;
+    (all, more)
+}
+
+fn tracked_files(root: &Path, folder: &str) -> Option<u32> {
+    let spec = format!(":(literal){folder}/");
+    let out = query(root, &["ls-files", "-z", "--", &spec])?;
+    Some(out.split('\0').filter(|f| !f.is_empty()).count() as u32)
+}
+
+fn tools_and_folders(
+    root: &Path,
+    machine: &Machine,
+    warnings: &mut Vec<String>,
+) -> (Vec<Tool>, Vec<Folder>) {
+    let servers = mcp_servers(root, warnings);
+    let mut declared = declared_tools(root, warnings);
+    let mut folders: Vec<Folder> = vec![];
+    let mut tools: Vec<Tool> = vec![];
+    for d in declared.drain(..) {
+        let server = servers
+            .iter()
+            .find(|(n, _)| d.kind == ToolKind::Mcp && *n == d.name);
+        let status = match d.kind {
+            ToolKind::App => app_status(&d.name, machine),
+            // one that is not in .mcp.json may be set up for the user, which is not read
+            ToolKind::Mcp => server.map_or(Availability::Unknown, |(_, c)| {
+                command_status(root, c.as_deref(), machine)
+            }),
+        };
+        let folder = d.folder.map(|path| {
+            folders
+                .iter()
+                .position(|f| f.path == path)
+                .unwrap_or_else(|| {
+                    folders.push(Folder {
+                        files: tracked_files(root, &path),
+                        path,
+                        makes: d.makes.clone(),
+                    });
+                    folders.len() - 1
+                })
+        });
+        tools.push(Tool {
+            name: d.name,
+            kind: d.kind,
+            status,
+            detected: server.is_some(),
+            declared: true,
+            makes: d.makes,
+            folder,
+            branches: d.branches,
+        });
+    }
+    for (name, command) in &servers {
+        if tools
+            .iter()
+            .any(|t| t.kind == ToolKind::Mcp && t.name == *name)
+        {
+            continue;
+        }
+        tools.push(Tool {
+            name: name.clone(),
+            kind: ToolKind::Mcp,
+            status: command_status(root, command.as_deref(), machine),
+            detected: true,
+            declared: false,
+            makes: None,
+            folder: None,
+            branches: vec![],
+        });
+    }
+    (tools, folders)
+}
+
+fn build(p: &Project, a: &RepoActivity, machine: &Machine) -> Toolchain {
+    let mut out = Toolchain {
+        github: a.github.clone(),
+        ..Toolchain::default()
+    };
+    if p.remote_only {
+        return out;
+    }
+    let root = Path::new(&p.path);
+    (out.tools, out.folders) = tools_and_folders(root, machine, &mut out.warnings);
+    if !p.git {
+        return out;
+    }
+    let (list, more) = candidates(p, a, &out.tools);
+    out.more = more;
+    let base = p.default_branch.as_deref().and_then(|d| {
+        [
+            format!("refs/remotes/origin/{d}"),
+            format!("refs/heads/{d}"),
+        ]
+        .into_iter()
+        .find(|r| query(root, &["rev-parse", "--verify", "--quiet", r]).is_some())
+    });
+    let history = base.as_deref().and_then(|b| {
+        query(
+            root,
+            &[
+                "log",
+                "-n",
+                MAX_HISTORY,
+                "--no-show-signature",
+                "--format=%H %s",
+                b,
+                "--",
+            ],
+        )
+    });
+    let mut people = People::default();
+    for c in list {
+        let log = if c.state == "merged" {
+            match (history.as_deref(), c.pr) {
+                (Some(h), Some(n)) => landed(h, n).map_or(vec![], |sha| {
+                    let second = format!("{sha}^2");
+                    if query(root, &["rev-parse", "--verify", "--quiet", &second]).is_some() {
+                        commits(root, MAX_COMMITS, &format!("{sha}^1..{sha}^2"))
+                    } else {
+                        commits(root, "1", sha)
+                    }
+                }),
+                _ => vec![],
+            }
+        } else if p.default_branch.as_deref() == Some(c.branch.as_str()) {
+            // a fork's pull request from its own default branch: the local one of that name is not it
+            vec![]
+        } else {
+            match (base.as_deref(), branch_ref(root, &c.branch)) {
+                (Some(base), Some(head)) => commits(root, MAX_COMMITS, &format!("{base}..{head}")),
+                _ => vec![],
+            }
+        };
+        let mut agents = c.agents;
+        if agents.is_empty() {
+            let signals = Signals {
+                branch: Some(c.branch.clone()),
+                ..Signals::default()
+            };
+            agents = classify(Kind::Branch, &signals)
+                .agents
+                .iter()
+                .map(|a| (a.agent, a.role))
+                .collect();
+        }
+        let (work, folders) = work_on(&mut people, &out.folders, &log, &agents);
+        let needs = out
+            .tools
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.branches.iter().any(|x| matches(x, &c.branch)))
+            .map(|(i, _)| i)
+            .collect();
+        out.targets.push(Target {
+            branch: c.branch,
+            pr: c.pr,
+            title: c.title,
+            url: c.url,
+            state: c.state,
+            work,
+            folders,
+            needs,
+        });
+    }
+    out.who = people.who;
+    out
+}
+
+fn app_dirs() -> Vec<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return vec![];
+    }
+    let mut dirs = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(Path::new(&home).join("Applications"));
+    }
+    dirs
+}
+
+/// The toolchain of a checked-out project, with `activity` read for it.
+pub fn read(p: &Project, activity: &RepoActivity) -> Toolchain {
+    let on_path = |name: &str| find_bin(name).is_some();
+    build(
+        p,
+        activity,
+        &Machine {
+            on_path: &on_path,
+            app_dirs: app_dirs(),
+        },
+    )
+}
+
+#[cfg(test)]
+#[path = "toolchain_tests.rs"]
+mod tests;

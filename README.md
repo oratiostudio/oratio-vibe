@@ -284,6 +284,13 @@ to = "acme/api"                   # owner/name
 type = "informs"                  # depends-on | informs | shares
 what = "decisions and owner tasks"
 docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind the link
+
+[[tools]]                         # optional: a tool the work needs, for the Toolchain tab
+name = "blender"                  # for an MCP server, its name in .mcp.json
+kind = "app"                      # mcp | app
+makes = "3D models"               # optional label
+folder = "assets/models"          # optional: where its files go, inside the repository
+branches = ["art/*"]              # optional: branches that need it; * matches anything
 ```
 
 - **Tracker kinds.** `roadmap` rows are work (progress ring and queue, as before). `owner` and `decisions` rows are things only a person can do
@@ -292,12 +299,27 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
   A repository with no tracker shows **No tracker**, not 0%.
 - **Limits.** The file is read only if it is a regular file (not a symlink) of at most 64 KiB; at most 40 trackers, 100 links and 20 docs per
   link; tracker and `docs` paths must be relative paths inside the repository; `to` must look like `owner/name`.
+- **Tools.** At most 30. An entry with a bad value (a `folder` with `..` or an absolute path, say) is ignored with a warning on the
+  Toolchain tab; the rest of the file still works.
 - **Visibility.** `visibility` decides what MCP, the command line and exports may return (see [Private repositories](#private-repositories-and-what-leaves-the-machine)).
   It is combined with what GitHub says; without a confirmed `public` from either, the repository counts as private.
 - **Which way links point.** A committed manifest is as public as its repository, so the private side should declare the link (a private
   decisions repository says `informs = acme/api`; the public `acme/api` says nothing about it). The app does not enforce this: it warns on the
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
 - Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
+
+## Toolchain tab
+
+A project's **Toolchain** tab draws who worked, the tools, what they make and where it lands. Who and where come from git and pull request
+metadata; commit authors with no sign of an AI agent are numbered, not named. Tools come from the server names in `.mcp.json` and from
+`[[tools]]` above. Solid lines are read from git history; dashed lines are set up in the project and are not proof of use.
+
+- `.mcp.json` can hold secrets. Only each server's name is kept; its command is used to look for the program and then dropped. Arguments,
+  environment values, headers and URLs are never held, shown or logged.
+- A tool is called **missing** only when files and the program search path show it (a program on `PATH`, or an app bundle on macOS). Nothing is run.
+  Otherwise it is **unknown**, for example a server started with `npx`, or one set up in your own AI tool settings.
+- This report goes to the app window only: MCP, the command line and exports do not carry it. **Hide private** masks its branch names, pull
+  request titles, folder names and tool names.
 
 ## Organization view and map
 

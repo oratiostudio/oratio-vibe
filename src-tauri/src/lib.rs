@@ -992,6 +992,24 @@ async fn timeline_cmd(
     .await
 }
 
+/// The tools, asset folders, branches and pull requests of one checked-out project, for the Toolchain tab (read-only: files,
+/// `git` queries, and `gh api` GET calls when `use_gh`; no tool is run). Only the window gets this.
+#[tauri::command]
+async fn toolchain_cmd(
+    project: Project,
+    use_gh: bool,
+) -> Result<project_core::toolchain::Toolchain, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    blocking(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        let activity = project_core::activity::read(&project, use_gh, Some(deadline));
+        project_core::toolchain::read(&project, &activity)
+    })
+    .await
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -1084,6 +1102,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
             timeline_cmd,
+            toolchain_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
             share_private_cmd,

@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -112,6 +112,13 @@ export const api = {
       : fetch("/mock/timeline.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, Timeline>>) : Promise.reject(new Error("no mock timeline data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The timeline needs the desktop app (npm run tauri dev)"))),
+  /** Tools, asset folders, branches and pull requests of one project. Read-only. A plain browser reads /mock/toolchain.json, keyed by project path. */
+  toolchain: (project: Project, useGh: boolean): Promise<ToolchainReport> =>
+    isDesktop
+      ? invoke<ToolchainReport>("toolchain_cmd", { project, useGh })
+      : fetch("/mock/toolchain.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, ToolchainReport>>) : Promise.reject(new Error("no mock toolchain data"))))
+          .then((m) => m[project.path] ?? Promise.reject(new Error("The toolchain needs the desktop app (npm run tauri dev)"))),
   /** The lead runner's jobs and what their agents reported. Read-only. A plain browser reads /mock/live.json. */
   runnerLive: (): Promise<RunnerLive> =>
     isDesktop

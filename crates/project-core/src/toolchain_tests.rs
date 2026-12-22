@@ -1,0 +1,370 @@
+use super::*;
+use std::process::Command;
+
+fn nothing(_: &str) -> bool {
+    false
+}
+
+fn only_git(name: &str) -> bool {
+    name == "git"
+}
+
+fn machine<'a>(on_path: &'a dyn Fn(&str) -> bool, apps: &[&Path]) -> Machine<'a> {
+    Machine {
+        on_path,
+        app_dirs: apps.iter().map(|p| p.to_path_buf()).collect(),
+    }
+}
+
+fn put(root: &Path, rel: &str, text: &str) {
+    let f = root.join(rel);
+    fs::create_dir_all(f.parent().unwrap()).unwrap();
+    fs::write(f, text).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=Example Person",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+fn commit(dir: &Path, email: &str, message: &str) {
+    git(dir, &["add", "-A"]);
+    let email = format!("user.email={email}");
+    git(dir, &["-c", &email, "commit", "-qm", message]);
+}
+
+const SECRETS: &str = r#"{
+  "mcpServers": {
+    "painter": { "command": "/nowhere/SECRET-DIR/painter-server", "args": ["--key", "SECRET-ARG"],
+      "env": { "API_KEY": "SECRET-ENV" }, "headers": { "Authorization": "Bearer SECRET-HEADER" },
+      "url": "https://SECRET-HOST.example/SECRET-PATH" },
+    "remote": { "type": "http", "url": "https://SECRET-URL.example" },
+    "spaced": { "command": "painter --token SECRET-INLINE" }
+  },
+  "other": "SECRET-TOP"
+}"#;
+
+#[test]
+fn nothing_but_server_names_leaves_the_mcp_file() {
+    let t = tempfile::tempdir().unwrap();
+    put(t.path(), ".mcp.json", SECRETS);
+    let mut warnings = vec![];
+    let (tools, _) = tools_and_folders(t.path(), &machine(&nothing, &[]), &mut warnings);
+    let names: Vec<_> = tools.iter().map(|t| (t.name.as_str(), t.status)).collect();
+    assert_eq!(
+        names,
+        [
+            ("painter", Availability::Missing),
+            ("remote", Availability::Unknown),
+            ("spaced", Availability::Unknown),
+        ]
+    );
+    let p = Project {
+        path: t.path().display().to_string(),
+        ..Project::default()
+    };
+    let activity = activity::read(&p, false, None);
+    let out = serde_json::to_string(&build(&p, &activity, &machine(&nothing, &[]))).unwrap();
+    assert!(out.contains("painter"), "{out}");
+    assert!(!out.contains("SECRET"), "{out}");
+}
+
+#[test]
+fn a_parse_error_never_quotes_the_file() {
+    let t = tempfile::tempdir().unwrap();
+    for bad in [
+        r#"{"mcpServers": {"a": "SECRET-VALUE"}}"#,
+        r#"{"mcpServers": {"a": {"command": ["SECRET-VALUE"]}}}"#,
+        r#"{"mcpServers": "SECRET-VALUE"}"#,
+        r#"{"mcpServers": {"a": {"env": "SECRET-VALUE""#,
+    ] {
+        put(t.path(), ".mcp.json", bad);
+        let mut warnings = vec![];
+        assert!(mcp_servers(t.path(), &mut warnings).is_empty());
+        assert_eq!(
+            warnings,
+            [".mcp.json was not read: it is not in the expected form."]
+        );
+    }
+}
+
+#[test]
+fn an_oversized_or_escaping_mcp_file_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("repo");
+    let body = r#"{"mcpServers": {"a": {"command": "git"}}}"#;
+    let big = format!("{body}{}", " ".repeat(MAX_MCP_BYTES as usize));
+    put(&root, ".mcp.json", &big);
+    let mut warnings = vec![];
+    assert!(mcp_servers(&root, &mut warnings).is_empty());
+    assert!(warnings[0].contains("larger"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        put(t.path(), "outside.json", body);
+        fs::remove_file(root.join(".mcp.json")).unwrap();
+        symlink(t.path().join("outside.json"), root.join(".mcp.json")).unwrap();
+        warnings.clear();
+        assert!(mcp_servers(&root, &mut warnings).is_empty());
+        assert!(warnings[0].contains("outside the repository"));
+        // a link that stays inside is read
+        put(&root, "config/mcp.json", body);
+        fs::remove_file(root.join(".mcp.json")).unwrap();
+        symlink(root.join("config/mcp.json"), root.join(".mcp.json")).unwrap();
+        warnings.clear();
+        assert_eq!(mcp_servers(&root, &mut warnings).len(), 1);
+        assert!(warnings.is_empty());
+    }
+}
+
+#[test]
+fn missing_is_said_only_when_it_can_be_told() {
+    let t = tempfile::tempdir().unwrap();
+    put(t.path(), "bin/server", "x");
+    let m = machine(&only_git, &[]);
+    let at = |c: Option<&str>| command_status(t.path(), c, &m);
+    assert_eq!(at(Some("git")), Availability::Found);
+    assert_eq!(at(Some("painter-server")), Availability::Missing);
+    assert_eq!(at(Some("./bin/server")), Availability::Found);
+    assert_eq!(at(Some("/nowhere/at/all")), Availability::Missing);
+    for unsure in [
+        None,
+        Some("npx"),
+        Some("uvx"),
+        Some("${HOME}/server"),
+        Some("~/server"),
+        Some("bin/other"),
+        Some("/nowhere/at all"),
+    ] {
+        assert_eq!(at(unsure), Availability::Unknown, "{unsure:?}");
+    }
+}
+
+#[test]
+fn apps_are_looked_for_as_bundles() {
+    let t = tempfile::tempdir().unwrap();
+    for d in ["Blender.app", "Suite/Painter 2030.app"] {
+        fs::create_dir_all(t.path().join(d)).unwrap();
+    }
+    let m = machine(&nothing, &[t.path()]);
+    assert_eq!(app_status("blender", &m), Availability::Found);
+    assert_eq!(app_status("Painter 2030", &m), Availability::Found);
+    assert_eq!(app_status("Painter", &m), Availability::Unknown);
+    assert_eq!(app_status("Sculptor", &m), Availability::Missing);
+    // nowhere to look, as on a computer without app bundles
+    assert_eq!(
+        app_status("Sculptor", &machine(&nothing, &[])),
+        Availability::Unknown
+    );
+}
+
+#[test]
+fn bad_tool_entries_are_ignored_with_a_warning_and_the_rest_of_the_file_still_works() {
+    let text = r#"
+schema = 1
+visibility = "public"
+
+[[tools]]
+name = "blender"
+kind = "app"
+makes = "3D models"
+folder = "./assets/models/"
+branches = ["art/*"]
+colour = "red"
+
+[[tools]]
+name = "up"
+kind = "app"
+folder = "../elsewhere"
+
+[[tools]]
+name = "rooted"
+kind = "app"
+folder = "/etc"
+
+[[tools]]
+name = "../x"
+kind = "app"
+
+[[tools]]
+name = "thing"
+kind = "website"
+
+[[tools]]
+name = "blender"
+kind = "mcp"
+
+[[tools]]
+name = "all"
+kind = "app"
+folder = "."
+"#;
+    let t = tempfile::tempdir().unwrap();
+    put(t.path(), manifest::MANIFEST_PATH, text);
+    assert!(matches!(
+        manifest::read(t.path()),
+        manifest::ManifestState::Valid(_)
+    ));
+    let mut warnings = vec![];
+    let tools = declared_tools(t.path(), &mut warnings);
+    assert_eq!(
+        tools,
+        [Declared {
+            name: "blender".into(),
+            kind: ToolKind::App,
+            makes: Some("3D models".into()),
+            folder: Some("assets/models".into()),
+            branches: vec!["art/*".into()],
+        }]
+    );
+    assert_eq!(warnings.len(), 7, "{warnings:?}");
+    put(t.path(), manifest::MANIFEST_PATH, "schema = 1\ntools = 3\n");
+    warnings.clear();
+    assert!(declared_tools(t.path(), &mut warnings).is_empty());
+    assert_eq!(warnings.len(), 1);
+}
+
+#[test]
+fn branch_patterns() {
+    assert!(matches("art/*", "art/trees") && matches("*textures*", "terrain-textures-2"));
+    assert!(matches("main", "main") && matches("a*b*c", "a-b-c"));
+    assert!(!matches("art/*", "heart/x") && !matches("main", "maintenance"));
+    assert!(!matches("a*b*c", "acb") && !matches("*-x", "x"));
+}
+
+#[test]
+fn links_come_from_history_and_the_project_files() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    git(r, &["init", "-q", "-b", "main"]);
+    put(r, "README.md", "x");
+    put(r, "assets/models/a.glb", "x");
+    put(
+        r,
+        manifest::MANIFEST_PATH,
+        "schema = 1\n[[tools]]\nname = \"painter\"\nkind = \"mcp\"\nfolder = \"assets/textures\"\nbranches = [\"*textures\"]\n\
+         [[tools]]\nname = \"modeller\"\nkind = \"mcp\"\nfolder = \"assets/models\"\n",
+    );
+    put(
+        r,
+        ".mcp.json",
+        r#"{"mcpServers": {"painter": {"command": "painter-server"}}}"#,
+    );
+    commit(r, "one@example.com", "start");
+    git(r, &["checkout", "-qb", "terrain-textures"]);
+    put(r, "assets/textures/b.png", "x");
+    commit(r, "two@example.com", "paint");
+    put(r, "src.rs", "x");
+    commit(
+        r,
+        "two@example.com",
+        "code\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+    );
+    git(r, &["checkout", "-q", "main"]);
+    put(r, "assets/models/c.glb", "x");
+    commit(r, "one@example.com", "models (#4)");
+    // not tracked, so not counted
+    put(r, "assets/models/draft.glb", "x");
+
+    let branch = crate::model::Branch {
+        name: "terrain-textures".into(),
+        is_default: false,
+        current: false,
+        ahead: 2,
+        behind: 1,
+        last_commit_ts: 1,
+        last_subject: String::new(),
+        status: "active".into(),
+        pr: None,
+        worktree: None,
+    };
+    let p = Project {
+        path: r.display().to_string(),
+        git: true,
+        default_branch: Some("main".into()),
+        branches: vec![branch],
+        ..Project::default()
+    };
+    let mut a = activity::read(&p, false, None);
+    a.pulls.push(activity::PullRecord {
+        number: 4,
+        title: "Models".into(),
+        branch: "models".into(),
+        url: "https://github.com/example/project/pull/4".into(),
+        state: PullState::Merged,
+        commits: 1,
+        commits_read: true,
+        merged_at: Some(2),
+        lead_time_secs: None,
+        agents: vec![],
+        conflict: false,
+    });
+    let out = build(&p, &a, &machine(&nothing, &[]));
+
+    assert_eq!(out.tools[0].status, Availability::Missing);
+    // declared, not in .mcp.json: it may be set up elsewhere
+    assert_eq!(out.tools[1].status, Availability::Unknown);
+    let counts: Vec<_> = out
+        .folders
+        .iter()
+        .map(|f| (f.path.as_str(), f.files))
+        .collect();
+    assert_eq!(
+        counts,
+        [("assets/textures", Some(0)), ("assets/models", Some(2))]
+    );
+
+    let [open, merged] = &out.targets[..] else {
+        panic!("{:?}", out.targets)
+    };
+    assert_eq!(
+        (open.state, &open.needs[..], &open.folders[..]),
+        ("branch", &[0][..], &[0][..])
+    );
+    let agent = |w: &Work| out.who[w.who].agent;
+    let claude = open
+        .work
+        .iter()
+        .find(|w| agent(w) == Some(Agent::Claude))
+        .unwrap();
+    assert!(claude.commits == 1 && claude.folders.is_empty() && claude.other);
+    let author = open.work.iter().find(|w| agent(w).is_none()).unwrap();
+    assert!(author.commits == 1 && author.folders == [0] && !author.other);
+    assert_eq!(merged.pr, Some(4));
+    assert_eq!(merged.folders, [1]);
+    assert_eq!(merged.work.len(), 1);
+    // authors are numbered, never named
+    let json = serde_json::to_string(&out).unwrap();
+    assert!(
+        !json.contains("example.com") && !json.contains("Example Person"),
+        "{json}"
+    );
+}
+
+#[test]
+fn an_empty_project_has_nothing_to_show() {
+    let t = tempfile::tempdir().unwrap();
+    let p = Project {
+        path: t.path().display().to_string(),
+        ..Project::default()
+    };
+    let out = build(
+        &p,
+        &activity::read(&p, false, None),
+        &machine(&nothing, &[]),
+    );
+    assert!(out.tools.is_empty() && out.targets.is_empty() && out.warnings.is_empty());
+}
