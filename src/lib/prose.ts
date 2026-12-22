@@ -6,18 +6,22 @@ export const wasCut = (fullText: string): boolean => [...fullText].length > MAX_
 
 export type Inline = { t: "text" | "code"; v: string } | { t: "bold"; v: Inline[] };
 
+// `**` is a bold marker only where it opens or closes a word, so the stars of `src/**/*.ts` or `2**10` are kept.
+const BOLD = /(?<![^\s([{"'“‘—–:\u0000])\*\*(?=[^\s*/])((?:(?!\*\*).)*?[^\s*/])\*\*(?=$|[\s)\]}.,;:!?"'”’—–\-\u0000])/;
+
 /** Backtick code and `**bold**`. A marker without a partner stays as written. */
 export function inline(s: string): Inline[] {
   const out: Inline[] = [];
   const codes: string[] = [];
   // Code is taken out first, so `**` inside it is not read as bold.
-  const held = s.replace(/`([^`]+)`/g, (_, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
+  // A span closes on a run of as many backticks as opened it, so it can hold a backtick.
+  const held = s.replace(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks: string, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
   const plain = (t: string, into: Inline[]) =>
     t.split(/\u0000(\d+)\u0000/).forEach((v, n) => {
       if (n % 2) into.push({ t: "code", v: codes[Number(v)] });
       else if (v) into.push({ t: "text", v });
     });
-  held.split(/\*\*(?=[^\s*])((?:(?!\*\*).)*[^\s*])\*\*/).forEach((part, n) => {
+  held.split(BOLD).forEach((part, n) => {
     if (n % 2 === 0) return plain(part, out);
     const v: Inline[] = [];
     plain(part, v);
@@ -102,8 +106,9 @@ export function paragraphs(text: string): string[] {
 /** Take off the leading id that is already shown as a tag, keeping any bold opening around the words after it. */
 export function withoutId(text: string, tag: string | null): string {
   if (!tag) return text;
-  const sep = String.raw`\s*(?:[—–:|·]|-(?=\s)|\.(?=\s))?\s*`;
-  const wrapped = new RegExp(String.raw`^(\*\*|\x60)${tag}\1${sep}`).exec(text);
+  const sep = String.raw`\s*(?:[—–:|·]|-(?=\s)|\.(?=\s|\*\*|\x60))?\s*`;
+  // The id alone in bold or code, with its separator inside or after the markers ("**Q7:** words").
+  const wrapped = new RegExp(String.raw`^(\*\*|\x60)${tag}${sep}\1${sep}`).exec(text);
   if (wrapped) return text.slice(wrapped[0].length);
   const m = new RegExp(String.raw`^(\*\*)?${tag}${sep}`).exec(text);
   return m ? (m[1] ?? "") + text.slice(m[0].length) : text;

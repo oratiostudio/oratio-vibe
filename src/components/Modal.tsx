@@ -69,7 +69,8 @@ export function Modal({ label, onClose, returnTo, contentKey, lead, nav, onStep,
           {nav}
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close details" title="Close (Esc)"><XIcon aria-hidden /></button>
         </div>
-        <div className="dbody" ref={body}>{children}</div>
+        {/* Focusable, so the keyboard can scroll long text even where the browser would not make it so. */}
+        <div className="dbody" ref={body} tabIndex={0} role="group" aria-label="Details text">{children}</div>
         {footer && <div className="dfoot">{footer}</div>}
       </div>
     </dialog>

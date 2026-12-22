@@ -18,6 +18,21 @@ describe("inline markers", () => {
   });
 });
 
+describe("markers that are part of the text", () => {
+  const plain = (s: string) => [{ t: "text", v: s }];
+  it("keeps stars that are not bold", () => {
+    for (const s of ["match **/*.ts and lib/**/x here", "from src/**/a to src/**/b now", "2**10 is less than 3**2 today"]) expect(inline(s)).toEqual(plain(s));
+    expect(inline("run **now**, then (**later**)").filter((x) => x.t === "bold")).toHaveLength(2);
+  });
+  it("keeps a backtick held by a longer code span", () => {
+    expect(inline("type ``a`b`` here")).toEqual([{ t: "text", v: "type " }, { t: "code", v: "a`b" }, { t: "text", v: " here" }]);
+  });
+  it("takes off an id with its separator inside the markers, leaving none behind", () => {
+    for (const s of ["**Q7:** words", "**Q7.** words", "**Q7 —** words", "**Q7** — words", "`Q7`: words"]) expect(withoutId(s, "Q7")).toBe("words");
+    expect(withoutId("**Q7: Title** words", "Q7")).toBe("**Title** words");
+  });
+});
+
 describe("headline", () => {
   it("takes a bold opening, or a short first clause", () => {
     expect(headline("**Export view.** The rest of it.")).toEqual({ head: "Export view.", body: "The rest of it." });
@@ -100,6 +115,9 @@ describe("item details", () => {
     const html = open(true);
     for (const w of ["LASTWORD", "llama", "HD-043", "SPEC 8", "ROADMAP.md", "Phase two"]) expect(html).not.toContain(w);
     expect(html).toContain("Private item");
+  });
+  it("lets the keyboard reach the scrolling body", () => {
+    expect(open()).toContain('<div class="dbody" tabindex="0" role="group" aria-label="Details text">');
   });
   it("says when the text was cut", () => {
     expect(open()).not.toContain("shortened at 8,000");
