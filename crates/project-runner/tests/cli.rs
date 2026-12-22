@@ -3,9 +3,11 @@
 
 use project_runner::state::Event;
 use project_runner::store::{Approval, Store};
+use runner_link::{Reply, Request};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::Duration;
 
 fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_project-runner"))
@@ -84,6 +86,49 @@ fn counts_locks_and_hides_characters_that_steer_a_terminal() {
         .execute("UPDATE jobs SET item_id = ?1", ["a\u{202e}\tb"])
         .unwrap();
     assert!(out(&run(d.path(), &["jobs"])).contains("\ta??b #5"));
+}
+
+#[test]
+fn serve_refuses_while_the_runner_is_off() {
+    let d = tempfile::tempdir().unwrap();
+    let o = run(d.path(), &["serve"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("The runner is off"));
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn serve_answers_the_app() {
+    // A short folder: a socket's path is limited to about 100 bytes.
+    #[cfg(unix)]
+    let d = tempfile::Builder::new()
+        .prefix("pr")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    let d = tempfile::tempdir().unwrap();
+    fs::write(
+        d.path().join("runner.json"),
+        r#"{"enabled":true,"repositories":["o/a"]}"#,
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_project-runner"))
+        .arg("serve")
+        .env("PROJECT_EXPLORER_DATA", d.path())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut reply = runner_link::request(d.path(), &Request::Status {});
+    for _ in 0..200 {
+        if reply.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        reply = runner_link::request(d.path(), &Request::Status {});
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(matches!(reply.unwrap(), Reply::Status { .. }));
 }
 
 #[test]

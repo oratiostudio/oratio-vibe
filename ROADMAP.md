@@ -125,6 +125,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] C2 Agent adapter trait, fake adapter and Claude Code headless adapter (PR #82)
 - [x] C3 Job worktree and branch creation, clean-start checks, cleanup via worktree-core (PR #83)
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
+- [~] D1 App to runner link over a local socket
 
 ## Related work and follow-ups
 

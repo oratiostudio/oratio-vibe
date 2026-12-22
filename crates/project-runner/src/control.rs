@@ -1,0 +1,219 @@
+//! What the runner answers on the app's local socket (`runner-link`, phase D1).
+//!
+//! Only `status` is answered. `approve`, `start`, `pause` and `stop` are checked and then refused as
+//! unsupported, so nothing here changes a job or starts anything (the controls are phase D3).
+
+use crate::settings;
+use crate::store::{is_unsafe_to_show, Store};
+use runner_link::{JobSummary, Refusal, Reply, Request, Server};
+use std::path::Path;
+
+/// The newest jobs that are reported.
+const MAX_JOBS: usize = 200;
+
+/// Opens the socket, only if the settings file turns the runner on.
+pub fn bind(data_dir: &Path) -> Result<Server, String> {
+    settings::load(data_dir).map_err(|why| format!("The runner is off: {why}."))?;
+    Server::bind(data_dir).map_err(|e| format!("The runner cannot listen: {e}."))
+}
+
+/// The settings are read for every request, so turning the runner off takes effect at once.
+pub fn handle(data_dir: &Path, request: Request) -> Reply {
+    answer(data_dir, request).unwrap_or_else(|reason| Reply::Refused { reason })
+}
+
+fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
+    let enabled = settings::load(data_dir).map_err(|_| Refusal::Off)?;
+    let listed = |name: &str| {
+        let name = settings::repository(name).ok_or(Refusal::Invalid)?;
+        enabled
+            .allows(&name)
+            .then_some(())
+            .ok_or(Refusal::NotEnabled)
+    };
+    let numbered = |job: i64| (job > 0).then_some(()).ok_or(Refusal::Invalid);
+    match request {
+        Request::Status {} => return status(data_dir),
+        Request::Approve {
+            repository,
+            item_id,
+        } => {
+            listed(&repository)?;
+            let ok = !item_id.trim().is_empty()
+                && item_id.len() <= 64
+                && !item_id.chars().any(is_unsafe_to_show);
+            ok.then_some(()).ok_or(Refusal::Invalid)?;
+        }
+        Request::Pause { repository } => listed(&repository)?,
+        Request::Start { job } | Request::Stop { job } => numbered(job)?,
+    }
+    Err(Refusal::Unsupported)
+}
+
+fn status(data_dir: &Path) -> Result<Reply, Refusal> {
+    let read = || -> crate::store::Result<_> {
+        Ok(match Store::open_read_only(data_dir)? {
+            Some(store) => (store.jobs()?, store.running()?),
+            None => (Vec::new(), 0),
+        })
+    };
+    let (jobs, running) = read().map_err(|_| Refusal::Unavailable)?;
+    let left_out = jobs.len().saturating_sub(MAX_JOBS);
+    // The database can be edited by hand, so nothing from it reaches the app able to steer the display.
+    let shown = |s: String| {
+        s.chars()
+            .take(200)
+            .map(|c| if is_unsafe_to_show(c) { '?' } else { c })
+            .collect()
+    };
+    Ok(Reply::Status {
+        jobs: jobs
+            .into_iter()
+            .skip(left_out)
+            .map(|j| JobSummary {
+                id: j.id,
+                repository: shown(j.repository),
+                item_id: shown(j.item_id),
+                state: j.state.code().to_string(),
+                pr: j.pr.map(|p| p.number),
+                updated_at: j.updated_at,
+            })
+            .collect(),
+        running,
+        truncated: left_out > 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Approval;
+    use std::fs;
+
+    const ON: &str = r#"{"enabled":true,"repositories":["o/a"]}"#;
+
+    /// A short folder: a socket's path is limited to about 100 bytes.
+    fn folder(settings_text: Option<&str>) -> tempfile::TempDir {
+        #[cfg(unix)]
+        let d = tempfile::Builder::new()
+            .prefix("pr")
+            .tempdir_in("/tmp")
+            .unwrap();
+        #[cfg(not(unix))]
+        let d = tempfile::tempdir().unwrap();
+        if let Some(text) = settings_text {
+            fs::write(settings::settings_file(d.path()), text).unwrap();
+        }
+        d
+    }
+
+    fn approve(store: &mut Store, n: usize) {
+        let (item_id, text) = (format!("i{n}"), format!("item text {n}"));
+        store
+            .approve(
+                &Approval {
+                    repository: "o/a",
+                    item_id: &item_id,
+                    tracker_file: "ROADMAP.md",
+                    item_text: &text,
+                    prompt: b"prompt",
+                },
+                n as i64,
+            )
+            .unwrap();
+    }
+
+    fn refused(reason: Refusal) -> Reply {
+        Reply::Refused { reason }
+    }
+
+    #[test]
+    fn nothing_listens_unless_the_runner_is_on() {
+        for settings_text in [None, Some("{"), Some(r#"{"enabled":false}"#)] {
+            let d = folder(settings_text);
+            assert!(bind(d.path()).is_err());
+            assert!(!runner_link::control_dir(d.path()).exists());
+            assert_eq!(handle(d.path(), Request::Status {}), refused(Refusal::Off));
+        }
+        assert!(bind(folder(Some(ON)).path()).is_ok());
+    }
+
+    #[test]
+    fn status_reports_the_newest_jobs_without_item_text() {
+        let d = folder(Some(ON));
+        let empty = Reply::Status {
+            jobs: Vec::new(),
+            running: 0,
+            truncated: false,
+        };
+        assert_eq!(handle(d.path(), Request::Status {}), empty);
+
+        let mut store = Store::open(d.path()).unwrap();
+        for n in 0..=MAX_JOBS {
+            approve(&mut store, n);
+        }
+        let reply = handle(d.path(), Request::Status {});
+        assert!(!serde_json::to_string(&reply).unwrap().contains("item text"));
+        let Reply::Status {
+            jobs,
+            running,
+            truncated,
+        } = reply
+        else {
+            panic!("not a status")
+        };
+        assert_eq!((jobs.len(), running, truncated), (MAX_JOBS, 0, true));
+        assert_eq!(jobs[0].item_id, "i1");
+        assert_eq!(jobs[0].state, "queued");
+    }
+
+    #[test]
+    fn controls_are_checked_and_change_nothing() {
+        let d = folder(Some(ON));
+        let mut store = Store::open(d.path()).unwrap();
+        approve(&mut store, 1);
+        let before = (store.jobs().unwrap(), store.audit().unwrap());
+
+        let approval = |repository: &str, item_id: &str| Request::Approve {
+            repository: repository.into(),
+            item_id: item_id.into(),
+        };
+        let pause = |repository: &str| Request::Pause {
+            repository: repository.into(),
+        };
+        for (request, reason) in [
+            (approval("O/A", "i2"), Refusal::Unsupported),
+            (approval("o/b", "i2"), Refusal::NotEnabled),
+            (approval("o/a", " "), Refusal::Invalid),
+            (approval("o/a", "a\u{1b}b"), Refusal::Invalid),
+            (approval("o/a", &"x".repeat(65)), Refusal::Invalid),
+            (pause("o/a"), Refusal::Unsupported),
+            (pause("../a"), Refusal::Invalid),
+            (Request::Start { job: 1 }, Refusal::Unsupported),
+            (Request::Start { job: 0 }, Refusal::Invalid),
+            (Request::Stop { job: 1 }, Refusal::Unsupported),
+            (Request::Stop { job: -1 }, Refusal::Invalid),
+        ] {
+            assert_eq!(
+                handle(d.path(), request.clone()),
+                refused(reason),
+                "{request:?}"
+            );
+        }
+        assert_eq!((store.jobs().unwrap(), store.audit().unwrap()), before);
+    }
+
+    #[test]
+    fn the_app_reads_status_over_the_socket_until_the_runner_is_turned_off() {
+        let d = folder(Some(ON));
+        approve(&mut Store::open(d.path()).unwrap(), 1);
+        let server = bind(d.path()).unwrap();
+        let dir = d.path().to_path_buf();
+        std::thread::spawn(move || server.serve(move |r| handle(&dir, r)));
+
+        let ask = || runner_link::request(d.path(), &Request::Status {}).unwrap();
+        assert!(matches!(ask(), Reply::Status { jobs, .. } if jobs.len() == 1));
+        fs::write(settings::settings_file(d.path()), r#"{"enabled":false}"#).unwrap();
+        assert_eq!(ask(), refused(Refusal::Off));
+    }
+}
