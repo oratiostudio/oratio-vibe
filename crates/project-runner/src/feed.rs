@@ -95,6 +95,8 @@ pub fn read(data_dir: &Path, job: &Job) -> Option<Feed> {
 }
 
 fn private_dir(dir: &Path) -> io::Result<()> {
+    // Only Unix sets a mode on it.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut make = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
