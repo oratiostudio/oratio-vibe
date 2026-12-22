@@ -119,6 +119,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] A2 Agent fingerprint survey with anonymised fixtures (PR #79)
 - [x] B3 Read-only GitHub event feed with ETag polling (PR #78)
 - [x] C1 project-runner crate: SQLite store, job state machine, run lock, audit log (PR #80)
+- [ ] C2 Agent adapter trait, fake adapter and Claude Code headless adapter
 
 ## Related work and follow-ups
 
