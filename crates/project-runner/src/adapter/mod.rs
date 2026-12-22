@@ -1,8 +1,8 @@
 //! Agent adapters (lead runner spec, section 4.4): run one job, stream what happens, stop it, and
 //! report the session id, usage, estimated cost and duration.
 //!
-//! **Nothing in the daemon calls an adapter yet.** It does not start jobs. A turn goes through
-//! [`crate::supervise`], which enforces the job's limits and the global stop (phase C5).
+//! Only [`crate::merge_loop`] calls an adapter, through [`crate::supervise`], which enforces the job's
+//! limits and the global stop (phase C5). **Nothing in the binary calls the loop yet.**
 //!
 //! Events and reports carry tool names, file paths and numbers, never file contents, command output
 //! or message text.
@@ -34,7 +34,13 @@ pub struct JobSpec {
     pub tracker_file: String,
     /// The dev-lead prompt the owner approved.
     pub lead_prompt: String,
+    /// What a further turn is for: failing check names or the owner's review comments. Goes in as delimited
+    /// data, and is never stored.
+    pub feedback: Option<String>,
     pub model: Option<String>,
+    /// Whether the agent may have a shell, where the platform has a sandbox for one. Without it the agent
+    /// reads and edits files and runs no command at all.
+    pub shell: bool,
     /// Commands the agent may run besides the built-in git ones, such as `cargo test *`.
     pub allow_commands: Vec<String>,
     /// Folders and files the agent must not read, such as the runner's database and settings. Not the

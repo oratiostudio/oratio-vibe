@@ -87,7 +87,9 @@ impl Drop for StopOnDrop<'_> {
     }
 }
 
-fn halted(data_dir: &Path, repository: &str) -> bool {
+/// The global stop, or the runner turned off for this repository. Looked at again before every step that
+/// reaches outside the runner.
+pub(crate) fn halted(data_dir: &Path, repository: &str) -> bool {
     stop::is_stopped(data_dir) || !settings::load(data_dir).is_ok_and(|s| s.allows(repository))
 }
 
@@ -204,13 +206,15 @@ fn stopped(
 }
 
 /// Runs one turn of a job that [`Store::launch`] or [`Store::request_fix`] just started in this
-/// process. The turn's time and dollar ceilings are lowered to what the job has left. Events are handed
-/// to `sink`; `now` is the clock the store's records use.
+/// process. The turn's time and dollar ceilings are lowered to what the job has left. `cancel` is the
+/// caller's own stop, treated as the global one. Events are handed to `sink`; `now` is the clock the
+/// store's records use.
 pub fn run_turn<A: Adapter + Sync + ?Sized>(
     store: &mut Store,
     job_id: i64,
     adapter: &A,
     mut spec: JobSpec,
+    cancel: &StopFlag,
     sink: &mut dyn FnMut(&AgentEvent),
     now: &dyn Fn() -> i64,
 ) -> Result<TurnEnd, Error> {
@@ -220,7 +224,7 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
     }
     let run = store.held_run(job_id)?;
     let data_dir = store.data_dir().to_path_buf();
-    if halted(&data_dir, &job.repository) {
+    if cancel.is_stopped() || halted(&data_dir, &job.repository) {
         return stopped(store, job_id, None, now());
     }
     if !store.approval_matches(
@@ -312,7 +316,7 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
                 looked = Instant::now();
                 if started.elapsed() >= left.time {
                     end(Why::Limit(Limit::Minutes));
-                } else if halted(&data_dir, &job.repository) {
+                } else if cancel.is_stopped() || halted(&data_dir, &job.repository) {
                     end(Why::Stopped);
                 }
             }
@@ -426,7 +430,9 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
         return limit_hit(store, job_id, limit, report, at);
     }
     match report {
-        Some(r) if !halted(&data_dir, &job.repository) => Ok(TurnEnd::Finished(r)),
+        Some(r) if !cancel.is_stopped() && !halted(&data_dir, &job.repository) => {
+            Ok(TurnEnd::Finished(r))
+        }
         report => stopped(store, job_id, report, at),
     }
 }

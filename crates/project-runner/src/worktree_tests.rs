@@ -82,6 +82,7 @@ impl World {
         Origin {
             url: shown(&self.remote),
             protocol: "file",
+            auth: Vec::new(),
         }
     }
 
@@ -169,7 +170,7 @@ fn a_slug_is_built_from_plain_words_and_capped() {
 
 #[test]
 fn the_clone_comes_from_github_over_https_only() {
-    let o = Origin::github(REPO);
+    let o = Origin::github(REPO, &Token::parse("test_token_0000000000000000").unwrap());
     assert_eq!(o.url, "https://github.com/owner/name.git");
     assert_eq!(o.protocol, "https");
 }
@@ -307,6 +308,7 @@ fn a_path_keeps_bytes_that_are_not_utf8() {
 fn a_failed_clone_leaves_nothing_that_blocks_the_next_try() {
     let w = World::new();
     let gone = Origin {
+        auth: Vec::new(),
         url: shown(&w.data.join("no-such-repository")),
         protocol: "file",
     };
@@ -1179,4 +1181,264 @@ fn a_timeout_ends_everything_git_started() {
         let _ = Command::new("kill").args(["-9", &pid]).status();
     }
     assert!(!survived, "the sleep outlived the timeout");
+}
+
+fn identity() -> Identity {
+    Identity {
+        name: "Runner".into(),
+        email: "runner@example.invalid".into(),
+    }
+}
+
+impl World {
+    fn publish(&self, job: &Job, w: &JobWorktree) -> Result<String, Refused> {
+        publish_from(
+            &self.enabled,
+            &self.data,
+            job,
+            w,
+            &identity(),
+            &self.origin(),
+        )
+    }
+
+    fn building(&self) -> (Job, JobWorktree) {
+        let worktree = self.create(&launching()).unwrap();
+        let job = Job {
+            state: State::Building,
+            ..launching()
+        };
+        (job, worktree)
+    }
+}
+
+#[test]
+fn publishing_commits_what_is_left_and_pushes_only_the_job_branch() {
+    let world = World::new();
+    let (job, w) = world.building();
+    let main = git(&world.remote, &["rev-parse", "main"]);
+    assert!(world.publish(&job, &w).is_err(), "nothing changed");
+
+    fs::write(w.path.join("new.md"), "work\n").unwrap();
+    let head = world.publish(&job, &w).unwrap();
+    assert_eq!(git(&world.remote, &["rev-parse", &w.branch]), head);
+    assert_eq!(git(&world.remote, &["rev-parse", "main"]), main);
+    assert_eq!(
+        git(&world.remote, &["log", "-1", "--format=%an %s", &w.branch]),
+        "Runner Queue job 1"
+    );
+    // Nothing new: the same commit, and no error.
+    assert_eq!(world.publish(&job, &w).unwrap(), head);
+    let again = resume_from(&world.enabled, &world.data, &job, ITEM, &world.origin()).unwrap();
+    assert_eq!(
+        (again.path, again.branch, again.base),
+        (w.path, w.branch, w.base)
+    );
+}
+
+#[test]
+fn a_push_is_never_forced() {
+    let world = World::new();
+    let (job, w) = world.building();
+    // Someone else's commit on the branch at the remote.
+    git(&world.remote, &["checkout", "-q", "-b", &w.branch]);
+    fs::write(world.remote.join("theirs.md"), "x\n").unwrap();
+    git(&world.remote, &["add", "."]);
+    git(&world.remote, &["commit", "-qm", "theirs"]);
+    let theirs = git(&world.remote, &["rev-parse", "HEAD"]);
+    git(&world.remote, &["checkout", "-q", "main"]);
+    fs::write(w.path.join("new.md"), "work\n").unwrap();
+    assert!(world.publish(&job, &w).is_err());
+    assert_eq!(git(&world.remote, &["rev-parse", &w.branch]), theirs);
+}
+
+#[test]
+fn publishing_refuses_workflows_other_branches_and_nested_repositories() {
+    let refused = |change: &dyn Fn(&JobWorktree)| {
+        let world = World::new();
+        let (job, w) = world.building();
+        change(&w);
+        let why = world.publish(&job, &w).unwrap_err().0;
+        assert!(
+            git(&world.remote, &["branch", "--list", "queue/*"]).is_empty(),
+            "{why}"
+        );
+        why
+    };
+    let why = refused(&|w| {
+        fs::create_dir_all(w.path.join(".github/Workflows")).unwrap();
+        fs::write(w.path.join(".github/Workflows/x.yml"), "on: push\n").unwrap();
+    });
+    assert!(why.contains("workflows"), "{why}");
+    let why = refused(&|w| {
+        git(&w.path, &["checkout", "-q", "-b", "other"]);
+        fs::write(w.path.join("new.md"), "work\n").unwrap();
+    });
+    assert!(why.contains("branch"), "{why}");
+    let why = refused(&|w| {
+        fs::create_dir_all(w.path.join("inner")).unwrap();
+        git(&w.path.join("inner"), &["init", "-q"]);
+    });
+    assert!(why.contains("another repository"), "{why}");
+}
+
+#[test]
+fn only_a_building_job_publishes() {
+    let world = World::new();
+    let (_, w) = world.building();
+    fs::write(w.path.join("new.md"), "work\n").unwrap();
+    assert!(world.publish(&launching(), &w).is_err());
+    let other = Job {
+        id: 2,
+        state: State::Building,
+        ..launching()
+    };
+    assert!(world.publish(&other, &w).is_err());
+}
+
+#[test]
+fn the_token_goes_to_github_only_and_in_the_environment() {
+    let token = Token::parse("test_token_0000000000000000").unwrap();
+    let auth = github_auth(&token);
+    assert_eq!(auth[1].1, "http.https://github.com/.extraHeader");
+    assert!(auth.iter().any(|(_, v)| v == "http.followRedirects"));
+    assert!(auth.iter().all(|(_, v)| !v.contains(token.expose())));
+    for (plain, encoded) in [
+        ("", ""),
+        ("f", "Zg=="),
+        ("fo", "Zm8="),
+        ("foo", "Zm9v"),
+        ("foob", "Zm9vYg=="),
+    ] {
+        assert_eq!(base64(plain.as_bytes()), encoded);
+    }
+}
+
+#[test]
+fn only_the_commands_that_talk_to_the_remote_are_signed_in() {
+    let world = World::new();
+    let log = world.data.join("trace");
+    let origin = Origin {
+        // What git traces is what was given the sign-in environment.
+        auth: vec![("GIT_TRACE", shown(&log))],
+        ..world.origin()
+    };
+    let made = create_from(&world.enabled, &world.data, &launching(), ITEM, &origin).unwrap();
+    let building = Job {
+        state: State::Building,
+        ..launching()
+    };
+    resume_from(&world.enabled, &world.data, &building, ITEM, &origin).unwrap();
+    fs::write(made.path.join("new.md"), "work\n").unwrap();
+    publish_from(
+        &world.enabled,
+        &world.data,
+        &building,
+        &made,
+        &identity(),
+        &origin,
+    )
+    .unwrap();
+    let traced = fs::read_to_string(&log).unwrap();
+    for command in ["clone", "fetch", "ls-remote", "push"] {
+        assert!(
+            traced.contains(&format!("built-in: git {command}")),
+            "{command}"
+        );
+    }
+    for command in ["worktree", "status", "commit", "rev-parse"] {
+        assert!(
+            !traced.contains(&format!("built-in: git {command}")),
+            "{command}"
+        );
+    }
+}
+
+/// What an agent with a shell could write into the clone to hide a workflow from the check before a push.
+#[test]
+fn a_forged_cache_or_object_does_not_get_a_branch_pushed() {
+    let world = World::new();
+    let (job, w) = world.building();
+    fs::create_dir_all(w.path.join(".github/workflows")).unwrap();
+    fs::write(w.path.join(".github/workflows/x.yml"), "on: push\n").unwrap();
+    git(&w.path, &["add", "."]);
+    git(&w.path, &["commit", "-qm", "workflow"]);
+
+    // A commit-graph that says the commit has the tree it started from.
+    git(&w.path, &["commit-graph", "write", "--reachable"]);
+    let tree = |rev: &str| {
+        let hex = git(&w.path, &["rev-parse", &format!("{rev}^{{tree}}")]);
+        (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect::<Vec<u8>>()
+    };
+    let (from, to) = (tree("HEAD"), tree(&w.base));
+    let graph = w.clone.join(".git/objects/info/commit-graph");
+    let mut bytes = fs::read(&graph).unwrap();
+    let at = bytes.windows(from.len()).position(|b| b == from).unwrap();
+    bytes[at..at + to.len()].copy_from_slice(&to);
+    fs::remove_file(&graph).unwrap();
+    fs::write(&graph, bytes).unwrap();
+    let diff = ["diff", "--name-only", &w.base, "HEAD"];
+    assert_eq!(git(&w.path, &diff), "", "the forgery hides the file");
+    let why = world.publish(&job, &w).unwrap_err().0;
+    assert!(why.contains("workflows"), "{why}");
+
+    // A loose object whose content is another's.
+    let world = World::new();
+    let (job, w) = world.building();
+    fs::write(w.path.join("b.md"), "b\n").unwrap();
+    fs::write(w.path.join("c.md"), "c\n").unwrap();
+    git(&w.path, &["add", "."]);
+    git(&w.path, &["commit", "-qm", "two"]);
+    let object = |file: &str| {
+        let id = git(&w.path, &["rev-parse", &format!("HEAD:{file}")]);
+        w.clone.join(".git/objects").join(&id[..2]).join(&id[2..])
+    };
+    let other = fs::read(object("c.md")).unwrap();
+    let changed = object("b.md");
+    fs::remove_file(&changed).unwrap();
+    fs::write(&changed, other).unwrap();
+    let why = world.publish(&job, &w).unwrap_err().0;
+    assert!(why.starts_with("git fsck:"), "{why}");
+    assert!(git(&world.remote, &["branch", "--list", "queue/*"]).is_empty());
+}
+
+#[test]
+fn nothing_is_committed_or_pushed_under_the_global_stop_or_when_turned_off() {
+    let world = World::new();
+    let (job, w) = world.building();
+    fs::write(w.path.join("new.md"), "work\n").unwrap();
+    let refused = |world: &World| {
+        let why = world.publish(&job, &w).unwrap_err().0;
+        assert!(why.contains("nothing is written"), "{why}");
+        assert_eq!(git(&w.path, &["rev-parse", "HEAD"]), w.base, "no commit");
+        assert!(git(&world.remote, &["branch", "--list", &w.branch]).is_empty());
+    };
+    crate::stop::stop(&world.data).unwrap();
+    refused(&world);
+    crate::stop::resume(&world.data).unwrap();
+    // The settings are read again, not taken from the pass that started the turn.
+    fs::write(settings::settings_file(&world.data), r#"{"enabled":false}"#).unwrap();
+    refused(&world);
+}
+
+#[test]
+fn what_stands_where_the_workflows_do_counts_as_changing_them() {
+    for ci in [
+        ".github",
+        ".github/workflows",
+        ".GitHub/Actions",
+        ".github/workflows/x.yml",
+        ".github/actions/a/action.yml",
+    ] {
+        assert!(changes_ci(ci.as_bytes()), "{ci}");
+    }
+    for other in [
+        ".github/dependabot.yml",
+        ".github/workflows.md",
+        "github/workflows/x.yml",
+    ] {
+        assert!(!changes_ci(other.as_bytes()), "{other}");
+    }
 }

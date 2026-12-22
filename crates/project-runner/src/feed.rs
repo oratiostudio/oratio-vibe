@@ -6,7 +6,7 @@
 //! keeps an agent out of that folder covers it too. It is display data: nothing decides anything from
 //! it, and a write that fails never affects the turn.
 //!
-//! **Nothing calls [`run_recorded`] yet**: the loop that starts jobs has to use it.
+//! [`crate::merge_loop`] calls it for every turn. Nothing in the binary runs that loop yet.
 
 use crate::adapter::{Adapter, AgentEvent, Error, JobSpec, Outcome, Report, StopFlag};
 use crate::store::{is_unsafe_to_show, Job};
@@ -243,7 +243,9 @@ pub(crate) mod tests {
             item_text: String::new(),
             tracker_file: String::new(),
             lead_prompt: String::new(),
+            feedback: None,
             model: None,
+            shell: true,
             allow_commands: Vec::new(),
             deny_read: Vec::new(),
             commit_name: String::new(),

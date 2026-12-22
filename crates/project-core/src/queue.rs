@@ -231,6 +231,30 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
 }
 
+/// The unfinished item that `it` says it depends on ("depends on X"), if any.
+fn named_dependency<'a>(it: &Item, unfinished: &[&'a Item]) -> Option<&'a Item> {
+    let c = depends_on().captures(&it.text)?;
+    let want = norm(&c[1]);
+    let want = want.trim();
+    if want.len() < 3 {
+        return None;
+    }
+    unfinished
+        .iter()
+        .find(|o| o.id != it.id && norm(&o.text).contains(want))
+        .copied()
+}
+
+/// [`named_dependency`] among all of a project's items. The queue orders a dependency first; a runner has to
+/// wait until it is done.
+pub fn unfinished_dependency<'a>(items: &'a [Item], it: &Item) -> Option<&'a Item> {
+    let unfinished: Vec<&Item> = items
+        .iter()
+        .filter(|i| queueable(i) && i.state != State::Done)
+        .collect();
+    named_dependency(it, &unfinished)
+}
+
 /// Build the queue with the default rules.
 /// Only items that live in a file of the project can go into a run: not code TODOs, GitHub issues or a spec's status summary.
 fn queueable(i: &Item) -> bool {
@@ -315,15 +339,7 @@ fn build_queue_full(
         .iter()
         .enumerate()
         .map(|(ix, it)| {
-            let c = depends_on().captures(&it.text)?;
-            let want = norm(&c[1]);
-            let want = want.trim();
-            if want.len() < 3 {
-                return None;
-            }
-            let target = unfinished
-                .iter()
-                .find(|o| o.id != it.id && norm(&o.text).contains(want))?;
+            let target = named_dependency(it, &unfinished)?;
             cand.iter()
                 .position(|c| c.id == target.id)
                 .filter(|t| *t != ix)

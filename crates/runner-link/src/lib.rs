@@ -52,6 +52,13 @@ pub fn control_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("control")
 }
 
+/// Makes the control folder, closed to other users, or narrows the one that is there. For a caller that
+/// needs it to exist before [`Server::bind`] has made it: one made with the default mode would be reported
+/// as [`Error::Untrusted`] instead of [`Error::NotRunning`].
+pub fn prepare_control_dir(data_dir: &Path) -> io::Result<()> {
+    sys::prepare_dir(&control_dir(data_dir))
+}
+
 fn secret_file(data_dir: &Path) -> PathBuf {
     control_dir(data_dir).join("secret")
 }

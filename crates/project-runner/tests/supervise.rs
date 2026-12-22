@@ -143,7 +143,9 @@ fn spec() -> JobSpec {
         item_text: "one".into(),
         tracker_file: "ROADMAP.md".into(),
         lead_prompt: "prompt".into(),
+        feedback: None,
         model: None,
+        shell: true,
         allow_commands: Vec::new(),
         deny_read: Vec::new(),
         commit_name: "A".into(),
@@ -192,7 +194,15 @@ fn launch(s: &mut Store, id: i64) -> Result<(), StoreError> {
 }
 
 fn turn(s: &mut Store, id: i64, agent: &Agent) -> Result<TurnEnd, Error> {
-    run_turn(s, id, agent, spec(), &mut |_| {}, &|| 3)
+    run_turn(
+        s,
+        id,
+        agent,
+        spec(),
+        &StopFlag::default(),
+        &mut |_| {},
+        &|| 3,
+    )
 }
 
 /// A second turn of the same attempt, as for a failing check.
@@ -468,7 +478,15 @@ fn a_panic_in_the_sink_stops_the_agent() {
     let (_d, mut s, id) = setup("{}");
     let a = agent(vec![started()], Then::Hang);
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_turn(&mut s, id, &a, spec(), &mut |_| panic!("sink"), &|| 3)
+        run_turn(
+            &mut s,
+            id,
+            &a,
+            spec(),
+            &StopFlag::default(),
+            &mut |_| panic!("sink"),
+            &|| 3,
+        )
     }));
     assert!(panicked.is_err());
 }
@@ -556,7 +574,16 @@ fn a_job_parked_elsewhere_after_a_limit_fired_is_left_alone() {
                 .unwrap();
         }
     };
-    let end = run_turn(&mut s, id, &a, spec(), &mut park, &|| 3).unwrap();
+    let end = run_turn(
+        &mut s,
+        id,
+        &a,
+        spec(),
+        &StopFlag::default(),
+        &mut park,
+        &|| 3,
+    )
+    .unwrap();
     assert!(matches!(end, TurnEnd::Superseded(_)), "{end:?}");
     assert_eq!(state(&s, id), State::Parked);
 }

@@ -1,5 +1,5 @@
 //! `gh api --method GET`, with the runner's own token. Queries only: nothing here can change anything
-//! on GitHub. The token goes to `gh` in its environment, never in an argument.
+//! on GitHub (the one call that does is in [`crate::publish`]). The token goes to `gh` in its environment, never in an argument.
 
 use crate::credentials::Token;
 use std::io::Read;
@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
@@ -25,6 +25,15 @@ pub trait GitHub {
     fn get(&self, endpoint: &str) -> Reply;
     /// A file's own bytes, from a `contents` endpoint.
     fn raw(&self, endpoint: &str) -> Reply;
+}
+
+impl<T: GitHub + ?Sized> GitHub for Box<T> {
+    fn get(&self, endpoint: &str) -> Reply {
+        (**self).get(endpoint)
+    }
+    fn raw(&self, endpoint: &str) -> Reply {
+        (**self).raw(endpoint)
+    }
 }
 
 pub struct Gh {
@@ -79,14 +88,21 @@ impl Gh {
     }
 
     fn call(&self, endpoint: &str, accept: &str) -> Reply {
-        run(self.command(endpoint, accept), TIMEOUT)
+        run(self.command(endpoint, accept), None, TIMEOUT)
     }
 }
 
-fn run(mut command: Command, timeout: Duration) -> Reply {
+pub(crate) fn run(mut command: Command, input: Option<Vec<u8>>, timeout: Duration) -> Reply {
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     let Ok(mut child) = command.spawn() else {
         return Reply::Unreadable;
     };
+    // On its own thread: a program that does not read must not block the time limit.
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        std::thread::spawn(move || std::io::Write::write_all(&mut stdin, &input));
+    }
     let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
         return Reply::Unreadable;
     };
@@ -177,7 +193,7 @@ mod tests {
             .args(["-c", script])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        run(command, timeout)
+        run(command, None, timeout)
     }
 
     #[cfg(unix)]

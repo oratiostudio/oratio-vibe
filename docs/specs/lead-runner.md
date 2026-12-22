@@ -188,7 +188,8 @@ folders to hide (its sandbox is expected to limit writes, not reads) and a repos
 tool allowlist. It takes no dollar limit, so it needs a price table. Tokens are expected only when a turn ends, so during
 a turn only the time limit, the stop and a turn count (messages, commands and file changes) act; a turn that reported
 no usage sends the job to `needs decision`, unless it was stopped or was an agent error with nothing counted.
-Nothing calls it yet, and C4 has to hide the `control/` folder, so it cannot use Codex until hiding folders from Codex is confirmed.
+The merge loop (C4) refuses it: Codex has no tool allowlist and cannot be run without a shell, so it could run any
+command. It also could not hide the `control/` folder from it.
 
 ### 4.5 Telemetry
 
@@ -230,8 +231,8 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
 
 **As built (D2).** The app's Live tab asks the socket for `live` every 5 s while it is open: the 20 jobs that matter most,
 each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
-report in `control/live/`, written by `feed::run_recorded` around an adapter turn; the loop that starts jobs has to call
-it, and until then the lanes show state, time and pull request only. Checks and the flags for build or check files and
+report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
+command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and
 removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
 The flags are hints from file names and diff lines.
 
@@ -239,8 +240,9 @@ The flags are hints from file names and diff lines.
 serve` listens, only while the settings file turns the runner on, and reads the settings again for every request. The
 socket, the per-start secret and a single-instance lock are in `control/` under the app's data folder. Both ends prove
 they hold the secret before a request or an answer is used. A killed runner leaves the secret and the socket behind until
-the next start replaces them. D1 answered only `status`; D3 (below) answers the controls but `approve`. C4 must deny agents the `control/` folder (not the whole data folder, which
-also holds the job clones).
+the next start replaces them. D1 answered only `status`; D3 (below) answers the controls but `approve`. C4 denies
+agents the `control/` folder (not the whole data folder, which also holds the job clones) and, before a turn, makes it
+closed to other users, as `serve` does.
 
 **As built (D3, controls and audit log).** The Live tab sends one message per click. `stop` parks one job, which ends a
 running turn at its next heartbeat (about a second). `start` queues a parked, blocked, failed or needs-decision job
@@ -253,8 +255,8 @@ audit log gains `stop all`, `resume all`, `pause` and `resume` lines, which have
 written before the change (and the change is refused if it cannot be), one that stops something after it. `project-runner
 stop` and `resume` write the same lines when they can, and never fail for want of one. The tab shows the newest 100 lines.
 
-**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5); nothing in the binary calls it
-yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
+**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it, but no
+command runs the loop yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
 building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure: the
 dollar counter the runner's database keeps to enforce limits (C5) is not exported, and "delete every cost record" does
@@ -275,6 +277,65 @@ run ledger's two switches. The app reads the files, not the socket, so figures s
 
 A missed event costs only time: every poll compares current GitHub state with stored job state, so a restart or a sleeping
 laptop catches up.
+
+### 5.1 As built (phase C4)
+
+`project-runner::merge_loop` is this flow as a library. No command runs it yet.
+
+- Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
+  recorded in the live feed (D2). The loop adds no usage of its own.
+- **The agent gets no shell**, on any platform: it reads and edits files, and the runner commits what it leaves.
+  Claude Code runs some read-only commands, such as `ls` and `cat`, with no allow rule (per its documentation; not
+  tried with a session), so a shell cannot be held to the commands `AGENTS.md` names. The agent therefore runs no
+  build or test itself, and the loop takes no allowed commands: CI runs them, and a failing required check gets the
+  further turn. Giving the shell back needs a way to deny every other command, tried with a real session, or wider
+  wording in `AGENTS.md`.
+- Settings are read again before each repository, so one turned off during a long turn elsewhere is left alone.
+- The global stop, the settings and the job's ownership are looked at again before the commit, the push and the
+  pull request. A stop there parks the job; a parked job with an open pull request is the owner's to finish, and nothing further is
+  launched in that repository until it is merged or closed.
+
+- When a merge is first seen, the default branch is read again, so its colour is never the one from before the
+  merge.
+- The event feed (B3) only says when to look. Every decision reads GitHub again with the runner's token. With
+  nothing in the feed, a repository is still read every five minutes.
+- One pass is sequential and blocks while an agent works, so jobs in different repositories do not yet run side by side.
+- The tracker file comes from the job's approval; the dev-lead prompt is read from `prompts/dev-lead.md` on the
+  default branch. A repository that keeps it elsewhere cannot be launched.
+- A failing required check gets one further turn; a second failure needs a decision. Review comments start a turn
+  only for the account named in `reviewers` in `runner.json` (off by default: a personal token could post as that
+  account), and a job gets at most four further turns in all.
+- A further turn is started only while the pull request's head is the runner's latest push, and nothing is pushed
+  if the pull request changed during the turn.
+- The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`, or that puts a file or
+  link where those folders or `.github` are. It never reads the
+  clone's commit-graph, and runs `git fsck` over the clone before that comparison, because the agent can write
+  there. A repository whose history `git fsck` reports errors in cannot be pushed. An agent that is not contained
+  is still not held by this: GitHub refusing workflow changes to a token without that permission is.
+- A pull request that was opened and never recorded is adopted only on a branch this database saw pushed for the
+  job (stored as a hash), in the same repository, on the default base and not older than the job. A runner that
+  stopped is noticed only where its process can be checked, not on Windows.
+- A merged job holds its repository until the default branch and its pull-request-only checks are green; the pause
+  reason says so, and a failed pull-request-only check needs a decision. At least one required check must be left
+  out of `pull_request_checks`, or nothing is launched.
+- Clone, fetch, `ls-remote` and push use the stored token, so a private repository works. Cleanup after a squash
+  or rebase merge asks `gh` with its own sign-in, and without access to the repository it keeps the branch.
+- Network errors are not retried within a turn. A failed fetch, push or pull request call fails the attempt: a
+  first attempt runs the agent again (and may leave its earlier `queue/` branch on the remote), a further turn
+  needs a decision.
+- Review text is cut to a fixed size; what does not fit is read for a later turn. Anyone with write access to the
+  repository can edit a reviewer's comments, and so change what the agent reads.
+- The agent is denied the database, the settings, the local socket's `control/` folder (phase D1) and what the
+  runner keeps for other jobs (their clones, worktrees, scratch folders and the exported ledgers), named one by one as they are when the turn starts. The list grows with the jobs a repository has had, and is passed to the agent as
+  a command line argument, which the system limits.
+- Review comments under "Changes requested" or "Comment" and line comments are read; plain conversation comments are not.
+- The stored token is in the OS keychain and may be within reach of an agent that is not contained. Required
+  review on the default branch is the barrier against such an agent, not the runner.
+- Only an agent with a tool allowlist is run, so Codex is refused before a launch and before a further turn, and the
+  reason is stored.
+- Parking a job frees its run lock up to about a second before the turn notices (D3). The loop therefore holds a lock
+  of its own for the repository (a file under `runner-turns/`) from before a turn starts until its push and pull
+  request are done, and starts nothing while another process holds it.
 
 ## 6. Agent tracking signals and confidence
 

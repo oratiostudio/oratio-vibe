@@ -29,19 +29,20 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | B1 project-core::agents classifier | merged | #81 | branch queue/agent-classifier; pure, no caller yet |
 | B2 Agents view in the app and get_agents MCP tool | merged | #85 | branch queue/agents-view; not run against real GitHub or clicked through in the desktop app |
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
-| B4 Product timeline | in review | #88 | branch queue/product-timeline; app view only (no MCP tool); not run against real GitHub or clicked through in the desktop app |
+| B4 Product timeline | merged | #88 | branch queue/product-timeline; app view only (no MCP tool); not run against real GitHub or clicked through in the desktop app |
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C1 follow-up: fence stale runners, late pull requests, approval on fix | merged | #84 | branch queue/runner-store-fencing; nothing calls recover_pr or request_fix yet |
 | C2 Agent adapters | merged | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
 | C3 Job worktree, branch and cleanup | merged | #83 | branch queue/job-worktrees; launches nothing |
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
-| Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
-| D1 App to runner link over a local socket | in review | #89 | branch queue/runner-socket; status only, the four controls are refused until D3; Windows pipe built and tested by CI only |
-| D2 Live tab | in review | #91 | branch queue/live-tab; nothing calls feed::run_recorded yet, so no agent telemetry until the job loop does; not run against real GitHub or clicked through in the desktop app |
-| C5 Job limits and global stop | in review | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
-| D4 Runner usage in cost, forecast and programme views | in review | #92 | branch queue/runner-costs; nothing records usage until the merge loop calls it; not clicked through in the desktop app |
-| C8 Codex adapter | in review | #94 | branch queue/codex-adapter; fake codex only, no Codex installed so the real CLI is unverified; nothing calls it |
-| D3 Runner start, pause and stop controls and audit log | in review | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
+| C4 Merge loop | merged | #90 | branch queue/merge-loop; the owner approved the AGENTS.md wording for its writes; nothing calls the loop; not run against real GitHub |
+| Format the Rust code and check it in CI | merged | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
+| D1 App to runner link over a local socket | merged | #89 | branch queue/runner-socket; status only when merged, the controls came with D3; Windows pipe built and tested by CI only |
+| D2 Live tab | merged | #91 | branch queue/live-tab; the merge loop (#90) calls feed::run_recorded, but no command runs the loop yet; not run against real GitHub or clicked through in the desktop app |
+| C5 Job limits and global stop | merged | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
+| D4 Runner usage in cost, forecast and programme views | merged | #92 | branch queue/runner-costs; the merge loop (#90) records usage through C5, but no command runs it yet; not clicked through in the desktop app |
+| C8 Codex adapter | merged | #94 | branch queue/codex-adapter; fake codex only, no Codex installed so the real CLI is unverified; the merge loop (#90) refuses it |
+| D3 Runner start, pause and stop controls and audit log | merged | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
 
 ## Decisions asked
 

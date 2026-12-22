@@ -119,6 +119,20 @@ CREATE TRIGGER approvals_no_replace BEFORE INSERT ON approvals
 ALTER TABLE usage ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE usage ADD COLUMN unpriced_turns INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+CREATE TABLE marks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id),
+  kind TEXT NOT NULL CHECK (kind IN ('pushed','branch','checks','line','review')),
+  value TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TABLE pauses (
+  repo TEXT PRIMARY KEY,
+  reason TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+"#,
 ];
 
 pub fn database_file(data_dir: &Path) -> PathBuf {
@@ -294,6 +308,33 @@ pub struct StaleRun {
     holder: String,
 }
 
+/// What the merge loop has to remember about a job across restarts: commit ids, hashed branch names and comment
+/// numbers only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// A commit the runner pushed to the job's branch.
+    Pushed,
+    /// The hash of a branch the runner pushed for the job.
+    Branch,
+    /// A head whose failing checks already started a turn.
+    Checks,
+    /// The newest line comment and review that already started a turn.
+    Line,
+    Review,
+}
+
+impl Mark {
+    fn code(self) -> &'static str {
+        match self {
+            Mark::Pushed => "pushed",
+            Mark::Branch => "branch",
+            Mark::Checks => "checks",
+            Mark::Line => "line",
+            Mark::Review => "review",
+        }
+    }
+}
+
 struct Checked {
     repo: String,
     file: String,
@@ -367,7 +408,7 @@ pub struct Store {
     held: HashSet<i64>,
 }
 
-fn sha256(parts: &[&[u8]]) -> String {
+pub(crate) fn sha256(parts: &[&[u8]]) -> String {
     let mut h = Sha256::new();
     for p in parts {
         // Length first, so two different splits of the same bytes differ.
@@ -1062,6 +1103,83 @@ impl Store {
         Ok(recovered)
     }
 
+    /// Writes a commit id or comment number against a job.
+    pub fn mark(&mut self, job_id: i64, mark: Mark, value: &str, now: i64) -> Result<()> {
+        let plain = !value.is_empty()
+            && value.len() <= 64
+            && value.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !plain {
+            return Err(Error::Invalid("mark"));
+        }
+        self.conn.execute(
+            "INSERT INTO marks (job_id, kind, value, at) VALUES (?1,?2,?3,?4)",
+            params![job_id, mark.code(), value, now],
+        )?;
+        Ok(())
+    }
+
+    /// Oldest first.
+    pub fn marks(&self, job_id: i64, mark: Mark) -> Result<Vec<String>> {
+        let mut q = self
+            .conn
+            .prepare("SELECT value FROM marks WHERE job_id = ?1 AND kind = ?2 ORDER BY id")?;
+        let rows = q.query_map(params![job_id, mark.code()], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Audits a write the runner is about to make outside its database. Written first, so a restart can
+    /// tell what may have happened.
+    pub fn audit_write(&mut self, job_id: i64, action: &'static str, now: i64) -> Result<()> {
+        let job = load_job(&self.conn, job_id)?;
+        let state = job.state.code();
+        self.conn.execute(
+            "INSERT INTO audit (at, action, job_id, repo, from_state, to_state) VALUES (?1,?2,?3,?4,?5,?5)",
+            params![now, action, job_id, job.repository, state],
+        )?;
+        Ok(())
+    }
+
+    /// Stores why nothing is launched in a repository, or clears it. `reason` is a fixed text.
+    pub fn set_pause(
+        &mut self,
+        repository: &str,
+        reason: Option<&'static str>,
+        now: i64,
+    ) -> Result<()> {
+        match reason {
+            Some(reason) => self.conn.execute(
+                "INSERT INTO pauses (repo, reason, at) VALUES (?1,?2,?3)
+                 ON CONFLICT (repo) DO UPDATE SET reason = ?2, at = ?3 WHERE reason <> ?2",
+                params![repository, reason, now],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM pauses WHERE repo = ?1", [repository])?,
+        };
+        Ok(())
+    }
+
+    /// Each paused repository and why.
+    pub fn pauses(&self) -> Result<Vec<(String, String)>> {
+        let mut q = self
+            .conn
+            .prepare("SELECT repo, reason FROM pauses ORDER BY repo")?;
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The tracker file of the job's last approval.
+    pub fn tracker_file(&self, job_id: i64) -> Result<String> {
+        self.conn
+            .query_row(
+                "SELECT tracker_file FROM approvals WHERE job_id = ?1 ORDER BY id DESC LIMIT 1",
+                [job_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NoSuchJob)
+    }
+
     pub(crate) fn data_dir(&self) -> &Path {
         &self.data_dir
     }
@@ -1302,6 +1420,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_first_version_database_is_migrated_and_keeps_its_jobs() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            settings::settings_file(d.path()),
+            r#"{"enabled":true,"repositories":["o/a"]}"#,
+        )
+        .unwrap();
+        let path = database_file(d.path());
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=1;
+             INSERT INTO jobs (repo, item_id, state, created_at, updated_at) VALUES ('o/a','i1','queued',1,1);"
+        ))
+        .unwrap();
+        drop(old);
+        let mut store = Store::open(d.path()).unwrap();
+        assert_eq!(store.jobs().unwrap().len(), 1);
+        store.mark(1, Mark::Pushed, "abc123", 2).unwrap();
+        assert!(store.mark(1, Mark::Pushed, "not a commit", 2).is_err());
+        store.set_pause("o/a", Some("a reason"), 2).unwrap();
+        assert_eq!(store.pauses().unwrap().len(), 1);
+        store.set_pause("o/a", None, 3).unwrap();
+        assert!(store.pauses().unwrap().is_empty());
+    }
+
+    #[test]
     fn a_database_without_the_new_counters_is_migrated() {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(MIGRATIONS[0]).unwrap();
@@ -1313,5 +1458,20 @@ mod tests {
         assert_eq!(version(&conn).unwrap(), MIGRATIONS.len());
         conn.prepare("SELECT duration_ms, unpriced_turns FROM usage")
             .unwrap();
+    }
+
+    #[test]
+    fn a_database_from_before_the_merge_loop_gains_its_tables() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch(MIGRATIONS[1]).unwrap();
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=2;"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(version(&conn).unwrap(), MIGRATIONS.len());
+        conn.prepare("SELECT reason FROM pauses").unwrap();
+        conn.prepare("SELECT value FROM marks").unwrap();
     }
 }
