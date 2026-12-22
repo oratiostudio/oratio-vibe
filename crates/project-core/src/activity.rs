@@ -53,6 +53,8 @@ pub struct PullRecord {
     pub commits: usize,
     /// False when the commits could not be read, so the attribution may be missing signals.
     pub commits_read: bool,
+    /// Seconds since the Unix epoch.
+    pub merged_at: Option<i64>,
     /// From the first commit to the merge.
     pub lead_time_secs: Option<i64>,
     /// The pull request's own signals and its commits', rolled up.
@@ -202,7 +204,7 @@ fn text_flags(s: &mut Signals, text: &str) {
         || text.contains("https://cursor.com/background-agent");
 }
 
-fn commit_signals(message: &str) -> Signals {
+pub(crate) fn commit_signals(message: &str) -> Signals {
     let mut s = Signals {
         trailers: trailers(message),
         ..Signals::default()
@@ -366,6 +368,7 @@ fn raw_pull(v: &Value, apps: &HashMap<u32, String>) -> Option<RawPull> {
             state,
             commits: 0,
             commits_read: false,
+            merged_at,
             lead_time_secs: None,
             agents: vec![],
             conflict: false,

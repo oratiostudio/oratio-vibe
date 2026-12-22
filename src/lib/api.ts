@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -105,6 +105,13 @@ export const api = {
       : fetch("/mock/agents.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, RepoActivity>>) : Promise.reject(new Error("no mock agent data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("Agent activity needs the desktop app (npm run tauri dev)"))),
+  /** Progress over time with the agent and lead time per finished item. Read-only. A plain browser reads /mock/timeline.json, keyed by project path. */
+  timeline: (project: Project, useGh: boolean): Promise<Timeline> =>
+    isDesktop
+      ? invoke<Timeline>("timeline_cmd", { project, useGh })
+      : fetch("/mock/timeline.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, Timeline>>) : Promise.reject(new Error("no mock timeline data"))))
+          .then((m) => m[project.path] ?? Promise.reject(new Error("The timeline needs the desktop app (npm run tauri dev)"))),
   /** Delete planned and actual cost, the price history and programme budgets. */
   clearCostRecords: (): Promise<ClearedCosts> =>
     isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),

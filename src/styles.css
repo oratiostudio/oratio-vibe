@@ -186,3 +186,9 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; display: block; overflow-x: auto; }
 .agents th, .agents td { border: 1px solid var(--borderColor-default); padding: 4px 8px; text-align: left; }
 .agents caption { text-align: left; }
+.timeline-chart { display: block; width: 100%; max-width: 760px; height: auto; margin: 8px 0; }
+.timeline-chart .grid { stroke: var(--borderColor-muted); stroke-width: 1; }
+.timeline-chart .line { fill: none; stroke: var(--fgColor-accent); stroke-width: 2; stroke-linejoin: round; }
+.timeline-chart circle { fill: var(--fgColor-accent); stroke: var(--bgColor-default); stroke-width: 2; }
+.timeline-chart .hit { fill: transparent; stroke: none; }
+.timeline-chart text { fill: var(--fgColor-muted); font-size: 11px; }

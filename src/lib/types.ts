@@ -103,7 +103,7 @@ export type AgentConfidence = "low" | "medium" | "high";
 export interface Attribution { agent: AgentName; role: AgentRole; confidence: AgentConfidence }
 export interface AgentPull {
   number: number; title: string; branch: string; url: string; state: "open" | "merged" | "abandoned";
-  commits: number; commitsRead: boolean; leadTimeSecs: number | null; agents: Attribution[]; conflict: boolean;
+  commits: number; commitsRead: boolean; mergedAt: number | null; leadTimeSecs: number | null; agents: Attribution[]; conflict: boolean;
 }
 export interface AgentSummary {
   agent: AgentName; role: AgentRole; confidence: AgentConfidence;
@@ -115,3 +115,14 @@ export interface RepoActivity {
   github: string; agents: AgentSummary[]; pulls: AgentPull[];
   unknown: { pulls: number; commits: number; branches: number }; conflicts: number; limited: boolean;
 }
+
+/** The tracker after the last change of one day (UTC). `ts` is in seconds. */
+export interface TimelinePoint { ts: number; sha: string; counts: Counts; percent: number }
+/** A finished roadmap row. `source` says where its agents were read from; empty agents means unknown. */
+export interface TimelineItem {
+  text: string; rowId: string | null; file: string; line: number; doneAt: number | null; openSecs: number | null;
+  leadTimeSecs: number | null; pulls: number[]; source: "pulls" | "commit" | "none"; agents: Attribution[];
+  conflict: boolean; commitsUnread: boolean;
+}
+/** `status` is ok | no-history | no-tracker | remote-only | error: ... ; `github` is as in RepoActivity. */
+export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string }

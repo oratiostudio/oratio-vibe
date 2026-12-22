@@ -1212,6 +1212,7 @@ mod tests {
                 state: PullState::Merged,
                 commits: 3,
                 commits_read: true,
+                merged_at: None,
                 lead_time_secs: Some(5400),
                 agents: found.agents,
                 conflict: false,
