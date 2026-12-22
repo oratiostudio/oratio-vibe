@@ -32,7 +32,7 @@ describe("org map", () => {
   it("shows No tracker, counts, and a placeholder for a repository that was not scanned", () => {
     const a = proj("a", "public", { noTracker: true });
     const m = orgMap([a], [a], report([link({ to: "acme/web", toPath: null })]), pal);
-    expect(m.code).toContain("No tracker");
+    expect(m.code).toContain("No task list");
     expect(m.code).toContain("not scanned");
     expect(m.code).toContain(":::ph");
     expect(Object.values(m.nodes).some((n) => n.path === null && n.repo === "acme/web")).toBe(true);
@@ -42,7 +42,7 @@ describe("org map", () => {
     const ps = Array.from({ length: MAX_BOXES + 3 }, (_, i) => proj(`p${String(i).padStart(2, "0")}`));
     const m = orgMap(ps, ps, report([link({ from: "acme/p00", to: "acme/p01", fromPath: "/r/p00", toPath: "/r/p01" })]), pal);
     expect(m.unlinked).toBe(MAX_BOXES + 1);
-    expect(m.code).toContain(`${UNLINKED_ID}["${MAX_BOXES + 1} unlinked repositories"]`);
+    expect(m.code).toContain(`${UNLINKED_ID}["${MAX_BOXES + 1} repositories with no links"]`);
     expect(m.code).not.toContain("p05");
     // at or under the limit nothing collapses
     const few = ps.slice(0, 3);

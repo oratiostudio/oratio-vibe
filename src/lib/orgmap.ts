@@ -79,7 +79,7 @@ export function orgMap(orgProjects: Project[], all: Project[], report: LinkRepor
       continue;
     }
     const role = roleOf(p);
-    lines.push(`${role ? `${role} · ` : ""}${p.noTracker ? "No tracker" : `${p.percent}%`}`);
+    lines.push(`${role ? `${role} · ` : ""}${p.noTracker ? "No task list" : `${p.percent}%`}`);
     const n = needs.filter((r) => r.path === p.path).length;
     const h = held.filter((r) => r.path === p.path).length;
     if (n || h) lines.push(`${n ? `✋ ${n} need you` : ""}${n && h ? " · " : ""}${h ? `⛔ ${h} blocked` : ""}`);
@@ -88,8 +88,8 @@ export function orgMap(orgProjects: Project[], all: Project[], report: LinkRepor
     L.push(`  ${id}["${lines.join("<br/>")}"]:::${priv ? "priv" : "pub"}`);
   }
   if (unlinked > 0) {
-    nodes[UNLINKED_ID] = { id: UNLINKED_ID, repo: `${unlinked} unlinked`, path: null };
-    L.push(`  ${UNLINKED_ID}["${unlinked} unlinked repositories"]:::ph`);
+    nodes[UNLINKED_ID] = { id: UNLINKED_ID, repo: `${unlinked} not linked`, path: null };
+    L.push(`  ${UNLINKED_ID}["${unlinked} repositories with no links"]:::ph`);
   }
 
   // "show documents": the tracker files of one repository, drawn beside its box

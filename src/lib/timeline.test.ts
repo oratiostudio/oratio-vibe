@@ -37,7 +37,7 @@ describe("progressLine", () => {
 describe("timelineNotes", () => {
   it("says what is missing", () => {
     expect(timelineNotes(timeline(), false)).toEqual([]);
-    expect(timelineNotes(timeline({ status: "no-tracker" }), false)[0]).toContain("No tracker");
+    expect(timelineNotes(timeline({ status: "no-tracker" }), false)[0]).toContain("No task list");
     expect(timelineNotes(timeline({ limited: true, incomplete: true, github: "off" }), false)).toHaveLength(3);
     expect(timelineNotes(timeline({ status: "error: /secret/path" }), true)[0]).not.toContain("secret");
   });

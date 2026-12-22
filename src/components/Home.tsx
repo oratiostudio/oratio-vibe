@@ -12,7 +12,7 @@ import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 type Filter = "all" | "agentic" | "attention" | "roadmap";
-const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Agentic"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
+const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Uses AI"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
 export function Home({ slots, scanning, programmes: prog, hidePrivate = false, links, onOpen }: { hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -52,16 +52,16 @@ export function Home({ slots, scanning, programmes: prog, hidePrivate = false, l
     <div className="home">
       <section className="strip" aria-label="Snapshot">
         <Stat n={totals.projects} label="projects" />
-        <Stat n={totals.agentic} label="agentic" />
-        <Stat n={totals.now} label="in flight" tone="now" />
+        <Stat n={totals.agentic} label="use AI agents" />
+        <Stat n={totals.now} label="in progress" tone="now" />
         <Stat n={totals.blocked} label="blocked" tone="blocked" />
         <Stat n={totals.prs} label="open PRs" />
         <div className="stat big"><Ring percent={totals.percent} size={72} empty={totals.next + totals.done + totals.now + totals.blocked === 0} /><span>overall</span></div>
       </section>
 
       {flight.length > 0 && (
-        <section aria-label="In flight right now">
-          <h2 className="h2">▶ In flight right now</h2>
+        <section aria-label="Being worked on now">
+          <h2 className="h2">▶ Being worked on now</h2>
           <ul className="flight">
             {flight.map((r, i) => (
               <li key={i}>
@@ -87,7 +87,7 @@ export function Home({ slots, scanning, programmes: prog, hidePrivate = false, l
       </div>
 
       {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
-      {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found under this root.</div>}
+      {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
 
       <div className="grid">
         {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}
@@ -115,7 +115,7 @@ function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; onOpen:
         </div>
       </div>
       {none ? (
-        <p className="muted small">{p.noTracker ? <><b>No tracker.</b> </> : null}No roadmap, backlog or in-flight file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
+        <p className="muted small">{p.noTracker ? <><b>No task list.</b> </> : null}No roadmap, backlog or in-progress file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
       ) : (
         <>
           <Bar counts={p.counts} />

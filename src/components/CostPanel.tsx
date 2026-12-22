@@ -75,7 +75,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
     const lines = [...f.lines];
     if (runs) lines.push(`planned and actual cost, and dollar limits, on ${runs} run ${runs === 1 ? "record" : "records"}`);
     if (versions) lines.push(`${versions} price-table ${versions === 1 ? "version" : "versions"}`);
-    if (budgets) lines.push(`${budgets} programme ${budgets === 1 ? "budget" : "budgets"}`);
+    if (budgets) lines.push(`${budgets} project group ${budgets === 1 ? "budget" : "budgets"}`);
     if (exposed) lines.push(`permission to show cost in MCP and CLI output for ${exposed} ${exposed === 1 ? "project" : "projects"}`);
     if (exported) lines.push(`${exported} exported ${exported === 1 ? "report" : "reports"}`);
     if (err) lines.push(`NOT deleted: run record costs and prices (${err})`);
@@ -86,7 +86,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
   return (
     <div className="costsetup">
       <p className="muted small">
-        Cost tracking is <b>off</b> for this project. Ledger figures are hidden. <Button size="small" onClick={enable}>Turn on cost tracking…</Button>
+        Cost tracking is <b>off</b> for this project. Run log figures are hidden. <Button size="small" onClick={enable}>Turn on cost tracking…</Button>
       </p>
       {step === "notice" && (
         <div className="box costbox" role="dialog" aria-label="Before you turn on cost tracking">
@@ -111,7 +111,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
       <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost and dollar limits on run records and their hand-off files, the price table, programme budgets, MCP and CLI permissions and exported reports. Ledger files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost and dollar limits on run records and their instructions files, the price table, project group budgets, MCP and CLI permissions and exported reports. Run log files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
       </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>
@@ -170,7 +170,7 @@ export function RunCost({ rec, ledger, onSaved }: { rec: RunRecord; ledger: Ledg
         </Select>
         <Button size="small" disabled={!price} onClick={priceIt}>Price it</Button>
         <Button size="small" onClick={savePlanned}>Save planned</Button>
-        <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from ledger (reported)</Button>
+        <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from run log (reported)</Button>
       </div>
       {msg && <p className="muted small">{msg}</p>}
       <UsageReader rec={rec} price={price} onSaved={onSaved} />
@@ -371,7 +371,7 @@ export function TokenBudgetLine({ projectPath, ledger, rec, combined }: { projec
   }
   return (
     <>
-      {warn && <Flash variant="warning" className="topflash">{A.hidden ? "A token alert is active (amounts hidden)." : warn} This is a soft alert: nothing is enforced and the app cannot stop a session you run yourself.</Flash>}
+      {warn && <Flash variant="warning" className="topflash">{A.hidden ? "A token alert is active (amounts hidden)." : warn} This is only a warning: nothing is enforced and the app cannot stop a session you run yourself.</Flash>}
       <p className="small">
         Token budget: <b>{budget === null ? "not set" : A.usage({ tokens: budget })}</b>
         {" · "}Tokens used: <b>{sum.spent === null ? "unknown" : A.usage({ tokens: sum.spent })}</b>

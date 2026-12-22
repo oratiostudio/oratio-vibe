@@ -43,7 +43,7 @@ describe("AgentTables", () => {
 
   it("shows agent, repository and confidence in words", () => {
     const out = html(false, true);
-    for (const s of ["Claude", "alpha", "Medium confidence", "secret title", "claude/secret-slug", "Unknown (no agent signal)"]) expect(out).toContain(s);
+    for (const s of ["Claude", "alpha", "Medium confidence", "secret title", "claude/secret-slug", "Unknown (no sign of an AI agent)"]) expect(out).toContain(s);
   });
   it("masks titles and branch names of a private repository under Hide private", () => {
     const out = html(true, true);

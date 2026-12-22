@@ -11,8 +11,8 @@ export type SwitchId = "handoff" | "mcpCli" | "exports" | "usageLogs";
 
 /** Every path cost data can leave the machine by (design 3). `switch` is the control the owner gets, when the app has one. */
 export const EXPOSURE_PATHS: { id: string; switch?: SwitchId; title: string; detail: string }[] = [
-  { id: "ledger", title: "The ledger in your repository", detail: "A session keeps its ledger in the repo. With cost columns it holds spend, and it goes anywhere the repo is pushed. A public repository shows it to everyone. The app warns when the remote is public or unknown." },
-  { id: "handoff", switch: "handoff", title: "The hand-off file given to an AI session", detail: "Budget figures would go to the AI tool and its provider. Off: the hand-off carries no budget." },
+  { id: "ledger", title: "The run log in your repository", detail: "A session keeps its run log in the repo. With cost columns it holds spend, and it goes anywhere the repo is pushed. A public repository shows it to everyone. The app warns when the remote is public or unknown." },
+  { id: "handoff", switch: "handoff", title: "The instructions file given to an AI session", detail: "Budget figures would go to the AI tool and its provider. Off: that file carries no budget." },
   { id: "mcpCli", switch: "mcpCli", title: "The MCP server and the command line", detail: "They return project data to the calling program, and so to its model provider. Off: cost fields are left out." },
   { id: "exports", switch: "exports", title: "Exported files (CSV, Markdown)", detail: "An export is an unencrypted file wherever you save it. Off: exporting cost is not offered." },
   { id: "usageLogs", switch: "usageLogs", title: "Usage logs the app can read", detail: "Nothing leaves, but the app would read files outside the project, only the folders you are shown, and only usage fields. Off: never read." },
@@ -90,13 +90,13 @@ export function exposureWarning(hasCostColumns: boolean, visibility: string | nu
   if (visibility === "private" || visibility === "none") return null;
   if (hasCostColumns) {
     return visibility === "public"
-      ? "This ledger holds cost figures and the repository is public: anyone can read them once it is pushed."
-      : "This ledger holds cost figures and the app cannot confirm the repository is private: treat it as public until you have checked.";
+      ? "This run log holds cost figures and the repository is public: anyone can read them once it is pushed."
+      : "This run log holds cost figures and the app cannot confirm the repository is private: treat it as public until you have checked.";
   }
   if (hasUsageColumns) {
     return visibility === "public"
-      ? "This ledger holds usage figures (tokens or minutes, not money). The repository is public, so anyone who can read the file can see them."
-      : "This ledger holds usage figures (tokens or minutes, not money). The app cannot confirm the repository is private.";
+      ? "This run log holds usage figures (tokens or minutes, not money). The repository is public, so anyone who can read the file can see them."
+      : "This run log holds usage figures (tokens or minutes, not money). The app cannot confirm the repository is private.";
   }
   return null;
 }

@@ -53,17 +53,17 @@ export function Cleanup({ p, useGh, onChanged }: { p: Project; useGh: boolean; o
       </p>
       <label className="cleanswitch">
         <Checkbox checked={view.enabled} onChange={(e) => api.setCleanupEnabled(p.path, e.target.checked).then(load).catch((x) => setErr(String(x?.message ?? x)))} />
-        {" "}Allow guarded cleanup in {p.name}
+        {" "}Allow cleanup in {p.name}
       </label>
-      {view.liveError && <p className="muted small">Live check unavailable: {view.liveError}. Removing a worktree then needs your own acknowledgement.</p>}
+      {view.liveError && <p className="muted small">Live check unavailable: {view.liveError}. Removing a worktree then needs you to tick a box to confirm.</p>}
 
-      {all.length === 0 && <p className="muted">Nothing is ready to clean up. A worktree or branch is offered only when it is safe to remove and its items are done or its ledger row is merged.</p>}
+      {all.length === 0 && <p className="muted">Nothing is ready to clean up. A worktree or branch is offered only when it is safe to remove and its items are done or its run log entry is merged.</p>}
       <div className="list">
         {all.map((x) => (
           <div key={candidateKey(x)} className="row cand">
             <Checkbox aria-label={`Select: ${x.label}`} disabled={!view.enabled} checked={selected.has(candidateKey(x))} onChange={(e) => toggle(selected, setSelected, x, e.target.checked)} />
             <span className="grow"><b>{x.label}</b>{x.reason && <span className="muted"> · {x.reason}</span>}<br /><code className="muted small">{x.command}</code></span>
-            {ackText(x) && <span className="muted small">needs acknowledgement</span>}
+            {ackText(x) && <span className="muted small">needs your OK</span>}
           </div>
         ))}
       </div>

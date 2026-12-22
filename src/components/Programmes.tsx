@@ -8,7 +8,7 @@ import { latestPrice } from "../lib/runnerUsage";
 import type { Ledger, PriceTable, Programme, Project, RunRecord } from "../lib/types";
 import type { Slot } from "../lib/useProjects";
 
-const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "parked" };
+const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "set aside" };
 const MAX_LEDGERS = 3;
 
 /** Programmes on the home view: roll-up, decision and risk log, and a small editor. */
@@ -53,10 +53,10 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
   const persist = async (next: Programme[]) => { if (await onSave(next)) { setEditing(null); setTick((n) => n + 1); } };
 
   return (
-    <section aria-label="Programmes">
-      <h2 className="h2">Programmes</h2>
+    <section aria-label="Project groups">
+      <h2 className="h2">Project groups</h2>
       {error && <Flash variant="danger">{error}</Flash>}
-      {list.length === 0 && !editing && <p className="muted small">A programme groups projects so you can see their spend, stuck work and open decisions together.</p>}
+      {list.length === 0 && !editing && <p className="muted small">A project group lets you see their spend, stuck work and open decisions together.</p>}
       <div className="grid">
         {rolls.map((r, ix) => (
           <div key={r.programme.name} className="card programme">
@@ -67,7 +67,7 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
             </p>
             <p className="small">
               <b>{r.stuck}</b> stuck · <b>{r.decisions}</b> {r.decisions === 1 ? "decision" : "decisions"} open
-              {r.oldestDecisionSecs !== null && <> (oldest: ledger unchanged {fmtAge(r.oldestDecisionSecs)})</>}
+              {r.oldestDecisionSecs !== null && <> (oldest: run log unchanged {fmtAge(r.oldestDecisionSecs)})</>}
             </p>
             {r.costProjects > 0 && consent ? (
               <p className="small">
@@ -75,9 +75,9 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
                 {" "}spend {r.spend === null ? "unknown" : usd(r.spend)}
                 {r.budget !== null && <> of {usd(r.budget)}{r.remaining !== null && (r.remaining >= 0 ? <> · remaining <b>{usd(r.remaining)}</b></> : <> · <b className="prtag">over by {usd(-r.remaining)}</b></>)}</>}
               </p>
-            ) : r.programme.budgetUsd ? <p className="muted small">The budget is hidden until cost tracking is on for a project in this programme.</p> : null}
+            ) : r.programme.budgetUsd ? <p className="muted small">The budget is hidden until cost tracking is on for a project in this group.</p> : null}
             <div className="actions">
-              <Button size="small" onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decision and risk log (${r.log.length})`}</Button>
+              <Button size="small" onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions and blockers (${r.log.length})`}</Button>
               <Button size="small" onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
             </div>
             {open === r.programme.name && <Log entries={r.log} onOpen={onOpen} />}
@@ -90,7 +90,7 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
           onSave={(d) => persist(editing.at >= 0 ? list.map((p, i) => (i === editing.at ? d : p)) : [...list, d])}
           onDelete={editing.at >= 0 ? () => persist(list.filter((_, i) => i !== editing.at)) : undefined} />
       ) : (
-        <Button size="small" onClick={() => setEditing({ at: -1, draft: { name: "", projects: [], budgetUsd: null } })}>New programme…</Button>
+        <Button size="small" onClick={() => setEditing({ at: -1, draft: { name: "", projects: [], budgetUsd: null } })}>New project group…</Button>
       )}
     </section>
   );
@@ -105,11 +105,11 @@ function Log({ entries, onOpen }: { entries: LogEntry[]; onOpen: (path: string) 
           <li key={i}>
             <Label variant={e.kind === "decision" ? "attention" : e.kind === "blocked" ? "danger" : "secondary"}>{KIND[e.kind]}</Label>{" "}
             <button className="linkbtn" onClick={() => onOpen(e.path)}>{e.project}</button>: {e.text}
-            <span className="muted small"> · {e.source === "ledger" ? `ledger unchanged ${fmtAge(e.ageSecs)}` : e.source === "runner" ? "lead runner" : "roadmap"}</span>
+            <span className="muted small"> · {e.source === "ledger" ? `run log unchanged ${fmtAge(e.ageSecs)}` : e.source === "runner" ? "background runner" : "roadmap"}</span>
           </li>
         ))}
       </ul>
-      <p className="muted small">Rows carry no date, so the age is how long their ledger file has been unchanged: a row can be older than that, never younger.</p>
+      <p className="muted small">Rows carry no date, so the age is how long their run log file has been unchanged: a row can be older than that, never younger.</p>
     </>
   );
 }
@@ -125,13 +125,13 @@ function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
     const raw = budget.trim().replace(/[,$\s]/g, "");
     const b = raw === "" ? null : Number(raw);
     if (b !== null && (!Number.isFinite(b) || b < 0)) { setErr("The budget must be a number, zero or more."); return; }
-    if (!name.trim()) { setErr("Give the programme a name."); return; }
+    if (!name.trim()) { setErr("Give the group a name."); return; }
     // keep members that are not in this scan, so a smaller scan does not silently drop them
     const unseen = value.projects.filter((p) => !all.some((a) => a.path === p));
     onSave({ name: name.trim(), projects: [...all.filter((a) => sel.has(a.path)).map((a) => a.path), ...unseen], budgetUsd: canBudget ? b : value.budgetUsd ?? null });
   };
   return (
-    <div className="box costbox" role="group" aria-label="Edit programme">
+    <div className="box costbox" role="group" aria-label="Edit project group">
       <FormControl><FormControl.Label>Name</FormControl.Label><TextInput value={name} onChange={(e) => setName(e.target.value)} /></FormControl>
       <fieldset className="costswitches">
         <legend className="small">Projects</legend>
@@ -151,9 +151,9 @@ function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
       </FormControl>
       {err && <p className="muted small">{err}</p>}
       <div className="actions">
-        <Button variant="primary" size="small" onClick={submit}>Save programme</Button>
+        <Button variant="primary" size="small" onClick={submit}>Save group</Button>
         <Button size="small" onClick={onCancel}>Cancel</Button>
-        {onDelete && <Button size="small" variant="danger" onClick={onDelete}>Delete programme</Button>}
+        {onDelete && <Button size="small" variant="danger" onClick={onDelete}>Delete group</Button>}
       </div>
     </div>
   );

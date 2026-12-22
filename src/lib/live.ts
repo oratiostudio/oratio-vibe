@@ -15,7 +15,7 @@ const STATES: Record<string, Mark> = {
   "in review": { glyph: "◉", word: "In review", tone: "warn" },
   merged: { glyph: "⇒", word: "Merged, waiting for green", tone: "ok" },
   done: { glyph: "✓", word: "Done", tone: "ok" },
-  parked: { glyph: "‖", word: "Parked", tone: "idle" },
+  parked: { glyph: "‖", word: "Set aside", tone: "idle" },
   blocked: { glyph: "■", word: "Blocked", tone: "bad" },
   "needs decision": { glyph: "!", word: "Needs your decision", tone: "bad" },
   failed: { glyph: "✕", word: "Failed", tone: "bad" },
@@ -90,7 +90,7 @@ export const jobControls = (state: string): { stop: boolean; again: boolean } =>
 });
 
 const CONTROLS: Record<RunnerControl["type"], string> = {
-  start: "Queue again", stop: "Stop", pause: "Pause", resume: "Resume", stopAll: "Stop all", resumeAll: "Lift the global stop",
+  start: "Retry", stop: "Stop", pause: "Pause", resume: "Resume", stopAll: "Stop all", resumeAll: "Undo Stop all",
 };
 
 const REFUSALS: Record<RunnerRefused["reason"], string> = {
@@ -112,7 +112,7 @@ export function refusedNote(control: RunnerControl, r: RunnerRefused): string {
  * "Stop all" works but the next read is refused and nothing on screen would change.
  */
 export const doneNote = (control: RunnerControl | null, live: RunnerLive | null): string | null =>
-  control?.type === "stopAll" && live?.type !== "live" ? "The global stop is set." : null;
+  control?.type === "stopAll" && live?.type !== "live" ? "Stop all is on." : null;
 
 export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
 
