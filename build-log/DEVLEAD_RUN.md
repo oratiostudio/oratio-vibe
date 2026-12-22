@@ -30,7 +30,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C2 Agent adapters | in review | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
-| C6 keychain credentials and protection check | building | | branch queue/runner-credentials |
+| C6 keychain credentials and protection check | in review | #86 | branch queue/runner-credentials |
 
 ## Decisions asked
 
