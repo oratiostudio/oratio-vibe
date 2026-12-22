@@ -14,20 +14,21 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i54] Cross-repo links (spec 4.3) | merged | #59 | i83 was part-ticked until the map landed |
 | [i55] Cross-repo Mermaid map (spec 7) | merged | #60 | also ticked i83 |
 | [i56] Org-level MCP tools and CLI (spec 8.1) | merged | #68 | branch queue/org-mcp-tools; four tools and `org`/`deps` commands; private text withheld always until the per-repository switch (i58); age not built (no date source) |
-| [i57] MCP instructions, annotations, refs, paging (spec 8.2) | in review | #69 | branch queue/mcp-server-ux; added get_item (hash or row id), cursor/fields/refresh, scannedAt, closest names; list tools now return a paged object |
-| [i58] Withhold private item text (spec 8.3) | in review | #74 | branch queue/withhold-private-text; per-repository share switch on Run tab; unknown visibility treated as private (i91 open); Run-tab toggle not clicked through |
-| [i59] AGENTS.md (spec 10) | in review | #70 | branch queue/agents-md; AGENTS.md holds the rules, CLAUDE.md imports it; cargo fmt --check fails on untouched files (pre-existing) |
-| [i60] Adopter snippet and manifest starter (spec 10) | in review | #71 | branch queue/adopter-snippet; Adopter kit on the project card: snippet copy/append to AGENTS.md, draft manifest copy; write in project-core documented as exception |
-| [i61] Move worktree-core pin, show evidence (spec 9.1) | in review | #72 | branch queue/evidence-verdicts; pin already v0.3.1 (has evidence API), no bump; verdicts in Worktrees tab, detail and org view; advice only |
-| [i62] get_cleanup_candidates (spec 9.2) | in review | #75 | branch queue/cleanup-candidates; read-only hand-off to worktree-explorer remove_worktree or delete_branch; one 20 s GitHub budget per call; gone-branch and prune get no call |
-| [i63] Opt-in gh read for remote repositories (spec 6) | in review | PR #73 | app only; CLI and MCP do not read remote repos yet |
+| [i57] MCP instructions, annotations, refs, paging (spec 8.2) | merged | #69 | branch queue/mcp-server-ux; added get_item (hash or row id), cursor/fields/refresh, scannedAt, closest names; list tools now return a paged object |
+| [i58] Withhold private item text (spec 8.3) | merged | #74 | branch queue/withhold-private-text; per-repository share switch on Run tab; unknown visibility treated as private (i91 open); Run-tab toggle not clicked through |
+| [i59] AGENTS.md (spec 10) | merged | #70 | branch queue/agents-md; AGENTS.md holds the rules, CLAUDE.md imports it; cargo fmt --check fails on untouched files (pre-existing) |
+| [i60] Adopter snippet and manifest starter (spec 10) | merged | #71 | branch queue/adopter-snippet; Adopter kit on the project card: snippet copy/append to AGENTS.md, draft manifest copy; write in project-core documented as exception |
+| [i61] Move worktree-core pin, show evidence (spec 9.1) | merged | #72 | branch queue/evidence-verdicts; pin already v0.3.1 (has evidence API), no bump; verdicts in Worktrees tab, detail and org view; advice only |
+| [i62] get_cleanup_candidates (spec 9.2) | merged | #75 | branch queue/cleanup-candidates; read-only hand-off to worktree-explorer remove_worktree or delete_branch; one 20 s GitHub budget per call; gone-branch and prune get no call |
+| [i63] Opt-in gh read for remote repositories (spec 6) | merged | PR #73 | app only; CLI and MCP do not read remote repos yet |
 | [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
-| [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | in review | PR #76 | Docs only; covers #71 to #75 as merged |
+| [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | merged | PR #76 | Docs only; covers #71 to #75 as merged |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
 | A1 Spec docs/specs/lead-runner.md | merged | #77 | branch queue/runner-spec; project runner queue approved 2026-12-21 |
-| [A2] Agent fingerprint survey with anonymised fixtures | in review | #79 | branch queue/agent-fingerprints |
+| [A2] Agent fingerprint survey with anonymised fixtures | merged | #79 | branch queue/agent-fingerprints |
+| B1 project-core::agents classifier | merged | #81 | branch queue/agent-classifier; pure, no caller yet |
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
-| C1 project-runner crate | in review | #80 | branch queue/project-runner; off by default, launches nothing |
+| C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C3 Job worktree, branch and cleanup | in review | #83 | branch queue/job-worktrees; launches nothing |
 
 ## Decisions asked
