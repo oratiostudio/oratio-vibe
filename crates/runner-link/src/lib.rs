@@ -99,6 +99,9 @@ fn receive<T: serde::de::DeserializeOwned>(r: &mut impl Read, max: usize) -> io:
     }
     let mut body = vec![0; len];
     r.read_exact(&mut body)?;
+    if !protocol::is_object(&body) {
+        return Err(invalid());
+    }
     serde_json::from_slice(&body).map_err(|_| invalid())
 }
 
@@ -124,9 +127,9 @@ fn answer(
     if !auth::unhex(&request.proof).is_some_and(|p| auth::same(&p, &expected)) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let reply = match serde_json::from_str(&request.body) {
-        Ok(r) if request.body.len() <= MAX_REQUEST => handle(r),
-        _ => Reply::Refused {
+    let reply = match Request::parse(&request.body) {
+        Some(r) => handle(r),
+        None => Reply::Refused {
             reason: Refusal::Invalid,
         },
     };
@@ -286,11 +289,31 @@ pub fn request(data_dir: &Path, request: &Request) -> Result<Reply, Error> {
     if body.len() > MAX_REQUEST {
         return Err(Error::TooLong);
     }
-    let control = control_dir(data_dir);
-    sys::check_dir(&control)?;
-    let secret = auth::read_secret(&secret_file(data_dir))?;
-    let mut stream = sys::connect(data_dir, &control, TIME)?;
-    Ok(ask(&mut stream, &secret, body)?)
+    let data_dir = data_dir.to_path_buf();
+    // The stream's own limit does not cover everything: a Linux socket's connect waits while the queue of
+    // a stopped runner is full, and a pipe's write waits while another program that holds the name does
+    // not read.
+    within(TIME + Duration::from_secs(1), move || {
+        let control = control_dir(&data_dir);
+        sys::check_dir(&control)?;
+        let secret = auth::read_secret(&secret_file(&data_dir))?;
+        let mut stream = sys::connect(&data_dir, &control, TIME)?;
+        Ok(ask(&mut stream, &secret, body)?)
+    })
+}
+
+/// Runs `work` on its own thread and stops waiting for it after `time`. A thread that is stuck stays behind.
+fn within<T: Send + 'static>(
+    time: Duration,
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::Builder::new().spawn(move || {
+        let _ = done.send(work());
+    })?;
+    result
+        .recv_timeout(time)
+        .unwrap_or_else(|_| Err(Error::Io(io::ErrorKind::TimedOut.into())))
 }
 
 #[cfg(test)]

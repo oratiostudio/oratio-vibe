@@ -8,6 +8,12 @@ pub const MAX_REQUEST: usize = 8 * 1024;
 /// The longest answer, in bytes.
 pub const MAX_REPLY: usize = 256 * 1024;
 
+/// serde also reads a struct or a tagged enum from an array, so `["stop",1]` would be a request. Every
+/// message of the link is an object.
+pub(crate) fn is_object(json: &[u8]) -> bool {
+    json.trim_ascii_start().first() == Some(&b'{')
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
@@ -28,6 +34,16 @@ pub enum Request {
     Stop {
         job: i64,
     },
+}
+
+impl Request {
+    /// The only way the server reads a request.
+    pub(crate) fn parse(json: &str) -> Option<Request> {
+        if json.len() > MAX_REQUEST || !is_object(json.as_bytes()) {
+            return None;
+        }
+        serde_json::from_str(json).ok()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,7 +93,7 @@ mod tests {
     use super::*;
 
     fn parse(s: &str) -> Option<Request> {
-        serde_json::from_str(s).ok()
+        Request::parse(s)
     }
 
     #[test]
@@ -106,6 +122,9 @@ mod tests {
             "{}",
             "[]",
             r#""status""#,
+            r#"["status"]"#,
+            r#"["stop",1]"#,
+            r#" ["approve","o/n","i1"]"#,
             r#"{"type":"merge"}"#,
             r#"{"type":"status","extra":1}"#,
             r#"{"type":"status"}{}"#,

@@ -111,6 +111,8 @@ fn a_bad_request_never_reaches_the_handler() {
         "",
         "{}",
         r#"{"type":"merge"}"#,
+        r#"["status"]"#,
+        r#"["stop",1]"#,
         r#"{"type":"status","x":1}"#,
         &long,
     ] {
@@ -206,4 +208,24 @@ fn a_linked_control_folder_is_refused() {
     std::os::unix::fs::symlink(other.path(), control_dir(d.path())).unwrap();
     assert!(Server::bind(d.path()).is_err());
     assert!(!other.path().join("secret").exists());
+}
+
+#[test]
+fn a_handshake_written_as_an_array_is_refused() {
+    let d = folder();
+    served(d.path());
+    let mut s = sys::connect(d.path(), &control_dir(d.path()), TIME).unwrap();
+    send(&mut s, &(VERSION, auth::hex(&[1; BYTES])), SMALL).unwrap();
+    assert!(receive::<Challenge>(&mut s, SMALL).is_err());
+}
+
+#[test]
+fn a_caller_stops_waiting_for_an_exchange_that_is_stuck() {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let stuck = within(Duration::from_millis(50), move || {
+        let _ = held.recv();
+        Ok(())
+    });
+    assert!(matches!(stuck, Err(Error::Io(e)) if e.kind() == io::ErrorKind::TimedOut));
+    drop(release);
 }
