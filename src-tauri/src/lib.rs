@@ -138,6 +138,30 @@ async fn runner_live_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, St
     .await?
 }
 
+/// The lead runner's audit log, read over its local socket.
+#[tauri::command]
+async fn runner_audit_cmd(app: tauri::AppHandle) -> Result<runner_link::Reply, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || {
+        runner_link::request(&dir, &runner_link::Request::Audit {}).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
+/// One of the owner's controls of the lead runner, sent over its local socket. The app changes nothing
+/// itself, and the runner launches nothing for any of them.
+#[tauri::command]
+async fn runner_control_cmd(
+    app: tauri::AppHandle,
+    request: runner_link::Request,
+) -> Result<runner_link::Reply, String> {
+    if !request.is_control() {
+        return Err("not a control message".into());
+    }
+    let dir = data_dir(&app)?;
+    blocking(move || runner_link::request(&dir, &request).map_err(|e| e.to_string())).await?
+}
+
 /// One pull request's checks and test flags, through fixed `gh` queries. The app asks only with "GitHub PRs" on.
 #[tauri::command]
 async fn runner_pull_cmd(
@@ -1086,6 +1110,8 @@ pub fn run() {
             runner_status_cmd,
             runner_ledger_cmd,
             runner_live_cmd,
+            runner_audit_cmd,
+            runner_control_cmd,
             runner_pull_cmd
         ])
         .run(tauri::generate_context!())

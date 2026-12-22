@@ -189,3 +189,25 @@ fn check_needs_the_runner_on_and_the_repository_listed() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("not enabled"));
 }
+
+#[test]
+fn stop_and_resume_are_written_to_the_audit_log() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(
+        d.path().join("runner.json"),
+        r#"{"enabled":true,"repositories":["o/a"]}"#,
+    )
+    .unwrap();
+    assert!(run(d.path(), &["stop"]).status.success());
+    assert!(run(d.path(), &["resume"]).status.success());
+    project_runner::stop::pause(d.path(), "o/a").unwrap();
+    assert!(out(&run(d.path(), &["status"])).contains("Paused by you: o/a"));
+    let store = Store::open_read_only(d.path()).unwrap().unwrap();
+    let lines: Vec<String> = store
+        .latest_audit(9)
+        .unwrap()
+        .into_iter()
+        .map(|l| l.action)
+        .collect();
+    assert_eq!(lines, ["resume all", "stop all"]);
+}

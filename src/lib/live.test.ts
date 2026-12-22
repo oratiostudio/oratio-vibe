@@ -1,9 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { LiveLanes, type Lane } from "../components/LiveLanes";
-import { duration, elapsed, emptyNote, estimateText, privateRepository, pullKey, settled, stateMark, tokenText } from "./live";
-import type { LiveJob, Project, PullView } from "./types";
+import { LiveLanes, RunnerControls, type Lane } from "../components/LiveLanes";
+import { AuditLog } from "../components/AuditLog";
+import { duration, elapsed, emptyNote, estimateText, jobControls, privateRepository, pullKey, refusedNote, settled, stateMark, tokenText } from "./live";
+import type { LiveJob, Project, PullView, RunnerControl } from "./types";
 
 const job = (over: Partial<LiveJob["job"]> = {}, feed: Partial<LiveJob["feed"]> | null = {}): LiveJob => ({
   job: { id: 3, repository: "o/a", itemId: "i7", state: "building", pr: 12, updatedAt: 500, ...over },
@@ -50,8 +51,8 @@ describe("live words", () => {
   });
 
   it("says why there are no lanes", () => {
-    expect(emptyNote({ type: "live", jobs: [], running: 0, truncated: false })).toBe("The runner has no jobs.");
-    expect(emptyNote({ type: "live", jobs: [job()], running: 1, truncated: false })).toBeNull();
+    expect(emptyNote({ type: "live", jobs: [], running: 0, truncated: false, stopped: false, repositories: [], paused: [] })).toBe("The runner has no jobs.");
+    expect(emptyNote({ type: "live", jobs: [job()], running: 1, truncated: false, stopped: false, repositories: [], paused: [] })).toBeNull();
     expect(emptyNote({ type: "refused", reason: "off" })).toBe("The runner is off.");
     expect(emptyNote({ type: "refused", reason: "invalid" })).toMatch(/older than this app/);
     expect(emptyNote({ type: "refused", reason: "unavailable" })).toMatch(/records/);
@@ -95,5 +96,66 @@ describe("LiveLanes", () => {
     expect(short).not.toContain("No check-file or test flags");
     expect(render({ job: job(), masked: false }, { useGh: false })).toContain("turn on GitHub PRs");
     expect(render({ job: job({ pr: null }, null), masked: false })).toContain("No agent report");
+  });
+});
+
+/** Every button of a tree of plain function components. */
+function buttons(node: unknown): { label: string; click: () => void; disabled: boolean }[] {
+  if (Array.isArray(node)) return node.flatMap(buttons);
+  const el = node as { type?: unknown; props?: Record<string, unknown> } | null;
+  if (!el?.props) return [];
+  if (typeof el.type === "function") return buttons((el.type as (p: unknown) => unknown)(el.props));
+  if (el.type === "button") return [{ label: renderToStaticMarkup(el as never), click: el.props.onClick as () => void, disabled: !!el.props.disabled }];
+  return buttons(el.props.children);
+}
+
+const clicked = (tree: unknown) => {
+  const found = buttons(tree);
+  found.forEach((b) => b.click());
+  return found;
+};
+
+describe("runner controls", () => {
+  it("offers only what a job's state can take", () => {
+    expect(jobControls("building")).toEqual({ stop: true, again: false });
+    expect(jobControls("parked")).toEqual({ stop: false, again: true });
+    expect(jobControls("failed")).toEqual({ stop: true, again: true });
+    for (const s of ["done", "merged"]) expect(jobControls(s)).toEqual({ stop: false, again: false });
+  });
+
+  it("sends the job's controls", () => {
+    const sent: RunnerControl[] = [];
+    const lanes = [{ job: job({ state: "needs decision" }), masked: false }];
+    clicked(createElement(LiveLanes, { lanes, now: 0, useGh: false, hideAmounts: false, send: (c) => sent.push(c) }));
+    expect(sent).toEqual([{ type: "stop", job: 3 }, { type: "start", job: 3 }]);
+  });
+
+  it("sends the global stop, its lifting and each repository's pause", () => {
+    const sent: RunnerControl[] = [];
+    const props = { repositories: ["o/a", "o/b"], paused: ["o/b"], masked: () => false, send: (c: RunnerControl) => sent.push(c), busy: false };
+    clicked(createElement(RunnerControls, { ...props, stopped: false }));
+    expect(sent).toEqual([{ type: "stopAll" }, { type: "pause", repository: "o/a" }, { type: "resume", repository: "o/b" }]);
+    const html = renderToStaticMarkup(createElement(RunnerControls, { ...props, stopped: true }));
+    expect(html).toContain("Stopped: no agent turn starts");
+    expect(html).toContain("Lift the global stop");
+    expect(html).not.toContain("Stop all");
+    expect(html).toContain("Paused");
+    expect(buttons(createElement(RunnerControls, { ...props, stopped: false, busy: true })).every((b) => b.disabled)).toBe(true);
+  });
+
+  it("says why a control was refused", () => {
+    expect(refusedNote({ type: "start", job: 3 }, { type: "refused", reason: "notPossible" })).toBe("Queue again job 3: the job's state does not allow it.");
+    expect(refusedNote({ type: "pause", repository: "o/a" }, { type: "refused", reason: "off" })).toBe("Pause o/a: the runner is off.");
+    expect(refusedNote({ type: "stopAll" }, { type: "refused", reason: "invalid" })).toMatch(/^Stop all: .*older than this app/);
+  });
+
+  it("shows the audit log, with owner actions that belong to no job", () => {
+    const entries = [
+      { id: 2, at: 0, action: "stop all", job: null, repository: null, state: null, reason: null },
+      { id: 1, at: 0, action: "failed", job: 3, repository: "o/a", state: "failed", reason: "agent error" },
+    ];
+    const html = renderToStaticMarkup(createElement(AuditLog, { entries, truncated: true, masked: () => true }));
+    for (const s of ["stop all", "all", "Failed", "agent error", "o/a · 🔒", "Older entries are not shown"]) expect(html).toContain(s);
+    expect(renderToStaticMarkup(createElement(AuditLog, { entries: [], truncated: false, masked: () => false }))).toContain("empty");
   });
 });

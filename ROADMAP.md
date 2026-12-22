@@ -130,6 +130,8 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
 - [~] D1 App to runner link over a local socket (PR #89)
 - [~] D2 Live tab: runner jobs, agent telemetry, checks and test flags (PR #91)
+- [~] D3 Start, pause and stop controls for the runner in the app, with the audit log on screen
+- [ ] D3 follow-up: approve-queue control in the app, depends on C4
 - [x] D4 Runner usage in the cost, forecast and programme views, ledger export and job read tools, depends on C2 (PR #92)
 
 ## Related work and follow-ups

@@ -1,5 +1,5 @@
-import type { LiveJob } from "../lib/types";
-import { CHECKS, FLAGS, duration, elapsed, estimateText, pullKey, stateMark, tokenText, type Mark, type PullRead } from "../lib/live";
+import type { LiveJob, RunnerControl } from "../lib/types";
+import { CHECKS, FLAGS, duration, elapsed, estimateText, jobControls, pullKey, stateMark, tokenText, type Mark, type PullRead } from "../lib/live";
 import { MASK } from "../lib/amounts";
 
 export interface Lane { job: LiveJob; masked: boolean; pull?: PullRead }
@@ -47,8 +47,54 @@ function Pull({ lane, useGh }: { lane: Lane; useGh: boolean }) {
   );
 }
 
+export type Send = (control: RunnerControl) => void;
+
+function JobButtons({ job, state, send, busy }: { job: number; state: string; send: Send; busy: boolean }) {
+  const can = jobControls(state);
+  if (!can.stop && !can.again) return null;
+  return (
+    <p className="controls">
+      {can.stop && <button type="button" disabled={busy} aria-label={`Stop job ${job}`} onClick={() => send({ type: "stop", job })}>■ Stop</button>}
+      {can.again && <button type="button" disabled={busy} aria-label={`Queue job ${job} again`} onClick={() => send({ type: "start", job })}>▷ Queue again</button>}
+    </p>
+  );
+}
+
+/** The global stop and each repository's pause. */
+export function RunnerControls({ stopped, repositories, paused, masked, send, busy }: {
+  stopped: boolean; repositories: string[]; paused: string[]; masked: (repository: string) => boolean; send: Send; busy: boolean;
+}) {
+  return (
+    <section className="lane" aria-label="Runner controls">
+      <p className="controls small">
+        {stopped ? (
+          <>
+            <span className="verdict" data-tone="bad"><span aria-hidden="true">■</span> Stopped: no agent turn starts</span>
+            <button type="button" disabled={busy} onClick={() => send({ type: "resumeAll" })}>▷ Lift the global stop</button>
+          </>
+        ) : (
+          <button type="button" disabled={busy} onClick={() => send({ type: "stopAll" })}>■ Stop all</button>
+        )}
+      </p>
+      {repositories.map((repository) => {
+        const held = paused.includes(repository);
+        return (
+          <p className="controls small" key={repository}>
+            {repository}{masked(repository) && " · 🔒"}
+            {held && <span className="verdict" data-tone="warn"><span aria-hidden="true">‖</span> Paused</span>}
+            <button type="button" disabled={busy} aria-label={`${held ? "Resume" : "Pause"} ${repository}`} onClick={() => send({ type: held ? "resume" : "pause", repository })}>
+              {held ? "▷ Resume" : "‖ Pause"}
+            </button>
+          </p>
+        );
+      })}
+      <p className="muted small">Stop ends a running turn and parks its job. Pause lets a running turn finish. Nothing starts jobs yet: a queued job waits.</p>
+    </section>
+  );
+}
+
 /** One lane per job. Plain elements only, so it renders in a test. */
-export function LiveLanes({ lanes, now, useGh, hideAmounts }: { lanes: Lane[]; now: number; useGh: boolean; hideAmounts: boolean }) {
+export function LiveLanes({ lanes, now, useGh, hideAmounts, send, busy = false }: { lanes: Lane[]; now: number; useGh: boolean; hideAmounts: boolean; send?: Send; busy?: boolean }) {
   return (
     <div className="lanes">
       {lanes.map((lane) => {
@@ -65,6 +111,7 @@ export function LiveLanes({ lanes, now, useGh, hideAmounts }: { lanes: Lane[]; n
             </p>
             {f?.notContained && <p className="small"><span className="verdict" data-tone="warn">⚠ {f.notContained}</span></p>}
             {f ? <p className="small">{tokenText(f.tokens, hideAmounts)}{estimate && ` · ${estimate}`}</p> : <p className="muted small">No agent report for this job.</p>}
+            {send && <JobButtons job={j.job.id} state={j.job.state} send={send} busy={busy} />}
             <Pull lane={lane} useGh={useGh} />
             {f && f.steps.length > 0 && (
               <details open={j.job.state === "building"}>
