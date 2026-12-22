@@ -218,6 +218,26 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
 A missed event costs only time: every poll compares current GitHub state with stored job state, so a restart or a sleeping
 laptop catches up.
 
+### 5.1 As built (phase C4)
+
+`project-runner::merge_loop` is this flow as a library. No command runs it until the limits of phase C5 are in.
+
+- The event feed (B3) only says when to look. Every decision reads GitHub again with the runner's token. With
+  nothing in the feed, a repository is still read every five minutes.
+- One pass is sequential and blocks while an agent works, so jobs in different repositories do not yet run side by side.
+- The tracker file comes from the job's approval; the dev-lead prompt is read from `prompts/dev-lead.md` on the
+  default branch. A repository that keeps it elsewhere cannot be launched.
+- A failing required check gets one further turn; a second failure needs a decision. Review comments start a turn
+  only for the account named in `reviewers` in `runner.json` (off by default: a personal token could post as that
+  account), and a job gets at most four further turns in all.
+- No further turn is started on a commit the runner did not push.
+- The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`.
+- A push with no pull request recorded is matched by the job and attempt tag in the branch name, same repository
+  and default base. A runner that stopped is noticed only where its process can be checked, not on Windows.
+- Review comments under "Changes requested" or "Comment" and line comments are read; plain conversation comments are not.
+- The stored token is in the OS keychain and may be within reach of an agent that is not contained. Required
+  review on the default branch is the barrier against such an agent, not the runner.
+
 ## 6. Agent tracking signals and confidence
 
 | Signal | Example | Confidence |

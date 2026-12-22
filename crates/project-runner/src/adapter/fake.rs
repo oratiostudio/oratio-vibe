@@ -79,6 +79,7 @@ mod tests {
             item_text: String::new(),
             tracker_file: String::new(),
             lead_prompt: String::new(),
+            feedback: None,
             model: None,
             allow_commands: Vec::new(),
             deny_read: Vec::new(),

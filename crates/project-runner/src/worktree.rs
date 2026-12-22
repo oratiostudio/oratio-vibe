@@ -1,8 +1,9 @@
 //! The runner's own clone of an enabled repository (one per job), a worktree and `queue/` branch per
 //! attempt, and cleanup after the merge (`docs/specs/lead-runner.md`, phase C3).
 //!
-//! **This is the only place the runner writes to a repository, and only to repositories it made itself**,
-//! under the app's data folder. It is never given the path of a checkout the owner works in.
+//! **This is the only place the runner runs git commands that write, and only in repositories it made itself**,
+//! under the app's data folder. It is never given the path of a checkout the owner works in. The one write that
+//! reaches GitHub from here is the push of a job's own `queue/` branch, never forced (phase C4).
 //!
 //! Code from a repository must not run while the runner handles it:
 //! - every git call made here ignores the system and global configuration (so no filter, hook path, URL
@@ -25,6 +26,7 @@
 //! but reads the machine's global configuration. Nothing is forced.
 
 use crate::adapter::process;
+use crate::credentials::Token;
 use crate::settings::Enabled;
 use crate::state::State;
 use crate::store::Job;
@@ -101,13 +103,13 @@ pub struct Cleaned {
 }
 
 /// Where the clone comes from. Outside tests only [`Origin::github`] exists.
-struct Origin {
-    url: String,
-    protocol: &'static str,
+pub(crate) struct Origin {
+    pub(crate) url: String,
+    pub(crate) protocol: &'static str,
 }
 
 impl Origin {
-    fn github(repository: &str) -> Origin {
+    pub(crate) fn github(repository: &str) -> Origin {
         Origin {
             url: format!("https://github.com/{repository}.git"),
             protocol: "https",
@@ -116,7 +118,7 @@ impl Origin {
 }
 
 /// Is `name` the slug of one of this job's attempts?
-fn is_of_job(name: &str, job: i64) -> bool {
+pub(crate) fn is_of_job(name: &str, job: i64) -> bool {
     name.rsplit_once('-')
         .and_then(|(words, tag)| Some((words, tag.strip_prefix(&format!("j{job}a"))?)))
         .is_some_and(|(words, attempt)| {
@@ -184,11 +186,23 @@ fn run_bytes(
     args: &[&str],
     limit: Duration,
 ) -> Result<Vec<u8>, Refused> {
+    run_env(dir, protocol, args, limit, &[])
+}
+
+/// [`run_bytes`] with more in git's environment, which is where a secret goes: never in an argument.
+fn run_env(
+    dir: &Path,
+    protocol: &str,
+    args: &[&str],
+    limit: Duration,
+    env: &[(&str, &str)],
+) -> Result<Vec<u8>, Refused> {
     let name = args.first().copied().unwrap_or_default();
     let fail = |why: String| Refused(format!("git {name}: {why}"));
     let mut command = command(dir, protocol)?;
     command
         .args(args)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -590,7 +604,7 @@ pub fn create(
     create_from(enabled, data_dir, job, item_text, &origin)
 }
 
-fn create_from(
+pub(crate) fn create_from(
     enabled: &Enabled,
     data_dir: &Path,
     job: &Job,
@@ -604,11 +618,7 @@ fn create_from(
         return refuse("a worktree is made only for a job that is launching");
     }
     git_is_new_enough(data_dir, origin.protocol)?;
-    let Some(words) = job_slug(item_text) else {
-        return refuse("the item has fewer than two plain words to name a branch after");
-    };
-    let slug = format!("{words}-j{}a{}", job.id, job.attempts);
-    let branch = format!("{PREFIX}{slug}");
+    let (slug, branch) = attempt_names(job, item_text)?;
 
     let clones = place(data_dir, "runner-clones", &job.repository)?;
     let path = place(data_dir, "runner-worktrees", &job.repository)?.join(&slug);
@@ -649,6 +659,227 @@ fn create_from(
         default_branch,
         base,
     })
+}
+
+/// The commit identity the runner uses for what an agent left uncommitted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i as u32));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(T[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// What makes `git push` to GitHub use the runner's token and nothing else. In the environment, scoped to
+/// github.com, and never followed to another host.
+fn push_auth(token: &Token) -> Vec<(&'static str, String)> {
+    let basic = base64(format!("x-access-token:{}", token.expose()).as_bytes());
+    vec![
+        ("GIT_CONFIG_COUNT", "2".into()),
+        (
+            "GIT_CONFIG_KEY_0",
+            "http.https://github.com/.extraHeader".into(),
+        ),
+        (
+            "GIT_CONFIG_VALUE_0",
+            format!("Authorization: Basic {basic}"),
+        ),
+        ("GIT_CONFIG_KEY_1", "http.followRedirects".into()),
+        ("GIT_CONFIG_VALUE_1", "false".into()),
+    ]
+}
+
+/// No repository inside the worktree: git would go into it and obey its configuration.
+fn no_nested_repository(worktree: &Path) -> Result<(), Refused> {
+    let unreadable = |e: std::io::Error| Refused(format!("cannot read the job's worktree: {e}"));
+    let mut folders = vec![worktree.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).map_err(unreadable)? {
+            let entry = entry.map_err(unreadable)?;
+            if entry.file_name().eq_ignore_ascii_case(".git") {
+                if folder != worktree {
+                    return refuse("there is another repository inside the job's worktree");
+                }
+            } else if entry.file_type().map_err(unreadable)?.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The names of a job's worktree and branch for its current attempt.
+fn attempt_names(job: &Job, item_text: &str) -> Result<(String, String), Refused> {
+    let Some(words) = job_slug(item_text) else {
+        return refuse("the item has fewer than two plain words to name a branch after");
+    };
+    let slug = format!("{words}-j{}a{}", job.id, job.attempts);
+    let branch = format!("{PREFIX}{slug}");
+    Ok((slug, branch))
+}
+
+/// The worktree [`create`] made for the job's current attempt, for a further agent turn.
+pub(crate) fn resume_from(
+    enabled: &Enabled,
+    data_dir: &Path,
+    job: &Job,
+    item_text: &str,
+    origin: &Origin,
+) -> Result<JobWorktree, Refused> {
+    if !enabled.allows(&job.repository) {
+        return refuse("the repository is not on the runner's list");
+    }
+    if job.state != State::Building || job.id <= 0 || job.attempts == 0 {
+        return refuse("a further turn needs a job that is building");
+    }
+    git_is_new_enough(data_dir, origin.protocol)?;
+    let (slug, branch) = attempt_names(job, item_text)?;
+    let clones = place(data_dir, "runner-clones", &job.repository)?;
+    let path = place(data_dir, "runner-worktrees", &job.repository)?.join(&slug);
+    let clone = open_clone(&clones, &clone_name(job.id))?;
+    check_worktree(&clone, &path, origin)?;
+    let (default_branch, head) = update(&clone, origin)?;
+    let base = run(
+        &clone,
+        origin.protocol,
+        &["merge-base", &head, &format!("refs/heads/{branch}")],
+        GIT_TIME,
+    )?
+    .trim()
+    .to_string();
+    Ok(JobWorktree {
+        clone,
+        path,
+        branch,
+        default_branch,
+        base,
+    })
+}
+
+/// Commits what the agent left in the job's worktree and pushes the job's `queue/` branch: that one branch,
+/// never forced. Returns the commit that was pushed.
+pub(crate) fn publish_from(
+    enabled: &Enabled,
+    data_dir: &Path,
+    job: &Job,
+    worktree: &JobWorktree,
+    identity: &Identity,
+    token: &Token,
+    origin: &Origin,
+) -> Result<String, Refused> {
+    if !enabled.allows(&job.repository) {
+        return refuse("the repository is not on the runner's list");
+    }
+    let ours = worktree
+        .branch
+        .strip_prefix(PREFIX)
+        .is_some_and(|slug| is_of_job(slug, job.id));
+    if job.state != State::Building || !ours || worktree.branch == worktree.default_branch {
+        return refuse("only a building job's own queue/ branch is pushed");
+    }
+    git_is_new_enough(data_dir, origin.protocol)?;
+    let clones = place(data_dir, "runner-clones", &job.repository)?;
+    let clone = open_clone(&clones, &clone_name(job.id))?;
+    let path = &worktree.path;
+    check_worktree(&clone, path, origin)?;
+    no_nested_repository(path)?;
+    let git = |args: &[&str]| run(path, origin.protocol, args, GIT_TIME);
+    let full = format!("refs/heads/{}", worktree.branch);
+    if git(&["symbolic-ref", "HEAD"])?.trim() != full {
+        return refuse("the worktree is no longer on the job's branch");
+    }
+    let changed = git(&["status", "--porcelain", "--ignore-submodules=all"])?;
+    if !changed.is_empty() {
+        git(&["add", "--all"])?;
+        let name = format!("user.name={}", identity.name);
+        let email = format!("user.email={}", identity.email);
+        let message = format!("Queue job {}", job.id);
+        git(&[
+            "-c",
+            &name,
+            "-c",
+            &email,
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            &message,
+        ])?;
+    }
+    no_submodule(path, origin)?;
+    let head = git(&["rev-parse", "--verify", "HEAD"])?.trim().to_string();
+    if head == worktree.base {
+        return refuse("the agent changed nothing");
+    }
+    git(&["merge-base", "--is-ancestor", &worktree.base, &head])
+        .map_err(|_| Refused("the branch no longer descends from the default branch".into()))?;
+    let files = run_bytes(
+        path,
+        origin.protocol,
+        &[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &worktree.base,
+            &head,
+        ],
+        GIT_TIME,
+    )?;
+    // CI would run these with the repository's secrets before anyone reviewed them.
+    let workflows = files.split(|b| *b == 0).any(|f| {
+        let f = f.to_ascii_lowercase();
+        f.starts_with(b".github/workflows/") || f.starts_with(b".github/actions/")
+    });
+    if workflows {
+        return refuse("the branch changes CI workflows, which only the owner may push");
+    }
+    let auth = push_auth(token);
+    let auth: Vec<(&str, &str)> = auth.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let refspec = format!("{head}:{full}");
+    run_env(
+        &clone,
+        origin.protocol,
+        &["push", "--quiet", "--", &origin.url, &refspec],
+        CLONE_TIME,
+        &auth,
+    )?;
+    Ok(head)
+}
+
+/// Whether no program is running in any of the job's worktrees. `false` when that cannot be told.
+pub fn quiet(data_dir: &Path, job: &Job) -> bool {
+    let Ok(trees) = place(data_dir, "runner-worktrees", &job.repository) else {
+        return false;
+    };
+    let Ok(entries) = fs::read_dir(&trees) else {
+        return false;
+    };
+    let folders: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| is_of_job(&e.file_name().to_string_lossy(), job.id))
+        .map(|e| shown(&e.path()))
+        .collect();
+    folders.is_empty()
+        || proc::active(&folders).is_ok_and(|running| proc::available() && running.is_empty())
 }
 
 /// The worktree's `.git` still leads to the clone and back, and no repository is checked out inside it. A
@@ -842,7 +1073,7 @@ pub fn clean_up(enabled: &Enabled, data_dir: &Path, job: &Job) -> Result<Vec<Cle
     clean_up_from(enabled, data_dir, job, &origin)
 }
 
-fn clean_up_from(
+pub(crate) fn clean_up_from(
     enabled: &Enabled,
     data_dir: &Path,
     job: &Job,

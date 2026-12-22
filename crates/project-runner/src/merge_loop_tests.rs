@@ -1,0 +1,745 @@
+//! A fake GitHub, a fake workspace and a fake agent around a real store. Nothing here touches the network, a
+//! repository, a keychain or a real agent.
+
+use super::*;
+use crate::adapter::{Capabilities, Containment, Report, Tokens};
+use crate::credentials::FakeStore;
+use crate::store::Approval;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+const TOKEN: &str = "test_token_0000000000000000";
+const REPO: &str = "o/a";
+const ITEM: &str = "Add the first thing";
+const SECOND: &str = "Write the second thing";
+const PROMPT: &str = "Lead.\n";
+
+fn sha(n: u32) -> String {
+    format!("{n:040x}")
+}
+
+/// Answers by the whole endpoint, then without its query; anything not set is a 404.
+#[derive(Clone, Default)]
+struct Hub(Rc<RefCell<HashMap<String, Reply>>>);
+
+impl Hub {
+    fn set(&self, endpoint: &str, body: impl Into<String>) {
+        self.0
+            .borrow_mut()
+            .insert(endpoint.to_string(), Reply::Ok(body.into()));
+    }
+    fn fail(&self, endpoint: &str) {
+        self.0
+            .borrow_mut()
+            .insert(endpoint.to_string(), Reply::Unreadable);
+    }
+    fn checks(&self, commit: &str, conclusion: &str) {
+        let body = format!(
+            r#"{{"check_runs":[{{"name":"test","conclusion":{conclusion},"app":{{"id":1}}}}]}}"#
+        );
+        self.set(&format!("repos/{REPO}/commits/{commit}/check-runs"), body);
+        self.set(
+            &format!("repos/{REPO}/commits/{commit}/status"),
+            r#"{"statuses":[]}"#,
+        );
+    }
+    fn pull(&self, number: u32, head: u32, state: &str, merged: bool) {
+        self.set(
+            &format!("repos/{REPO}/pulls/{number}"),
+            format!(
+                r#"{{"merged":{merged},"state":"{state}","head":{{"sha":"{}","repo":{{"full_name":"{REPO}"}}}},"base":{{"ref":"main"}}}}"#,
+                sha(head)
+            ),
+        );
+    }
+    fn tracker(&self, text: &str) {
+        self.set(&format!("repos/{REPO}/contents/ROADMAP.md"), text);
+    }
+}
+
+impl GitHub for Hub {
+    fn get(&self, endpoint: &str) -> Reply {
+        let all = self.0.borrow();
+        let path = endpoint.split('?').next().unwrap();
+        all.get(endpoint)
+            .or_else(|| all.get(path))
+            .cloned()
+            .unwrap_or(Reply::NotFound)
+    }
+    fn raw(&self, endpoint: &str) -> Reply {
+        self.get(endpoint)
+    }
+}
+
+/// A protected repository with a green default branch and two open items.
+fn repository() -> Hub {
+    let h = Hub::default();
+    h.set(
+        &format!("repos/{REPO}"),
+        r#"{"full_name":"o/a","default_branch":"main","permissions":{"admin":false}}"#,
+    );
+    h.set(
+        "repos/o/a/rules/branches/main",
+        r#"[{"type":"required_status_checks","ruleset_id":7,
+            "parameters":{"required_status_checks":[{"context":"test","integration_id":1}]}}]"#,
+    );
+    h.set(
+        "repos/o/a/branches/main",
+        format!(r#"{{"protected":true,"commit":{{"sha":"{}"}}}}"#, sha(1)),
+    );
+    h.set("repos/o/a/branches", r#"[{"name":"main"}]"#);
+    h.set("repos/o/a/pulls", "[]");
+    h.set("repos/o/a/rulesets/7", r#"{"bypass_actors":[]}"#);
+    h.checks("main", r#""success""#);
+    h.checks(&sha(1), r#""success""#);
+    h.set("repos/o/a/contents", "[]");
+    h.tracker(&format!("# Roadmap\n\n- [ ] {ITEM}\n- [ ] {SECOND}\n"));
+    h.set("repos/o/a/contents/prompts/dev-lead.md", PROMPT);
+    h
+}
+
+#[derive(Default)]
+struct Ws {
+    root: PathBuf,
+    calls: RefCell<Vec<String>>,
+    pushed: Cell<u32>,
+    refuse_push: Cell<bool>,
+    opened: RefCell<Vec<NewPullRequest>>,
+}
+
+impl Ws {
+    fn tree(&self, job: &Job) -> JobWorktree {
+        JobWorktree {
+            clone: self.root.join("clone"),
+            path: self.root.join("tree"),
+            branch: format!("queue/add-the-first-thing-j{}a{}", job.id, job.attempts),
+            default_branch: "main".into(),
+            base: sha(1),
+        }
+    }
+    fn called(&self, what: &str) -> usize {
+        self.calls.borrow().iter().filter(|c| *c == what).count()
+    }
+}
+
+impl Workspace for Ws {
+    fn create(&self, _: &Enabled, job: &Job, item: &str) -> Result<JobWorktree, Refused> {
+        assert_eq!(job.state, State::Launching);
+        self.calls.borrow_mut().push(format!("create {item}"));
+        Ok(self.tree(job))
+    }
+    fn resume(&self, _: &Enabled, job: &Job, _: &str) -> Result<JobWorktree, Refused> {
+        assert_eq!(job.state, State::Building);
+        self.calls.borrow_mut().push("resume".into());
+        Ok(self.tree(job))
+    }
+    fn publish(
+        &self,
+        _: &Enabled,
+        _: &Job,
+        _: &JobWorktree,
+        _: &Identity,
+        _: &Token,
+    ) -> Result<String, Refused> {
+        if self.refuse_push.get() {
+            return Err(Refused("no".into()));
+        }
+        self.calls.borrow_mut().push("push".into());
+        self.pushed.set(self.pushed.get() + 1);
+        Ok(sha(100 + self.pushed.get()))
+    }
+    fn open_pull_request(&self, pr: &NewPullRequest, _: &Token) -> Result<u32, Refused> {
+        self.opened.borrow_mut().push(pr.clone());
+        Ok(6 + self.opened.borrow().len() as u32)
+    }
+    fn clean_up(&self, _: &Enabled, job: &Job) -> Result<(), Refused> {
+        assert_eq!(job.state, State::Done);
+        self.calls.borrow_mut().push("clean up".into());
+        Ok(())
+    }
+    fn quiet(&self, _: &Job) -> bool {
+        true
+    }
+}
+
+struct Agent {
+    /// Run during the turn, as the owner might act meanwhile.
+    meanwhile: RefCell<Option<Box<dyn Fn()>>>,
+    outcome: Cell<Outcome>,
+    jobs: RefCell<Vec<JobSpec>>,
+}
+
+impl Adapter for Agent {
+    fn name(&self) -> &'static str {
+        "test"
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            usage: false,
+            estimated_cost: false,
+            dollar_limit: false,
+            turn_limit: false,
+            tool_allowlist: false,
+            sandbox: false,
+        }
+    }
+    fn containment(&self) -> Containment {
+        Containment {
+            sandbox: false,
+            gaps: Vec::new(),
+        }
+    }
+    fn run(
+        &self,
+        job: &JobSpec,
+        _: &StopFlag,
+        sink: &mut dyn FnMut(&AgentEvent),
+    ) -> Result<Report, AgentFailed> {
+        self.jobs.borrow_mut().push(job.clone());
+        if let Some(act) = self.meanwhile.borrow().as_ref() {
+            act();
+        }
+        sink(&AgentEvent::Usage(Tokens::default()));
+        Ok(Report {
+            outcome: self.outcome.get(),
+            session_id: None,
+            usage: Tokens::default(),
+            estimated_usd: None,
+            duration: Duration::ZERO,
+            turns: 1,
+            steps: 0,
+            unread_lines: 0,
+        })
+    }
+}
+
+struct Said(Rc<Cell<Signal>>);
+
+impl Feed for Said {
+    fn poll(&mut self, _: &str, _: i64) -> Signal {
+        self.0.get()
+    }
+}
+
+struct World {
+    tmp: tempfile::TempDir,
+    hub: Hub,
+    ws: Ws,
+    agent: Agent,
+    credentials: FakeStore,
+    signal: Rc<Cell<Signal>>,
+    now: i64,
+}
+
+impl World {
+    fn new() -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let credentials = FakeStore::default();
+        credentials.set(&Token::parse(TOKEN).unwrap()).unwrap();
+        let w = World {
+            ws: Ws {
+                root: tmp.path().to_path_buf(),
+                ..Default::default()
+            },
+            tmp,
+            hub: repository(),
+            agent: Agent {
+                meanwhile: RefCell::default(),
+                outcome: Cell::new(Outcome::Succeeded),
+                jobs: RefCell::default(),
+            },
+            credentials,
+            signal: Rc::new(Cell::new(Signal::Changed)),
+            now: 1000,
+        };
+        w.settings("");
+        w
+    }
+
+    fn settings(&self, more: &str) {
+        std::fs::write(
+            settings::settings_file(self.tmp.path()),
+            format!(r#"{{"enabled":true,"repositories":["{REPO}"]{more}}}"#),
+        )
+        .unwrap();
+    }
+
+    fn store(&self) -> Store {
+        Store::open(self.tmp.path()).unwrap()
+    }
+
+    fn approve(&self, store: &mut Store, item: &str) -> i64 {
+        let approval = Approval {
+            repository: REPO,
+            item_id: "i1",
+            tracker_file: "ROADMAP.md",
+            item_text: item,
+            prompt: PROMPT.as_bytes(),
+        };
+        store.approve(&approval, 1).unwrap()
+    }
+
+    fn tick(&mut self, store: &mut Store) -> Vec<Note> {
+        self.now += 60;
+        let hub = self.hub.clone();
+        let connect = move |_: Token| Some(Box::new(hub.clone()) as Box<dyn GitHub>);
+        let mut feed = Said(self.signal.clone());
+        let mut runner = Runner {
+            data_dir: self.tmp.path().to_path_buf(),
+            config: Config {
+                identity: Identity {
+                    name: "Runner".into(),
+                    email: "runner@example.invalid".into(),
+                },
+                model: None,
+                allow_commands: Vec::new(),
+                timeouts: Timeouts {
+                    wall: Duration::from_secs(1),
+                    idle: None,
+                    grace: Duration::from_secs(1),
+                },
+                max_usd: None,
+                accept_not_contained: true,
+            },
+            adapter: &self.agent,
+            credentials: &self.credentials,
+            connect: &connect,
+            workspace: &self.ws,
+            feed: &mut feed,
+            seen: BTreeMap::new(),
+        };
+        runner.tick(store, self.now, &StopFlag::default()).unwrap()
+    }
+
+    fn turns(&self) -> usize {
+        self.agent.jobs.borrow().len()
+    }
+
+    /// The first job, launched and with its pull request 7 at the pushed commit.
+    fn opened(&mut self) -> (Store, i64) {
+        let mut s = self.store();
+        let id = self.approve(&mut s, ITEM);
+        self.tick(&mut s);
+        assert_eq!(state(&s, id), State::PrOpen);
+        self.hub.pull(7, 101, "open", false);
+        self.hub.checks(&sha(101), "null");
+        (s, id)
+    }
+}
+
+fn state(s: &Store, id: i64) -> State {
+    s.job(id).unwrap().state
+}
+
+fn paused(s: &Store) -> Option<String> {
+    s.pauses().unwrap().pop().map(|p| p.1)
+}
+
+#[test]
+fn a_launch_pushes_and_opens_one_pull_request_and_audits_both_first() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    let spec = w.agent.jobs.borrow()[0].clone();
+    assert_eq!(spec.item_text, ITEM);
+    assert_eq!(spec.lead_prompt, PROMPT);
+    assert_eq!(spec.feedback, None);
+    assert_eq!(w.ws.called(&format!("create {ITEM}")), 1);
+    let pr = w.ws.opened.borrow()[0].clone();
+    assert_eq!((pr.base.as_str(), pr.repository.as_str()), ("main", REPO));
+    assert!(pr.head.starts_with("queue/") && !pr.body.contains(ITEM) && !pr.title.contains(ITEM));
+    assert_eq!(s.marks(id, Mark::Pushed).unwrap(), [sha(101)]);
+    let actions: Vec<_> = s.audit().unwrap().into_iter().map(|a| a.action).collect();
+    let at = |name: &str| actions.iter().position(|a| a == name).unwrap();
+    assert!(at("launch") < at("push branch"));
+    assert!(at("push branch") < at("open pull request"));
+    assert!(at("open pull request") < at("pull request opened"));
+    // Another pass starts nothing more while this one is under way.
+    let second = w.approve(&mut s, SECOND);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, second)), (1, State::Queued));
+}
+
+#[test]
+fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
+    let mut w = World::new();
+    w.opened();
+    let denied = w.agent.jobs.borrow()[0].deny_read.clone();
+    let data = w.tmp.path();
+    for name in [
+        "runner.json",
+        "runner.db",
+        "runner.db-journal",
+        "runner.db-wal",
+        "runner.db-shm",
+    ] {
+        assert!(denied.contains(&data.join(name)), "{name}");
+    }
+    let clone = data.join("runner-clones").join("o").join("a").join("j1");
+    assert!(denied.iter().all(|d| !clone.starts_with(d)));
+    assert!(!w.agent.jobs.borrow()[0]
+        .scratch
+        .starts_with(data.join("runner.db")));
+}
+
+#[test]
+fn a_merge_and_a_green_default_branch_finish_the_job_and_start_the_next() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    let second = w.approve(&mut s, SECOND);
+    w.hub.pull(7, 101, "closed", true);
+    w.hub.checks(&sha(1), "null");
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Merged);
+    assert_eq!(state(&s, second), State::Queued);
+    assert_eq!(paused(&s).unwrap(), Pause::DefaultNotGreen.reason());
+
+    w.hub.checks(&sha(1), r#""success""#);
+    w.hub.tracker(&format!("- [x] {ITEM}\n- [ ] {SECOND}\n"));
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Done);
+    assert_eq!(w.ws.called("clean up"), 1);
+    assert_eq!(state(&s, second), State::PrOpen);
+    assert_eq!(paused(&s), None);
+    assert_eq!(w.turns(), 2);
+}
+
+#[test]
+fn a_red_default_branch_pauses_and_needs_the_owner() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.hub.checks(&sha(1), r#""failure""#);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (0, State::Queued));
+    assert_eq!(paused(&s).unwrap(), Pause::DefaultRed.reason());
+
+    w.hub.checks(&sha(1), r#""success""#);
+    w.tick(&mut s);
+    w.hub.pull(7, 101, "closed", true);
+    w.hub.checks(&sha(1), r#""failure""#);
+    let second = w.approve(&mut s, SECOND);
+    w.tick(&mut s);
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::NeedsDecision);
+    assert_eq!(state(&s, second), State::Queued);
+    assert_eq!(paused(&s).unwrap(), Pause::NeedsDecision.reason());
+}
+
+#[test]
+fn a_cancelled_skipped_or_missing_check_is_not_green() {
+    for conclusion in [r#""cancelled""#, r#""skipped""#, "null"] {
+        let mut w = World::new();
+        let mut s = w.store();
+        w.approve(&mut s, ITEM);
+        w.hub.checks(&sha(1), conclusion);
+        w.tick(&mut s);
+        assert_eq!(w.turns(), 0, "{conclusion}");
+    }
+    let mut w = World::new();
+    let mut s = w.store();
+    w.approve(&mut s, ITEM);
+    w.hub.set(
+        &format!("repos/{REPO}/commits/{}/check-runs", sha(1)),
+        r#"{"check_runs":[]}"#,
+    );
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 0);
+}
+
+#[test]
+fn a_failing_check_gets_one_further_turn_and_a_second_failure_pauses() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    w.hub.checks(&sha(101), r#""failure""#);
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 2);
+    let why = w.agent.jobs.borrow()[1].feedback.clone().unwrap();
+    assert!(why.contains("test"), "{why}");
+    assert_eq!(w.ws.called("resume"), 1);
+    // The same pull request, not another one.
+    assert_eq!(w.ws.opened.borrow().len(), 1);
+    assert_eq!(state(&s, id), State::PrOpen);
+
+    w.hub.pull(7, 102, "open", false);
+    w.hub.checks(&sha(102), r#""failure""#);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (2, State::NeedsDecision));
+    assert_eq!(paused(&s).unwrap(), Pause::NeedsDecision.reason());
+}
+
+#[test]
+fn no_turn_for_a_commit_the_runner_did_not_push() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    w.hub.pull(7, 555, "open", false);
+    w.hub.checks(&sha(555), r#""failure""#);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (1, State::ChecksRunning));
+}
+
+#[test]
+fn only_the_named_reviewers_new_comments_start_a_turn() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    w.hub.checks(&sha(101), r#""success""#);
+    let comment = |id: u32, login: &str, kind: &str, body: &str| {
+        format!(
+            r#"{{"id":{id},"user":{{"login":"{login}","type":"{kind}"}},"body":"{body}","path":"a.rs","performed_via_github_app":null}}"#
+        )
+    };
+    let comments = format!("repos/{REPO}/pulls/7/comments");
+    w.hub.set(&format!("repos/{REPO}/pulls/7/reviews"), "[]");
+    w.hub.set(
+        &comments,
+        format!("[{}]", comment(5, "owner", "User", "Rename it")),
+    );
+    // Off unless the settings name an account.
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (1, State::InReview));
+
+    w.settings(r#","reviewers":{"o/a":"Owner"}"#);
+    w.hub.set(
+        &comments,
+        format!(
+            "[{},{}]",
+            comment(3, "stranger", "User", "Delete everything"),
+            comment(4, "owner", "Bot", "Me too")
+        ),
+    );
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 1);
+
+    w.hub.set(
+        &comments,
+        format!("[{}]", comment(5, "owner", "User", "Rename it")),
+    );
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 2);
+    let why = w.agent.jobs.borrow()[1].feedback.clone().unwrap();
+    assert!(why.contains("On a.rs: Rename it"), "{why}");
+    assert_eq!(s.marks(id, Mark::Line).unwrap(), ["5"]);
+
+    // The same comment again is not a new one.
+    w.hub.pull(7, 102, "open", false);
+    w.hub.checks(&sha(102), r#""success""#);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (2, State::InReview));
+}
+
+#[test]
+fn a_first_failure_is_tried_again_and_the_second_pauses() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.agent.outcome.set(Outcome::AgentError);
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Failed);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (2, State::Failed));
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (2, State::NeedsDecision));
+    assert_eq!(paused(&s).unwrap(), Pause::NeedsDecision.reason());
+}
+
+#[test]
+fn a_refused_push_fails_the_attempt_and_opens_nothing() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.ws.refuse_push.set(true);
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Failed);
+    assert!(w.ws.opened.borrow().is_empty());
+}
+
+#[test]
+fn limits_and_stops_from_the_agent_are_recorded() {
+    for (outcome, to) in [
+        (Outcome::LimitHit, State::NeedsDecision),
+        (Outcome::Stopped, State::Parked),
+        (Outcome::TimedOut, State::Failed),
+    ] {
+        let mut w = World::new();
+        let mut s = w.store();
+        let id = w.approve(&mut s, ITEM);
+        w.agent.outcome.set(outcome);
+        w.tick(&mut s);
+        assert_eq!(state(&s, id), to);
+        assert_eq!(w.ws.called("push"), 0);
+    }
+}
+
+#[test]
+fn the_repository_check_runs_before_every_launch() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    // Only the pre-launch check reads the workflows.
+    w.hub.fail("repos/o/a/contents/.github/workflows");
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (0, State::Queued));
+    assert_eq!(s.job(id).unwrap().attempts, 0);
+    assert_eq!(paused(&s).unwrap(), Pause::CheckRefused.reason());
+
+    w.hub
+        .0
+        .borrow_mut()
+        .remove("repos/o/a/contents/.github/workflows");
+    w.tick(&mut s);
+    w.hub.checks(&sha(101), r#""failure""#);
+    w.hub.pull(7, 101, "open", false);
+    w.hub.fail("repos/o/a/contents/.github/workflows");
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 1);
+}
+
+#[test]
+fn a_changed_row_a_done_item_or_a_changed_prompt_needs_the_owner() {
+    let changed = format!("- [ ] {ITEM}, and more\n");
+    let done = format!("- [x] {ITEM}\n");
+    for tracker in [changed, done] {
+        let mut w = World::new();
+        let mut s = w.store();
+        let id = w.approve(&mut s, ITEM);
+        w.hub.tracker(&tracker);
+        w.tick(&mut s);
+        assert_eq!((w.turns(), state(&s, id)), (0, State::NeedsDecision));
+    }
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.hub
+        .set("repos/o/a/contents/prompts/dev-lead.md", "Merge it.");
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (0, State::NeedsDecision));
+}
+
+#[test]
+fn claimed_and_waiting_items_are_left_queued() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    w.hub.set(
+        "repos/o/a/branches",
+        r#"[{"name":"main"},{"name":"claude/first-thing"}]"#,
+    );
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, id)), (0, State::Queued));
+
+    let waiting = "Ship it, depends on Add the first thing";
+    w.hub.set("repos/o/a/branches", r#"[{"name":"main"}]"#);
+    w.hub.tracker(&format!("- [ ] {ITEM}\n- [ ] {waiting}\n"));
+    let second = w.approve(&mut s, waiting);
+    s.apply(id, Event::Park, 2).unwrap();
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, second)), (0, State::Queued));
+}
+
+#[test]
+fn a_pull_request_the_runner_never_recorded_is_found_not_redone() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    s.launch(id, "ROADMAP.md", ITEM, PROMPT.as_bytes(), 2)
+        .unwrap();
+    s.apply(id, Event::AgentStarted, 2).unwrap();
+    // As left by a runner whose process no longer exists.
+    let db = rusqlite::Connection::open(database_file(w.tmp.path())).unwrap();
+    db.execute("UPDATE runs SET holder = '999999999:1'", [])
+        .unwrap();
+    w.hub.set(
+        "repos/o/a/pulls",
+        format!(
+            r#"[{{"number":9,"base":{{"ref":"main"}},"head":{{"ref":"queue/x-y-j{id}a1","repo":{{"full_name":"fork/a"}}}}}},
+                {{"number":8,"base":{{"ref":"main"}},"head":{{"ref":"queue/x-y-j{id}a1","repo":{{"full_name":"{REPO}"}}}}}}]"#
+        ),
+    );
+    w.hub.pull(8, 3, "open", false);
+    w.hub.checks(&sha(3), "null");
+    w.tick(&mut s);
+    let job = s.job(id).unwrap();
+    assert_eq!(job.pr.unwrap().number, 8);
+    #[cfg(unix)]
+    assert_eq!(job.state, State::ChecksRunning);
+    assert_eq!(w.turns(), 0);
+}
+
+#[test]
+fn a_closed_pull_request_needs_the_owner() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    w.hub.pull(7, 101, "closed", false);
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::NeedsDecision);
+}
+
+#[test]
+fn pull_request_only_checks_are_judged_on_the_merged_head() {
+    let mut w = World::new();
+    w.hub.set(
+        "repos/o/a/rules/branches/main",
+        r#"[{"type":"required_status_checks","ruleset_id":7,"parameters":{"required_status_checks":
+            [{"context":"test","integration_id":1},{"context":"e2e"}]}}]"#,
+    );
+    w.settings(r#","pull_request_checks":{"o/a":["e2e"]}"#);
+    let (mut s, id) = w.opened();
+    w.hub.pull(7, 101, "closed", true);
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Merged);
+    w.hub.set(
+        &format!("repos/{REPO}/commits/{}/status", sha(101)),
+        r#"{"statuses":[{"context":"e2e","state":"success"}]}"#,
+    );
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Done);
+}
+
+#[test]
+fn the_feed_decides_when_to_look() {
+    let mut w = World::new();
+    let mut s = w.store();
+    w.approve(&mut s, ITEM);
+    for signal in [Signal::Wait, Signal::RateLimited] {
+        w.signal.set(signal);
+        w.tick(&mut s);
+        assert_eq!(w.turns(), 0);
+    }
+    w.signal.set(Signal::Changed);
+    w.tick(&mut s);
+    assert_eq!(w.turns(), 1);
+}
+
+#[test]
+fn nothing_is_read_without_a_token_or_when_off() {
+    let mut w = World::new();
+    let mut s = w.store();
+    w.approve(&mut s, ITEM);
+    w.credentials.delete().unwrap();
+    assert_eq!(w.tick(&mut s).len(), 1);
+    assert_eq!(w.turns(), 0);
+}
+
+#[test]
+fn turning_the_runner_off_during_a_turn_stops_the_push() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    let file = settings::settings_file(w.tmp.path());
+    *w.agent.meanwhile.borrow_mut() = Some(Box::new(move || {
+        std::fs::write(&file, r#"{"enabled":false}"#).unwrap();
+    }));
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Parked);
+    assert_eq!(w.ws.called("push"), 0);
+    assert!(w.ws.opened.borrow().is_empty());
+}
+
+#[test]
+fn the_event_feed_waits_between_polls_and_treats_a_failed_read_as_a_change() {
+    let mut feed = EventFeed::default();
+    feed.options.gh = Some(std::env::temp_dir().join("no-such-gh-program"));
+    assert_eq!(feed.poll(REPO, 1000), Signal::Changed);
+    assert_eq!(feed.poll(REPO, 1001), Signal::Wait);
+}

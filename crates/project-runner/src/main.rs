@@ -140,9 +140,9 @@ fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
             return Ok(());
         }
     };
-    let (jobs, running) = match Store::open_read_only(dir)? {
-        Some(store) => (store.jobs()?, store.running()?),
-        None => (Vec::new(), 0),
+    let (jobs, running, pauses) = match Store::open_read_only(dir)? {
+        Some(store) => (store.jobs()?, store.running()?, store.pauses()?),
+        None => (Vec::new(), 0, Vec::new()),
     };
     if list {
         for j in &jobs {
@@ -167,6 +167,9 @@ fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
             enabled.repositories().collect::<Vec<_>>().join(", ")
         );
         println!("Jobs: {} ({running} running)", jobs.len());
+        for (repository, reason) in pauses {
+            println!("Paused: {}: {}", shown(&repository), shown(&reason));
+        }
     }
     Ok(())
 }

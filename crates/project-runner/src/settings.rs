@@ -8,6 +8,12 @@
 //! `repositories` is the allow-list. `acknowledged` (optional) names workflow jobs whose exposure the
 //! owner accepts, per listed repository (see [`crate::preflight`]):
 //! `"acknowledged": { "owner/name": ["ci.yml:audit"] }`
+//!
+//! Also optional, per listed repository (see [`crate::merge_loop`]):
+//! - `"pull_request_checks": { "owner/name": ["e2e"] }` names required checks that never run on the default
+//!   branch. They are judged on the merged pull request's last head instead.
+//! - `"reviewers": { "owner/name": "login" }` lets that account's review comments start a further agent turn.
+//!   Off without it. A token of that same account could post such comments, so leave it off for one.
 
 use crate::store::is_unsafe_to_show;
 use serde::Deserialize;
@@ -33,6 +39,10 @@ struct Raw {
     repositories: Vec<String>,
     #[serde(default)]
     acknowledged: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pull_request_checks: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    reviewers: BTreeMap<String, String>,
 }
 
 /// Proof that the settings file turned the runner on. Only [`load`] makes one.
@@ -41,6 +51,8 @@ pub struct Enabled {
     repositories: BTreeSet<String>,
     /// `(repository, "file.yml:job")`.
     acknowledged: BTreeSet<(String, String)>,
+    pull_request_checks: BTreeSet<(String, String)>,
+    reviewers: BTreeMap<String, String>,
 }
 
 impl Enabled {
@@ -51,6 +63,17 @@ impl Enabled {
     /// `repository` must already be in the form [`repository`] returns.
     pub fn allows(&self, repository: &str) -> bool {
         self.repositories.contains(repository)
+    }
+
+    /// Whether this required check only runs on pull requests.
+    pub fn pull_request_check(&self, repository: &str, check: &str) -> bool {
+        self.pull_request_checks
+            .contains(&(repository.to_string(), check.to_string()))
+    }
+
+    /// The account whose review comments start a further turn, if the owner named one.
+    pub fn reviewer(&self, repository: &str) -> Option<&str> {
+        self.reviewers.get(repository).map(String::as_str)
     }
 
     /// Whether the owner accepted what the job `file.yml:job` of this repository exposes.
@@ -162,12 +185,41 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
             acknowledged.insert((name.clone(), job));
         }
     }
+    let listed = |name: &str| {
+        repository(name)
+            .filter(|n| repositories.contains(n))
+            .ok_or(Off::Malformed)
+    };
+    let mut pull_request_checks = BTreeSet::new();
+    for (name, checks) in raw.pull_request_checks {
+        let name = listed(&name)?;
+        for check in checks {
+            if check.is_empty() || check.len() > MAX_NAME || check.chars().any(is_unsafe_to_show) {
+                return Err(Off::Malformed);
+            }
+            pull_request_checks.insert((name.clone(), check));
+        }
+    }
+    let mut reviewers = BTreeMap::new();
+    for (name, login) in raw.reviewers {
+        let plain = !login.is_empty()
+            && login.len() <= 39
+            && login
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !plain {
+            return Err(Off::Malformed);
+        }
+        reviewers.insert(listed(&name)?, login);
+    }
     if !raw.enabled {
         return Err(Off::Disabled);
     }
     Ok(Enabled {
         repositories,
         acknowledged,
+        pull_request_checks,
+        reviewers,
     })
 }
 
@@ -245,6 +297,33 @@ mod tests {
             r#"{"o/a":["c\u001bi.yml:audit"]}"#,
         ] {
             assert_eq!(load_text(&text(ack)), Err(Off::Malformed), "{ack}");
+        }
+    }
+
+    #[test]
+    fn pull_request_checks_and_reviewers_are_for_listed_repositories() {
+        let text = |more: &str| format!(r#"{{"enabled":true,"repositories":["O/a"],{more}}}"#);
+        let on = load_text(&text(
+            r#""pull_request_checks":{"o/A":["e2e (linux)"]},"reviewers":{"o/a":"Some-One"}"#,
+        ))
+        .unwrap();
+        assert!(on.pull_request_check("o/a", "e2e (linux)"));
+        assert!(!on.pull_request_check("o/a", "build"));
+        assert_eq!(on.reviewer("o/a"), Some("Some-One"));
+        assert_eq!(
+            load_text(&text(r#""reviewers":{}"#))
+                .unwrap()
+                .reviewer("o/a"),
+            None
+        );
+        for more in [
+            r#""pull_request_checks":{"o/b":["e2e"]}"#,
+            r#""pull_request_checks":{"o/a":[""]}"#,
+            r#""reviewers":{"o/b":"x"}"#,
+            r#""reviewers":{"o/a":"x y"}"#,
+            r#""reviewers":{"o/a":["x"]}"#,
+        ] {
+            assert_eq!(load_text(&text(more)), Err(Off::Malformed), "{more}");
         }
     }
 

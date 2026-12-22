@@ -15,9 +15,9 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 const MAX_WORKFLOWS: usize = 50;
-const PAGE: usize = 100;
+pub(crate) const PAGE: usize = 100;
 /// The most pages of checks or statuses that are read; a required check beyond them refuses.
-const MAX_PAGES: usize = 10;
+pub(crate) const MAX_PAGES: usize = 10;
 /// The contents API lists at most this many entries of a folder and says nothing about the rest.
 const MAX_LISTED: usize = 1000;
 /// A check run that reached one of these ran. `skipped`, `cancelled` and unfinished ones did not.
@@ -162,7 +162,7 @@ impl Clearance {
     }
 }
 
-fn json(gh: &dyn GitHub, endpoint: &str, what: &'static str) -> Result<Value, Refusal> {
+pub(crate) fn json(gh: &dyn GitHub, endpoint: &str, what: &'static str) -> Result<Value, Refusal> {
     match gh.get(endpoint) {
         Reply::Ok(text) => serde_json::from_str(&text).map_err(|_| Refusal::Unreadable(what)),
         _ => Err(Refusal::Unreadable(what)),
@@ -170,7 +170,7 @@ fn json(gh: &dyn GitHub, endpoint: &str, what: &'static str) -> Result<Value, Re
 }
 
 /// A branch name that can go into a request path unchanged.
-fn plain_branch(b: &str) -> bool {
+pub(crate) fn plain_branch(b: &str) -> bool {
     !b.is_empty()
         && b.len() <= 200
         && !b.contains("..")
@@ -181,7 +181,7 @@ fn plain_branch(b: &str) -> bool {
 }
 
 /// `text` as one segment of a request path. It also keeps `gh` from filling in `{placeholders}`.
-fn segment(text: &str) -> String {
+pub(crate) fn segment(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
@@ -202,7 +202,7 @@ fn file_name(name: &str) -> bool {
 }
 
 /// Each required context, and the app it is bound to.
-type Required = Vec<(String, Option<i64>)>;
+pub(crate) type Required = Vec<(String, Option<i64>)>;
 
 struct Protection {
     required: Required,
@@ -285,6 +285,11 @@ fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, R
         return Err(Refusal::NoRequiredChecks);
     }
     Ok(found)
+}
+
+/// The default branch's required checks, each with the app it is bound to.
+pub(crate) fn required(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Required, Refusal> {
+    Ok(protection(gh, repo, branch)?.required)
 }
 
 /// Whether this check run is one of the required checks, and really ran.
