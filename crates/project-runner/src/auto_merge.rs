@@ -75,7 +75,38 @@ fn guarded(path: &str) -> bool {
             | "go.sum"
             | "deny.toml"
             | "dockerfile"
-    ) || name.starts_with("playwright.config.")
+            | "bun.lock"
+            | "bun.lockb"
+            | "uv.lock"
+            | "poetry.lock"
+            | "pipfile"
+            | "pipfile.lock"
+            | "gemfile"
+            | "gemfile.lock"
+            | "composer.json"
+            | "composer.lock"
+            | "noxfile.py"
+            | "cmakelists.txt"
+            | "rakefile"
+            | "gradlew"
+            | "gradle.properties"
+            | "taskfile.yml"
+            | "nextest.toml"
+            | ".clippy.toml"
+            | "rustfmt.toml"
+            | ".rustfmt.toml"
+            | ".yarnrc.yml"
+            | ".pnpmfile.cjs"
+            | "pnpm-workspace.yaml"
+            | ".cursorrules"
+            | ".windsurfrules"
+            | "gemini.md"
+    ) || (name.starts_with("tauri.") && name.contains(".conf."))
+        || (name.starts_with("requirements") && name.ends_with(".txt"))
+        || name.starts_with(".mocharc")
+        || name.ends_with(".bat")
+        || name.ends_with(".cmd")
+        || name.starts_with("playwright.config.")
         || name.starts_with("babel.config.")
         || name.ends_with(".ps1")
         || name.ends_with(".gradle")
@@ -85,6 +116,13 @@ fn guarded(path: &str) -> bool {
 /// Whether a diff takes away something a test relies on, or could turn one off.
 fn weakens(patch: &str, in_test_file: bool) -> bool {
     patch.lines().any(|line| {
+        // A submodule moved to other code, none of which is in this diff.
+        if line
+            .get(1..)
+            .is_some_and(|l| l.starts_with("Subproject commit "))
+        {
+            return true;
+        }
         if let Some(removed) = line.strip_prefix('-') {
             let removed = removed.trim_start();
             // In a test file any removed line counts. Elsewhere, what looks like part of a test.
@@ -94,6 +132,7 @@ fn weakens(patch: &str, in_test_file: bool) -> bool {
                 || removed.starts_with("#[test")
                 || removed.starts_with("#[tokio::test")
                 || removed.starts_with("#[cfg(test")
+                || removed.starts_with("mod test")
                 || removed.starts_with("def test_")
                 || removed.starts_with("func Test")
                 || removed.starts_with("@Test")
@@ -110,15 +149,19 @@ fn weakens(patch: &str, in_test_file: bool) -> bool {
 
 /// Whether the path is one that holds tests.
 fn holds_tests(path: &str) -> bool {
+    let stem = path.rsplit('/').next().unwrap_or_default();
+    let stem = stem.split('.').next().unwrap_or_default();
     let p = path.to_ascii_lowercase();
     let name = p.rsplit('/').next().unwrap_or_default();
     p.split('/')
         .rev()
         .skip(1)
-        .any(|d| matches!(d, "test" | "tests" | "__tests__" | "spec"))
+        .any(|d| matches!(d, "test" | "tests" | "__tests__" | "spec" | "specs" | "e2e"))
         || name
-            .split(['.', '_'])
+            .split(['.', '_', '-'])
             .any(|w| matches!(w, "test" | "tests" | "spec"))
+        || stem.ends_with("Test")
+        || stem.ends_with("Tests")
 }
 
 fn file_refused(file: &Value) -> Option<&'static str> {
@@ -234,6 +277,11 @@ mod tests {
             "prompts/dev-lead.md",
             ".claude/settings.json",
             ".mcp.json",
+            "src-tauri/tauri.conf.json",
+            ".config/nextest.toml",
+            "requirements-dev.txt",
+            "bun.lock",
+            "run.cmd",
         ] {
             assert!(one(path, "modified", "@@\n+x").is_err(), "{path}");
         }
@@ -256,6 +304,14 @@ mod tests {
                 "@@\n-#[test]\n-fn a() {}\n+#[test]\n+fn b() {}",
             ),
             ("src/a.rs", "modified", "@@\n+#[cfg(any())]"),
+            ("src/a.rs", "modified", "@@\n-mod tests;"),
+            ("src/FooTest.java", "modified", "@@\n-  run();"),
+            ("e2e/a.ts", "modified", "@@\n-  run();"),
+            (
+                "vendor/lib",
+                "modified",
+                "@@\n-Subproject commit a\n+Subproject commit b",
+            ),
             ("src/a.rs", "modified", "@@\n+#[ignore]"),
             ("src/a.test.ts", "modified", "@@\n+it.skip('x', f);"),
         ] {

@@ -205,6 +205,7 @@ impl Workspace for Ws {
         _: &Token,
     ) -> Result<(), Refused> {
         assert_eq!(id, "PR_7");
+        self.calls.borrow_mut().push("switch".into());
         self.switched.borrow_mut().push(match to {
             Switch::On { head, .. } => format!("on {head}"),
             Switch::Off => "off".into(),
@@ -1495,6 +1496,10 @@ fn a_further_turn_withdraws_auto_merge_before_it_pushes() {
     w.tick(&mut s);
     assert_eq!(switched(&w), [asked(), "off".into()]);
     assert_eq!(w.ws.called("push"), 2);
+    // Withdrawn before the turn starts, not only before the push.
+    let calls = w.ws.calls.borrow();
+    let resumed = calls.iter().position(|c| c == "resume").unwrap();
+    assert_eq!(calls[resumed - 1], "switch");
 }
 
 #[test]
@@ -1516,4 +1521,34 @@ fn nothing_is_pushed_onto_a_pull_request_whose_auto_merge_stays_on() {
         assert_eq!(w.ws.called("push"), 1, "{own}");
         assert_eq!(state(&s, id), State::NeedsDecision, "{own}");
     }
+}
+
+#[test]
+fn auto_merge_is_withdrawn_from_a_retargeted_pull_request() {
+    let mut w = World::new();
+    let (mut s, _) = waiting(&mut w);
+    w.tick(&mut s);
+    pull_seven(&w.hub, 101, true, "src/a.rs");
+    let url = "repos/o/a/pulls/7";
+    let Reply::Ok(pull) = w.hub.get(url) else {
+        panic!("no pull request")
+    };
+    w.hub
+        .set(url, pull.replace(r#""ref":"main""#, r#""ref":"other""#));
+    w.tick(&mut s);
+    assert_eq!(switched(&w), [asked(), "off".into()]);
+}
+
+#[test]
+fn auto_merge_goes_by_the_default_branch_as_it_is_when_asked() {
+    let mut w = World::new();
+    let (mut s, _) = waiting(&mut w);
+    // Red only after the pass has read it once.
+    w.hub.1.lock().unwrap().push((
+        "repos/o/a/pulls/7".into(),
+        format!("repos/o/a/commits/{}/check-runs", sha(1)),
+        r#"{"check_runs":[{"name":"test","conclusion":"failure","app":{"id":1}}]}"#.into(),
+    ));
+    w.tick(&mut s);
+    assert!(w.ws.switched.borrow().is_empty());
 }

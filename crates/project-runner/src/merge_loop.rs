@@ -797,6 +797,7 @@ impl Runner<'_> {
         // before the merge, which must neither finish the job nor start the next one.
         if self.follow(pass, &repo)? {
             let Some(after) = pass.repository(name) else {
+                self.withdraw_all(pass, name)?;
                 return unreadable(pass);
             };
             repo = after;
@@ -812,6 +813,22 @@ impl Runner<'_> {
             pause = pause_of(pass, &repo)?;
         }
         // Again, for what this pass changed: a state reached, a push made, a job that needs a decision.
+        // A turn may have taken hours, so the settings and the default branch are read again first.
+        if let Ok(enabled) = settings::load(&self.data_dir) {
+            if enabled.allows(name) {
+                pass.enabled = enabled;
+            }
+        }
+        if pass.enabled.auto_merge(name).is_some() {
+            let Some(after) = pass.repository(name) else {
+                self.withdraw_all(pass, name)?;
+                return unreadable(pass);
+            };
+            repo = after;
+            if pause.is_none() {
+                pause = pause_of(pass, &repo)?;
+            }
+        }
         self.auto_merge(pass, &repo, true)?;
         if pause.is_none() {
             pause = self.launch_next(pass, &repo)?;
@@ -835,26 +852,33 @@ impl Runner<'_> {
     /// Withdraws every auto-merge request the runner made in the repository.
     fn withdraw_all(&self, pass: &mut Pass, name: &str) -> store::Result<()> {
         for (job, number) in self.open_pulls(pass, name)? {
-            if pass.store.marks(job.id, Mark::AutoMerge)?.is_empty() {
-                continue;
+            self.withdraw(pass, name, &job, number)?;
+        }
+        Ok(())
+    }
+
+    /// Withdraws the runner's request on one pull request, if it made one. Needs only the pull request's
+    /// id, so it also works for one that was retargeted.
+    fn withdraw(&self, pass: &mut Pass, name: &str, job: &Job, number: u32) -> store::Result<()> {
+        if pass.store.marks(job.id, Mark::AutoMerge)?.is_empty() {
+            return Ok(());
+        }
+        let url = format!("repos/{name}/pulls/{number}");
+        let pull = json(pass.gh.as_ref(), &url, "a pull request").ok();
+        let id = pull.as_ref().and_then(|p| p["node_id"].as_str());
+        let on = pull
+            .as_ref()
+            .is_some_and(|p| p.get("auto_merge").is_none_or(|a| !a.is_null()));
+        match id {
+            Some(id) if on => {
+                self.switch_off(pass, name, job, id)?;
             }
-            let url = format!("repos/{name}/pulls/{number}");
-            let pull = json(pass.gh.as_ref(), &url, "a pull request").ok();
-            let id = pull.as_ref().and_then(|p| p["node_id"].as_str());
-            let on = pull
-                .as_ref()
-                .is_some_and(|p| p.get("auto_merge").is_none_or(|a| !a.is_null()));
-            match id {
-                Some(id) if on => {
-                    self.switch_off(pass, name, &job, id)?;
-                }
-                Some(_) => {}
-                None => pass.note(
-                    name,
-                    Some(job.id),
-                    "cannot read its pull request, so auto-merge may still be on",
-                ),
-            }
+            Some(_) => {}
+            None => pass.note(
+                name,
+                Some(job.id),
+                "cannot read its pull request, so auto-merge may still be on",
+            ),
         }
         Ok(())
     }
@@ -938,13 +962,8 @@ impl Runner<'_> {
                 continue;
             }
             let Looked::Ours(pull) = pass.pull(&repo.name, &repo.branch, number) else {
-                if !asked.is_empty() {
-                    pass.note(
-                        &repo.name,
-                        Some(job.id),
-                        "cannot read its pull request, so auto-merge may still be on",
-                    );
-                }
+                // Retargeted, or the default branch was renamed: the request must not stay.
+                self.withdraw(pass, &repo.name, &job, number)?;
                 continue;
             };
             if pull.merged || pull.closed {
@@ -977,6 +996,13 @@ impl Runner<'_> {
             let requested = count(&asked);
             let withdrawn = count(&pass.store.marks(job.id, Mark::AutoMergeOff)?);
             if requested > withdrawn || requested >= MAX_AUTO_MERGE_REQUESTS {
+                continue;
+            }
+            // The repository check takes a while: a stop or a pause may have arrived during it.
+            if pass.stop.is_stopped()
+                || supervise::halted(&self.data_dir, &repo.name)
+                || stop::is_paused(&self.data_dir, &repo.name)
+            {
                 continue;
             }
             // Written first, so a restart knows the request may have been made.
@@ -1567,6 +1593,10 @@ impl Runner<'_> {
         // Written before the turn, so a restart does not start the same one again.
         for (mark, value) in marks {
             pass.store.mark(job.id, *mark, value, pass.now)?;
+        }
+        // The job no longer waits for its merge: GitHub must not merge what is being changed.
+        if let Some(pr) = job.pr.filter(|p| !p.closed) {
+            self.withdraw(pass, &repo.name, &job, pr.number)?;
         }
         match self
             .workspace

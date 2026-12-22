@@ -353,9 +353,11 @@ pushed head) and withdraws that request (`disablePullRequestAutoMerge`). Both ar
   test file, any removed line in a test file, removed lines that look like tests or assertions elsewhere, added skip
   markers and most added `cfg` conditions. It reads file names and diff lines, so a test weakened by added lines alone
   passes it; the independent review is the barrier for that.
-- **Withdrawn** when any of these stops holding, on the next pass, and always before the runner pushes to the pull
-  request again. If auto-merge is on and the runner cannot or may not turn it off (the owner turned it on), nothing is
-  pushed and the job needs a decision. Otherwise what the owner turned on is left alone.
+- **Withdrawn** when any of these stops holding, on the next pass that reads the repository (at most five minutes
+  later while the loop runs; a stop or a pause every pass), before a further agent turn on the job, and always before
+  the runner pushes to the pull request again. Once the runner has asked for a job, it cannot tell its request from
+  one the owner made later, so it turns off either when a condition stops holding. If auto-merge is on and the runner cannot or may not turn it off (the owner turned it on), nothing is
+  pushed and the job needs a decision. Where the runner never asked, what the owner turned on is left alone.
 - A request turned off by the owner or GitHub is not repeated for the same head. A refused one is tried three times. A
   pull request that could be merged already is refused by GitHub and left to the owner.
 - **Limits.** Withdrawal happens only while the loop runs: not when the runner is turned off, the repository is
