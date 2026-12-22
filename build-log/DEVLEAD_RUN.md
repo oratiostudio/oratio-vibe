@@ -30,7 +30,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | B3 Read-only GitHub event feed with ETag polling | merged | #78 | branch queue/github-event-feed |
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C2 Agent adapters | in review | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
-| B2 Agents view in the app and get_agents MCP tool | building | | branch queue/agents-view |
+| B2 Agents view in the app and get_agents MCP tool | in review | #85 | branch queue/agents-view; not run against real GitHub or clicked through in the desktop app |
 
 ## Decisions asked
 
