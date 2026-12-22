@@ -15,7 +15,8 @@
 //! **The agent gets no shell** ([`JobSpec::shell`]): it edits files, and the runner commits them.
 //!
 //! **Only an agent with a tool allowlist is run** ([`Capabilities::tool_allowlist`]): one without it, such as
-//! Codex, can run any command, so nothing is launched with it and no further turn is started.
+//! Codex or a generic ACP agent, can run any command, so nothing is launched with it and no further turn is
+//! started.
 //!
 //! **Nothing calls this yet.** The `project-runner` binary has no command that runs it.
 //!

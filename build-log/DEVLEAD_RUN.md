@@ -43,13 +43,17 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C5 Job limits and global stop | merged | #93 | branch queue/job-limits; limits in runner.json, `project-runner stop`/`resume`; no real agent run; settings screen not built |
 | D4 Runner usage in cost, forecast and programme views | merged | #92 | branch queue/runner-costs; the merge loop (#90) records usage through C5, but no command runs it yet; not clicked through in the desktop app |
 | C8 Codex adapter | merged | #94 | branch queue/codex-adapter; fake codex only, no Codex installed so the real CLI is unverified; the merge loop (#90) refuses it |
+| C9 Generic ACP adapter | in review | #97 | branch queue/acp-adapter; fake agent only, so no real ACP agent is verified; the merge loop refuses it (no tool allowlist) |
 | D3 Runner start, pause and stop controls and audit log | merged | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
+| E1 Docs for the GitHub Actions mode | in review | #96 | branch queue/actions-docs; docs and an example workflow under docs/; shell steps tried locally with a fake gh; never run on GitHub |
 
 ## Decisions asked
 
 None yet.
 
 ## Operational checklist
+
+- [ ] E1, only if the Actions mode is wanted: the owner's setup steps in docs/github-actions-mode.md (private repository, protected environment with the API key, branch protection, pinned action commits) and a first trial run.
 
 C7 auto-merge (owner):
 - Approve or reject the AGENTS.md wording in the C7 pull request.
