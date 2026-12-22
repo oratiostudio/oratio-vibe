@@ -129,6 +129,13 @@ fn serve_answers_the_app() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(matches!(reply.unwrap(), Reply::Status { .. }));
+
+    // A killed runner leaves its files behind: the app sees that it is not running.
+    assert!(runner_link::control_dir(d.path()).join("secret").exists());
+    assert!(matches!(
+        runner_link::request(d.path(), &Request::Status {}),
+        Err(runner_link::Error::NotRunning)
+    ));
 }
 
 #[test]

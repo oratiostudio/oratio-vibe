@@ -4,8 +4,10 @@
 //! - **Same user only.** The socket is in a folder of mode 0700 and the kernel's record of the other end's
 //!   user is checked on both sides; the pipe's access list names the current user and refuses remote
 //!   clients.
-//! - **A secret per start.** The server writes it to a file only its owner can read and removes it when it
-//!   stops. Both ends prove they hold it before a request or an answer is used; it is never sent.
+//! - **A secret per start.** The server writes it to a file only its owner can read. Both ends prove they
+//!   hold it before a request or an answer is used; it is never sent. `project-runner serve` runs until it is
+//!   killed, so the secret (and the Unix socket) stay behind: nothing answers them, a client reports that the
+//!   runner is not running, and the next start replaces both.
 //! - **Bounded.** Sizes, the time one exchange may take and the number of open connections are capped.
 //!
 //! Everything sits in `control/` under the app's data folder, so an agent's sandbox can be denied that
@@ -31,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How long one whole exchange may take.
+/// How long one whole exchange may take. A handler has to answer well within it.
 const TIME: Duration = Duration::from_secs(5);
 /// Connections served at once. Further ones are closed.
 const MAX_CONNECTIONS: usize = 8;
@@ -164,7 +166,7 @@ fn ask(stream: &mut (impl Read + Write), secret: &[u8; BYTES], body: String) -> 
     serde_json::from_str(&reply.body).map_err(|_| invalid())
 }
 
-/// The listening end. Dropping it removes the secret and the socket.
+/// The listening end. Dropping it removes the secret and the socket; a killed process drops nothing.
 pub struct Server {
     listener: sys::Listener,
     secret: [u8; BYTES],

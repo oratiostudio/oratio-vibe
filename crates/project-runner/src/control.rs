@@ -4,12 +4,17 @@
 //! unsupported, so nothing here changes a job or starts anything (the controls are phase D3).
 
 use crate::settings;
-use crate::store::{is_unsafe_to_show, Store};
+use crate::state::State;
+use crate::store::{is_unsafe_to_show, Job, Store};
 use runner_link::{JobSummary, Refusal, Reply, Request, Server};
+use std::cmp::Reverse;
 use std::path::Path;
+use std::time::Duration;
 
-/// The newest jobs that are reported.
+/// The most jobs that are reported.
 const MAX_JOBS: usize = 200;
+/// Shorter than the time the app waits, so a locked database is answered with a refusal.
+const DATABASE_WAIT: Duration = Duration::from_secs(2);
 
 /// Opens the socket, only if the settings file turns the runner on.
 pub fn bind(data_dir: &Path) -> Result<Server, String> {
@@ -50,12 +55,30 @@ fn answer(data_dir: &Path, request: Request) -> Result<Reply, Refusal> {
     Err(Refusal::Unsupported)
 }
 
+/// At most [`MAX_JOBS`], in id order. Running jobs are kept first, then other unfinished ones, then done
+/// ones; the newest of each.
+fn reported(mut jobs: Vec<Job>) -> Vec<Job> {
+    jobs.sort_by_key(|j| {
+        let rank = match j.state {
+            s if s.is_running() => 0,
+            State::Done => 2,
+            _ => 1,
+        };
+        (rank, Reverse(j.id))
+    });
+    jobs.truncate(MAX_JOBS);
+    jobs.sort_by_key(|j| j.id);
+    jobs
+}
+
 fn status(data_dir: &Path) -> Result<Reply, Refusal> {
     let read = || -> crate::store::Result<_> {
-        Ok(match Store::open_read_only(data_dir)? {
-            Some(store) => (store.jobs()?, store.running()?),
-            None => (Vec::new(), 0),
-        })
+        Ok(
+            match Store::open_read_only_within(data_dir, DATABASE_WAIT)? {
+                Some(store) => (store.jobs()?, store.running()?),
+                None => (Vec::new(), 0),
+            },
+        )
     };
     let (jobs, running) = read().map_err(|_| Refusal::Unavailable)?;
     let left_out = jobs.len().saturating_sub(MAX_JOBS);
@@ -67,9 +90,8 @@ fn status(data_dir: &Path) -> Result<Reply, Refusal> {
             .collect()
     };
     Ok(Reply::Status {
-        jobs: jobs
+        jobs: reported(jobs)
             .into_iter()
-            .skip(left_out)
             .map(|j| JobSummary {
                 id: j.id,
                 repository: shown(j.repository),
@@ -165,6 +187,51 @@ mod tests {
         assert_eq!((jobs.len(), running, truncated), (MAX_JOBS, 0, true));
         assert_eq!(jobs[0].item_id, "i1");
         assert_eq!(jobs[0].state, "queued");
+    }
+
+    #[test]
+    fn unfinished_jobs_are_kept_before_newer_ones() {
+        let job = |id: i64, state| Job {
+            id,
+            repository: "o/a".into(),
+            item_id: format!("i{id}"),
+            state,
+            attempts: 0,
+            pr: None,
+            merged: false,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let ids = |jobs: Vec<Job>| reported(jobs).iter().map(|j| j.id).collect::<Vec<_>>();
+        let newer = 3..3 + MAX_JOBS as i64;
+
+        // Newer queued jobs push out a parked one, never a running one.
+        let mut jobs = vec![job(1, State::Building), job(2, State::Parked)];
+        jobs.extend(newer.clone().map(|id| job(id, State::Queued)));
+        let kept = ids(jobs);
+        assert_eq!(kept.len(), MAX_JOBS);
+        assert_eq!(kept[..2], [1, 4]);
+
+        // Newer done jobs push out neither.
+        let mut jobs = vec![job(1, State::Building), job(2, State::Parked)];
+        jobs.extend(newer.map(|id| job(id, State::Done)));
+        let kept = ids(jobs);
+        assert_eq!(kept.len(), MAX_JOBS);
+        assert_eq!(kept[..3], [1, 2, 5]);
+    }
+
+    #[test]
+    fn a_locked_database_is_refused_before_the_app_gives_up() {
+        let d = folder(Some(ON));
+        approve(&mut Store::open(d.path()).unwrap(), 1);
+        let server = bind(d.path()).unwrap();
+        let dir = d.path().to_path_buf();
+        std::thread::spawn(move || server.serve(move |r| handle(&dir, r)));
+        let lock = rusqlite::Connection::open(crate::store::database_file(d.path())).unwrap();
+        lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        let reply = runner_link::request(d.path(), &Request::Status {}).unwrap();
+        assert_eq!(reply, refused(Refusal::Unavailable));
     }
 
     #[test]

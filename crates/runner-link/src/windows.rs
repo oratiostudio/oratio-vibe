@@ -28,8 +28,8 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-/// Room for a whole answer, so writing one does not wait for the reader.
-const BUFFER: u32 = 2 * crate::protocol::MAX_REPLY as u32;
+/// Room for the largest frame, a whole answer and its length, so writing one does not wait for the reader.
+const BUFFER: u32 = crate::wrapped(crate::protocol::MAX_REPLY) as u32 + 4;
 
 /// The pipe's name follows from the data folder, so both ends find it without telling each other.
 fn name(data_dir: &Path) -> String {
@@ -244,5 +244,28 @@ pub(crate) fn connect(data_dir: &Path, _control: &Path, time: Duration) -> io::R
             }
             Err(e) => return Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes on a pipe have no time limit, so the largest frame must not wait for a reader.
+    #[test]
+    fn the_largest_answer_is_written_without_a_reader() {
+        let d = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(d.path(), d.path()).unwrap();
+        let _client = connect(d.path(), d.path(), Duration::from_secs(5)).unwrap();
+        let mut server = listener.accept(Duration::from_secs(5)).unwrap();
+        let (done, written) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let frame = vec![0; crate::wrapped(crate::protocol::MAX_REPLY) + 4];
+            done.send(server.write_all(&frame)).unwrap();
+        });
+        written
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the write waited for a reader")
+            .unwrap();
     }
 }
