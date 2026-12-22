@@ -17,12 +17,12 @@ export function AgentTables({ repos, hidePrivate }: { repos: AgentRepo[]; hidePr
   return (
     <>
       {org.length === 0 ? (
-        <p className="muted small">No agent signals found. That means unknown, not that a person did the work.</p>
+        <p className="muted small">No signs of AI agents found. That means unknown, not that a person did the work.</p>
       ) : (
         <table className="agents">
-          <caption className="h3">Agents in this org</caption>
+          <caption className="h3">Agents in this organization</caption>
           <thead>
-            <tr><th>Agent</th><th>Attribution</th><th>Repositories</th><th>PRs opened</th><th>Merged</th><th>Abandoned</th><th>Commits</th><th>Items delivered</th></tr>
+            <tr><th>Agent</th><th>Role</th><th>Repositories</th><th>PRs opened</th><th>Merged</th><th>Abandoned</th><th>Commits</th><th>Items delivered</th></tr>
           </thead>
           <tbody>
             {org.map((a) => (
@@ -48,7 +48,7 @@ export function AgentTables({ repos, hidePrivate }: { repos: AgentRepo[]; hidePr
             {a && a.agents.length > 0 && (
               <table className="agents">
                 <thead>
-                  <tr><th>Agent</th><th>Attribution</th><th>PRs opened</th><th>Open</th><th>Merged</th><th>Abandoned</th><th>Reviewed or helped</th><th>Commits</th><th>Branches without a PR</th><th>Median lead time</th><th>Items delivered</th></tr>
+                  <tr><th>Agent</th><th>Role</th><th>PRs opened</th><th>Open</th><th>Merged</th><th>Abandoned</th><th>Reviewed or helped</th><th>Commits</th><th>Branches without a PR</th><th>Median time to merge</th><th>Items delivered</th></tr>
                 </thead>
                 <tbody>
                   {a.agents.map((s) => (
@@ -62,7 +62,7 @@ export function AgentTables({ repos, hidePrivate }: { repos: AgentRepo[]; hidePr
                 </tbody>
               </table>
             )}
-            {a && <p className="muted small">Unknown (no agent signal): {unknownText(a.unknown)}.{a.conflicts > 0 && ` ${a.conflicts} records name more than one author.`}</p>}
+            {a && <p className="muted small">Unknown (no sign of an AI agent): {unknownText(a.unknown)}.{a.conflicts > 0 && ` ${a.conflicts} records name more than one author.`}</p>}
             {a && a.pulls.some((p) => p.agents.length > 0) && (
               <ul className="links small">
                 {a.pulls.filter((p) => p.agents.length > 0).map((p) => (

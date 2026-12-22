@@ -59,7 +59,7 @@ export const LEDGER_META: Record<LedgerStatus, { glyph: string; label: string; l
   building: { glyph: "▶", label: "Building", lane: "now" },
   inReview: { glyph: "◐", label: "In review", lane: "now" },
   merged: { glyph: "✓", label: "Merged", lane: "done" },
-  parked: { glyph: "⏸", label: "Parked", lane: "blocked" },
+  parked: { glyph: "⏸", label: "Set aside", lane: "blocked" },
   blocked: { glyph: "■", label: "Blocked", lane: "blocked" },
   needsDecision: { glyph: "?", label: "Needs decision", lane: "blocked" },
   unknown: { glyph: "·", label: "Unclear", lane: "next" },

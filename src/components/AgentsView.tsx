@@ -43,12 +43,12 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
         <h2 className="h2">Agents in {current[0]}</h2>
         <Button size="small" onClick={() => setRound((n) => n + 1)}>Read again</Button>
         {orgs.length > 1 && (
-          <label className="sort">Org <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
+          <label className="sort">Organization <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
             {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}
           </Select></label>
         )}
       </div>
-      <p className="muted small">Read from pull request, commit and branch metadata. Anyone can type a trailer or a branch name, so this is for reporting only.</p>
+      <p className="muted small">Read from pull request, commit and branch metadata. Anyone can type a commit note or a branch name, so this is for reporting only.</p>
       <AgentTables repos={repos} hidePrivate={hidePrivate} />
     </div>
   );

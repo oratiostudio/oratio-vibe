@@ -68,20 +68,20 @@ written to the project until you click the button.
 - **A committed manifest**, `.agentic/project.toml`, lets a repository name extra tracker files (such as `OWNER_ACTIONS.md`), say what kind each is,
   and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
 - **An org view and a cross-repository map**: what needs a person, what is blocked and by what, what is in flight and what is next, across every
-  repository of an org, with a Mermaid map of how the repositories link. See [Org view and map](#org-view-and-map).
+  repository of an org, with a Mermaid map of how the repositories link. See [Organization view and map](#organization-view-and-map).
 - **worktree-core evidence**: the Worktrees tab and the org view show worktree-core's verdict for a worktree and the reasons behind it. It is advice only and never widens what cleanup offers.
 
 ## The views
 
 | View | Shows |
 |---|---|
-| Home | First **Needs you** across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Then snapshot numbers, "In flight right now", then one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Agentic / Needs a look / Has a roadmap. |
+| Home | First **Needs you** across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Then snapshot numbers, "Being worked on now", then one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
 | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
 | Live | Switch to Live at the top. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
-| Org view | Switch from Projects to Org view at the top. One page per org: Needs you, Blocked, In flight, Next up, then the repository map. See [Org view and map](#org-view-and-map). |
+| Organization | Switch from Projects to Organization at the top. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Switch to Timeline at the top and pick a project: percent done over time from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
 | Agents | Switch to Agents at the top. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
 
@@ -200,12 +200,12 @@ This is the library's limit, set in [AGENTS.md](AGENTS.md); today no command rea
 
 ### Controls and audit log
 
-The app's **Live** tab works while `project-runner serve` runs. **Stop all** sets the global stop and **Lift the global stop**
+The app's **Live** tab works while `project-runner serve` runs. **Stop all** sets the global stop and **Undo Stop all**
 lifts it: while it is set, no agent turn starts and a running one is ended and its job parked. **Pause** holds one repository
-(a running turn finishes) and **Resume** releases it. **Stop** parks one job and **Queue again** requeues it. None of them starts an agent. If `serve` is not running,
+(a running turn finishes) and **Resume** releases it. **Stop** parks one job and **Retry** requeues it. None of them starts an agent. If `serve` is not running,
 `project-runner stop` still works.
 
-The **Audit log** on that tab shows the newest 100 entries from the runner's database: job changes, your stops and pauses, and,
+**History of changes** (the audit log) on that tab shows the newest 100 entries from the runner's database: job changes, your stops and pauses, and,
 written before the action, each push, pull request and auto-merge request. The database refuses edits to the log, which guards
 against mistakes, not against a program running as you.
 
@@ -275,14 +275,14 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
 - Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
 
-## Org view and map
+## Organization view and map
 
-**Projects / Org view** at the top switches to one page per org. An org is the set of scanned repositories with the same `org` value
+**Projects / Organization** at the top switches to one page per org. An org is the set of scanned repositories with the same `org` value
 (the manifest's, else the owner in the remote URL; repositories with neither are grouped as "Local").
 
 - **Needs you**: open `owner` and `decisions` rows, and queue items held because a person must act, with priority, age and what each blocks.
 - **Blocked**: blocked items across repositories, grouped by what blocks them.
-- **In flight**: `in-flight` rows, partly done items, open pull requests and live sessions, with worktree-core's verdict on each worktree.
+- **In progress**: `in-flight` rows, partly done items, open pull requests and live sessions, with worktree-core's verdict on each worktree.
 - **Next up**: the first ready queue items per repository.
 - **Map**: a Mermaid diagram with one box per repository (role, progress, Needs you and Blocked counts) and an arrow per link. Declared links
   (from manifests) are solid; links the app inferred from what rows cite are dashed and labelled "inferred", and are never written anywhere.
@@ -292,7 +292,7 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
 
 Cross-project `depends on <project>: <item>` works within an org as well as within a programme.
 
-**Adopter kit.** A project card offers instructions for AI sessions, to read, copy or, on your click, append to that project's `AGENTS.md`
+**Set up for AI sessions** (the adopter kit). A project card offers instructions for AI sessions, to read, copy or, on your click, append to that project's `AGENTS.md`
 (never rewriting existing text, never through a symlink), and a draft `.agentic/project.toml` built from the scan, to read or copy. The
 app does not write the manifest.
 
@@ -304,7 +304,7 @@ editor, open a terminal with `claude` (the same launcher starts an approved run)
 Approving a run writes two files to the app's own data folder and nowhere else.
 The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.
 
-**Repositories that are not checked out are off by default.** In the Org view you can turn on, per org and only while "GitHub PRs" is on,
+**Repositories that are not checked out are off by default.** In the Organization view you can turn on, per org and only while "GitHub PRs" is on,
 reading the manifest and tracker files of repositories the org links to but that are not on disk. The app runs
 `gh api --method GET repos/<owner>/<name>` (privacy) and `.../contents/<path>` with an argument list (no shell), a strict `owner/name`,
 and only `.agentic/project.toml`, the standard tracker names (`ROADMAP.md`, `BACKLOG.md`, ...) and `.md` files the manifest names. At most 20

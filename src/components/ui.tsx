@@ -50,8 +50,8 @@ export function Bar({ counts }: { counts: Counts }) {
 
 export function AgentBadge({ agentic, signals }: { agentic: boolean; signals: string[] }) {
   return agentic
-    ? <Label variant="done" title={signals.join("\n")}>🤖 Agentic</Label>
-    : <Label variant="secondary" title="No agent files or agent-authored commits found">Plain repo</Label>;
+    ? <Label variant="done" title={signals.join("\n")}>🤖 Uses AI agents</Label>
+    : <Label variant="secondary" title="No files for AI agents and no commits written by one were found">No AI agents seen</Label>;
 }
 
 export function useCopy() {

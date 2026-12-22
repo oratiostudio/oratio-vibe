@@ -51,7 +51,7 @@ export function TimelineTables({ timeline: t, isPrivate, hidePrivate }: { timeli
       {t.done.length > 0 && (
         <table className="agents">
           <caption className="h3">Finished items</caption>
-          <thead><tr><th>Finished</th><th>Item</th><th>Agent</th><th>Lead time</th><th>Time on the list</th><th>Pull requests</th></tr></thead>
+          <thead><tr><th>Finished</th><th>Item</th><th>Agent</th><th>Time to merge</th><th>Time on the list</th><th>Pull requests</th></tr></thead>
           <tbody>
             {t.done.map((i) => (
               <tr key={`${i.file}:${i.line}`}>

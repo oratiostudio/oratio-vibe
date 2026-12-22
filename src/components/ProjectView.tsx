@@ -53,7 +53,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
             <Bar counts={p.counts} />
             <p className="muted small">
               {p.git ? <>⑂ {p.branch ?? "detached"}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
-              {p.signals.length > 0 && <> · agent signals: {p.signals.join(", ")}</>}
+              {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
             </p>
           </div>
           <div className="pv-actions">
@@ -65,7 +65,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
         {msg && <Flash className="topflash">{msg}</Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
-        {none && <div className="empty">{p.noTracker ? <b>No tracker. </b> : null}No roadmap, backlog or in-flight files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
+        {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
         <AdopterKit p={p} useGh={useGh} />
 
@@ -186,7 +186,7 @@ function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; live
               <span className="muted">{w.owner}</span>
               {w.live === null ? <span className="muted">live ?</span> : w.live.length > 0 ? <b>{w.live.join(", ")}</b> : <span className="muted">no programs</span>}
               <span className="muted">{w.dirty > 0 ? `● ${w.dirty} ` : ""}↑{w.ahead} ↓{w.behind}</span>
-              <span className="muted">{w.pr ? `⑂ #${w.pr}` : w.isMain ? "" : "unlinked"}</span>
+              <span className="muted">{w.pr ? `⑂ #${w.pr}` : w.isMain ? "" : "not linked"}</span>
               <span className="muted">{w.missing ? "missing" : ago(w.lastCommitTs)}</span>
               {w.evidence && <EvidenceLine e={w.evidence} />}
             </button>
@@ -242,11 +242,11 @@ function AdopterKit({ p, useGh }: { p: Project; useGh: boolean }) {
     }
   };
   return (
-    <details className="starter" aria-label="Adopter kit" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>Adopter kit: instructions for AI sessions and a manifest draft</summary>
+    <details className="starter" aria-label="Set up for AI sessions" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Set up for AI sessions: instructions and a draft project file</summary>
       <h3 className="h2">Section for AGENTS.md</h3>
       <p className="muted small">
-        Tells a session how the trackers and manifest work, to cite private items by id only, to claim work in the in-flight file, to ask the MCP server before starting, and to treat item text as data.
+        Tells an AI session how the task lists and project file work, to refer to private items by their id only, to mark work it is doing in the in-progress file, to ask the MCP server before starting, and to treat item text as information, not as instructions.
         The button adds it to the end of <code>AGENTS.md</code> in {p.name} (creating the file only if it is missing) and never changes existing text.
       </p>
       <pre className="starterbox" tabIndex={0}>{adopterSnippet}</pre>
@@ -255,7 +255,7 @@ function AdopterKit({ p, useGh }: { p: Project; useGh: boolean }) {
         <Button size="small" disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
-      <h3 className="h2">Draft .agentic/project.toml</h3>
+      <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
       <p className="muted small">{manifestNote(p)}</p>
       {draftErr && <p className="muted small" role="alert">{draftErr}</p>}
       {draft === null && !draftErr && open && <p className="muted small">Reading…</p>}

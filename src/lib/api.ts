@@ -58,7 +58,7 @@ export const api = {
     isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool }) : needsDesktop("Approving a run"),
   /** Exactly what a session would be given for this approval. Writes and starts nothing. */
   previewHandoff: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, shareMoney: boolean): Promise<{ handoff: string; prompt: string }> =>
-    isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney }) : needsDesktop("The hand-off preview"),
+    isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney }) : needsDesktop("The instructions preview"),
   /** Projects whose cost figures may appear in MCP and CLI output. */
   costExposure: (): Promise<string[]> => (isDesktop ? invoke<string[]>("cost_exposure_cmd") : Promise.resolve([])),
   setCostExposure: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_cost_exposure_cmd", { project, on }) : needsDesktop("This setting")),
@@ -71,7 +71,7 @@ export const api = {
   exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null, includeCost: boolean): Promise<string> =>
     isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget, includeCost }) : needsDesktop("Exporting"),
   appendAdopterSnippet: (project: string): Promise<string> => (isDesktop ? invoke<string>("append_adopter_snippet", { project }) : needsDesktop("Adding to AGENTS.md")),
-  manifestStarter: (project: string, useGh: boolean): Promise<string> => (isDesktop ? invoke<string>("manifest_starter_cmd", { project, useGh }) : needsDesktop("Drafting the manifest")),
+  manifestStarter: (project: string, useGh: boolean): Promise<string> => (isDesktop ? invoke<string>("manifest_starter_cmd", { project, useGh }) : needsDesktop("Drafting the project file")),
   createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),
   latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
   /** Set the planned and/or actual cost on a run record. A null leaves that figure as it was. */
@@ -87,7 +87,7 @@ export const api = {
     isDesktop ? invoke<PriceTable>("add_price_version_cmd", { perMillionTokens, perHour, ...classes }) : needsDesktop("Saving prices"),
   /** Every programme: a named set of projects with an optional shared budget. */
   programmes: (): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("programmes_cmd") : Promise.resolve([])),
-  saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving programmes")),
+  saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving project groups")),
   /** Queue holds from `depends on <project>: <item>` rules. Reads nothing. */
   crossHolds: (project: Project, others: Project[]): Promise<OnHold[]> => (isDesktop ? invoke<OnHold[]>("cross_holds_cmd", { project, others }) : Promise.resolve([])),
   /** Orgs opted in to reading repositories that are not checked out. Off for every org until the person turns it on. */
@@ -121,7 +121,7 @@ export const api = {
   runnerAudit: (): Promise<RunnerAudit> =>
     isDesktop
       ? invoke<RunnerAudit>("runner_audit_cmd")
-      : fetch("/mock/audit.json").then((r) => (r.ok ? (r.json() as Promise<RunnerAudit>) : Promise.reject(new Error("The audit log needs the desktop app (npm run tauri dev)")))),
+      : fetch("/mock/audit.json").then((r) => (r.ok ? (r.json() as Promise<RunnerAudit>) : Promise.reject(new Error("The history of changes needs the desktop app (npm run tauri dev)")))),
   /** One owner control of the lead runner. None of them launches an agent. */
   runnerControl: (request: RunnerControl): Promise<RunnerControlReply> =>
     isDesktop ? invoke<RunnerControlReply>("runner_control_cmd", { request }) : needsDesktop("The runner's controls"),
