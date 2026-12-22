@@ -108,7 +108,7 @@ export default function App() {
                 <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
               </>
             ) : (
-              <><ViewSwitch view={view} setView={setView} /><Home links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
+              <><ViewSwitch view={view} setView={setView} /><Home needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} useGh={r.useGh} links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
             )}
           </main>
         </div>

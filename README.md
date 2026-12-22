@@ -75,7 +75,7 @@ written to the project until you click the button.
 
 | View | Shows |
 |---|---|
-| Home | Snapshot numbers, "Being worked on now", then one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
+| Home | First **Needs you** across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Then snapshot numbers, "Being worked on now", then one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
 | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
