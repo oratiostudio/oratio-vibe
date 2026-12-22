@@ -34,6 +34,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C2 Agent adapters | merged | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
 | C3 Job worktree, branch and cleanup | merged | #83 | branch queue/job-worktrees; launches nothing |
 | C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
+| C4 Merge loop | in review | #90 | branch queue/merge-loop; needs the owner's AGENTS.md wording for push and pull request writes; nothing calls the loop; not run against real GitHub |
 | Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 
 ## Decisions asked

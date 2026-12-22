@@ -637,6 +637,8 @@ fn claimed_and_waiting_items_are_left_queued() {
     assert_eq!((w.turns(), state(&s, second)), (0, State::Queued));
 }
 
+// Only where a runner's process can be checked.
+#[cfg(unix)]
 #[test]
 fn a_pull_request_the_runner_never_recorded_is_found_not_redone() {
     let mut w = World::new();
@@ -661,7 +663,6 @@ fn a_pull_request_the_runner_never_recorded_is_found_not_redone() {
     w.tick(&mut s);
     let job = s.job(id).unwrap();
     assert_eq!(job.pr.unwrap().number, 8);
-    #[cfg(unix)]
     assert_eq!(job.state, State::ChecksRunning);
     assert_eq!(w.turns(), 0);
 }
