@@ -57,7 +57,7 @@ describe("home needs", () => {
 describe("Needs you on Home", () => {
   it("shows the four groups with their text", () => {
     const html = render([secret()]);
-    for (const s of ["decisions", "approvals and owner actions", "pull requests to review", "blocked", "zebra", "walrus", "PR #4 Add the gecko flag", "blocked by: the otter review", "ROADMAP.md:1"]) expect(html).toContain(s);
+    for (const s of ["2 decisions", "2 approvals and owner actions", "1 pull request to review", "1 blocked", "zebra", "walrus", "PR #4 Add the gecko flag", "blocked by: the otter review", "ROADMAP.md:1"]) expect(html).toContain(s);
     expect(html).not.toContain("moose");
   });
   it("masks everything read from a private project's text under Hide private, and only that", () => {
@@ -91,5 +91,29 @@ describe("Needs you on Home", () => {
     expect(far).toContain("not read for 1 repository that is not checked out");
     expect(far).not.toContain("Nothing needs you: no");
     expect(render([proj("a")], { useGh: false })).toContain("GitHub PRs is off");
+  });
+});
+
+describe("Home heading", () => {
+  const heading = (html: string) => /<h1[^>]*>(.*?)<\/h1>/.exec(html)![1];
+  const prs = (n: number) => proj("a", { prs: Array.from({ length: n }, (_, i) => pr(i + 1, `t${i}`)) });
+
+  it("counts in the singular, the plural and zero", () => {
+    expect(heading(render([prs(1)]))).toBe("1 thing needs you");
+    expect(heading(render([prs(7)]))).toBe("7 things need you");
+    expect(heading(render([proj("a")]))).toBe("Nothing needs you");
+  });
+  it("does not claim zero, or a final count, before everything is read", () => {
+    for (const over of [{ reading: 2 }, { scanning: true }]) {
+      expect(heading(render([proj("a")], over))).toBe("Checking what needs you");
+      expect(heading(render([prs(2)], over))).toBe("2 things need you so far");
+    }
+    for (const over of [{ failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
+    expect(heading(render([proj("a", { gh: "error: x" })]))).toBe("Not everything has been read");
+  });
+  it("gives each row one action named after its item", () => {
+    const html = render([secret()], { hidePrivate: true });
+    expect(html).toContain('aria-label="Details: Private item (vault)"');
+    expect(html.match(/<button/g)).toHaveLength(6);
   });
 });

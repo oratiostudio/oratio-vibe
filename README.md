@@ -14,7 +14,7 @@ unattended. It is off by default, the app does not install or start it, and in t
 
 Taken against a small throwaway demo set (five made-up projects: an agentic API with open pull requests, a mobile app,
 a docs repo with only a `TODO.md`, a CLI with a status-table plan, and a plain repo with no roadmap), so every state is on
-screen at once. Light and dark both come from GitHub's Primer tokens.
+screen at once. Light and dark both use the app's own colour tokens over GitHub's Primer components. The screenshots predate the sidebar layout.
 
 **Overview**: one card per project with its progress ring and Now / Next / Blocked / Done counts, and everything in flight
 across projects at the top.
@@ -75,15 +75,15 @@ written to the project until you click the button.
 
 | View | Shows |
 |---|---|
-| Home | First **Needs you** across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Then snapshot numbers, "Being worked on now", then one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
+| Home | A heading with how many things need you, then one **Needs you** panel across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Beside each other below it: **Running now** (items marked in progress and draft pull requests) and **Projects** (progress and one line of status each). Then snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
 | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
-| Live | Switch to Live at the top. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
-| Organization | Switch from Projects to Organization at the top. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
-| Timeline | Switch to Timeline at the top and pick a project: percent done over time from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
-| Agents | Switch to Agents at the top. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
+| Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
+| Organization | Organization in the sidebar. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
+| Timeline | Timeline in the sidebar, then pick a project: percent done over time from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
+| Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
@@ -294,7 +294,7 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
 
 ## Organization view and map
 
-**Projects / Organization** at the top switches to one page per org. An org is the set of scanned repositories with the same `org` value
+**Organization** in the sidebar opens one page per org. An org is the set of scanned repositories with the same `org` value
 (the manifest's, else the owner in the remote URL; repositories with neither are grouped as "Local").
 
 - **Needs you**: open `owner` and `decisions` rows, and queue items held because a person must act, with priority, age and what each blocks.

@@ -6,7 +6,7 @@ import { activityScore, ago, needsAttention } from "../lib/format";
 import { AgentBadge, Bar, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
 import { NeedsYou } from "./NeedsYou";
-import { isPrivate, shown as maskText } from "../lib/org";
+import { ProjectList, RunningNow, type FlightRow } from "./HomePanels";
 import { warningsFor } from "../lib/useLinks";
 import type { LinkReport } from "../lib/types";
 import type { useProgrammes } from "../lib/useProgrammes";
@@ -30,7 +30,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
   }, [loaded]);
 
   const flight = useMemo(() => {
-    const rows: { p: Project; text: string; id?: string; kind: "item" | "pr" }[] = [];
+    const rows: FlightRow[] = [];
     for (const p of loaded) {
       for (const pr of p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch)).slice(0, 3)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
       for (const it of p.items.filter((i) => i.state === "partial").slice(0, 3)) rows.push({ p, text: it.text, id: it.id, kind: "item" });
@@ -60,6 +60,13 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
         />
       )}
 
+      {(all.length > 0 || scanning) && (
+        <div className="duo">
+          <RunningNow rows={flight} scanning={scanning} unread={pending} hidePrivate={hidePrivate} onOpen={onOpen} />
+          <ProjectList projects={loaded} scanning={scanning} unread={pending} hidePrivate={hidePrivate} onOpen={onOpen} />
+        </div>
+      )}
+
       <section className="strip" aria-label="Snapshot">
         <Stat n={totals.projects} label="projects" />
         <Stat n={totals.agentic} label="with AI agents" />
@@ -68,22 +75,6 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
         <Stat n={totals.prs} label="open PRs" />
         <div className="stat big"><Ring percent={totals.percent} size={72} empty={totals.next + totals.done + totals.now + totals.blocked === 0} /><span>overall</span></div>
       </section>
-
-      {flight.length > 0 && (
-        <section aria-label="Being worked on now">
-          <h2 className="h2">▶ Being worked on now</h2>
-          <ul className="flight">
-            {flight.map((r, i) => (
-              <li key={i}>
-                <button onClick={() => onOpen(r.p.path, r.id)}>
-                  <span className="proj">{r.p.name}</span>
-                  <span className="txt">{r.kind === "pr" ? "⑂ " : ""}{maskText({ text: r.text, private: isPrivate(r.p), rowId: null }, hidePrivate)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
 

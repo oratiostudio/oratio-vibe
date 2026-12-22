@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { homeNeeds, unaskedPulls, unreadPulls, type NeedRow } from "../lib/needs";
+import { homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
 import { isRemote, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 
@@ -17,62 +17,81 @@ interface Props {
   onOpen: (path: string, itemId?: string) => void;
 }
 
-function Row({ r, review, hide, onOpen }: { r: NeedRow; review: boolean; hide: boolean; onOpen: Props["onOpen"] }) {
+type Tone = "attention" | "accent" | "danger";
+interface Kind { label: string; tone: Tone; action: string; one: string; many: string; glyph: string }
+
+const KINDS: Record<keyof HomeNeeds, Kind> = {
+  decisions: { label: "Decide", tone: "attention", action: "Open", one: "decision", many: "decisions", glyph: "?" },
+  approvals: { label: "Approve", tone: "attention", action: "Open", one: "approval or owner action", many: "approvals and owner actions", glyph: "✋" },
+  reviews: { label: "Review", tone: "accent", action: "Open", one: "pull request to review", many: "pull requests to review", glyph: "⑂" },
+  blocked: { label: "Blocked", tone: "danger", action: "Details", one: "blocked", many: "blocked", glyph: "⛔" },
+};
+const ORDER = Object.keys(KINDS) as (keyof HomeNeeds)[];
+
+function Row({ r, kind, review, hide, onOpen }: { r: NeedRow; kind: Kind; review: boolean; hide: boolean; onOpen: Props["onOpen"] }) {
   const masked = hide && r.private;
   const remote = isRemote(r);
   const text = review && !masked ? `${r.rowId} ${r.text}` : shown(r, hide);
   return (
-    <li>
-      <button disabled={remote} title={remote ? "Not checked out: there is no folder to open" : undefined} onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>
-        <span className="proj">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 private</>}{r.priority && <> · {r.priority}</>}</span>
-        <span className="txt">{text}</span>
-        {!masked && r.file && <span className="muted small">{r.file}{r.line ? `:${r.line}` : ""}</span>}
-        {!masked && r.note && <span className="muted small">{r.note}</span>}
-        {r.blocks.length > 0 && <span className="small">Blocks {r.blocks.length}: {r.blocks.slice(0, 3).map((b) => b.project).join(", ")}{r.blocks.length > 3 ? "…" : ""}</span>}
-      </button>
+    <li className="hrow">
+      <span className={`kind ${kind.tone}`}><span aria-hidden="true">{kind.glyph}</span> {kind.label}</span>
+      <div className="hbody">
+        <span className="htitle">{text}</span>
+        <span className="hsub">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 private</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}</span>
+        {!masked && r.file && <span className="hsub">{r.file}{r.line ? `:${r.line}` : ""}</span>}
+        {r.blocks.length > 0 && <span className="hsub">Blocks {r.blocks.length}: {r.blocks.slice(0, 3).map((b) => b.project).join(", ")}{r.blocks.length > 3 ? "…" : ""}</span>}
+      </div>
+      <button className="act" disabled={remote} title={remote ? "Not checked out: there is no folder to open" : undefined} aria-label={`${kind.action}: ${text} (${r.project})`} onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>{kind.action}</button>
     </li>
   );
 }
 
-function Group({ glyph, title, rows, review = false, hide, onOpen }: { glyph: string; title: string; rows: NeedRow[]; review?: boolean; hide: boolean; onOpen: Props["onOpen"] }) {
+function Group({ kind, rows, review, hide, onOpen }: { kind: Kind; rows: NeedRow[]; review: boolean; hide: boolean; onOpen: Props["onOpen"] }) {
   if (!rows.length) return null;
-  const list = (some: NeedRow[]) => <ul className="flight">{some.map((r, i) => <Row key={i} r={r} review={review} hide={hide} onOpen={onOpen} />)}</ul>;
+  const list = (some: NeedRow[]) => <ul className="hrows">{some.map((r, i) => <Row key={i} r={r} kind={kind} review={review} hide={hide} onOpen={onOpen} />)}</ul>;
+  const more = rows.length - SHOWN;
   return (
-    <div className="band">
-      <h3 className="h3"><span aria-hidden="true">{glyph}</span> <b>{rows.length}</b> {title}</h3>
+    <>
       {list(rows.slice(0, SHOWN))}
-      {rows.length > SHOWN && (
-        <details>
-          <summary className="small">{rows.length - SHOWN} more</summary>
+      {more > 0 && (
+        <details className="hmore">
+          <summary>{more} more {more === 1 ? kind.one : kind.many}</summary>
           {list(rows.slice(SHOWN))}
         </details>
       )}
-    </div>
+    </>
   );
+}
+
+/** The large heading. Zero is only claimed when everything was read. */
+function headline(total: number, settled: boolean, complete: boolean): string {
+  if (total > 0) return `${total} ${total === 1 ? "thing needs" : "things need"} you${settled ? "" : " so far"}`;
+  if (complete) return "Nothing needs you";
+  return settled ? "Not everything has been read" : "Checking what needs you";
 }
 
 /** What waits for the owner, across every project. Built from the scan: it asks nothing of the network itself. */
 export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, useGh, hidePrivate, onOpen }: Props) {
   const n = useMemo(() => homeNeeds(projects), [projects]);
-  const total = n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
+  const total = needCount(n);
   const unread = useGh ? unreadPulls(projects) : 0;
   const unasked = useGh ? unaskedPulls(projects) : 0;
   // only items and links are read for these, never pull requests
   const remote = projects.filter((p) => p.remoteOnly).length;
   const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !remoteMissed && useGh;
-  const group = { hide: hidePrivate, onOpen };
+  const counts = ORDER.filter((k) => n[k].length > 0).map((k) => `${n[k].length} ${n[k].length === 1 ? KINDS[k].one : KINDS[k].many}`);
   return (
     <section aria-label="Needs you">
-      <h2 className="h2">Needs you</h2>
-      {total === 0 && (
-        <div className="empty">
-          {(scanning || reading) && !projects.length ? "Reading projects…" : complete ? "Nothing needs you: no open decisions, approvals, pull requests to review or blocked work." : "Nothing needs you in what has been read so far."}
-        </div>
-      )}
-      <Group glyph="?" title="decisions" rows={n.decisions} {...group} />
-      <Group glyph="✋" title="approvals and owner actions" rows={n.approvals} {...group} />
-      <Group glyph="⑂" title="pull requests to review" rows={n.reviews} review {...group} />
-      <Group glyph="⛔" title="blocked" rows={n.blocked} {...group} />
+      <h1 className="lead">{headline(total, !scanning && !reading, complete)}</h1>
+      <div className="panel">
+        <h2 className="ph">Needs you{counts.length > 0 && <span className="phsub">{counts.join(" · ")}</span>}</h2>
+        {total === 0 && (
+          <p className="pnote">
+            {(scanning || reading) && !projects.length ? "Reading projects…" : complete ? "Nothing needs you: no open decisions, approvals, pull requests to review or blocked work." : "Nothing needs you in what has been read so far."}
+          </p>
+        )}
+        {ORDER.map((k) => <Group key={k} kind={KINDS[k]} rows={n[k]} review={k === "reviews"} hide={hidePrivate} onOpen={onOpen} />)}
+      </div>
       {reading > 0 && <p className="muted small">Still reading {reading} {reading === 1 ? "project" : "projects"}.</p>}
       {failed > 0 && <p className="muted small">⚠ {failed} {failed === 1 ? "folder" : "folders"} could not be read.</p>}
       {!useGh && <p className="muted small">Pull requests are not read: GitHub PRs is off.</p>}

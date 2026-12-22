@@ -9,6 +9,9 @@ export interface NeedRow extends OrgRow {
 
 export interface HomeNeeds { decisions: NeedRow[]; approvals: NeedRow[]; reviews: NeedRow[]; blocked: NeedRow[] }
 
+/** How many things wait for the owner: the number in the Home heading and the sidebar. */
+export const needCount = (n: HomeNeeds) => n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
+
 const BOT = /dependabot|renovate/i;
 const OPEN_QUESTION = "cites an open question";
 /** Listed under Blocked, so not repeated as something to approve. */

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { BaseStyles, Button, Checkbox, Flash, FormControl, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
-import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, ProjectRoadmapIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
+import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
 import { useTheme, type ThemeChoice } from "./lib/theme";
 import { useProjects } from "./lib/useProjects";
@@ -14,6 +14,8 @@ import { OrgView } from "./components/OrgView";
 import { AgentsView } from "./components/AgentsView";
 import { TimelineView } from "./components/TimelineView";
 import { LiveView } from "./components/LiveView";
+import { Sidebar, type View } from "./components/Sidebar";
+import { homeNeeds, needCount } from "./lib/needs";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
 import { useRemote, withRemote } from "./lib/useRemote";
@@ -33,6 +35,10 @@ export default function App() {
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
   const [view, setView] = useState<View>("projects");
+  const counts = useMemo(() => {
+    const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
+    return { projects: needCount(homeNeeds(projects)), org: projects.length };
+  }, [orgSlots]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
   const [held, setHeld] = useState<Project | null>(null);
@@ -54,8 +60,9 @@ export default function App() {
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
       <BaseStyles>
         <div className="app">
+          <Sidebar view={view} current={!(open && slot?.data)} counts={counts} onSelect={(v) => { setOpen(null); setView(v); }} />
+          <div className="content">
           <header className="header">
-            <h1><ProjectRoadmapIcon size={20} /> Project Explorer</h1>
             <div className="rootbox">
               <TextInput
                 aria-label="Folder to scan" block leadingVisual={FileDirectoryIcon} value={draft ?? r.root} spellCheck={false} placeholder="Folder to scan"
@@ -88,46 +95,20 @@ export default function App() {
             {open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : view === "org" ? (
-              <>
-                <ViewSwitch view={view} setView={setView} />
-                <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
-              </>
+              <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
             ) : view === "timeline" ? (
-              <>
-                <ViewSwitch view={view} setView={setView} />
-                <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
-              </>
+              <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
-              <>
-                <ViewSwitch view={view} setView={setView} />
-                <LiveView slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
-              </>
+              <LiveView slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "agents" ? (
-              <>
-                <ViewSwitch view={view} setView={setView} />
-                <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
-              </>
+              <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <><ViewSwitch view={view} setView={setView} /><Home needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} useGh={r.useGh} links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} /></>
+              <Home needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} useGh={r.useGh} links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
           </main>
+          </div>
         </div>
       </BaseStyles>
     </ThemeProvider>
-  );
-}
-
-const VIEWS = ["projects", "org", "live", "agents", "timeline"] as const;
-type View = (typeof VIEWS)[number];
-
-function ViewSwitch({ view, setView }: { view: View; setView: (v: View) => void }) {
-  return (
-    <SegmentedControl aria-label="View" onChange={(i) => setView(VIEWS[i])}>
-      <SegmentedControl.Button selected={view === "projects"}>Projects</SegmentedControl.Button>
-      <SegmentedControl.Button selected={view === "org"}>Organization</SegmentedControl.Button>
-      <SegmentedControl.Button selected={view === "live"}>Live</SegmentedControl.Button>
-      <SegmentedControl.Button selected={view === "agents"}>Agents</SegmentedControl.Button>
-      <SegmentedControl.Button selected={view === "timeline"}>Timeline</SegmentedControl.Button>
-    </SegmentedControl>
   );
 }
