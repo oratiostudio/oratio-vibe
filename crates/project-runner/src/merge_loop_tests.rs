@@ -428,6 +428,7 @@ fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
         "runner.db-wal",
         "runner.db-shm",
         "control",
+        "runner-ledgers",
     ] {
         assert!(denied.contains(&data.join(name)), "{name}");
     }
