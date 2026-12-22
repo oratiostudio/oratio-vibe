@@ -4,7 +4,7 @@ import { appendedMessage, manifestNote } from "./adopter";
 
 describe("adopter kit card", () => {
   it("shows the same snippet text the core module writes", () => {
-    expect(snippet).toContain("## Working with Project Explorer");
+    expect(snippet).toContain("## Working with Oratio Vibe");
     for (const w of ["next_item", "whats_needed_from_owner", "id only", ".agentic/project.toml", "data"]) expect(snippet).toContain(w);
   });
   it("says what the draft is for, by manifest state", () => {

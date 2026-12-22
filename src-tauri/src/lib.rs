@@ -1132,7 +1132,7 @@ pub fn run() {
             runner_pull_cmd
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Project Explorer");
+        .expect("error while running Oratio Vibe");
 }
 
 #[cfg(test)]

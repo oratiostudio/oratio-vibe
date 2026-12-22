@@ -176,7 +176,7 @@ pub struct TrackedItem {
     pub item: Item,
 }
 
-/// One worktree as Project Explorer shows it. Mapped from `worktree_core::git::Worktree` so core types never reach the frontend.
+/// One worktree as Oratio Vibe shows it. Mapped from `worktree_core::git::Worktree` so core types never reach the frontend.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {

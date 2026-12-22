@@ -1,7 +1,7 @@
 [package]
 name = "project-runner"
 version = "0.2.0"
-description = "Job store, state machine and run lock for the Project Explorer lead runner. Off by default; launches no agent yet."
+description = "Job store, state machine and run lock for the Oratio Vibe lead runner. Off by default; launches no agent yet."
 license = "MIT"
 edition = "2021"
 

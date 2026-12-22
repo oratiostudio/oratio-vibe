@@ -1,4 +1,4 @@
-# Development lead prompt: Project Explorer
+# Development lead prompt: Oratio Vibe
 
 This is the operating prompt for an AI coding session that works through an approved queue of items in this repository.
 It is the starter prompt (`crates/project-core/src/starter_lead.md`) with this project's choices filled in. It does not
@@ -104,7 +104,7 @@ request body and in the ledger. These steps never block unrelated items.
 ## 6. The ledger
 
 Keep a ledger so the owner can see progress and a later session can resume. Path:
-`build-log/DEVLEAD_RUN.md` (any file name ending in `_RUN.md` is found by Project Explorer). Update it after every
+`build-log/DEVLEAD_RUN.md` (any file name ending in `_RUN.md` is found by Oratio Vibe). Update it after every
 state change, not only at the end.
 
 Use this layout exactly so it can be read by tools:

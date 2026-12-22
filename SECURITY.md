@@ -8,7 +8,7 @@ the impact you expect. You'll get an acknowledgement, and we'll coordinate a fix
 
 ## Scope
 
-Project Explorer runs on your machine, reads local folders and git repositories by calling the `git` CLI, optionally asks
+Oratio Vibe runs on your machine, reads local folders and git repositories by calling the `git` CLI, optionally asks
 `gh` for open pull requests, and can start VS Code, a Terminal running `claude`, or your browser. The repository also holds a
 separate binary, the [lead runner](#the-lead-runner-project-runner), which is off by default. Issues of particular interest:
 

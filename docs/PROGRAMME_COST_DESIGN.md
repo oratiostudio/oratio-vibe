@@ -4,7 +4,7 @@ Status: sections 4 to 5.6 are built across Phases 1 to 6 of [ROADMAP.md](../ROAD
 
 ## 1. Goal
 
-Project Explorer shows the status of agentic and other planned dev work: what is done, in flight, blocked and next. This
+Oratio Vibe shows the status of agentic and other planned dev work: what is done, in flight, blocked and next. This
 proposal adds the management layer on top: **what the work costs, against what budget, and how a set of projects (a
 programme) is tracking**.
 

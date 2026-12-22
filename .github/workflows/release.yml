@@ -61,7 +61,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Project Explorer ${{ github.ref_name }}
+          releaseName: Oratio Vibe ${{ github.ref_name }}
           releaseBody: |
             Unsigned builds — see the README for first-launch steps on macOS and Windows.
             Every file carries a GitHub build-provenance attestation: see "Verify a download" in the README.

@@ -1,4 +1,8 @@
-# Project Explorer
+# Oratio Vibe
+
+Oratio Vibe is a product and program management tool for people who build with AI ("vibe coders"), to track their work, code and costs.
+
+*Oratio Vibe was formerly Project Explorer.* The repository, the command-line tool (`project-cli`), the MCP server name (`project-explorer`), the app identifier and data folder, and the download names of the command-line archives keep the old name.
 
 A read-only-by-default desktop app (Tauri 2 · Rust · React · Mermaid) that gives one visual snapshot of the work
 across all your projects: roadmap, what is in flight, what is blocked, the backlog, and the branches and
@@ -404,8 +408,14 @@ The command-line tool and MCP server ship separately as `project-explorer-cli-<v
 your `PATH`, and see [Command line](#command-line) and [Use it from an AI app](#use-it-from-an-ai-app-mcp).
 
 > **Builds are not code-signed yet.** On macOS, if the app is blocked the first time, open System Settings → Privacy &
-> Security and choose *Open Anyway* (or run `xattr -dr com.apple.quarantine "/Applications/Project Explorer.app"`). On
+> Security and choose *Open Anyway* (or run `xattr -dr com.apple.quarantine "/Applications/Oratio Vibe.app"`; versions up to 0.1.2 install as
+> `Project Explorer.app`). On
 > Windows, SmartScreen shows "unknown publisher" → *More info* → *Run anyway*. Linux shows no warning.
+
+**Updating from Project Explorer.** Your settings and data carry over, because the app identifier is unchanged. The `.msi`,
+`.deb` and `.rpm` packages are set to replace the old install. On macOS, delete `Project Explorer.app` after installing
+`Oratio Vibe.app`. If you used the Windows `.exe` installer, uninstall Project Explorer first, and leave the box that deletes
+app data unticked.
 
 ### Verify a download
 
@@ -541,7 +551,7 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](C
 
 ## ROADMAP.md format
 
-This repository tracks its own plan in [ROADMAP.md](ROADMAP.md), in the format Project Explorer reads, so any project can
+This repository tracks its own plan in [ROADMAP.md](ROADMAP.md), in the format Oratio Vibe reads, so any project can
 adopt the same pattern and see its progress here with no setup:
 
 - **One file, one list.** Keep every item of related work in it, including follow-ups, checks and open decisions, so the app's

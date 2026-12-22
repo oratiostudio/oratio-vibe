@@ -102,7 +102,7 @@ request body and in the ledger. These steps never block unrelated items.
 ## 6. The ledger
 
 Keep a ledger so the owner can see progress and a later session can resume. **(edit)** Path:
-`build-log/DEVLEAD_RUN.md` (any file name ending in `_RUN.md` is found by Project Explorer). Update it after every
+`build-log/DEVLEAD_RUN.md` (any file name ending in `_RUN.md` is found by the app). Update it after every
 state change, not only at the end.
 
 Use this layout exactly so it can be read by tools:

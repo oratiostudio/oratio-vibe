@@ -6,7 +6,7 @@ dropped for version 1).
 
 ## 1. Goal
 
-Today Project Explorer shows what is in flight and what is next. This adds the step after that, without giving the app any
+Today Oratio Vibe shows what is in flight and what is next. This adds the step after that, without giving the app any
 power to change a repository:
 
 1. The app builds the **work queue** from the scan: the code items still to do, in a sensible order, with the items that

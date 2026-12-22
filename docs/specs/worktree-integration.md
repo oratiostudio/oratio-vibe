@@ -1,42 +1,42 @@
 # Spec: worktree insight and guarded cleanup from worktree-core
 
-Status: shipped in phases 1 to 5 (section 9). It changed two promises made elsewhere, the README line that Project Explorer never
+Status: shipped in phases 1 to 5 (section 9). It changed two promises made elsewhere, the README line that Oratio Vibe never
 changes a repository and the "No cleanup" non-goal in `docs/RUNNER_DESIGN.md` section 2; both were updated with phase 4.
 
 ## 1. Goal
 
-worktree-explorer stays a separate app. Project Explorer uses its library, `worktree-core`, to do two things it cannot do today:
+worktree-explorer stays a separate app. Oratio Vibe uses its library, `worktree-core`, to do two things it cannot do today:
 
 1. **See every worktree** of a project with its health (SAFE, NEEDS COMMIT, NEEDS PUSH, NEEDS MERGE, ABANDONED, CONFLICTED),
    the reason, who owns it (agent, assisted, human) and whether a program is running in it right now, and link each one to
    the roadmap item, pull request and run ledger row it belongs to.
-2. **Offer cleanup driven by intent.** worktree-explorer knows whether removing something is *safe*. Project Explorer knows
+2. **Offer cleanup driven by intent.** worktree-explorer knows whether removing something is *safe*. Oratio Vibe knows
    *why the work existed* and whether it is finished (item done, ledger row merged, pull request merged). Together they give
    cleanup candidates that neither app can find alone, most of all squash-merged branches, which worktree-explorer cannot
    prove from git history.
 
-Every safety check stays in `worktree-core`. Project Explorer decides only which candidates to *show*. Whether a removal is
+Every safety check stays in `worktree-core`. Oratio Vibe decides only which candidates to *show*. Whether a removal is
 allowed is decided by `worktree-core` at the moment it runs.
 
 ## 2. Non-goals
 
-- **No second copy of git safety logic.** Project Explorer never runs `git worktree remove`, `git branch -d/-D` or
+- **No second copy of git safety logic.** Oratio Vibe never runs `git worktree remove`, `git branch -d/-D` or
   `git worktree prune` itself. Every write is a call into `worktree_core::actions`.
 - **No writes from `project-core`, the CLI or the MCP server.** They stay read-only. An agent connected over MCP can see
   cleanup candidates but cannot act on them. Cleanup exists only in the desktop app, behind a person's confirmation.
-- **No way around a refusal.** Project Explorer adds no force flag or "trust me" parameter, and does not pass its own
+- **No way around a refusal.** Oratio Vibe adds no force flag or "trust me" parameter, and does not pass its own
   evidence into a write call (section 6 explains how squash-merge proof works instead).
-- **No remote changes.** No remote branch deletion, no `git fetch` started by Project Explorer for cleanup, no closing of
+- **No remote changes.** No remote branch deletion, no `git fetch` started by Oratio Vibe for cleanup, no closing of
   pull requests or issues.
-- **No VS Code extension or Claude pane for Project Explorer** in this spec. worktree-explorer already has both
+- **No VS Code extension or Claude pane for Oratio Vibe** in this spec. worktree-explorer already has both
   (`integrations/vscode`, `integrations/claude-mod`), and they get the squash-merge improvement through `worktree-core`
   (phase 5). The existing *Open in VS Code* and *Open in Claude* buttons gain worktree targets (section 5.3) and nothing else.
 - Not a replacement for worktree-explorer. Its Topology and History diagrams, remote-only branches, stashes and repo list
-  stay there. Project Explorer links to it for those.
+  stay there. Oratio Vibe links to it for those.
 
 ## 3. What exists today
 
-| Needed | Project Explorer today | worktree-core today |
+| Needed | Oratio Vibe today | worktree-core today |
 |---|---|---|
 | Worktree list | `git worktree list --porcelain` → a count (`Project.worktrees: u32`) and `Branch.worktree` path | `Snapshot.worktrees: Vec<Worktree>` with status, reasons, dirty, ahead/behind, ignored files, owner |
 | Branch state | own classification: default, merged, active ≤14 d, idle ≤60 d, stale | merged, ahead, diverged, gone, abandoned, with action, rationale, proof and `deletable` |
@@ -45,7 +45,7 @@ allowed is decided by `worktree-core` at the moment it runs.
 | Intent | items, PR references, claims (`queue::claim`), run ledger | none |
 | Guarded writes | none, by design | `remove_worktree`, `delete_branch`, `delete_gone_branch`, `prune_worktrees`, each re-verified at run time with an undo command |
 
-`worktree-core` depends only on `serde` and `serde_json`, so adding it costs Project Explorer no new third-party crates.
+`worktree-core` depends only on `serde` and `serde_json`, so adding it costs Oratio Vibe no new third-party crates.
 It is tagged `v0.3.0` in `oratiostudio/worktree-explorer`.
 
 ## 4. Dependency
@@ -65,7 +65,7 @@ worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag
 - From then on, `worktree-core`'s public API (`git::snapshot`, `git::discover`, `proc::*`, `actions::*` and their types) is
   a contract between two repos. worktree-explorer documents that in its README and bumps the tag's minor version for
   breaking changes.
-- **Separate model types.** Project Explorer maps `worktree_core::git::Worktree` into its own `WorktreeInfo` in `model.rs`
+- **Separate model types.** Oratio Vibe maps `worktree_core::git::Worktree` into its own `WorktreeInfo` in `model.rs`
   and does not send core types to the frontend. A change to the core then breaks one mapping function in Rust, not the
   TypeScript types.
 
@@ -116,7 +116,7 @@ A worktree that links to nothing is shown as **unlinked**, not guessed at.
 
 ### 5.3 Cost of a scan
 
-`worktree_core::git::snapshot` runs more git commands than Project Explorer's own scan, and `proc::active` calls `lsof`.
+`worktree_core::git::snapshot` runs more git commands than Oratio Vibe's own scan, and `proc::active` calls `lsof`.
 
 - **Home scan:** unchanged. No `worktree-core` calls.
 - **Opening a project:** one `snapshot` for that project, in the background, cached until the next refresh.
@@ -148,20 +148,20 @@ read-only. There is no MCP or CLI write tool.
 worktree-explorer cannot prove a squash-merged branch is merged: the default branch holds one new commit, not the branch's
 commits. Today such a branch is *Review*, or *Clean up locally…* behind a warning when its remote branch is gone.
 
-Project Explorer can see the evidence that settles it: a pull request whose head branch is this branch, whose state is
+Oratio Vibe can see the evidence that settles it: a pull request whose head branch is this branch, whose state is
 MERGED, and whose `headRefOid` equals the local branch tip. If the tip moved after the merge, the extra commits are not in
 the default branch and the branch is not a candidate.
 
 That evidence must not be passed *into* a write call, because then a caller could fake it. Section 7 (phase 5) adds the
-check to `worktree-core` itself. Until that ships, Project Explorer shows squash-merged branches as **Merged by PR #n
+check to `worktree-core` itself. Until that ships, Oratio Vibe shows squash-merged branches as **Merged by PR #n
 (verify)** and offers worktree-explorer's existing *Clean up locally…* path with the PR as the evidence on screen.
 
 ### 6.2 Rules
 
-A candidate is shown only when `worktree-core` already calls it removable **and** Project Explorer has a reason from
+A candidate is shown only when `worktree-core` already calls it removable **and** Oratio Vibe has a reason from
 intent. It is never shown because of intent alone.
 
-| Candidate | worktree-core must say | Project Explorer adds |
+| Candidate | worktree-core must say | Oratio Vibe adds |
 |---|---|---|
 | Remove worktree | status SAFE, no live program, no ignored files that removal would delete | its PR is merged, or its ledger row is merged, or its items are all done |
 | Delete branch | `deletable` (merged or patch-equivalent) and not checked out | same as above, shown as the reason |
@@ -199,7 +199,7 @@ Branch names, PR titles, item text and ledger notes are attacker-controlled text
 | Item or PR text persuades an agent (over MCP) to delete work | MCP and CLI have no write tools |
 | A crafted ledger row or item marks unfinished work as done, so a branch looks like a candidate | intent only *adds* a reason; `worktree-core` still has to call it removable, and re-checks at run time |
 | A forged "merged" PR on a remote the repo's config points at | the PR-merge check (phase 5) requires the PR's head commit to equal the local tip, so it can only vouch for commits that GitHub reports merged on that same remote, the one the owner pushes to |
-| Hostile repo config runs code during a snapshot | handled by `worktree-core`'s hardened git environment, which Project Explorer now inherits |
+| Hostile repo config runs code during a snapshot | handled by `worktree-core`'s hardened git environment, which Oratio Vibe now inherits |
 | Two apps act on the same repo at once | every write re-reads and re-proves in `worktree-core`; the second caller gets "moved since it was checked" |
 
 ## 9. Phasing
@@ -237,4 +237,4 @@ Answered by the owner on 2026-12-15.
 - **Cleanup results:** shown in the app only, never written to the run ledger.
 - **Undo commands:** kept in the app's data folder after a removal, outside the project, so a removal can still be undone after the app closes.
 - **Stale claim threshold:** 14 days, fixed.
-- **Write allow-list:** Project Explorer's own scan. A repo it did not find is never written to, whatever worktree-explorer's list says.
+- **Write allow-list:** Oratio Vibe's own scan. A repo it did not find is never written to, whatever worktree-explorer's list says.

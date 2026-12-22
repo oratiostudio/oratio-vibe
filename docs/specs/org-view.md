@@ -4,7 +4,7 @@ Status: draft, not started. Decisions in section 13 were made by the owner on 20
 
 ## 1. Goal
 
-Project Explorer shows one project well. Someone running agentic development across several repositories still cannot answer,
+Oratio Vibe shows one project well. Someone running agentic development across several repositories still cannot answer,
 at a glance: what needs me, what is blocked and by what, what is in flight, and how the repositories feed each other. This
 spec adds that, for any person or team, with no rule specific to one organisation.
 

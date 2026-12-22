@@ -1,6 +1,6 @@
 # Roadmap
 
-The plan and the work around it for Project Explorer. Project Explorer reads this file, so keep every item of related
+The plan and the work around it for Oratio Vibe (formerly Project Explorer). Oratio Vibe reads this file, so keep every item of related
 work here, including follow-ups, checks and open decisions, and tick items off as they merge. Use `- [ ]` not started,
 `- [~]` in progress, `- [x]` done. An item that needs another one first says `depends on …` and names it. The design for the
 programme and cost work is in [docs/PROGRAMME_COST_DESIGN.md](docs/PROGRAMME_COST_DESIGN.md); section numbers below refer to it.

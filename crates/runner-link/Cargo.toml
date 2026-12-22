@@ -1,7 +1,7 @@
 [package]
 name = "runner-link"
 version = "0.2.0"
-description = "The local socket between the Project Explorer app and its lead runner: protocol, authentication and transport."
+description = "The local socket between the Oratio Vibe app and its lead runner: protocol, authentication and transport."
 license = "MIT"
 edition = "2021"
 

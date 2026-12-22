@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Project Explorer",
+  "productName": "Oratio Vibe",
   "version": "0.2.0",
   "identifier": "dev.project-explorer.app",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Project Explorer",
+        "title": "Oratio Vibe",
         "width": 1280,
         "height": 840,
         "minWidth": 900,
@@ -33,6 +33,22 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "wix": {
+        "upgradeCode": "8713b331-9e9d-512d-ba8d-f3b19e37da9e"
+      }
+    },
+    "linux": {
+      "deb": {
+        "provides": ["project-explorer"],
+        "conflicts": ["project-explorer"],
+        "replaces": ["project-explorer"]
+      },
+      "rpm": {
+        "provides": ["project-explorer"],
+        "obsoletes": ["project-explorer"]
+      }
+    }
   }
 }

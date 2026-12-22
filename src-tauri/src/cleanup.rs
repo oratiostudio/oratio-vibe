@@ -1,10 +1,10 @@
-//! The only place Project Explorer writes to a repository: guarded worktree and branch cleanup, desktop app only.
+//! The only place Oratio Vibe writes to a repository: guarded worktree and branch cleanup, desktop app only.
 //!
 //! Every write goes through `worktree_core::actions`, which re-reads the repository and re-proves safety at the moment it runs
 //! (for a squash-merged branch that includes asking GitHub, through `gh`, whether a pull request merged exactly this tip).
 //! This module adds three gates in front of that, each failing closed:
 //!   1. the owner turned cleanup on for this project (a per-project setting in the app's data folder);
-//!   2. the project is one the current scan found (Project Explorer's scan is the allow-list, not any other tool's list);
+//!   2. the project is one the current scan found (Oratio Vibe's scan is the allow-list, not any other tool's list);
 //!   3. each requested action is exactly one of the candidates computed right now from a fresh snapshot.
 //!
 //! Nothing here is reachable from the CLI or the MCP server.

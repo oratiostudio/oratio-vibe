@@ -16,7 +16,7 @@ interface Props {
 export function Sidebar({ view, current, counts, onSelect }: Props) {
   return (
     <nav className="side" aria-label="View">
-      <div className="brand">Project Explorer</div>
+      <div className="brand">Oratio Vibe</div>
       {VIEWS.map(([key, label]) => {
         const n = counts[key] ?? 0;
         const words = COUNTED[key];
