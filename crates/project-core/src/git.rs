@@ -48,8 +48,33 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// What a time-limited run printed, whether or not it succeeded.
+pub(crate) struct Captured {
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+    /// Standard output went over the cap; `stdout` holds only its start.
+    pub truncated: bool,
+}
+
 /// Run a program with a hard time limit (used for `gh`, which touches the network).
 pub fn run_timeout(bin: &Path, dir: &Path, args: &[&str], secs: u64) -> Result<String, String> {
+    let out = run_capture(bin, dir, args, secs, u64::MAX - 1)?;
+    if out.success {
+        Ok(out.stdout)
+    } else {
+        Err(out.stderr.trim().lines().next().unwrap_or("failed").to_string())
+    }
+}
+
+/// As [`run_timeout`], keeping standard output even when the program fails and keeping at most `max_bytes` of it.
+pub(crate) fn run_capture(
+    bin: &Path,
+    dir: &Path,
+    args: &[&str],
+    secs: u64,
+    max_bytes: u64,
+) -> Result<Captured, String> {
     let mut child = Command::new(bin)
         .current_dir(dir)
         .args(args)
@@ -62,9 +87,11 @@ pub fn run_timeout(bin: &Path, dir: &Path, args: &[&str], secs: u64) -> Result<S
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
     let t_out = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = so.read_to_string(&mut s);
-        s
+        let mut b = Vec::new();
+        let _ = so.by_ref().take(max_bytes + 1).read_to_end(&mut b);
+        // drain the rest so the program is not blocked on a full pipe
+        let _ = std::io::copy(&mut so, &mut std::io::sink());
+        b
     });
     let t_err = std::thread::spawn(move || {
         let mut s = String::new();
@@ -84,11 +111,15 @@ pub fn run_timeout(bin: &Path, dir: &Path, args: &[&str], secs: u64) -> Result<S
             Err(e) => return Err(e.to_string()),
         }
     };
-    let out = t_out.join().unwrap_or_default();
-    let err = t_err.join().unwrap_or_default();
-    if status.success() {
-        Ok(out)
-    } else {
-        Err(err.trim().lines().next().unwrap_or("failed").to_string())
+    let mut out = t_out.join().unwrap_or_default();
+    let truncated = out.len() as u64 > max_bytes;
+    if truncated {
+        out.truncate(max_bytes as usize);
     }
+    Ok(Captured {
+        success: status.success(),
+        stdout: String::from_utf8_lossy(&out).into_owned(),
+        stderr: t_err.join().unwrap_or_default(),
+        truncated,
+    })
 }

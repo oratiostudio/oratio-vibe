@@ -1,0 +1,27 @@
+{
+  "agent": "devin",
+  "cases": [
+    {
+      "case": "devin-synthetic-branch-prefix",
+      "kind": "branch",
+      "synthetic": true,
+      "role": "authored",
+      "signals": {
+        "branch": "devin/placeholder"
+      }
+    },
+    {
+      "case": "devin-synthetic-pr-bot-author",
+      "kind": "pull_request",
+      "synthetic": true,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "login": "devin-ai-integration[bot]",
+          "type": "Bot"
+        },
+        "branch": "devin/placeholder"
+      }
+    }
+  ]
+}

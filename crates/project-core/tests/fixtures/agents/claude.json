@@ -1,0 +1,153 @@
+{
+  "agent": "claude",
+  "cases": [
+    {
+      "case": "claude-commit-coauthor-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "trailers": [
+          {
+            "key": "Co-Authored-By",
+            "name": "Claude Sonnet 5.5",
+            "email": "noreply@anthropic.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "claude-commit-coauthor-lowercase-key",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "Claude Sonnet 5.5",
+            "email": "noreply@anthropic.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "claude-commit-coauthor-no-model",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-authored-by",
+            "name": "Claude",
+            "email": "noreply@anthropic.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "claude-commit-coauthor-other-model",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Co-Authored-By",
+            "name": "Claude Opus 5.5",
+            "email": "noreply@anthropic.com"
+          }
+        ]
+      }
+    },
+    {
+      "case": "claude-commit-vendor-account",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "login": "claude",
+          "type": "User"
+        },
+        "committer": {
+          "login": "claude",
+          "type": "User"
+        },
+        "author_email": "noreply@anthropic.com",
+        "committer_email": "noreply@anthropic.com"
+      }
+    },
+    {
+      "case": "claude-commit-session-trailer",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "trailers": [
+          {
+            "key": "Claude-Session"
+          }
+        ],
+        "has_session_link": true
+      }
+    },
+    {
+      "case": "claude-pr-footer-and-branch",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "branch": "claude/placeholder",
+        "has_generated_footer": true
+      }
+    },
+    {
+      "case": "claude-pr-session-link",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "has_session_link": true
+      }
+    },
+    {
+      "case": "claude-pr-via-app",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "branch": "claude/placeholder",
+        "app_slug": "claude"
+      }
+    },
+    {
+      "case": "claude-pr-branch-prefix",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "branch": "claude/placeholder"
+      }
+    },
+    {
+      "case": "claude-branch-prefix",
+      "kind": "branch",
+      "synthetic": false,
+      "role": "authored",
+      "signals": {
+        "branch": "claude/placeholder"
+      }
+    }
+  ]
+}

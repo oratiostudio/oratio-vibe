@@ -1,0 +1,52 @@
+{
+  "agent": "human",
+  "cases": [
+    {
+      "case": "human-pr-feature-branch",
+      "kind": "pull_request",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "branch": "feature/placeholder"
+      }
+    },
+    {
+      "case": "human-commit-plain",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "committer": {
+          "type": "User"
+        }
+      }
+    },
+    {
+      "case": "human-commit-web-merge",
+      "kind": "commit",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "author": {
+          "type": "User"
+        },
+        "committer_email": "noreply@github.com"
+      }
+    },
+    {
+      "case": "human-branch",
+      "kind": "branch",
+      "synthetic": false,
+      "role": "none",
+      "signals": {
+        "branch": "docs/placeholder"
+      }
+    }
+  ]
+}
