@@ -2684,6 +2684,7 @@ version = "0.2.0"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
+ "libc",
  "project-core",
  "rusqlite",
  "serde",
@@ -2691,6 +2692,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "windows-native-keyring-store",
+ "windows-sys 0.61.2",
  "yaml-rust2",
  "zbus-secret-service-keyring-store",
 ]
