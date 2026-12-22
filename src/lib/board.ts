@@ -41,6 +41,10 @@ export function neighbours(ids: string[], id: string): { prev: string | null; ne
   return at < 0 ? { prev: null, next: null, at } : { prev: ids[at - 1] ?? null, next: ids[at + 1] ?? null, at };
 }
 
+/** Whether a dialog must take focus back: it is outside, or on a control that has just been disabled. */
+export const focusLost = (dialog: { contains: (n: Node | null) => boolean }, active: Element | null): boolean =>
+  !active || !dialog.contains(active) || active.matches(":disabled");
+
 /** Where Tab must go so focus stays inside a dialog: an index to move to, or null to let the browser move it. */
 export function trapIndex(count: number, at: number, back: boolean): number | null {
   if (count === 0) return null;

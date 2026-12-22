@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { XIcon } from "@primer/octicons-react";
-import { trapIndex } from "../lib/board";
+import { focusLost, trapIndex } from "../lib/board";
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
@@ -32,11 +32,11 @@ export function Modal({ label, onClose, returnTo, contentKey, tools, children }:
     };
   }, []);
 
-  // New content: start at its top, and keep focus inside when the control that was used is gone.
+  // New content: start at its top, and keep focus inside when the control that was used is gone or disabled.
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     const d = ref.current;
-    if (d && !d.contains(document.activeElement)) d.focus();
+    if (d && focusLost(d, document.activeElement)) d.focus();
   }, [contentKey]);
 
   const onKeyDown = (e: KeyboardEvent) => {

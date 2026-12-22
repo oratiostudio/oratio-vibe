@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Detail } from "../components/Detail";
 import { Board } from "../components/ProjectView";
-import { itemView, matchesQuery, neighbours, shortSection, splitId, trapIndex, worktreeText } from "./board";
+import css from "../styles.css?raw";
+import { focusLost, itemView, matchesQuery, neighbours, shortSection, splitId, trapIndex, worktreeText } from "./board";
 import type { Item, Project, Sel, WorktreeInfo } from "./types";
 
 const item = (id: string, text: string, o: Partial<Item> = {}): Item => ({
@@ -95,6 +96,17 @@ describe("details dialog", () => {
     expect(open(sel, false)).toMatch(/llama/i);
     // The prompt behind the buttons is not drawn, so nothing of the item text is on screen.
     expect(open(sel, true)).not.toMatch(/llama|secret/i);
+  });
+  it("takes focus back when it is outside or on a disabled control", () => {
+    const at = (disabled: boolean) => ({ matches: () => disabled }) as unknown as Element;
+    const inside = { contains: () => true };
+    expect(focusLost(inside, at(false))).toBe(false);
+    expect(focusLost(inside, at(true))).toBe(true);
+    expect(focusLost({ contains: () => false }, at(false))).toBe(true);
+    expect(focusLost(inside, null)).toBe(true);
+  });
+  it("leaves the Live and approval lanes their panel background", () => {
+    expect(css).toMatch(/^\.lane \{[^}]*background: var\(--surface\)/m);
   });
   it("keeps Tab inside", () => {
     expect(trapIndex(3, 2, false)).toBe(0);
