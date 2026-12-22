@@ -7,6 +7,7 @@
 //! Events and reports carry tool names, file paths and numbers, never file contents, command output
 //! or message text.
 
+pub mod acp;
 pub mod claude;
 pub mod codex;
 mod common;

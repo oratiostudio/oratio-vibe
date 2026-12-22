@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{channel, sync_channel, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::Instant;
 
@@ -129,6 +129,15 @@ pub(super) trait Lines {
     fn bad_lines(&self) -> u64;
     /// The final message has been read.
     fn finished(&self) -> bool;
+    /// The protocol is a conversation: the agent's input stays open until the final message, and an
+    /// agent still running a grace period after it is ended without that counting against it.
+    fn converses(&self) -> bool {
+        false
+    }
+    /// Messages to write to the agent, in answer to the lines read so far.
+    fn outgoing(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// How the child ended.
@@ -139,7 +148,7 @@ pub(super) struct Watched {
     pub long_lines: u64,
 }
 
-/// Feeds the prompt to the child and reads it until it ends, is stopped or passes a bound.
+/// Feeds the prompt (the first message, for a conversation) to the child and reads it until it ends, is stopped or passes a bound.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn watch(
     running: &mut Running,
@@ -152,11 +161,25 @@ pub(super) fn watch(
     sink: &mut dyn FnMut(&AgentEvent),
 ) -> Watched {
     // All three pipes have their own thread, so neither side can block the other.
-    if let Some(mut stdin) = running.child.stdin.take() {
+    // Dropping the sender closes the agent's input: at once, unless this is a conversation.
+    let mut input = running.child.stdin.take().map(|mut stdin| {
+        let (send, messages) = channel::<String>();
         thread::spawn(move || {
-            let _ = stdin.write_all(prompt.as_bytes());
+            for message in messages {
+                if stdin.write_all(message.as_bytes()).is_err() || stdin.flush().is_err() {
+                    return;
+                }
+            }
         });
+        let _ = send.send(prompt);
+        send
+    });
+    if !parser.converses() {
+        input = None;
     }
+    // When a conversation's final message was read, and whether the runner then had to end the agent.
+    let mut answered: Option<Instant> = None;
+    let mut ended_after_answer = false;
     if let Some(mut stderr) = running.child.stderr.take() {
         // Drained and dropped: it can quote file contents.
         thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::sink()));
@@ -183,9 +206,12 @@ pub(super) fn watch(
                 Some(Outcome::Refused)
             } else if parser.bad_lines() > bounds.bad_lines {
                 Some(Outcome::Malformed)
-            } else if exit.is_none() && started.elapsed() >= t.wall {
+            } else if exit.is_none() && answered.is_none() && started.elapsed() >= t.wall {
                 Some(Outcome::TimedOut)
-            } else if exit.is_none() && t.idle.is_some_and(|i| last_output.elapsed() >= i) {
+            } else if exit.is_none()
+                && answered.is_none()
+                && t.idle.is_some_and(|i| last_output.elapsed() >= i)
+            {
                 Some(Outcome::Stalled)
             } else {
                 None
@@ -219,6 +245,10 @@ pub(super) fn watch(
         if kill_at.is_some_and(|at| Instant::now() >= at) {
             break;
         }
+        if exit.is_none() && answered.is_some_and(|at| at.elapsed() >= timeouts.grace) {
+            ended_after_answer = true;
+            break;
+        }
         if closed {
             thread::sleep(tick);
             continue;
@@ -233,6 +263,19 @@ pub(super) fn watch(
                 }
                 for event in events.drain(..) {
                     sink(&event);
+                }
+                // After the events: one of them can have reached a limit, and then nothing more is said.
+                let replies = parser.outgoing();
+                if ended.is_none() && !stop.is_stopped() && !parser.unsafe_start() {
+                    if let Some(input) = &input {
+                        for reply in replies {
+                            let _ = input.send(reply);
+                        }
+                    }
+                }
+                if parser.converses() && parser.finished() && answered.is_none() {
+                    answered = Some(Instant::now());
+                    input = None;
                 }
             }
             Ok(Line::TooLong) => {
@@ -257,7 +300,7 @@ pub(super) fn watch(
     running.tree.release();
     Watched {
         ended,
-        succeeded: status.is_some_and(|s| s.success()),
+        succeeded: ended_after_answer || status.is_some_and(|s| s.success()),
         long_lines,
     }
 }
