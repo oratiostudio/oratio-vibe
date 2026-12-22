@@ -5,7 +5,7 @@ Started: 2026-12-20
 Progress before: n/a
 Progress after: n/a
 
-Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/runs/project-explorer-1797795022.md (22 items; items 15-22 are the spec phases covering the same work as items 1-14, ticked in the same PRs).
+Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; items 15-22 are the spec phases covering the same work as items 1-14, ticked in the same PRs).
 
 | Item | Status | PR | Note |
 | --- | --- | --- | --- |
