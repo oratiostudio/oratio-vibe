@@ -115,7 +115,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Project runner (docs/specs/lead-runner.md)
 
-- [ ] A2 Agent fingerprint survey with anonymised fixtures
+- [x] A2 Agent fingerprint survey with anonymised fixtures (PR #79)
 
 ## Related work and follow-ups
 

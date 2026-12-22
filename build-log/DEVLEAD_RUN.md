@@ -24,7 +24,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i64] Shared discovery code into worktree-core (spec 9.3) | parked | | waits on a worktree-explorer release that exports the shared code |
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | in review | PR #76 | Docs only; covers #71 to #75 as merged |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
-| [A2] Agent fingerprint survey with anonymised fixtures | building | | branch queue/agent-fingerprints |
+| [A2] Agent fingerprint survey with anonymised fixtures | in review | #79 | branch queue/agent-fingerprints |
 
 ## Decisions asked
 
