@@ -116,6 +116,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 ## Project runner (docs/specs/lead-runner.md)
 
 - [x] A1 Spec docs/specs/lead-runner.md (PR #77)
+- [ ] C1 project-runner crate: SQLite store, job state machine, run lock, audit log
 
 ## Related work and follow-ups
 

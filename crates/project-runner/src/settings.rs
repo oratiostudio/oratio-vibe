@@ -99,7 +99,13 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
     if text.len() as u64 > MAX_BYTES {
         return Err(Off::Malformed);
     }
-    let raw: Raw = serde_json::from_str(&text).map_err(|_| Off::Malformed)?;
+    // Windows editors may add a byte order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    // serde also reads a struct from an array, so `[true]` would turn the runner on.
+    if !text.trim_start().starts_with('{') {
+        return Err(Off::Malformed);
+    }
+    let raw: Raw = serde_json::from_str(text).map_err(|_| Off::Malformed)?;
     if raw.repositories.len() > MAX_REPOSITORIES {
         return Err(Off::Malformed);
     }
@@ -140,6 +146,9 @@ mod tests {
             "{",
             "true",
             "[]",
+            "[true]",
+            r#"[true,["a/b"]]"#,
+            r#"{"enabled":false,"enabled":true}"#,
             "{}",
             r#"{"enabled":"true"}"#,
             r#"{"enabled":1}"#,
@@ -160,6 +169,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::create_dir(settings_file(d.path())).unwrap();
         assert_eq!(load(d.path()), Err(Off::Unreadable));
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_accepted() {
+        assert!(load_text("\u{feff}{\"enabled\":true}").is_ok());
     }
 
     #[test]

@@ -67,7 +67,7 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
 3. **Bump the version in every place it is written**, in one commit named `Release vX.Y.Z`:
    - `package.json` and `package-lock.json` (both version fields at the top)
    - `src-tauri/tauri.conf.json`
-   - `src-tauri/Cargo.toml`, `crates/project-core/Cargo.toml`, `crates/project-cli/Cargo.toml`
+   - `src-tauri/Cargo.toml`, `crates/project-core/Cargo.toml`, `crates/project-cli/Cargo.toml`, `crates/project-runner/Cargo.toml`
    - `Cargo.lock` (run `cargo check --workspace` so it follows)
    - the version mentioned in `docs/PROGRAMME_COST_DESIGN.md` and the README, if either names one
 

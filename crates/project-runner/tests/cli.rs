@@ -1,6 +1,8 @@
 //! The binary, with the data folder override that only debug builds honour.
 #![cfg(debug_assertions)]
 
+use project_runner::state::Event;
+use project_runner::store::{Approval, Store};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -46,6 +48,42 @@ fn on_without_a_database_still_creates_nothing() {
     )
     .unwrap();
     assert!(!run(d.path(), &["status"]).status.success());
+}
+
+#[test]
+fn counts_locks_and_hides_characters_that_steer_a_terminal() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(
+        d.path().join("runner.json"),
+        r#"{"enabled":true,"repositories":["o/a"]}"#,
+    )
+    .unwrap();
+    let mut s = Store::open(d.path()).unwrap();
+    let id = s
+        .approve(
+            &Approval {
+                repository: "o/a",
+                item_id: "i1",
+                tracker_file: "ROADMAP.md",
+                item_text: "one",
+                prompt: b"p",
+            },
+            1,
+        )
+        .unwrap();
+    s.launch(id, "ROADMAP.md", "one", b"p", 2).unwrap();
+    for e in [Event::AgentStarted, Event::PrOpened { number: 5 }] {
+        s.apply(id, e, 3).unwrap();
+    }
+    s.apply(id, Event::Park, 4).unwrap();
+    // Merged while parked: a running state without a lock.
+    s.apply(id, Event::Merged, 5).unwrap();
+    assert!(out(&run(d.path(), &["status"])).contains("Jobs: 1 (0 running)"));
+    rusqlite::Connection::open(d.path().join("runner.db"))
+        .unwrap()
+        .execute("UPDATE jobs SET item_id = ?1", ["a\u{202e}\tb"])
+        .unwrap();
+    assert!(out(&run(d.path(), &["jobs"])).contains("\ta??b #5"));
 }
 
 #[test]

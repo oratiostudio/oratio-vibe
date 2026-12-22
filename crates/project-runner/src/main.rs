@@ -2,7 +2,7 @@
 //! on: the owner does that by writing `runner.json` in the app's data folder.
 
 use project_runner::settings::{self, Off};
-use project_runner::store::{database_file, Store};
+use project_runner::store::{database_file, is_unsafe_to_show, Store};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -36,6 +36,11 @@ fn main() -> ExitCode {
     }
 }
 
+/// The database can be edited by hand, so nothing from it reaches the terminal able to steer it.
+fn shown(s: &str) -> String {
+    s.replace(is_unsafe_to_show, "?")
+}
+
 fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
     let file = settings::settings_file(dir);
     let enabled = match settings::load(dir) {
@@ -51,24 +56,19 @@ fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
             return Ok(());
         }
     };
-    let jobs = match Store::open_read_only(dir)? {
-        Some(store) => store.jobs()?,
-        None => Vec::new(),
+    let (jobs, running) = match Store::open_read_only(dir)? {
+        Some(store) => (store.jobs()?, store.running()?),
+        None => (Vec::new(), 0),
     };
     if list {
         for j in &jobs {
             let pr = j.pr.map(|p| format!(" #{}", p.number)).unwrap_or_default();
-            // The database can be edited by hand, so nothing from it reaches the terminal as a control character.
-            let text = format!(
+            println!(
                 "{}\t{}\t{}\t{}{pr}",
                 j.id,
                 j.state.code(),
-                j.repository,
-                j.item_id
-            );
-            println!(
-                "{}",
-                text.replace(|c: char| c.is_control() && c != '\t', "?")
+                shown(&j.repository),
+                shown(&j.item_id)
             );
         }
         if jobs.is_empty() {
@@ -82,11 +82,7 @@ fn run(dir: &Path, list: bool) -> Result<(), project_runner::store::Error> {
             "Repositories: {}",
             enabled.repositories().collect::<Vec<_>>().join(", ")
         );
-        println!(
-            "Jobs: {} ({} running)",
-            jobs.len(),
-            jobs.iter().filter(|j| j.state.is_running()).count()
-        );
+        println!("Jobs: {} ({running} running)", jobs.len());
     }
     Ok(())
 }

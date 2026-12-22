@@ -1,6 +1,6 @@
 use project_runner::settings::{settings_file, Off};
 use project_runner::state::{DecisionReason, Event, FailReason, State};
-use project_runner::store::{database_file, Approval, Error, Store};
+use project_runner::store::{database_file, Approval, Error, Job, Store};
 use rusqlite::Connection;
 use std::fs;
 use std::path::Path;
@@ -38,12 +38,21 @@ fn queue(s: &mut Store, repo: &str, text: &str) -> i64 {
     s.approve(&approval(repo, text), 1).unwrap()
 }
 
+/// Launches with whichever of the tests' row texts the job was approved with.
+fn launch(s: &mut Store, id: i64, now: i64) -> Result<Job, Error> {
+    let text = ["one", "two", "running"]
+        .into_iter()
+        .find(|t| {
+            s.approval_matches(id, "ROADMAP.md", t, b"prompt")
+                .unwrap_or(false)
+        })
+        .unwrap_or("one");
+    s.launch(id, "ROADMAP.md", text, b"prompt", now)
+}
+
 fn to_pr_open(s: &mut Store, id: i64) {
-    for e in [
-        Event::Launch,
-        Event::AgentStarted,
-        Event::PrOpened { number: 5 },
-    ] {
+    launch(s, id, 2).unwrap();
+    for e in [Event::AgentStarted, Event::PrOpened { number: 5 }] {
         s.apply(id, e, 2).unwrap();
     }
 }
@@ -79,17 +88,14 @@ fn turning_off_or_dropping_a_repository_stops_new_agents() {
     let (d, mut s) = setup();
     let id = queue(&mut s, "o/a", "one");
     enable(d.path(), &["o/b"]);
-    assert!(matches!(
-        s.apply(id, Event::Launch, 2),
-        Err(Error::NotEnabled)
-    ));
+    assert!(matches!(launch(&mut s, id, 2), Err(Error::NotEnabled)));
     assert!(matches!(
         s.approve(&approval("o/a", "two"), 2),
         Err(Error::NotEnabled)
     ));
     fs::remove_file(settings_file(d.path())).unwrap();
     assert!(matches!(
-        s.apply(id, Event::Launch, 2),
+        launch(&mut s, id, 2),
         Err(Error::Off(Off::Missing))
     ));
     assert_eq!(s.job(id).unwrap().state, State::Queued);
@@ -101,8 +107,8 @@ fn turning_off_or_dropping_a_repository_stops_new_agents() {
 fn a_job_runs_to_done_with_events_and_audit() {
     let (d, mut s) = setup();
     let id = queue(&mut s, "O/A", "one");
+    launch(&mut s, id, 2).unwrap();
     for e in [
-        Event::Launch,
         Event::AgentStarted,
         Event::PrOpened { number: 5 },
         Event::ChecksStarted,
@@ -154,10 +160,7 @@ fn a_failed_write_rolls_the_whole_transition_back() {
             "CREATE TRIGGER boom BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'boom'); END;",
         )
         .unwrap();
-    assert!(matches!(
-        s.apply(id, Event::Launch, 2),
-        Err(Error::Database(_))
-    ));
+    assert!(matches!(launch(&mut s, id, 2), Err(Error::Database(_))));
     let job = s.job(id).unwrap();
     assert_eq!((job.state, job.attempts), (State::Queued, 0));
     assert_eq!(
@@ -178,23 +181,17 @@ fn one_per_repository_and_three_in_all() {
     let b = queue(&mut s, "o/b", "one");
     let c = queue(&mut s, "o/c", "one");
     let e = queue(&mut s, "o/d", "one");
-    s.apply(a1, Event::Launch, 2).unwrap();
-    assert!(matches!(
-        s.apply(a2, Event::Launch, 2),
-        Err(Error::RepositoryBusy)
-    ));
-    s.apply(b, Event::Launch, 2).unwrap();
-    s.apply(c, Event::Launch, 2).unwrap();
-    assert!(matches!(
-        s.apply(e, Event::Launch, 2),
-        Err(Error::TooManyRunning)
-    ));
+    launch(&mut s, a1, 2).unwrap();
+    assert!(matches!(launch(&mut s, a2, 2), Err(Error::RepositoryBusy)));
+    launch(&mut s, b, 2).unwrap();
+    launch(&mut s, c, 2).unwrap();
+    assert!(matches!(launch(&mut s, e, 2), Err(Error::TooManyRunning)));
     // The database itself refuses a fourth lock.
     assert!(raw(d.path())
         .execute("INSERT INTO run_locks VALUES ('o/d', ?1, 0)", [e])
         .is_err());
     s.apply(a1, Event::Fail(FailReason::AgentError), 3).unwrap();
-    s.apply(e, Event::Launch, 4).unwrap();
+    launch(&mut s, e, 4).unwrap();
 }
 
 #[test]
@@ -208,11 +205,11 @@ fn a_merged_job_blocks_its_repository_until_done_even_without_a_lock() {
     // The owner merged it while it was parked.
     s.apply(first, Event::Merged, 4).unwrap();
     assert!(matches!(
-        s.apply(second, Event::Launch, 5),
+        launch(&mut s, second, 5),
         Err(Error::RepositoryBusy)
     ));
     s.apply(first, Event::DefaultGreen, 6).unwrap();
-    s.apply(second, Event::Launch, 7).unwrap();
+    launch(&mut s, second, 7).unwrap();
 }
 
 #[test]
@@ -225,7 +222,7 @@ fn two_connections_cannot_both_take_a_lock() {
         } else {
             for repo in ["o/a", "o/b"] {
                 let id = queue(&mut s, repo, "running");
-                s.apply(id, Event::Launch, 2).unwrap();
+                launch(&mut s, id, 2).unwrap();
             }
             [queue(&mut s, "o/c", "one"), queue(&mut s, "o/d", "one")]
         };
@@ -237,7 +234,7 @@ fn two_connections_cannot_both_take_a_lock() {
                 let barrier = barrier.clone();
                 std::thread::spawn(move || {
                     barrier.wait();
-                    store.apply(id, Event::Launch, 3)
+                    launch(&mut store, id, 3)
                 })
             })
             .collect();
@@ -269,6 +266,11 @@ fn two_processes_can_create_the_database_at_once() {
     for t in threads {
         t.join().unwrap().unwrap();
     }
+    assert_eq!(
+        fs::read_dir(d.path()).unwrap().count(),
+        2,
+        "only the settings and the database are left"
+    );
 }
 
 #[test]
@@ -276,7 +278,7 @@ fn a_stale_attempt_is_failed_only_when_its_process_is_gone() {
     let (d, mut s) = setup();
     let building = queue(&mut s, "o/a", "one");
     let waiting = queue(&mut s, "o/b", "one");
-    s.apply(building, Event::Launch, 10).unwrap();
+    launch(&mut s, building, 10).unwrap();
     to_pr_open(&mut s, waiting);
     drop(s);
     let mut s = Store::open(d.path()).unwrap();
@@ -313,7 +315,7 @@ fn a_stale_attempt_is_failed_only_when_its_process_is_gone() {
     assert_eq!(count(d.path(), "run_locks"), 1);
     // One more attempt, then only the owner can queue it.
     s.apply(building, Event::Requeue, 101).unwrap();
-    s.apply(building, Event::Launch, 102).unwrap();
+    launch(&mut s, building, 102).unwrap();
     s.heartbeat(building, 103).unwrap();
     s.apply(building, Event::Fail(FailReason::AgentError), 104)
         .unwrap();
@@ -333,7 +335,7 @@ fn a_stale_attempt_is_failed_only_when_its_process_is_gone() {
 fn a_heartbeat_keeps_an_attempt() {
     let (_d, mut s) = setup();
     let id = queue(&mut s, "o/a", "one");
-    s.apply(id, Event::Launch, 10).unwrap();
+    launch(&mut s, id, 10).unwrap();
     s.heartbeat(id, 90).unwrap();
     assert!(s.recover_stale(50, 100, |_| true).unwrap().is_empty());
 }
@@ -404,13 +406,12 @@ fn history_is_append_only() {
     let db = raw(d.path());
     db.execute_batch("PRAGMA recursive_triggers=OFF;").unwrap();
     for table in ["audit", "job_events", "approvals"] {
-        let key = if table == "approvals" { "job_id" } else { "id" };
         assert!(
             db.execute(&format!("DELETE FROM {table}"), []).is_err(),
             "{table}"
         );
         assert!(
-            db.execute(&format!("UPDATE {table} SET {key} = {key}"), [])
+            db.execute(&format!("UPDATE {table} SET id = id"), [])
                 .is_err(),
             "{table}"
         );
@@ -458,6 +459,9 @@ fn a_damaged_or_altered_database_is_refused() {
     for damage in [
         "DROP TRIGGER audit_no_delete;",
         "DROP TABLE usage;",
+        "CREATE TRIGGER quiet BEFORE INSERT ON audit BEGIN SELECT RAISE(IGNORE); END;",
+        "CREATE TRIGGER unlock AFTER INSERT ON run_locks BEGIN DELETE FROM run_locks; END;",
+        "CREATE VIEW extra AS SELECT 1;",
         "PRAGMA user_version=99;",
         "PRAGMA application_id=1;",
     ] {
@@ -466,6 +470,12 @@ fn a_damaged_or_altered_database_is_refused() {
         raw(d.path()).execute_batch(damage).unwrap();
         refused(d.path());
     }
+
+    // Emptied: its locks and audit log are gone, so it is not taken for a new one.
+    let (d, s) = setup();
+    drop(s);
+    fs::write(database_file(d.path()), b"").unwrap();
+    refused(d.path());
 
     // Somebody else's database.
     let d = tempfile::tempdir().unwrap();
@@ -511,7 +521,7 @@ fn crash_child() {
     let dir = Path::new(&dir);
     let mut s = Store::open(dir).unwrap();
     let id = queue(&mut s, "o/a", "one");
-    s.apply(id, Event::Launch, 10).unwrap();
+    launch(&mut s, id, 10).unwrap();
     let db = raw(dir);
     // A cache this small makes SQLite write pages into the file before the commit, leaving a journal to roll back.
     db.execute_batch("PRAGMA cache_size=1; BEGIN IMMEDIATE; UPDATE jobs SET state='done'; DELETE FROM run_locks;").unwrap();
@@ -570,4 +580,153 @@ fn the_database_is_owner_only_and_never_a_link() {
         Store::open_read_only(d.path()),
         Err(Error::Refused(_))
     ));
+}
+
+#[test]
+fn a_red_default_branch_blocks_the_repository_until_green() {
+    let (d, mut s) = setup();
+    let first = queue(&mut s, "o/a", "one");
+    let second = queue(&mut s, "o/a", "two");
+    to_pr_open(&mut s, first);
+    s.apply(first, Event::Merged, 3).unwrap();
+    s.apply(first, Event::DefaultRed, 4).unwrap();
+    assert_eq!(s.job(first).unwrap().state, State::NeedsDecision);
+    assert_eq!(count(d.path(), "run_locks"), 0);
+    assert!(matches!(
+        launch(&mut s, second, 5),
+        Err(Error::RepositoryBusy)
+    ));
+    s.apply(first, Event::DefaultGreen, 6).unwrap();
+    launch(&mut s, second, 7).unwrap();
+}
+
+#[test]
+fn a_launch_needs_the_approved_row_and_prompt() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    for (file, text, prompt) in [
+        ("ROADMAP.md", "edited", &b"prompt"[..]),
+        ("ROADMAP.md", "one", b"changed"),
+        ("OTHER.md", "one", b"prompt"),
+    ] {
+        assert!(matches!(
+            s.launch(id, file, text, prompt, 2),
+            Err(Error::ApprovalChanged)
+        ));
+    }
+    assert!(matches!(
+        s.apply(id, Event::Launch, 2),
+        Err(Error::ApprovalNotChecked)
+    ));
+    assert_eq!(s.job(id).unwrap().state, State::Queued);
+    assert_eq!(count(d.path(), "run_locks"), 0);
+}
+
+#[test]
+fn a_waiting_job_can_be_approved_again() {
+    let (d, mut s) = setup();
+    let id = queue(&mut s, "o/a", "one");
+    let other = queue(&mut s, "o/a", "two");
+    let newer = Approval {
+        item_id: "i7",
+        prompt: b"new prompt",
+        ..approval("o/a", "one, edited")
+    };
+    assert!(matches!(
+        s.reapprove(other, &approval("o/a", "one"), 2),
+        Err(Error::Duplicate)
+    ));
+    assert!(matches!(
+        s.reapprove(id, &approval("o/b", "one"), 2),
+        Err(Error::CannotReapprove)
+    ));
+    s.reapprove(id, &newer, 2).unwrap();
+    assert_eq!(s.jobs().unwrap().len(), 2);
+    assert_eq!(s.job(id).unwrap().item_id, "i7");
+    assert_eq!(count(d.path(), "approvals"), 3);
+    assert_eq!(s.audit().unwrap().last().unwrap().action, "reapprove");
+    assert!(matches!(launch(&mut s, id, 3), Err(Error::ApprovalChanged)));
+    s.launch(id, "ROADMAP.md", "one, edited", b"new prompt", 3)
+        .unwrap();
+    assert!(matches!(
+        s.reapprove(id, &newer, 4),
+        Err(Error::CannotReapprove)
+    ));
+    // The replaced row text is free again.
+    queue(&mut s, "o/a", "one");
+}
+
+#[test]
+fn a_replaced_runner_cannot_change_the_newer_attempt() {
+    let (d, mut old) = setup();
+    let id = queue(&mut old, "o/a", "one");
+    launch(&mut old, id, 10).unwrap();
+    let mut new = Store::open(d.path()).unwrap();
+    new.recover_stale(50, 100, |_| true).unwrap();
+    new.apply(id, Event::Requeue, 101).unwrap();
+    launch(&mut new, id, 102).unwrap();
+    for event in [
+        Event::AgentStarted,
+        Event::Fail(FailReason::AgentError),
+        Event::Fail(FailReason::SetupError),
+    ] {
+        assert!(matches!(old.apply(id, event, 103), Err(Error::NotHolder)));
+    }
+    new.apply(id, Event::AgentStarted, 104).unwrap();
+    assert!(matches!(
+        old.apply(id, Event::PrOpened { number: 5 }, 105),
+        Err(Error::NotHolder)
+    ));
+    // What the owner or GitHub says is accepted from any process.
+    old.apply(id, Event::Park, 106).unwrap();
+}
+
+#[test]
+fn another_spelling_of_the_same_row_is_the_same_item() {
+    let (_d, mut s) = setup();
+    let row = |file, text| Approval {
+        tracker_file: file,
+        ..approval("o/a", text)
+    };
+    let id = s.approve(&row("d/R.md", "one"), 1).unwrap();
+    assert!(matches!(
+        s.approve(&row("d\\R.md", " one \n"), 1),
+        Err(Error::Duplicate)
+    ));
+    assert!(s
+        .approval_matches(id, "d\\R.md", "one ", b"prompt")
+        .unwrap());
+    for file in ["d//R.md", "d/./R.md", "./d/R.md", "d/R.md/", "d\\..\\R.md"] {
+        assert!(
+            matches!(s.approve(&row(file, "one"), 1), Err(Error::Invalid(_))),
+            "{file}"
+        );
+    }
+    assert!(matches!(
+        s.approve(
+            &Approval {
+                item_id: "i\u{202e}1",
+                ..approval("o/a", "x")
+            },
+            1
+        ),
+        Err(Error::Invalid(_))
+    ));
+}
+
+#[test]
+fn unknown_stored_values_are_named_and_do_not_stop_recovery() {
+    let (d, mut s) = setup();
+    let bad = queue(&mut s, "o/a", "one");
+    let good = queue(&mut s, "o/b", "one");
+    launch(&mut s, bad, 10).unwrap();
+    launch(&mut s, good, 10).unwrap();
+    let db = raw(d.path());
+    db.execute("UPDATE runs SET holder = 'x' WHERE job_id = ?1", [bad])
+        .unwrap();
+    assert_eq!(s.recover_stale(50, 100, |_| true).unwrap(), vec![good]);
+    assert_eq!(s.running().unwrap(), 1);
+    db.execute_batch("PRAGMA ignore_check_constraints=ON; UPDATE jobs SET state = 'odd';")
+        .unwrap();
+    assert!(matches!(s.jobs(), Err(Error::Refused(_))));
 }

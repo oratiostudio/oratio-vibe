@@ -10,6 +10,7 @@
 
 use crate::settings::{self, Off};
 use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State};
+use rusqlite::types::Type;
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
@@ -17,6 +18,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// At most this many repositories have a running job. The database enforces it with a trigger.
@@ -40,7 +42,8 @@ CREATE TABLE jobs (
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE approvals (
-  job_id INTEGER PRIMARY KEY REFERENCES jobs(id),
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id),
   tracker_file TEXT NOT NULL,
   item_sha256 TEXT NOT NULL,
   prompt_sha256 TEXT NOT NULL,
@@ -106,7 +109,7 @@ CREATE TRIGGER job_events_no_replace BEFORE INSERT ON job_events
 CREATE TRIGGER approvals_no_update BEFORE UPDATE ON approvals BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
 CREATE TRIGGER approvals_no_delete BEFORE DELETE ON approvals BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
 CREATE TRIGGER approvals_no_replace BEFORE INSERT ON approvals
-  WHEN EXISTS (SELECT 1 FROM approvals WHERE job_id = NEW.job_id) BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
+  WHEN EXISTS (SELECT 1 FROM approvals WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'approvals do not change'); END;
 "#];
 
 pub fn database_file(data_dir: &Path) -> PathBuf {
@@ -125,8 +128,14 @@ pub enum Error {
     /// [`MAX_RUNNING`] jobs are already running.
     TooManyRunning,
     NoSuchJob,
-    /// The same item already has an unfinished job.
+    /// The same item already has an unfinished job. [`Store::reapprove`] replaces its approval.
     Duplicate,
+    /// Only an unmerged job that is queued or stopped can be approved again.
+    CannotReapprove,
+    /// The tracker row or the dev-lead prompt is not what the owner last approved.
+    ApprovalChanged,
+    /// A launch goes through [`Store::launch`], which checks the approval.
+    ApprovalNotChecked,
     /// This process does not own the job's open run.
     NotHolder,
     Invalid(&'static str),
@@ -146,6 +155,13 @@ impl std::fmt::Display for Error {
             Error::TooManyRunning => write!(f, "{MAX_RUNNING} jobs are already running"),
             Error::NoSuchJob => f.write_str("there is no such job"),
             Error::Duplicate => f.write_str("this item already has an unfinished job"),
+            Error::CannotReapprove => {
+                f.write_str("only an unmerged job that is queued or stopped can be approved again")
+            }
+            Error::ApprovalChanged => {
+                f.write_str("the item or the prompt changed since the owner approved it")
+            }
+            Error::ApprovalNotChecked => f.write_str("a launch must check the approval"),
             Error::NotHolder => f.write_str("this process does not hold the job's run"),
             Error::Invalid(what) => write!(f, "not a valid {what}"),
             Error::Refused(why) => write!(f, "the runner database is refused: {why}"),
@@ -159,7 +175,16 @@ impl std::error::Error for Error {}
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
-        Error::Database(e)
+        use rusqlite::Error as E;
+        match e {
+            // Only a database edited by hand holds such a value.
+            E::FromSqlConversionFailure(..)
+            | E::InvalidColumnType(..)
+            | E::IntegralValueOutOfRange(..) => {
+                Error::Refused("it holds a value this build does not know")
+            }
+            e => Error::Database(e),
+        }
     }
 }
 impl From<std::io::Error> for Error {
@@ -230,6 +255,51 @@ pub struct StaleRun {
     holder: String,
 }
 
+struct Checked {
+    repo: String,
+    file: String,
+    item: String,
+    prompt: String,
+}
+
+fn has_unfinished_job(conn: &Connection, a: &Checked, except: Option<i64>) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM jobs j JOIN approvals p ON p.id = (SELECT MAX(id) FROM approvals WHERE job_id = j.id)
+         WHERE j.repo = ?1 AND p.item_sha256 = ?2 AND j.state <> 'done' AND j.id IS NOT ?3)",
+        params![a.repo, a.item, except],
+        |r| r.get(0),
+    )?)
+}
+
+fn insert_approval(tx: &Transaction, job_id: i64, a: &Checked, now: i64) -> Result<()> {
+    tx.execute(
+        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at) VALUES (?1,?2,?3,?4,?5)",
+        params![job_id, a.file, a.item, a.prompt, now],
+    )?;
+    Ok(())
+}
+
+fn matches_approval(
+    conn: &Connection,
+    job_id: i64,
+    tracker_file: &str,
+    item_text: &str,
+    prompt: &[u8],
+) -> Result<bool> {
+    let (item, approved_prompt): (String, String) = conn
+        .query_row(
+            "SELECT item_sha256, prompt_sha256 FROM approvals WHERE job_id = ?1 ORDER BY id DESC LIMIT 1",
+            [job_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or(Error::NoSuchJob)?;
+    Ok(
+        relative(tracker_file).is_some_and(|file| item == item_sha256(&file, item_text))
+            && approved_prompt == sha256(&[prompt]),
+    )
+}
+
 pub struct Store {
     conn: Connection,
     data_dir: PathBuf,
@@ -247,32 +317,31 @@ fn sha256(parts: &[&[u8]]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Characters that reorder or hide the text around them on screen.
+pub fn is_unsafe_to_show(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn plain(s: &str, max: usize) -> bool {
-    !s.trim().is_empty() && s.len() <= max && !s.chars().any(char::is_control)
+    !s.trim().is_empty() && s.len() <= max && !s.chars().any(is_unsafe_to_show)
 }
 
-fn relative(s: &str) -> bool {
-    plain(s, 300)
-        && Path::new(s)
+/// The one spelling of a path inside the repository, with `/` between the parts, so another spelling
+/// of the same file cannot pass the duplicate check. `None` for anything else.
+fn relative(s: &str) -> Option<String> {
+    let s = s.replace('\\', "/");
+    let ok = plain(&s, 300)
+        && s.split('/').all(|p| !matches!(p, "" | "." | ".."))
+        && Path::new(&s)
             .components()
-            .all(|c| matches!(c, Component::Normal(_)))
+            .all(|c| matches!(c, Component::Normal(_)));
+    ok.then_some(s)
 }
 
-/// Creates the file owner-only before SQLite sees it, and tightens an existing one. SQLite gives its
-/// journal the same permissions. On Windows the file inherits the user-only access of the app data folder.
-fn secure_file(path: &Path) -> Result<()> {
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    match opts.open(path) {
-        Ok(_) => {}
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => check_regular(path)?,
-        Err(e) => return Err(e.into()),
-    }
-    #[cfg(unix)]
-    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-    Ok(())
+/// The hash of a tracker row. Surrounding white space is not part of the item.
+fn item_sha256(tracker_file: &str, item_text: &str) -> String {
+    sha256(&[tracker_file.as_bytes(), item_text.trim().as_bytes()])
 }
 
 fn check_regular(path: &Path) -> Result<()> {
@@ -281,6 +350,42 @@ fn check_regular(path: &Path) -> Result<()> {
     } else {
         Err(Error::Refused("it is not a regular file"))
     }
+}
+
+/// Builds a new database beside its final name and then links it there, so the database is never seen
+/// empty or half made: an empty file at that name was emptied by something else. The file is owner-only
+/// before SQLite sees it, and SQLite gives its journal the same permissions. On Windows it inherits the
+/// user-only access of the app data folder.
+fn create(path: &Path) -> Result<()> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let new = path.with_extension(format!(
+        "new-{}-{nanos}-{}",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    opts.open(&new)?;
+    let made = (|| {
+        let mut conn = connect(&new)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        apply_migrations(&tx, 0)?;
+        tx.commit()?;
+        drop(conn);
+        // Unlike a rename, a link never replaces a database another process made first.
+        match fs::hard_link(&new, path) {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e.into()),
+            _ => Ok(()),
+        }
+    })();
+    let _ = fs::remove_file(&new);
+    made
 }
 
 fn connect(path: &Path) -> Result<Connection> {
@@ -298,8 +403,8 @@ fn connect(path: &Path) -> Result<Connection> {
 }
 
 fn schema(conn: &Connection) -> Result<Vec<(String, String)>> {
-    let mut q =
-        conn.prepare("SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")?;
+    let mut q = conn
+        .prepare("SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name")?;
     let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -307,9 +412,6 @@ fn schema(conn: &Connection) -> Result<Vec<(String, String)>> {
 fn version(conn: &Connection) -> Result<usize> {
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     let app: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
-    if v == 0 && app == 0 && schema(conn)?.is_empty() {
-        return Ok(0);
-    }
     if app != APPLICATION_ID || v <= 0 {
         return Err(Error::Refused("it is not a runner database"));
     }
@@ -319,31 +421,36 @@ fn version(conn: &Connection) -> Result<usize> {
     Ok(v as usize)
 }
 
-/// Every table and trigger must be exactly as the migrations make them, or the guarantees are gone.
+/// The tables and triggers must be exactly what the migrations make: one changed, missing or added can
+/// take the guarantees away.
 fn check_schema(conn: &Connection) -> Result<()> {
     let fresh = Connection::open_in_memory()?;
     for m in MIGRATIONS {
         fresh.execute_batch(m)?;
     }
-    let found = schema(conn)?;
-    if schema(&fresh)?.iter().all(|o| found.contains(o)) {
+    if schema(&fresh)? == schema(conn)? {
         Ok(())
     } else {
         Err(Error::Refused("its tables or triggers were changed"))
     }
 }
 
+fn apply_migrations(tx: &Transaction, from: usize) -> Result<()> {
+    for m in &MIGRATIONS[from..] {
+        tx.execute_batch(m)?;
+    }
+    tx.execute_batch(&format!(
+        "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={};",
+        MIGRATIONS.len()
+    ))?;
+    Ok(())
+}
+
 fn migrate(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let from = version(&tx)?;
     if from < MIGRATIONS.len() {
-        for m in &MIGRATIONS[from..] {
-            tx.execute_batch(m)?;
-        }
-        tx.execute_batch(&format!(
-            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={};",
-            MIGRATIONS.len()
-        ))?;
+        apply_migrations(&tx, from)?;
     }
     check_schema(&tx)?;
     tx.commit()?;
@@ -351,7 +458,9 @@ fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 fn state_col(s: String) -> rusqlite::Result<State> {
-    State::parse(&s).ok_or(rusqlite::Error::InvalidQuery)
+    State::parse(&s).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(0, Type::Text, "unknown state".into())
+    })
 }
 
 const JOB_COLUMNS: &str =
@@ -420,7 +529,7 @@ fn transition(tx: &Transaction, holder: &str, id: i64, event: Event, now: i64) -
     match event {
         Event::Launch => {
             let busy: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM run_locks WHERE repo = ?1) OR EXISTS (SELECT 1 FROM jobs WHERE repo = ?1 AND state = 'merged')",
+                "SELECT EXISTS (SELECT 1 FROM run_locks WHERE repo = ?1) OR EXISTS (SELECT 1 FROM jobs WHERE repo = ?1 AND merged = 1 AND state <> 'done')",
                 [&job.repository],
                 |r| r.get(0),
             )?;
@@ -499,7 +608,12 @@ impl Store {
     pub fn open(data_dir: &Path) -> Result<Store> {
         settings::load(data_dir).map_err(Error::Off)?;
         let path = database_file(data_dir);
-        secure_file(&path)?;
+        match check_regular(&path) {
+            Err(Error::Io(e)) if e.kind() == ErrorKind::NotFound => create(&path)?,
+            other => other?,
+        }
+        #[cfg(unix)]
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         let mut conn = connect(&path)?;
         migrate(&mut conn)?;
         Ok(Store::new(conn, data_dir))
@@ -517,7 +631,7 @@ impl Store {
         let conn = connect(&path)?;
         conn.execute_batch("PRAGMA query_only=ON;")?;
         if version(&conn)? != MIGRATIONS.len() {
-            return Err(Error::Refused("it is empty or needs a migration"));
+            return Err(Error::Refused("it needs a migration"));
         }
         check_schema(&conn)?;
         Ok(Some(Store::new(conn, data_dir)))
@@ -549,46 +663,83 @@ impl Store {
 
     /// Records the owner's approval and queues the job.
     pub fn approve(&mut self, a: &Approval, now: i64) -> Result<i64> {
-        let repo = settings::repository(a.repository).ok_or(Error::Invalid("repository"))?;
-        if !plain(a.item_id, 64) {
-            return Err(Error::Invalid("item id"));
-        }
-        if !relative(a.tracker_file) {
-            return Err(Error::Invalid("tracker file path"));
-        }
-        if a.item_text.trim().is_empty() {
-            return Err(Error::Invalid("item text"));
-        }
-        self.require_enabled(&repo)?;
-        let item = sha256(&[a.tracker_file.as_bytes(), a.item_text.as_bytes()]);
-        let prompt = sha256(&[a.prompt]);
+        let checked = self.check(a)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let duplicate: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM jobs j JOIN approvals p ON p.job_id = j.id WHERE j.repo = ?1 AND p.item_sha256 = ?2 AND j.state <> 'done')",
-            params![repo, item],
-            |r| r.get(0),
-        )?;
-        if duplicate {
+        if has_unfinished_job(&tx, &checked, None)? {
             return Err(Error::Duplicate);
         }
         tx.execute(
             "INSERT INTO jobs (repo, item_id, state, created_at, updated_at) VALUES (?1,?2,'queued',?3,?3)",
-            params![repo, a.item_id, now],
+            params![checked.repo, a.item_id, now],
         )?;
         let id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at) VALUES (?1,?2,?3,?4,?5)",
-            params![id, a.tracker_file, item, prompt, now],
-        )?;
+        insert_approval(&tx, id, &checked, now)?;
         let job = load_job(&tx, id)?;
         record(&tx, &job, "approve", None, State::Queued, None, None, now)?;
         tx.commit()?;
         Ok(id)
     }
 
-    /// Whether the tracker row and the dev-lead prompt are still the ones the owner approved.
+    /// Replaces the approval of a job that is not running, after the item or the dev-lead prompt
+    /// changed. The caller names the job: item ids shift between scans, so they cannot. The job keeps
+    /// its state, and earlier approvals stay on record.
+    pub fn reapprove(&mut self, job_id: i64, a: &Approval, now: i64) -> Result<()> {
+        let checked = self.check(a)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let job = load_job(&tx, job_id)?;
+        let waiting = matches!(
+            job.state,
+            State::Queued | State::Parked | State::Blocked | State::NeedsDecision | State::Failed
+        );
+        if !waiting || job.merged || job.repository != checked.repo {
+            return Err(Error::CannotReapprove);
+        }
+        if has_unfinished_job(&tx, &checked, Some(job_id))? {
+            return Err(Error::Duplicate);
+        }
+        insert_approval(&tx, job_id, &checked, now)?;
+        tx.execute(
+            "UPDATE jobs SET item_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![job_id, a.item_id, now],
+        )?;
+        record(
+            &tx,
+            &job,
+            "reapprove",
+            Some(job.state),
+            job.state,
+            None,
+            None,
+            now,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Validates an approval and hashes what it approves.
+    fn check(&self, a: &Approval) -> Result<Checked> {
+        let repo = settings::repository(a.repository).ok_or(Error::Invalid("repository"))?;
+        if !plain(a.item_id, 64) {
+            return Err(Error::Invalid("item id"));
+        }
+        let file = relative(a.tracker_file).ok_or(Error::Invalid("tracker file path"))?;
+        if a.item_text.trim().is_empty() {
+            return Err(Error::Invalid("item text"));
+        }
+        self.require_enabled(&repo)?;
+        Ok(Checked {
+            item: item_sha256(&file, a.item_text),
+            prompt: sha256(&[a.prompt]),
+            repo,
+            file,
+        })
+    }
+
+    /// Whether the tracker row and the dev-lead prompt are still the ones the owner last approved.
     pub fn approval_matches(
         &self,
         job_id: i64,
@@ -596,23 +747,39 @@ impl Store {
         item_text: &str,
         prompt: &[u8],
     ) -> Result<bool> {
-        let (item, approved_prompt): (String, String) = self
-            .conn
-            .query_row(
-                "SELECT item_sha256, prompt_sha256 FROM approvals WHERE job_id = ?1",
-                [job_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?
-            .ok_or(Error::NoSuchJob)?;
-        Ok(
-            item == sha256(&[tracker_file.as_bytes(), item_text.as_bytes()])
-                && approved_prompt == sha256(&[prompt]),
-        )
+        matches_approval(&self.conn, job_id, tracker_file, item_text, prompt)
     }
 
-    /// Applies one event. An illegal transition or a taken run lock is an error and changes nothing.
+    /// Takes the repository's run lock and starts an attempt, only if the tracker row and the prompt
+    /// are the ones the owner last approved.
+    pub fn launch(
+        &mut self,
+        job_id: i64,
+        tracker_file: &str,
+        item_text: &str,
+        prompt: &[u8],
+        now: i64,
+    ) -> Result<Job> {
+        let repo = load_job(&self.conn, job_id)?.repository;
+        self.require_enabled(&repo)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !matches_approval(&tx, job_id, tracker_file, item_text, prompt)? {
+            return Err(Error::ApprovalChanged);
+        }
+        let job = transition(&tx, &self.holder, job_id, Event::Launch, now)?;
+        tx.commit()?;
+        Ok(job)
+    }
+
+    /// Applies one event other than a launch. An illegal transition is an error and changes nothing.
+    /// What an agent turn reports is accepted only from the process that holds the job's open run, so
+    /// a runner that was replaced cannot change the newer attempt.
     pub fn apply(&mut self, job_id: i64, event: Event, now: i64) -> Result<Job> {
+        if event == Event::Launch {
+            return Err(Error::ApprovalNotChecked);
+        }
         if event.starts_an_agent() {
             let repo = load_job(&self.conn, job_id)?.repository;
             self.require_enabled(&repo)?;
@@ -620,6 +787,25 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A failed check is read from GitHub, not reported by an agent.
+        let from_agent = matches!(
+            event,
+            Event::AgentStarted
+                | Event::PrOpened { .. }
+                | Event::Fail(
+                    FailReason::SetupError | FailReason::AgentError | FailReason::RunnerStopped
+                )
+        );
+        if from_agent {
+            let another: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM runs WHERE job_id = ?1 AND ended_at IS NULL AND holder <> ?2)",
+                params![job_id, self.holder],
+                |r| r.get(0),
+            )?;
+            if another {
+                return Err(Error::NotHolder);
+            }
+        }
         let job = transition(&tx, &self.holder, job_id, event, now)?;
         tx.commit()?;
         Ok(job)
@@ -651,20 +837,20 @@ impl Store {
             )?;
             let rows = q.query_map([stale_before], |r| {
                 let holder: String = r.get(2)?;
-                let pid = holder
-                    .split(':')
-                    .next()
-                    .and_then(|p| p.parse().ok())
-                    .ok_or(rusqlite::Error::InvalidQuery)?;
-                Ok(StaleRun {
+                // A holder this build did not write names no process to check, so its lock stays.
+                let Some(pid) = holder.split(':').next().and_then(|p| p.parse().ok()) else {
+                    return Ok(None);
+                };
+                Ok(Some(StaleRun {
                     job_id: r.get(0)?,
                     attempt: r.get(1)?,
                     pid,
                     heartbeat_at: r.get(3)?,
                     holder,
-                })
+                }))
             })?;
-            rows.collect::<rusqlite::Result<_>>()?
+            rows.filter_map(rusqlite::Result::transpose)
+                .collect::<rusqlite::Result<_>>()?
         };
         let mut recovered = Vec::new();
         for run in candidates.into_iter().filter(|r| is_gone(r)) {
@@ -703,6 +889,13 @@ impl Store {
             .prepare(&format!("SELECT {JOB_COLUMNS} FROM jobs ORDER BY id"))?;
         let rows = q.query_map([], job_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Jobs that hold a run lock. A job merged while it was parked or failed holds none.
+    pub fn running(&self) -> Result<u32> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM run_locks", [], |r| r.get(0))?)
     }
 
     pub fn events(&self, job_id: i64) -> Result<Vec<JobEvent>> {

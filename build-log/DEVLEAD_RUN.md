@@ -25,6 +25,7 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | [i65] README, SECURITY.md, CONTRIBUTING.md (spec 11) | in review | PR #76 | Docs only; covers #71 to #75 as merged |
 | [i81]-[i88] Spec phases 1-8 | queued | | tick with the matching roadmap items |
 | A1 Spec docs/specs/lead-runner.md | in review | #77 | branch queue/runner-spec; project runner queue approved 2026-12-21 |
+| C1 project-runner crate | building | | branch queue/project-runner; off by default, launches nothing |
 
 ## Decisions asked
 
