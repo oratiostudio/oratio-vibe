@@ -1,8 +1,8 @@
 //! Agent adapters (lead runner spec, section 4.4): run one job, stream what happens, stop it, and
 //! report the session id, usage, estimated cost and duration.
 //!
-//! **Nothing in the runner calls an adapter yet.** The daemon does not start jobs; no real job may be
-//! launched before the limits and protection checks of phases C5 and C6 are in (spec section 7).
+//! **Nothing in the daemon calls an adapter yet.** It does not start jobs. A turn goes through
+//! [`crate::supervise`], which enforces the job's limits and the global stop (phase C5).
 //!
 //! Events and reports carry tool names, file paths and numbers, never file contents, command output
 //! or message text.
@@ -110,6 +110,8 @@ pub enum AgentEvent {
     },
     /// The running total so far.
     Usage(Tokens),
+    /// Model messages so far. The runner counts these against the job's turn limit.
+    Turn(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

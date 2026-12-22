@@ -502,7 +502,7 @@ fn reopening_keeps_the_schema_version_and_the_jobs() {
     let version: i64 = raw(d.path())
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     assert_eq!(
         Store::open(d.path()).unwrap().job(id).unwrap().state,
         State::Queued

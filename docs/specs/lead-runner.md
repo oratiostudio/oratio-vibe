@@ -152,6 +152,17 @@ A new crate and binary, `project-runner`, off by default and enabled per reposit
 - **Pause.** The runner stops launching when the default branch is red, a job needs a decision in that repository, two
   attempts at a job have failed, or the owner presses stop. The reason is stored and shown.
 
+**As built (C5, limits and global stop).** `runner.json` takes `limits` (`tokens`, `usd`, `turns`, `minutes`; defaults
+2000000, 10, 100 and 60), which cover a whole job over every attempt and fix turn. A value out of range turns the runner
+off; no limit can be switched off. Every agent turn goes through `supervise::run_turn`: it refuses a job that has used up
+a limit, lowers the turn's time and dollar ceilings to what is left, checks tokens, turns and estimated dollars as usage
+arrives (about one message of overshoot), writes the counters during the turn, and moves a job over a limit to `needs
+decision`. Turns are the model messages the runner counts. Dollars are the higher of the agent's own estimate and the
+owner's price table; a turn that ended with neither blocks further turns until there is a price table. The global stop is
+`project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
+is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
+built, and the socket's `stop` control is still phase D3.
+
 ### 4.4 Agent adapters
 
 One trait: start a job, stream events, stop, report usage and session id.
