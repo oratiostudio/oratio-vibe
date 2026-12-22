@@ -22,7 +22,11 @@ fn sha(n: u32) -> String {
 
 /// Answers by the whole endpoint, then without its query; anything not set is a 404.
 #[derive(Clone, Default)]
-struct Hub(Rc<RefCell<HashMap<String, Reply>>>);
+struct Hub(
+    Rc<RefCell<HashMap<String, Reply>>>,
+    /// Once the first endpoint has been read, the second answers with the body.
+    Rc<RefCell<Vec<(String, String, String)>>>,
+);
 
 impl Hub {
     fn set(&self, endpoint: &str, body: impl Into<String>) {
@@ -61,12 +65,22 @@ impl Hub {
 
 impl GitHub for Hub {
     fn get(&self, endpoint: &str) -> Reply {
-        let all = self.0.borrow();
         let path = endpoint.split('?').next().unwrap();
-        all.get(endpoint)
+        let all = self.0.borrow();
+        let reply = all
+            .get(endpoint)
             .or_else(|| all.get(path))
             .cloned()
-            .unwrap_or(Reply::NotFound)
+            .unwrap_or(Reply::NotFound);
+        drop(all);
+        self.1.borrow_mut().retain(|(read, set, body)| {
+            let now = read == path;
+            if now {
+                self.set(set, body.clone());
+            }
+            !now
+        });
+        reply
     }
     fn raw(&self, endpoint: &str) -> Reply {
         self.get(endpoint)
@@ -384,6 +398,7 @@ fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
         "runner.db-journal",
         "runner.db-wal",
         "runner.db-shm",
+        "control",
     ] {
         assert!(denied.contains(&data.join(name)), "{name}");
     }
@@ -392,6 +407,7 @@ fn the_agent_is_denied_the_database_and_settings_but_not_the_data_folder() {
     assert!(!w.agent.jobs.borrow()[0]
         .scratch
         .starts_with(data.join("runner.db")));
+    assert!(data.join("control").is_dir());
 }
 
 #[test]
@@ -451,6 +467,26 @@ fn a_merge_and_a_green_default_branch_finish_the_job_and_start_the_next() {
     assert_eq!(state(&s, second), State::PrOpen);
     assert_eq!(paused(&s), None);
     assert_eq!(w.turns(), 2);
+}
+
+#[test]
+fn a_merge_seen_after_the_default_branch_was_read_waits_for_the_new_head() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    let second = w.approve(&mut s, SECOND);
+    w.hub.pull(7, 101, "closed", true);
+    w.hub.checks(&sha(2), "null");
+    // The merge lands between the two reads.
+    w.hub.1.borrow_mut().push((
+        "repos/o/a/pulls/7".into(),
+        "repos/o/a/branches/main".into(),
+        format!(r#"{{"protected":true,"commit":{{"sha":"{}"}}}}"#, sha(2)),
+    ));
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::Merged);
+    assert_eq!(state(&s, second), State::Queued);
+    assert_eq!(w.ws.called("clean up"), 0);
+    assert_eq!(paused(&s).unwrap(), Pause::DefaultNotGreen.reason());
 }
 
 #[test]

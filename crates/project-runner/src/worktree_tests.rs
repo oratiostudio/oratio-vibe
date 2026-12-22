@@ -1353,3 +1353,53 @@ fn only_the_commands_that_talk_to_the_remote_are_signed_in() {
         );
     }
 }
+
+/// What an agent with a shell could write into the clone to hide a workflow from the check before a push.
+#[test]
+fn a_forged_cache_or_object_does_not_get_a_branch_pushed() {
+    let world = World::new();
+    let (job, w) = world.building();
+    fs::create_dir_all(w.path.join(".github/workflows")).unwrap();
+    fs::write(w.path.join(".github/workflows/x.yml"), "on: push\n").unwrap();
+    git(&w.path, &["add", "."]);
+    git(&w.path, &["commit", "-qm", "workflow"]);
+
+    // A commit-graph that says the commit has the tree it started from.
+    git(&w.path, &["commit-graph", "write", "--reachable"]);
+    let tree = |rev: &str| {
+        let hex = git(&w.path, &["rev-parse", &format!("{rev}^{{tree}}")]);
+        (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect::<Vec<u8>>()
+    };
+    let (from, to) = (tree("HEAD"), tree(&w.base));
+    let graph = w.clone.join(".git/objects/info/commit-graph");
+    let mut bytes = fs::read(&graph).unwrap();
+    let at = bytes.windows(from.len()).position(|b| b == from).unwrap();
+    bytes[at..at + to.len()].copy_from_slice(&to);
+    fs::remove_file(&graph).unwrap();
+    fs::write(&graph, bytes).unwrap();
+    let diff = ["diff", "--name-only", &w.base, "HEAD"];
+    assert_eq!(git(&w.path, &diff), "", "the forgery hides the file");
+    let why = world.publish(&job, &w).unwrap_err().0;
+    assert!(why.contains("workflows"), "{why}");
+
+    // A loose object whose content is another's.
+    let world = World::new();
+    let (job, w) = world.building();
+    fs::write(w.path.join("b.md"), "b\n").unwrap();
+    fs::write(w.path.join("c.md"), "c\n").unwrap();
+    git(&w.path, &["add", "."]);
+    git(&w.path, &["commit", "-qm", "two"]);
+    let object = |file: &str| {
+        let id = git(&w.path, &["rev-parse", &format!("HEAD:{file}")]);
+        w.clone.join(".git/objects").join(&id[..2]).join(&id[2..])
+    };
+    let other = fs::read(object("c.md")).unwrap();
+    let changed = object("b.md");
+    fs::remove_file(&changed).unwrap();
+    fs::write(&changed, other).unwrap();
+    let why = world.publish(&job, &w).unwrap_err().0;
+    assert!(why.starts_with("git fsck:"), "{why}");
+    assert!(git(&world.remote, &["branch", "--list", "queue/*"]).is_empty());
+}

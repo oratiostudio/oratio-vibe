@@ -222,6 +222,8 @@ laptop catches up.
 
 `project-runner::merge_loop` is this flow as a library. No command runs it until the limits of phase C5 are in.
 
+- When a merge is first seen, the default branch is read again, so its colour is never the one from before the
+  merge.
 - The event feed (B3) only says when to look. Every decision reads GitHub again with the runner's token. With
   nothing in the feed, a repository is still read every five minutes.
 - One pass is sequential and blocks while an agent works, so jobs in different repositories do not yet run side by side.
@@ -232,7 +234,10 @@ laptop catches up.
   account), and a job gets at most four further turns in all.
 - A further turn is started only while the pull request's head is the runner's latest push, and nothing is pushed
   if the pull request changed during the turn.
-- The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`.
+- The runner does not push a branch that changes `.github/workflows/` or `.github/actions/`. It never reads the
+  clone's commit-graph, and runs `git fsck` over the clone before that comparison, because the agent can write
+  there. A repository whose history `git fsck` reports errors in cannot be pushed. An agent that is not contained
+  is still not held by this: GitHub refusing workflow changes to a token without that permission is.
 - A pull request that was opened and never recorded is adopted only on a branch this database saw pushed for the
   job (stored as a hash), in the same repository, on the default base and not older than the job. A runner that
   stopped is noticed only where its process can be checked, not on Windows.
@@ -246,8 +251,8 @@ laptop catches up.
   needs a decision.
 - Review text is cut to a fixed size; what does not fit is read for a later turn. Anyone with write access to the
   repository can edit a reviewer's comments, and so change what the agent reads.
-- The agent is denied the database, the settings and what the runner keeps for other jobs, named one by one as
-  they are when the turn starts. The list grows with the jobs a repository has had, and is passed to the agent as
+- The agent is denied the database, the settings, the local socket's `control/` folder (phase D1) and what the
+  runner keeps for other jobs, named one by one as they are when the turn starts. The list grows with the jobs a repository has had, and is passed to the agent as
   a command line argument, which the system limits.
 - Review comments under "Changes requested" or "Comment" and line comments are read; plain conversation comments are not.
 - The stored token is in the OS keychain and may be within reach of an agent that is not contained. Required

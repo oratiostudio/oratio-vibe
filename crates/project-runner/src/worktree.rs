@@ -13,6 +13,7 @@
 //! - the clone's configuration, attributes and hooks are sealed when it is made and compared before every
 //!   later use. On any difference nothing more is run there. The seal is a file beside the clone: an agent
 //!   that is not contained runs as the same user and could rewrite both.
+//! - the commit-graph is never read, and every object is hashed again (`git fsck`) before a push;
 //! - submodules are never initialised, and nothing is copied into a worktree (no `.env`);
 //! - git older than 2.41 is refused, both the one run here and the one `worktree_core` runs: `worktree_core`
 //!   lists refs with `%(ahead-behind)`;
@@ -167,6 +168,8 @@ fn command(dir: &Path, protocol: &str) -> Result<Command, Refused> {
         "gc.auto=0",
         "maintenance.auto=false",
         "submodule.recurse=false",
+        // an unsealed cache that can name another tree for a commit than the commit itself does
+        "core.commitGraph=false",
         // a fetch must not write origin/HEAD
         "remote.origin.followRemoteHEAD=never",
     ] {
@@ -843,6 +846,16 @@ pub(crate) fn publish_from(
     }
     git(&["merge-base", "--is-ancestor", &worktree.base, &head])
         .map_err(|_| Refused("the branch no longer descends from the default branch".into()))?;
+    // The agent can write the clone's objects, and git does not hash what it reads: a changed one could hide
+    // a change from the comparison below.
+    let fsck = [
+        "fsck",
+        "--full",
+        "--no-dangling",
+        "--no-progress",
+        "--no-reflogs",
+    ];
+    run(path, origin.protocol, &fsck, CLONE_TIME)?;
     let files = run_bytes(
         path,
         origin.protocol,

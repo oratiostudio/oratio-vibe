@@ -372,12 +372,19 @@ fn alive(pid: u32) -> bool {
     }
 }
 
-/// What the agent of one job must not read: the database and settings, and what the runner keeps for every
-/// other job. Named one by one, never the data folder, which also holds the job's own clone. Only what exists
+/// The folder of the app's local socket and its secret (`runner-link`, phase D1).
+const CONTROL: &str = "control";
+
+/// What the agent of one job must not read: the database and settings, the socket's folder, and what the
+/// runner keeps for every other job. Named one by one, never the data folder, which also holds the job's own clone. Only what exists
 /// now is listed, so what another runner process makes during the turn is not.
 pub fn deny_read(data_dir: &Path, job: &Job) -> Vec<PathBuf> {
     let database = database_file(data_dir);
-    let mut all = vec![settings::settings_file(data_dir), database.clone()];
+    let mut all = vec![
+        settings::settings_file(data_dir),
+        database.clone(),
+        data_dir.join(CONTROL),
+    ];
     for suffix in ["-journal", "-wal", "-shm"] {
         let mut name = database.clone().into_os_string();
         name.push(suffix);
@@ -687,13 +694,22 @@ impl Runner<'_> {
     }
 
     fn reconcile(&self, pass: &mut Pass, name: &str) -> store::Result<()> {
-        let Some(repo) = pass.repository(name) else {
+        let unreadable = |pass: &mut Pass| {
             pass.note(name, None, Pause::Unreadable.reason());
-            return pass
-                .store
-                .set_pause(name, Some(Pause::Unreadable.reason()), pass.now);
+            pass.store
+                .set_pause(name, Some(Pause::Unreadable.reason()), pass.now)
         };
-        self.follow(pass, &repo)?;
+        let Some(mut repo) = pass.repository(name) else {
+            return unreadable(pass);
+        };
+        // A merge may have happened after the default branch was read: its colour is then the one from
+        // before the merge, which must neither finish the job nor start the next one.
+        if self.follow(pass, &repo)? {
+            let Some(after) = pass.repository(name) else {
+                return unreadable(pass);
+            };
+            repo = after;
+        }
         let unsettled = self.settle(pass, &repo)?;
         self.retry(pass, &repo)?;
         let mut pause = pause_of(pass, &repo)?;
@@ -711,8 +727,10 @@ impl Runner<'_> {
             .set_pause(name, pause.map(Pause::reason), pass.now)
     }
 
-    /// Merges and closes, for every recorded pull request that is not done with.
-    fn follow(&self, pass: &mut Pass, repo: &Repo) -> store::Result<()> {
+    /// Merges and closes, for every recorded pull request that is not done with. Says whether a merge was
+    /// newly seen.
+    fn follow(&self, pass: &mut Pass, repo: &Repo) -> store::Result<bool> {
+        let mut merged = false;
         for job in pass.jobs(&repo.name)? {
             let Some(pr) = job.pr else {
                 continue;
@@ -722,7 +740,7 @@ impl Runner<'_> {
             }
             match pass.pull(&repo.name, &repo.branch, pr.number) {
                 Looked::Ours(p) if p.merged => {
-                    pass.apply(&job, Event::Merged);
+                    merged |= pass.apply(&job, Event::Merged).is_some();
                 }
                 Looked::Ours(p) if p.closed && !pr.closed => {
                     pass.apply(&job, Event::ClosedUnmerged);
@@ -737,7 +755,7 @@ impl Runner<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(merged)
     }
 
     /// Merged jobs: done once the default branch is green, and then cleaned up. Why one still holds the
@@ -1283,6 +1301,8 @@ impl Runner<'_> {
             .join("runner-scratch")
             .join(format!("j{}", job.id));
         std::fs::create_dir_all(&scratch)?;
+        // There before the turn, so that a sandbox which can only hide what exists hides it too.
+        std::fs::create_dir_all(self.data_dir.join(CONTROL))?;
         let spec = JobSpec {
             worktree: worktree.path.clone(),
             scratch,
