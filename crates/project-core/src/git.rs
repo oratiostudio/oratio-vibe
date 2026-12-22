@@ -14,7 +14,11 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("HOME") {
         dirs.push(Path::new(&home).join(".local/bin"));
     }
-    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ""] } else { &[""] };
+    let exts: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ""]
+    } else {
+        &[""]
+    };
     for d in dirs {
         for e in exts {
             let c = d.join(format!("{name}{e}"));
@@ -63,7 +67,13 @@ pub fn run_timeout(bin: &Path, dir: &Path, args: &[&str], secs: u64) -> Result<S
     if out.success {
         Ok(out.stdout)
     } else {
-        Err(out.stderr.trim().lines().next().unwrap_or("failed").to_string())
+        Err(out
+            .stderr
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or("failed")
+            .to_string())
     }
 }
 

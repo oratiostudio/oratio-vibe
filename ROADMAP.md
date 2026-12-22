@@ -135,6 +135,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3). Checked 2026-12-15 on a 0.1.2 build with phases 1 to 8: no code that opens a connection, and no internet sockets while the Run tab, a run approval and a hand-off were used. Export step re-checked 2026-12-15 on the code only (live export check still outstanding): `export.rs` and `export_report_cmd` have no network or process calls, `reqwest` is built only for Android and non-macOS Apple targets, the front end only fetches same-origin mock files, and the release CSP limits `connect-src` to the app. Repeat before any release that changes what exports or adds a dependency (PR #53)
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
+- [x] Format the Rust code with cargo fmt and check the formatting in CI (PR #87)
 
 ## On hold: decisions needed
 

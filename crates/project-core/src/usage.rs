@@ -58,12 +58,15 @@ pub trait UsageSource: Send + Sync {
     fn folders(&self, project: &Path) -> FolderList;
     /// Total usage for the project at or after `since` and, when given, at or before `until` (`YYYY-MM-DDTHH:MM:SS`, UTC),
     /// reading exactly the folders [`UsageSource::folders`] lists.
-    fn read(&self, project: &Path, since: &str, until: Option<&str>) -> Result<UsageTotals, String>;
+    fn read(&self, project: &Path, since: &str, until: Option<&str>)
+        -> Result<UsageTotals, String>;
 }
 
 /// Every tool the app can read. Claude Code is the first; others are added here.
 pub fn sources() -> Vec<Box<dyn UsageSource>> {
-    vec![Box::new(ClaudeCode { root: default_claude_root() })]
+    vec![Box::new(ClaudeCode {
+        root: default_claude_root(),
+    })]
 }
 
 pub fn source(id: &str) -> Option<Box<dyn UsageSource>> {
@@ -71,13 +74,19 @@ pub fn source(id: &str) -> Option<Box<dyn UsageSource>> {
 }
 
 fn default_claude_root() -> PathBuf {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
     Path::new(&home).join(".claude").join("projects")
 }
 
 /// Claude Code keeps one folder per working directory, named by replacing every character that is not a letter or digit with `-`.
 fn encode_dir(project: &Path) -> String {
-    project.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+    project
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
 }
 
 pub struct ClaudeCode {
@@ -115,8 +124,12 @@ struct Line {
 /// The working folders of every git worktree of the repo that holds `project`, from one fixed read-only `git worktree list --porcelain`
 /// with a time limit. Anything that is not a plain absolute path is dropped. Empty when git is missing or this is not a repository.
 fn worktree_dirs(project: &Path) -> Vec<PathBuf> {
-    let Some(bin) = git::find_bin("git") else { return Vec::new() };
-    let Ok(out) = git::run_timeout(&bin, project, &["worktree", "list", "--porcelain"], 8) else { return Vec::new() };
+    let Some(bin) = git::find_bin("git") else {
+        return Vec::new();
+    };
+    let Ok(out) = git::run_timeout(&bin, project, &["worktree", "list", "--porcelain"], 8) else {
+        return Vec::new();
+    };
     let mut dirs = Vec::new();
     let (mut cur, mut bare): (Option<PathBuf>, bool) = (None, false);
     let mut flush = |cur: &mut Option<PathBuf>, bare: &mut bool| {
@@ -170,7 +183,11 @@ impl ClaudeCode {
 
     /// The folder list for exactly these working folders (already cut to the cap by the caller).
     fn list_for(&self, dirs: &[PathBuf], total: usize) -> FolderList {
-        FolderList { paths: dirs.iter().map(|d| self.folder_of(d)).collect(), total, capped: total > dirs.len() }
+        FolderList {
+            paths: dirs.iter().map(|d| self.folder_of(d)).collect(),
+            total,
+            capped: total > dirs.len(),
+        }
     }
 
     /// Total usage across the log folders of exactly these working folders. A message id is counted once however many files or folders hold it.
@@ -183,13 +200,17 @@ impl ClaudeCode {
         let mut sessions = 0;
         let mut files = 0;
         for project in dirs.iter().take(MAX_FOLDERS) {
-            let Ok(rd) = fs::read_dir(self.folder_of(project)) else { continue }; // no folder: the tool never ran here
+            let Ok(rd) = fs::read_dir(self.folder_of(project)) else {
+                continue;
+            }; // no folder: the tool never ran here
             for e in rd.flatten() {
                 let path = e.path();
                 if path.extension().is_none_or(|x| x != "jsonl") {
                     continue;
                 }
-                let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
                 if !meta.is_file() {
                     continue; // symbolic links and folders are not followed
                 }
@@ -198,25 +219,37 @@ impl ClaudeCode {
                     out.files_skipped += 1;
                     continue;
                 }
-                let Ok(f) = fs::File::open(&path) else { out.files_skipped += 1; continue };
+                let Ok(f) = fs::File::open(&path) else {
+                    out.files_skipped += 1;
+                    continue;
+                };
                 let mut used = false;
                 for line in BufReader::new(f).lines().map_while(Result::ok) {
-                    let Ok(l) = serde_json::from_str::<Line>(&line) else { continue };
+                    let Ok(l) = serde_json::from_str::<Line>(&line) else {
+                        continue;
+                    };
                     if l.kind.as_deref() != Some("assistant") {
                         continue;
                     }
-                    let (Some(ts), Some(m)) = (l.timestamp, l.message) else { continue };
-                    let (Some(u), Some(id)) = (m.usage, m.id) else { continue };
+                    let (Some(ts), Some(m)) = (l.timestamp, l.message) else {
+                        continue;
+                    };
+                    let (Some(u), Some(id)) = (m.usage, m.id) else {
+                        continue;
+                    };
                     let ts: String = ts.chars().take(19).collect();
                     if ts < since || until.as_ref().is_some_and(|u| ts > *u) {
                         continue;
                     }
-                    if l.cwd.as_deref().is_some_and(|c| !same_or_inside(c, project)) {
+                    if l.cwd
+                        .as_deref()
+                        .is_some_and(|c| !same_or_inside(c, project))
+                    {
                         continue; // a different folder that encodes to the same name
                     }
-                    let keep = by_msg.get(&id).is_none_or(|old| {
-                        u.output_tokens >= old.output_tokens
-                    });
+                    let keep = by_msg
+                        .get(&id)
+                        .is_none_or(|old| u.output_tokens >= old.output_tokens);
                     used = true;
                     if keep {
                         by_msg.insert(id, u);
@@ -250,7 +283,12 @@ impl UsageSource for ClaudeCode {
         let (dirs, total) = working_dirs(project);
         self.list_for(&dirs, total)
     }
-    fn read(&self, project: &Path, since: &str, until: Option<&str>) -> Result<UsageTotals, String> {
+    fn read(
+        &self,
+        project: &Path,
+        since: &str,
+        until: Option<&str>,
+    ) -> Result<UsageTotals, String> {
         let (dirs, _) = working_dirs(project);
         Ok(self.read_dirs(&dirs, since, until))
     }
@@ -262,7 +300,9 @@ mod tests {
 
     fn line(ts: &str, id: &str, out: u64, cwd: &str) -> String {
         let cwd = cwd.replace('\\', "\\\\"); // Windows paths hold backslashes, which JSON needs escaped
-        format!(r#"{{"type":"assistant","timestamp":"{ts}","cwd":"{cwd}","message":{{"id":"{id}","content":[{{"type":"text","text":"SECRET CONVERSATION"}}],"usage":{{"input_tokens":10,"output_tokens":{out},"cache_creation_input_tokens":100,"cache_read_input_tokens":1000}}}}}}"#)
+        format!(
+            r#"{{"type":"assistant","timestamp":"{ts}","cwd":"{cwd}","message":{{"id":"{id}","content":[{{"type":"text","text":"SECRET CONVERSATION"}}],"usage":{{"input_tokens":10,"output_tokens":{out},"cache_creation_input_tokens":100,"cache_read_input_tokens":1000}}}}}}"#
+        )
     }
 
     fn setup() -> (tempfile::TempDir, ClaudeCode, PathBuf) {
@@ -275,8 +315,15 @@ mod tests {
 
     #[test]
     fn the_folder_comes_from_the_project_path() {
-        let c = ClaudeCode { root: PathBuf::from("/h/.claude/projects") };
-        assert_eq!(c.folders(Path::new("/Users/a/git/project-explorer")).paths, vec![PathBuf::from("/h/.claude/projects/-Users-a-git-project-explorer")]);
+        let c = ClaudeCode {
+            root: PathBuf::from("/h/.claude/projects"),
+        };
+        assert_eq!(
+            c.folders(Path::new("/Users/a/git/project-explorer")).paths,
+            vec![PathBuf::from(
+                "/h/.claude/projects/-Users-a-git-project-explorer"
+            )]
+        );
         assert_eq!(encode_dir(Path::new("/work/my.app")), "-work-my-app");
     }
 
@@ -290,14 +337,18 @@ mod tests {
             line("2026-12-15T05:00:01.000Z", "m1", 30, "/work/my.app"), // same message, later block: counted once, at its largest
             line("2026-12-15T06:00:00.000Z", "m2", 40, "/work/my.app/sub"),
             line("2026-12-15T06:00:00.000Z", "other", 99, "/work/my-app"), // encodes to the same folder, different project
-            r#"{"type":"user","timestamp":"2026-12-15T06:00:00Z","message":{"content":"hi"}}"#.to_string(),
+            r#"{"type":"user","timestamp":"2026-12-15T06:00:00Z","message":{"content":"hi"}}"#
+                .to_string(),
             "not json".to_string(),
         ]
         .join("\n");
         fs::write(dir.join("s1.jsonl"), body).unwrap();
         fs::write(dir.join("notes.txt"), "ignored").unwrap();
         let t = c.read(&project, "2026-12-15T04:31:14Z", None).unwrap();
-        assert_eq!((t.input, t.output, t.cache_creation, t.cache_read), (20, 70, 200, 2000));
+        assert_eq!(
+            (t.input, t.output, t.cache_creation, t.cache_read),
+            (20, 70, 200, 2000)
+        );
         assert_eq!((t.messages, t.sessions), (2, 1));
         assert_eq!(t.billable_tokens(), 290);
         assert!(!format!("{t:?}").contains("SECRET"));
@@ -306,7 +357,11 @@ mod tests {
     #[test]
     fn a_missing_folder_is_zero() {
         let (_t, c, _project) = setup();
-        assert_eq!(c.read(Path::new("/nowhere"), "2026-01-01T00:00:00", None).unwrap(), UsageTotals::default());
+        assert_eq!(
+            c.read(Path::new("/nowhere"), "2026-01-01T00:00:00", None)
+                .unwrap(),
+            UsageTotals::default()
+        );
     }
 
     #[cfg(unix)]
@@ -315,20 +370,44 @@ mod tests {
         let (t, c, project) = setup();
         let dir = &c.folders(&project).paths[0];
         let outside = t.path().join("outside.jsonl");
-        fs::write(&outside, line("2026-12-15T05:00:00Z", "x", 1, "/work/my.app")).unwrap();
+        fs::write(
+            &outside,
+            line("2026-12-15T05:00:00Z", "x", 1, "/work/my.app"),
+        )
+        .unwrap();
         std::os::unix::fs::symlink(&outside, dir.join("link.jsonl")).unwrap();
-        assert_eq!(c.read(&project, "2026-01-01T00:00:00", None).unwrap().messages, 0);
+        assert_eq!(
+            c.read(&project, "2026-01-01T00:00:00", None)
+                .unwrap()
+                .messages,
+            0
+        );
     }
 
     #[test]
     fn a_hostile_project_path_cannot_point_the_reader_outside_its_root() {
-        let c = ClaudeCode { root: PathBuf::from("/h/.claude/projects") };
-        for evil in ["/a/../../etc", "/a/b/../../../.ssh", "C:\\Users\\x\\..\\..", "/a/\u{0}b/%2e%2e"] {
+        let c = ClaudeCode {
+            root: PathBuf::from("/h/.claude/projects"),
+        };
+        for evil in [
+            "/a/../../etc",
+            "/a/b/../../../.ssh",
+            "C:\\Users\\x\\..\\..",
+            "/a/\u{0}b/%2e%2e",
+        ] {
             let f = c.folders(Path::new(evil)).paths;
             assert_eq!(f.len(), 1);
-            assert_eq!(f[0].parent(), Some(Path::new("/h/.claude/projects")), "{evil}");
+            assert_eq!(
+                f[0].parent(),
+                Some(Path::new("/h/.claude/projects")),
+                "{evil}"
+            );
             let name = f[0].file_name().unwrap().to_string_lossy().into_owned();
-            assert!(name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-'), "{name}");
+            assert!(
+                name.chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-'),
+                "{name}"
+            );
         }
     }
 
@@ -338,8 +417,16 @@ mod tests {
         let dir = &c.folders(&project).paths[0];
         let f = fs::File::create(dir.join("huge.jsonl")).unwrap();
         f.set_len(MAX_FILE_BYTES + 1).unwrap(); // sparse: nothing is written
-        fs::write(dir.join("s.jsonl"), line("2026-12-15T05:00:00Z", "m", 7, "/work/my.app")).unwrap();
-        fs::write(dir.join("s.json"), line("2026-12-15T05:00:00Z", "z", 7, "/work/my.app")).unwrap();
+        fs::write(
+            dir.join("s.jsonl"),
+            line("2026-12-15T05:00:00Z", "m", 7, "/work/my.app"),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("s.json"),
+            line("2026-12-15T05:00:00Z", "z", 7, "/work/my.app"),
+        )
+        .unwrap();
         let t = c.read(&project, "2026-12-15T00:00:00", None).unwrap();
         assert_eq!((t.messages, t.output, t.files_skipped), (1, 7, 1));
     }
@@ -362,42 +449,96 @@ mod tests {
         ]
         .join("\n");
         fs::write(dir.join("s.jsonl"), body).unwrap();
-        let t = c.read(&project, "2026-12-15T00:00:00Z", Some("2026-12-15T06:00:00Z")).unwrap();
+        let t = c
+            .read(
+                &project,
+                "2026-12-15T00:00:00Z",
+                Some("2026-12-15T06:00:00Z"),
+            )
+            .unwrap();
         assert_eq!((t.messages, t.output), (2, 3));
-        assert_eq!(c.read(&project, "2026-12-15T00:00:00Z", None).unwrap().output, 7);
+        assert_eq!(
+            c.read(&project, "2026-12-15T00:00:00Z", None)
+                .unwrap()
+                .output,
+            7
+        );
     }
 
     #[test]
     fn sibling_worktree_folders_are_read_and_a_shared_message_counts_once() {
         let (_t, c, project) = setup();
         let sib = PathBuf::from("/work/my.app-wt");
-        let (p, s) = (project.to_string_lossy().into_owned(), sib.to_string_lossy().into_owned());
-        write_log(&c, &project, "a.jsonl", &[line("2026-12-15T05:00:00Z", "m1", 10, &p)]);
-        write_log(&c, &sib, "b.jsonl", &[line("2026-12-15T05:10:00Z", "m2", 20, &s), line("2026-12-15T05:00:00Z", "m1", 10, &s)]);
+        let (p, s) = (
+            project.to_string_lossy().into_owned(),
+            sib.to_string_lossy().into_owned(),
+        );
+        write_log(
+            &c,
+            &project,
+            "a.jsonl",
+            &[line("2026-12-15T05:00:00Z", "m1", 10, &p)],
+        );
+        write_log(
+            &c,
+            &sib,
+            "b.jsonl",
+            &[
+                line("2026-12-15T05:10:00Z", "m2", 20, &s),
+                line("2026-12-15T05:00:00Z", "m1", 10, &s),
+            ],
+        );
         let dirs = [project.clone(), sib.clone()];
         let t = c.read_dirs(&dirs, "2026-12-15T00:00:00Z", None);
         assert_eq!((t.messages, t.output, t.sessions), (2, 30, 2)); // m1 in both folders counts once
         assert_eq!(t.billable_tokens(), 2 * 10 + 30 + 2 * 100);
         // the main folder alone misses the sibling's work
-        assert_eq!(c.read_dirs(&dirs[..1], "2026-12-15T00:00:00Z", None).messages, 1);
+        assert_eq!(
+            c.read_dirs(&dirs[..1], "2026-12-15T00:00:00Z", None)
+                .messages,
+            1
+        );
         // a log in the sibling folder whose working folder is elsewhere is ignored
-        write_log(&c, &sib, "c.jsonl", &[line("2026-12-15T05:00:00Z", "z", 5, "/elsewhere")]);
+        write_log(
+            &c,
+            &sib,
+            "c.jsonl",
+            &[line("2026-12-15T05:00:00Z", "z", 5, "/elsewhere")],
+        );
         assert_eq!(c.read_dirs(&dirs, "2026-12-15T00:00:00Z", None).messages, 2);
     }
 
     #[test]
     fn the_folder_list_is_capped_and_a_folder_off_the_list_is_never_read() {
         let (_t, c, project) = setup();
-        let dirs: Vec<PathBuf> = (0..MAX_FOLDERS + 3).map(|i| PathBuf::from(format!("/work/wt{i}"))).collect();
+        let dirs: Vec<PathBuf> = (0..MAX_FOLDERS + 3)
+            .map(|i| PathBuf::from(format!("/work/wt{i}")))
+            .collect();
         for (i, d) in dirs.iter().enumerate() {
-            write_log(&c, d, "s.jsonl", &[line("2026-12-15T05:00:00Z", &format!("m{i}"), 1, &d.to_string_lossy())]);
+            write_log(
+                &c,
+                d,
+                "s.jsonl",
+                &[line(
+                    "2026-12-15T05:00:00Z",
+                    &format!("m{i}"),
+                    1,
+                    &d.to_string_lossy(),
+                )],
+            );
         }
         let shown = &dirs[..MAX_FOLDERS];
         let list = c.list_for(shown, dirs.len());
-        assert_eq!((list.paths.len(), list.total, list.capped), (MAX_FOLDERS, MAX_FOLDERS + 3, true));
+        assert_eq!(
+            (list.paths.len(), list.total, list.capped),
+            (MAX_FOLDERS, MAX_FOLDERS + 3, true)
+        );
         assert!(!c.list_for(&dirs[..2], 2).capped);
         // even handed the longer list, the reader opens only the first MAX_FOLDERS
-        assert_eq!(c.read_dirs(&dirs, "2026-12-15T00:00:00Z", None).messages as usize, MAX_FOLDERS);
+        assert_eq!(
+            c.read_dirs(&dirs, "2026-12-15T00:00:00Z", None).messages as usize,
+            MAX_FOLDERS
+        );
         // and a folder that is not in the list at all contributes nothing
         let t = c.read_dirs(&[project], "2026-12-15T00:00:00Z", None);
         assert_eq!(t.messages, 0);
@@ -410,23 +551,58 @@ mod tests {
         }
         let t = tempfile::tempdir().unwrap();
         // canonical (macOS reports /private/var), without the \\?\ prefix Windows adds, which git rejects
-        let base = PathBuf::from(fs::canonicalize(t.path()).unwrap().to_string_lossy().trim_start_matches(r"\\?\"));
+        let base = PathBuf::from(
+            fs::canonicalize(t.path())
+                .unwrap()
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\"),
+        );
         let main = base.join("repo");
         let wt = base.join("repo-wt");
         fs::create_dir_all(&main).unwrap();
         let g = |args: &[&str]| git::run(&main, args).unwrap();
         g(&["init", "-q"]);
-        g(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i"]);
+        g(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "i",
+        ]);
         g(&["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "side"]);
-        let c = ClaudeCode { root: t.path().join("projects") };
+        let c = ClaudeCode {
+            root: t.path().join("projects"),
+        };
         let list = c.folders(&main);
         assert_eq!(list.paths, vec![c.folder_of(&main), c.folder_of(&wt)]);
         assert!(!list.capped);
         // the same list is what is read
-        let (p, w) = (main.to_string_lossy().into_owned(), wt.to_string_lossy().into_owned());
-        write_log(&c, &main, "a.jsonl", &[line("2026-12-15T05:00:00Z", "m1", 1, &p)]);
-        write_log(&c, &wt, "b.jsonl", &[line("2026-12-15T05:00:00Z", "m2", 2, &w)]);
-        assert_eq!(c.read(&main, "2026-12-15T00:00:00Z", None).unwrap().messages, 2);
+        let (p, w) = (
+            main.to_string_lossy().into_owned(),
+            wt.to_string_lossy().into_owned(),
+        );
+        write_log(
+            &c,
+            &main,
+            "a.jsonl",
+            &[line("2026-12-15T05:00:00Z", "m1", 1, &p)],
+        );
+        write_log(
+            &c,
+            &wt,
+            "b.jsonl",
+            &[line("2026-12-15T05:00:00Z", "m2", 2, &w)],
+        );
+        assert_eq!(
+            c.read(&main, "2026-12-15T00:00:00Z", None)
+                .unwrap()
+                .messages,
+            2
+        );
     }
 
     #[test]

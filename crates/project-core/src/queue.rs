@@ -38,9 +38,25 @@ pub struct Queue {
 /// Phrases that mark work a person or an outside account has to do. Matched on whole words, and the
 /// matching phrase is shown as the reason, so a false positive is visible and explained.
 pub const NEEDS_PERSON: &[&str] = &[
-    "certificate", "certificates", "signing key", "signing keys", "code signing", "notarisation", "notarization", "legal",
-    "manual test", "manual check", "device test", "interview", "interviews", "stranger test", "account setup", "account set up",
-    "owner work", "human required", "lawyer",
+    "certificate",
+    "certificates",
+    "signing key",
+    "signing keys",
+    "code signing",
+    "notarisation",
+    "notarization",
+    "legal",
+    "manual test",
+    "manual check",
+    "device test",
+    "interview",
+    "interviews",
+    "stranger test",
+    "account setup",
+    "account set up",
+    "owner work",
+    "human required",
+    "lawyer",
 ];
 
 /// FNV-1a 64-bit over the item text. This is change detection for a tracker row, not a security hash.
@@ -66,7 +82,11 @@ pub(crate) fn depends_on() -> &'static Regex {
 const AGENT_PREFIXES: &[&str] = &["claude/", "codex/", "copilot/", "cursor/", "agent/"];
 
 fn words(s: &str) -> Vec<String> {
-    norm(s).split_whitespace().filter(|w| w.len() >= 3).map(|w| w.to_string()).collect()
+    norm(s)
+        .split_whitespace()
+        .filter(|w| w.len() >= 3)
+        .map(|w| w.to_string())
+        .collect()
 }
 
 struct Claim {
@@ -78,17 +98,45 @@ struct Claim {
 /// An item is claimed when an open or draft pull request cites it, or an agent-named branch carries
 /// at least two of the item's significant words in its name.
 fn claim_by(p: &Project, it: &Item) -> Option<Claim> {
-    if let Some(n) = it.refs.iter().find(|r| p.prs.iter().any(|x| x.number == **r)) {
-        let draft = p.prs.iter().find(|x| x.number == *n).map(|x| x.is_draft).unwrap_or(false);
-        return Some(Claim { reason: format!("claimed by {}pull request #{n}", if draft { "draft " } else { "open " }), branch: None });
+    if let Some(n) = it
+        .refs
+        .iter()
+        .find(|r| p.prs.iter().any(|x| x.number == **r))
+    {
+        let draft = p
+            .prs
+            .iter()
+            .find(|x| x.number == *n)
+            .map(|x| x.is_draft)
+            .unwrap_or(false);
+        return Some(Claim {
+            reason: format!(
+                "claimed by {}pull request #{n}",
+                if draft { "draft " } else { "open " }
+            ),
+            branch: None,
+        });
     }
-    for b in p.branches.iter().filter(|b| !b.is_default && b.status != "merged") {
+    for b in p
+        .branches
+        .iter()
+        .filter(|b| !b.is_default && b.status != "merged")
+    {
         if branch_names_item(&b.name, it) {
-            return Some(Claim { reason: format!("claimed by branch {}", b.name), branch: Some(b.name.clone()) });
+            return Some(Claim {
+                reason: format!("claimed by branch {}", b.name),
+                branch: Some(b.name.clone()),
+            });
         }
     }
     // The runner's branches are not in this checkout, so their age is unknown and they never read as stale.
-    p.runner_branches.iter().find(|b| branch_names_item(b, it)).map(|b| Claim { reason: format!("claimed by branch {b}"), branch: None })
+    p.runner_branches
+        .iter()
+        .find(|b| branch_names_item(b, it))
+        .map(|b| Claim {
+            reason: format!("claimed by branch {b}"),
+            branch: None,
+        })
 }
 
 /// A branch claim goes stale after this many days without a commit.
@@ -98,13 +146,19 @@ pub const STALE_CLAIM_DAYS: i64 = 14;
 /// (clean and idle, or its folder missing), or the branch must have had no commit for 14 days. Either way a program running in the
 /// worktree keeps the claim alive, and an unchecked worktree (`live` is `None`) is never read as "nobody there" for the age rule.
 pub fn stale_reason(branch: &Branch, wt: Option<&WorktreeInfo>, now: i64) -> Option<String> {
-    let busy = wt.and_then(|w| w.live.as_ref()).is_some_and(|l| !l.is_empty());
+    let busy = wt
+        .and_then(|w| w.live.as_ref())
+        .is_some_and(|l| !l.is_empty());
     if busy {
         return None;
     }
     if let Some(w) = wt {
         if w.status == "ABANDONED" {
-            return Some(if w.missing { "its worktree folder is missing".into() } else { "its worktree is abandoned".into() });
+            return Some(if w.missing {
+                "its worktree folder is missing".into()
+            } else {
+                "its worktree is abandoned".into()
+            });
         }
         w.live.as_ref()?;
     }
@@ -121,7 +175,14 @@ const RUNNER_PREFIX: &str = "queue/";
 fn without_job_tag(rest: &str) -> &str {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     match rest.rsplit_once('-') {
-        Some((words, tag)) if tag.strip_prefix('j').and_then(|t| t.split_once('a')).is_some_and(|(j, a)| digits(j) && digits(a)) => words,
+        Some((words, tag))
+            if tag
+                .strip_prefix('j')
+                .and_then(|t| t.split_once('a'))
+                .is_some_and(|(j, a)| digits(j) && digits(a)) =>
+        {
+            words
+        }
         _ => rest,
     }
 }
@@ -139,7 +200,10 @@ pub fn job_slug(item_text: &str) -> Option<String> {
         if words == MAX_JOB_WORDS {
             break;
         }
-        if w.len() < 3 || !w.bytes().all(|b| b.is_ascii_alphanumeric()) || out.len() + w.len() + 1 > MAX_JOB_SLUG {
+        if w.len() < 3
+            || !w.bytes().all(|b| b.is_ascii_alphanumeric())
+            || out.len() + w.len() + 1 > MAX_JOB_SLUG
+        {
             continue;
         }
         if words > 0 {
@@ -157,7 +221,12 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
         return job_slug(&it.text).is_some_and(|s| s == without_job_tag(rest));
     }
-    let Some(rest) = AGENT_PREFIXES.iter().find_map(|pre| branch.strip_prefix(pre)) else { return false };
+    let Some(rest) = AGENT_PREFIXES
+        .iter()
+        .find_map(|pre| branch.strip_prefix(pre))
+    else {
+        return false;
+    };
     let (bw, item_words) = (words(rest), words(&it.text));
     bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
 }
@@ -182,12 +251,19 @@ pub fn build_queue_with_worktrees(p: &Project, wts: &[WorktreeInfo], now: i64) -
     build_queue_full(p, NEEDS_PERSON, wts, Some(now))
 }
 
-fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], now: Option<i64>) -> Queue {
+fn build_queue_full(
+    p: &Project,
+    person_phrases: &[&str],
+    wts: &[WorktreeInfo],
+    now: Option<i64>,
+) -> Queue {
     let mut stale: Vec<bool> = Vec::new();
     let cand: Vec<&Item> = p
         .items
         .iter()
-        .filter(|i| queueable(i) && matches!(i.state, State::Todo | State::Partial | State::Blocked))
+        .filter(|i| {
+            queueable(i) && matches!(i.state, State::Todo | State::Partial | State::Blocked)
+        })
         .collect();
 
     // 1. rules that look at one item
@@ -206,19 +282,35 @@ fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], 
             }
             let c = claim_by(p, it)?;
             let why = match (&c.branch, now) {
-                (Some(b), Some(now)) => p.branches.iter().find(|x| &x.name == b).and_then(|br| stale_reason(br, wts.iter().find(|w| w.branch.as_deref() == Some(b.as_str())), now)),
+                (Some(b), Some(now)) => p.branches.iter().find(|x| &x.name == b).and_then(|br| {
+                    stale_reason(
+                        br,
+                        wts.iter().find(|w| w.branch.as_deref() == Some(b.as_str())),
+                        now,
+                    )
+                }),
                 _ => None,
             };
             Some(match why {
-                Some(w) => format!("stale claim: {} but {w}. Tick it in the queue to take it back", c.reason),
+                Some(w) => format!(
+                    "stale claim: {} but {w}. Tick it in the queue to take it back",
+                    c.reason
+                ),
                 None => c.reason,
             })
         })
         .collect();
-    stale.extend(hold.iter().map(|h| h.as_ref().is_some_and(|r| r.starts_with("stale claim: "))));
+    stale.extend(
+        hold.iter()
+            .map(|h| h.as_ref().is_some_and(|r| r.starts_with("stale claim: "))),
+    );
 
     // 2. dependencies: "depends on X" where X names another unfinished item
-    let unfinished: Vec<&Item> = p.items.iter().filter(|i| queueable(i) && i.state != State::Done).collect();
+    let unfinished: Vec<&Item> = p
+        .items
+        .iter()
+        .filter(|i| queueable(i) && i.state != State::Done)
+        .collect();
     let deps: Vec<Option<usize>> = cand
         .iter()
         .enumerate()
@@ -229,8 +321,12 @@ fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], 
             if want.len() < 3 {
                 return None;
             }
-            let target = unfinished.iter().find(|o| o.id != it.id && norm(&o.text).contains(want))?;
-            cand.iter().position(|c| c.id == target.id).filter(|t| *t != ix)
+            let target = unfinished
+                .iter()
+                .find(|o| o.id != it.id && norm(&o.text).contains(want))?;
+            cand.iter()
+                .position(|c| c.id == target.id)
+                .filter(|t| *t != ix)
         })
         .collect();
     loop {
@@ -239,7 +335,8 @@ fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], 
             if hold[ix].is_none() {
                 if let Some(t) = deps[ix] {
                     if hold[t].is_some() {
-                        hold[ix] = Some(format!("depends on a held item: {}", short(&cand[t].text)));
+                        hold[ix] =
+                            Some(format!("depends on a held item: {}", short(&cand[t].text)));
                         changed = true;
                     }
                 }
@@ -264,8 +361,22 @@ fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], 
     }
 
     Queue {
-        ready: placed.iter().map(|ix| QueueEntry { id: cand[*ix].id.clone(), hash: item_hash(&cand[*ix].text) }).collect(),
-        on_hold: (0..cand.len()).filter_map(|i| hold[i].clone().map(|r| OnHold { id: cand[i].id.clone(), stale: stale[i], reason: r })).collect(),
+        ready: placed
+            .iter()
+            .map(|ix| QueueEntry {
+                id: cand[*ix].id.clone(),
+                hash: item_hash(&cand[*ix].text),
+            })
+            .collect(),
+        on_hold: (0..cand.len())
+            .filter_map(|i| {
+                hold[i].clone().map(|r| OnHold {
+                    id: cand[i].id.clone(),
+                    stale: stale[i],
+                    reason: r,
+                })
+            })
+            .collect(),
     }
 }
 
@@ -275,19 +386,40 @@ fn build_queue_full(p: &Project, person_phrases: &[&str], wts: &[WorktreeInfo], 
 /// Returns holds for items of `p` that are still unfinished; the caller moves them out of `ready`.
 pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
     let mut out = Vec::new();
-    for it in p.items.iter().filter(|i| queueable(i) && matches!(i.state, State::Todo | State::Partial)) {
-        let Some(c) = depends_on().captures(&it.text) else { continue };
-        let Some((proj, text)) = c[1].split_once(':') else { continue };
+    for it in p
+        .items
+        .iter()
+        .filter(|i| queueable(i) && matches!(i.state, State::Todo | State::Partial))
+    {
+        let Some(c) = depends_on().captures(&it.text) else {
+            continue;
+        };
+        let Some((proj, text)) = c[1].split_once(':') else {
+            continue;
+        };
         let (proj, text) = (norm(proj), norm(text));
         let (proj, text) = (proj.trim(), text.trim());
         if proj.len() < 2 || text.len() < 3 {
             continue;
         }
-        let Some(other) = others.iter().find(|o| o.path != p.path && norm(&o.name).trim() == proj) else { continue };
-        let found: Vec<&Item> = other.items.iter().filter(|o| queueable(o) && norm(&o.text).contains(text)).collect();
+        let Some(other) = others
+            .iter()
+            .find(|o| o.path != p.path && norm(&o.name).trim() == proj)
+        else {
+            continue;
+        };
+        let found: Vec<&Item> = other
+            .items
+            .iter()
+            .filter(|o| queueable(o) && norm(&o.text).contains(text))
+            .collect();
         // held while any matching item is unfinished; a target that is only found as done does not hold
         if let Some(t) = found.iter().find(|o| o.state != State::Done) {
-            out.push(OnHold { id: it.id.clone(), stale: false, reason: format!("depends on {}: {}", other.name, short(&t.text)) });
+            out.push(OnHold {
+                id: it.id.clone(),
+                stale: false,
+                reason: format!("depends on {}: {}", other.name, short(&t.text)),
+            });
         }
     }
     out
@@ -301,7 +433,18 @@ fn short(s: &str) -> String {
     }
 }
 
-const SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "archive", "archived", "venv", "__pycache__", "Pods"];
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "archive",
+    "archived",
+    "venv",
+    "__pycache__",
+    "Pods",
+];
 
 /// Find a lead / operating prompt file (for example `prompts/dev-lead.md`), nearest to the root first.
 pub fn find_lead_prompt(root: &Path) -> Option<String> {
@@ -313,7 +456,16 @@ pub fn find_lead_prompt(root: &Path) -> Option<String> {
         }
         let stem = name.rsplit_once('.').map(|x| x.0).unwrap_or(name);
         let n = norm(stem);
-        if any(&n, &["dev lead", "devlead", "development lead", "lead manager", "operating prompt"]) {
+        if any(
+            &n,
+            &[
+                "dev lead",
+                "devlead",
+                "development lead",
+                "lead manager",
+                "operating prompt",
+            ],
+        ) {
             found.push((depth, rel.to_string()));
         }
     });
@@ -347,31 +499,93 @@ pub(crate) mod tests {
     use crate::model::{Branch, Counts, Pr};
 
     fn item(n: usize, text: &str, state: State, refs: Vec<u32>) -> Item {
-        Item { id: format!("i{n}"), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: n as u32 + 1, section: String::new(), refs, tag: None, hash: item_hash(text), row_id: None }
+        Item {
+            id: format!("i{n}"),
+            text: text.into(),
+            state,
+            kind: Kind::Checkbox,
+            file: "ROADMAP.md".into(),
+            line: n as u32 + 1,
+            section: String::new(),
+            refs,
+            tag: None,
+            hash: item_hash(text),
+            row_id: None,
+        }
     }
 
     pub(crate) fn project(items: Vec<Item>) -> Project {
         Project {
-            path: "/p".into(), name: "p".into(), git: true, github_dir: false, agentic: false, signals: vec![], branch: None,
-            default_branch: None, dirty: 0, remote: None, last_commit_ts: 0, worktrees: 0, worktree_detail: vec![], items, counts: Counts::default(),
-            percent: 0, code_todos: vec![], code_todo_total: 0, sources: vec![], branches: vec![], prs: vec![], runner_branches: vec![], gh: "off".into(),
-            queue: Queue::default(), lead_prompt: None, ledgers: vec![], manifest: Default::default(), tracked: vec![], no_tracker: false, remote_only: false, remote_visibility: Default::default(), share_private_items: false,
+            path: "/p".into(),
+            name: "p".into(),
+            git: true,
+            github_dir: false,
+            agentic: false,
+            signals: vec![],
+            branch: None,
+            default_branch: None,
+            dirty: 0,
+            remote: None,
+            last_commit_ts: 0,
+            worktrees: 0,
+            worktree_detail: vec![],
+            items,
+            counts: Counts::default(),
+            percent: 0,
+            code_todos: vec![],
+            code_todo_total: 0,
+            sources: vec![],
+            branches: vec![],
+            prs: vec![],
+            runner_branches: vec![],
+            gh: "off".into(),
+            queue: Queue::default(),
+            lead_prompt: None,
+            ledgers: vec![],
+            manifest: Default::default(),
+            tracked: vec![],
+            no_tracker: false,
+            remote_only: false,
+            remote_visibility: Default::default(),
+            share_private_items: false,
         }
     }
 
     fn pr(n: u32, draft: bool) -> Pr {
-        Pr { number: n, title: "t".into(), branch: "b".into(), is_draft: draft, url: String::new(), updated_at: String::new(), author: String::new() }
+        Pr {
+            number: n,
+            title: "t".into(),
+            branch: "b".into(),
+            is_draft: draft,
+            url: String::new(),
+            updated_at: String::new(),
+            author: String::new(),
+        }
     }
 
     fn branch(name: &str) -> Branch {
-        Branch { name: name.into(), is_default: false, current: false, ahead: 1, behind: 0, last_commit_ts: 0, last_subject: String::new(), status: "active".into(), pr: None, worktree: None }
+        Branch {
+            name: name.into(),
+            is_default: false,
+            current: false,
+            ahead: 1,
+            behind: 0,
+            last_commit_ts: 0,
+            last_subject: String::new(),
+            status: "active".into(),
+            pr: None,
+            worktree: None,
+        }
     }
 
     #[test]
     fn a_branch_only_the_runner_has_holds_its_item() {
         let mut p = project(vec![item(0, "Add the export screen", State::Todo, vec![])]);
         p.runner_branches = vec!["queue/add-the-export-screen-j1a1".into()];
-        assert_eq!(why(&build_queue(&p), "i0"), "claimed by branch queue/add-the-export-screen-j1a1");
+        assert_eq!(
+            why(&build_queue(&p), "i0"),
+            "claimed by branch queue/add-the-export-screen-j1a1"
+        );
     }
 
     #[test]
@@ -379,9 +593,18 @@ pub(crate) mod tests {
         let it = item(1, "Add the export screen", State::Todo, vec![]);
         assert!(branch_names_item("queue/add-the-export-screen-j12a1", &it));
         assert!(branch_names_item("queue/add-the-export-screen", &it));
-        assert!(!branch_names_item("queue/export-screen", &it), "some of the words may be another item's branch");
-        assert!(!branch_names_item("queue/add-the-export-screen-j100", &it), "not a job and attempt tag");
-        assert!(!branch_names_item("claude/add-the-export-screen-j1a1", &it), "the tag is the runner's alone");
+        assert!(
+            !branch_names_item("queue/export-screen", &it),
+            "some of the words may be another item's branch"
+        );
+        assert!(
+            !branch_names_item("queue/add-the-export-screen-j100", &it),
+            "not a job and attempt tag"
+        );
+        assert!(
+            !branch_names_item("claude/add-the-export-screen-j1a1", &it),
+            "the tag is the runner's alone"
+        );
         assert!(!branch_names_item("feature/add-the-export-screen", &it));
     }
 
@@ -410,7 +633,11 @@ pub(crate) mod tests {
     fn done_items_and_code_todos_are_not_queued() {
         let mut ct = item(2, "wire this up", State::Todo, vec![]);
         ct.kind = Kind::CodeTodo;
-        let q = build_queue(&project(vec![item(0, "shipped", State::Done, vec![]), item(1, "add export", State::Todo, vec![]), ct]));
+        let q = build_queue(&project(vec![
+            item(0, "shipped", State::Done, vec![]),
+            item(1, "add export", State::Todo, vec![]),
+            ct,
+        ]));
         assert_eq!(ids(&q), vec!["i1"]);
         assert!(q.on_hold.is_empty());
     }
@@ -427,13 +654,20 @@ pub(crate) mod tests {
         assert_eq!(ids(&q), vec!["i4"]);
         assert_eq!(why(&q, "i0"), "marked blocked");
         assert_eq!(why(&q, "i1"), "cites an open question");
-        assert!(why(&q, "i2").starts_with("needs a person or an account (certificate"), "{}", why(&q, "i2"));
+        assert!(
+            why(&q, "i2").starts_with("needs a person or an account (certificate"),
+            "{}",
+            why(&q, "i2")
+        );
         assert!(why(&q, "i3").contains("manual test"));
     }
 
     #[test]
     fn words_only_match_whole_words() {
-        let q = build_queue(&project(vec![item(0, "Add illegal-state checks", State::Todo, vec![]), item(1, "Update the legal page", State::Todo, vec![])]));
+        let q = build_queue(&project(vec![
+            item(0, "Add illegal-state checks", State::Todo, vec![]),
+            item(1, "Update the legal page", State::Todo, vec![]),
+        ]));
         assert_eq!(ids(&q), vec!["i0"]);
         assert!(why(&q, "i1").contains("legal"));
     }
@@ -458,7 +692,12 @@ pub(crate) mod tests {
 
     #[test]
     fn partial_work_nobody_claimed_is_ready() {
-        let q = build_queue(&project(vec![item(0, "Half-built importer", State::Partial, vec![])]));
+        let q = build_queue(&project(vec![item(
+            0,
+            "Half-built importer",
+            State::Partial,
+            vec![],
+        )]));
         assert_eq!(ids(&q), vec!["i0"]);
     }
 
@@ -467,13 +706,22 @@ pub(crate) mod tests {
         let q = build_queue(&project(vec![
             item(0, "Sync UI (depends on sync engine)", State::Todo, vec![]),
             item(1, "Sync engine", State::Todo, vec![]),
-            item(2, "Publish (depends on code signing certificate)", State::Todo, vec![]),
+            item(
+                2,
+                "Publish (depends on code signing certificate)",
+                State::Todo,
+                vec![],
+            ),
             item(3, "Signing certificate: buy one", State::Todo, vec![]),
             item(4, "Release notes (depends on publish)", State::Todo, vec![]),
         ]));
         assert_eq!(ids(&q), vec!["i1", "i0"]);
         assert!(why(&q, "i2").contains("certificate"));
-        assert!(why(&q, "i4").starts_with("depends on a held item"), "{}", why(&q, "i4"));
+        assert!(
+            why(&q, "i4").starts_with("depends on a held item"),
+            "{}",
+            why(&q, "i4")
+        );
     }
 
     fn named(name: &str, path: &str, items: Vec<Item>) -> Project {
@@ -485,14 +733,36 @@ pub(crate) mod tests {
 
     #[test]
     fn cross_project_dependencies_hold_until_the_other_item_is_done() {
-        let api = named("api", "/api", vec![item(0, "Ship the v2 endpoint", State::Todo, vec![]), item(1, "Old thing", State::Done, vec![])]);
+        let api = named(
+            "api",
+            "/api",
+            vec![
+                item(0, "Ship the v2 endpoint", State::Todo, vec![]),
+                item(1, "Old thing", State::Done, vec![]),
+            ],
+        );
         let app = named(
             "app",
             "/app",
             vec![
-                item(0, "Use v2 (depends on api: v2 endpoint)", State::Todo, vec![]),
-                item(1, "Drop legacy (depends on api: old thing)", State::Todo, vec![]),
-                item(2, "Other (depends on nowhere: v2 endpoint)", State::Todo, vec![]),
+                item(
+                    0,
+                    "Use v2 (depends on api: v2 endpoint)",
+                    State::Todo,
+                    vec![],
+                ),
+                item(
+                    1,
+                    "Drop legacy (depends on api: old thing)",
+                    State::Todo,
+                    vec![],
+                ),
+                item(
+                    2,
+                    "Other (depends on nowhere: v2 endpoint)",
+                    State::Todo,
+                    vec![],
+                ),
                 item(3, "Local (depends on use v2)", State::Todo, vec![]),
                 item(4, "Self (depends on app: local)", State::Todo, vec![]),
             ],
@@ -503,14 +773,27 @@ pub(crate) mod tests {
         assert_eq!(holds[0].reason, "depends on api: Ship the v2 endpoint");
         let mut done = api;
         done.items[0].state = State::Done;
-        assert!(cross_project_holds(&app, &[done]).is_empty(), "no longer held once the other item is done");
+        assert!(
+            cross_project_holds(&app, &[done]).is_empty(),
+            "no longer held once the other item is done"
+        );
     }
 
     #[test]
     fn a_dependency_cycle_keeps_file_order() {
         let q = build_queue(&project(vec![
-            item(0, "Alpha thing (depends on beta thing)", State::Todo, vec![]),
-            item(1, "Beta thing (depends on alpha thing)", State::Todo, vec![]),
+            item(
+                0,
+                "Alpha thing (depends on beta thing)",
+                State::Todo,
+                vec![],
+            ),
+            item(
+                1,
+                "Beta thing (depends on alpha thing)",
+                State::Todo,
+                vec![],
+            ),
         ]));
         assert_eq!(ids(&q), vec!["i0", "i1"]);
     }
@@ -531,27 +814,86 @@ pub(crate) mod tests {
         fs::write(t.path().join("prompts/dev-lead.md"), "x").unwrap();
         fs::write(t.path().join("node_modules/x/dev-lead.md"), "x").unwrap();
         fs::write(t.path().join("README.md"), "x").unwrap();
-        assert_eq!(find_lead_prompt(t.path()).as_deref(), Some("prompts/dev-lead.md"));
+        assert_eq!(
+            find_lead_prompt(t.path()).as_deref(),
+            Some("prompts/dev-lead.md")
+        );
         let e = tempfile::tempdir().unwrap();
         assert_eq!(find_lead_prompt(e.path()), None);
     }
 
     fn wt(branch: &str, status: &str, live: Option<Vec<&str>>, missing: bool) -> WorktreeInfo {
-        WorktreeInfo { path: format!("/r/{branch}"), branch: Some(branch.into()), is_main: false, status: status.into(), reasons: vec![], owner: "agent".into(), dirty: 0, ahead: 1, behind: 0, last_commit_ts: 0, missing, ignored_files: vec![], live: live.map(|l| l.into_iter().map(String::from).collect()), pr: None, pr_state: None, items: vec![], ledger_row: None, evidence: None }
+        WorktreeInfo {
+            path: format!("/r/{branch}"),
+            branch: Some(branch.into()),
+            is_main: false,
+            status: status.into(),
+            reasons: vec![],
+            owner: "agent".into(),
+            dirty: 0,
+            ahead: 1,
+            behind: 0,
+            last_commit_ts: 0,
+            missing,
+            ignored_files: vec![],
+            live: live.map(|l| l.into_iter().map(String::from).collect()),
+            pr: None,
+            pr_state: None,
+            items: vec![],
+            ledger_row: None,
+            evidence: None,
+        }
     }
 
     const NOW: i64 = 100 * 86_400;
 
     fn aged(name: &str, days: i64) -> Branch {
-        Branch { last_commit_ts: NOW - days * 86_400, ..branch(name) }
+        Branch {
+            last_commit_ts: NOW - days * 86_400,
+            ..branch(name)
+        }
     }
 
     #[test]
     fn a_branch_claim_is_stale_when_its_worktree_is_abandoned() {
         let b = aged("claude/add-pdf-export", 1);
-        assert_eq!(stale_reason(&b, Some(&wt("claude/add-pdf-export", "ABANDONED", Some(vec![]), false)), NOW).as_deref(), Some("its worktree is abandoned"));
-        assert_eq!(stale_reason(&b, Some(&wt("claude/add-pdf-export", "ABANDONED", None, true)), NOW).as_deref(), Some("its worktree folder is missing"));
-        assert!(stale_reason(&b, Some(&wt("claude/add-pdf-export", "ABANDONED", Some(vec!["claude"]), false)), NOW).is_none(), "a program running there keeps the claim");
+        assert_eq!(
+            stale_reason(
+                &b,
+                Some(&wt(
+                    "claude/add-pdf-export",
+                    "ABANDONED",
+                    Some(vec![]),
+                    false
+                )),
+                NOW
+            )
+            .as_deref(),
+            Some("its worktree is abandoned")
+        );
+        assert_eq!(
+            stale_reason(
+                &b,
+                Some(&wt("claude/add-pdf-export", "ABANDONED", None, true)),
+                NOW
+            )
+            .as_deref(),
+            Some("its worktree folder is missing")
+        );
+        assert!(
+            stale_reason(
+                &b,
+                Some(&wt(
+                    "claude/add-pdf-export",
+                    "ABANDONED",
+                    Some(vec!["claude"]),
+                    false
+                )),
+                NOW
+            )
+            .is_none(),
+            "a program running there keeps the claim"
+        );
     }
 
     #[test]
@@ -559,26 +901,78 @@ pub(crate) mod tests {
         let old = aged("claude/add-pdf-export", 14);
         let fresh = aged("claude/add-pdf-export", 13);
         let quiet = wt("claude/add-pdf-export", "NEEDS PUSH", Some(vec![]), false);
-        assert!(stale_reason(&old, Some(&quiet), NOW).unwrap().starts_with("no commit for 14 days"));
+        assert!(stale_reason(&old, Some(&quiet), NOW)
+            .unwrap()
+            .starts_with("no commit for 14 days"));
         assert!(stale_reason(&fresh, Some(&quiet), NOW).is_none());
-        assert!(stale_reason(&old, None, NOW).is_some(), "no worktree means nothing can be running");
-        assert!(stale_reason(&old, Some(&wt("claude/add-pdf-export", "NEEDS PUSH", Some(vec!["zsh"]), false)), NOW).is_none(), "any program in it keeps the claim");
-        assert!(stale_reason(&old, Some(&wt("claude/add-pdf-export", "NEEDS PUSH", None, false)), NOW).is_none(), "an unchecked worktree is not read as nobody there");
-        assert!(stale_reason(&branch("claude/add-pdf-export"), None, NOW).is_none(), "an unknown commit date is not old");
+        assert!(
+            stale_reason(&old, None, NOW).is_some(),
+            "no worktree means nothing can be running"
+        );
+        assert!(
+            stale_reason(
+                &old,
+                Some(&wt(
+                    "claude/add-pdf-export",
+                    "NEEDS PUSH",
+                    Some(vec!["zsh"]),
+                    false
+                )),
+                NOW
+            )
+            .is_none(),
+            "any program in it keeps the claim"
+        );
+        assert!(
+            stale_reason(
+                &old,
+                Some(&wt("claude/add-pdf-export", "NEEDS PUSH", None, false)),
+                NOW
+            )
+            .is_none(),
+            "an unchecked worktree is not read as nobody there"
+        );
+        assert!(
+            stale_reason(&branch("claude/add-pdf-export"), None, NOW).is_none(),
+            "an unknown commit date is not old"
+        );
     }
 
     #[test]
     fn a_stale_claim_stays_on_hold_flagged_and_pull_request_claims_never_go_stale() {
-        let mut p = project(vec![item(0, "Add export to PDF", State::Todo, vec![]), item(1, "Export to CSV", State::Todo, vec![13]), item(2, "Add dark mode", State::Todo, vec![])]);
+        let mut p = project(vec![
+            item(0, "Add export to PDF", State::Todo, vec![]),
+            item(1, "Export to CSV", State::Todo, vec![13]),
+            item(2, "Add dark mode", State::Todo, vec![]),
+        ]);
         p.branches = vec![aged("claude/add-export-pdf", 30)];
-        p.prs = vec![Pr { number: 13, title: "csv".into(), branch: "feature/csv".into(), is_draft: false, url: String::new(), updated_at: String::new(), author: String::new() }];
+        p.prs = vec![Pr {
+            number: 13,
+            title: "csv".into(),
+            branch: "feature/csv".into(),
+            is_draft: false,
+            url: String::new(),
+            updated_at: String::new(),
+            author: String::new(),
+        }];
         let plain = build_queue(&p);
-        assert!(!plain.on_hold.iter().any(|h| h.stale), "without a worktree snapshot nothing is marked stale");
+        assert!(
+            !plain.on_hold.iter().any(|h| h.stale),
+            "without a worktree snapshot nothing is marked stale"
+        );
         let q = build_queue_with_worktrees(&p, &[], NOW);
-        assert_eq!(ids(&q), vec!["i2"], "a stale claim is still not ready by default");
+        assert_eq!(
+            ids(&q),
+            vec!["i2"],
+            "a stale claim is still not ready by default"
+        );
         let h = q.on_hold.iter().find(|h| h.id == "i0").unwrap();
         assert!(h.stale && h.reason.starts_with("stale claim: claimed by branch claude/add-export-pdf but no commit for 30 days"), "{}", h.reason);
         let pr = q.on_hold.iter().find(|h| h.id == "i1").unwrap();
-        assert!(!pr.stale && pr.reason.contains("pull request #13"), "{}", pr.reason);
+        assert!(
+            !pr.stale && pr.reason.contains("pull request #13"),
+            "{}",
+            pr.reason
+        );
     }
 }

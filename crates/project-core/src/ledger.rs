@@ -119,17 +119,42 @@ fn classify(raw: &str) -> &'static str {
         "parked"
     } else if any(&n, &["blocked", "on hold", "waiting"]) {
         "blocked"
-    } else if any(&n, &["merged", "shipped", "landed"]) || (n.split_whitespace().count() <= 3 && any(&n, &["done", "complete", "completed", "finished"])) {
+    } else if any(&n, &["merged", "shipped", "landed"])
+        || (n.split_whitespace().count() <= 3
+            && any(&n, &["done", "complete", "completed", "finished"]))
+    {
         // "done" alone means finished, but "fix round 1 done" is only one step of a longer story
         "merged"
-    } else if any(&n, &["in review", "review", "pr open", "ci pending", "pr opened"]) {
+    } else if any(
+        &n,
+        &["in review", "review", "pr open", "ci pending", "pr opened"],
+    ) {
         "inReview"
     } else if any(&n, &["not started", "not yet started", "not begun"]) {
         // checked before the building words, which include "started"
         "queued"
-    } else if any(&n, &["building", "build", "built", "in progress", "working", "running", "started", "claimed", "planning", "gating", "integrating", "wip"]) {
+    } else if any(
+        &n,
+        &[
+            "building",
+            "build",
+            "built",
+            "in progress",
+            "working",
+            "running",
+            "started",
+            "claimed",
+            "planning",
+            "gating",
+            "integrating",
+            "wip",
+        ],
+    ) {
         "building"
-    } else if any(&n, &["queued", "queue", "todo", "pending", "next", "not started"]) {
+    } else if any(
+        &n,
+        &["queued", "queue", "todo", "pending", "next", "not started"],
+    ) {
         "queued"
     } else {
         "unknown"
@@ -138,7 +163,10 @@ fn classify(raw: &str) -> &'static str {
 
 /// A number as a ledger writes it: `$1,234.50`, `12k`, `1.2M`, `~45`. Anything else is `None`, never a guess.
 fn parse_amount(cell: &str) -> Option<f64> {
-    let t = cell.trim().trim_start_matches(['~', '$', '£', '€']).replace([',', '_', ' '], "");
+    let t = cell
+        .trim()
+        .trim_start_matches(['~', '$', '£', '€'])
+        .replace([',', '_', ' '], "");
     if t.is_empty() {
         return None;
     }
@@ -153,7 +181,9 @@ fn parse_amount(cell: &str) -> Option<f64> {
 
 fn percent_after(text: &str, word: &str) -> Option<u32> {
     let re = Regex::new(&format!(r"(?i){word}[^0-9\n]{{0,30}}(\d{{1,3}})\s*%")).ok()?;
-    re.captures(text).and_then(|c| c[1].parse().ok()).filter(|n| *n <= 100)
+    re.captures(text)
+        .and_then(|c| c[1].parse().ok())
+        .filter(|n| *n <= 100)
 }
 
 pub fn parse_ledger(path: &str, text: &str) -> Ledger {
@@ -186,8 +216,18 @@ pub fn parse_ledger(path: &str, text: &str) -> Ledger {
         }
         let header = split_row(lines[start]);
         let col = |names: &[&str]| header.iter().position(|c| any(&norm(c), names));
-        let Some(status_col) = col(&["status", "state", "result"]) else { continue };
-        let item_col = (0..header.len()).find(|ix| *ix != status_col && any(&norm(&header[*ix]), &["item", "unit", "task", "title", "work", "name"])).or_else(|| (0..header.len()).find(|ix| *ix != status_col));
+        let Some(status_col) = col(&["status", "state", "result"]) else {
+            continue;
+        };
+        let item_col = (0..header.len())
+            .find(|ix| {
+                *ix != status_col
+                    && any(
+                        &norm(&header[*ix]),
+                        &["item", "unit", "task", "title", "work", "name"],
+                    )
+            })
+            .or_else(|| (0..header.len()).find(|ix| *ix != status_col));
         let Some(item_col) = item_col else { continue };
         let pr_col = col(&["pr", "pull request", "pull requests"]);
         let note_col = col(&["note", "notes", "comment", "reason"]);
@@ -203,23 +243,47 @@ pub fn parse_ledger(path: &str, text: &str) -> Ledger {
             if item.is_empty() {
                 continue;
             }
-            let raw = cells.get(status_col).map(|c| c.trim().to_string()).unwrap_or_default();
-            let pr = pr_col.and_then(|c| cells.get(c)).and_then(|c| pr_refs(c).first().copied()).or_else(|| pr_refs(row).first().copied());
+            let raw = cells
+                .get(status_col)
+                .map(|c| c.trim().to_string())
+                .unwrap_or_default();
+            let pr = pr_col
+                .and_then(|c| cells.get(c))
+                .and_then(|c| pr_refs(c).first().copied())
+                .or_else(|| pr_refs(row).first().copied());
             rows.push(LedgerRow {
                 item: crate::parse::clean(item),
                 status: classify(&raw).to_string(),
                 raw_status: crate::parse::clean(&raw),
                 pr,
                 pr_state: None,
-                note: note_col.and_then(|c| cells.get(c)).map(|c| crate::parse::clean(c)).unwrap_or_default(),
-                cost: cost_col.and_then(|c| cells.get(c)).and_then(|c| parse_amount(c)),
-                tokens: tokens_col.and_then(|c| cells.get(c)).and_then(|c| parse_amount(c)).map(|v| v.round() as u64),
-                minutes: minutes_col.and_then(|c| cells.get(c)).and_then(|c| parse_amount(c)),
+                note: note_col
+                    .and_then(|c| cells.get(c))
+                    .map(|c| crate::parse::clean(c))
+                    .unwrap_or_default(),
+                cost: cost_col
+                    .and_then(|c| cells.get(c))
+                    .and_then(|c| parse_amount(c)),
+                tokens: tokens_col
+                    .and_then(|c| cells.get(c))
+                    .and_then(|c| parse_amount(c))
+                    .map(|v| v.round() as u64),
+                minutes: minutes_col
+                    .and_then(|c| cells.get(c))
+                    .and_then(|c| parse_amount(c)),
             });
         }
         parsed = !rows.is_empty();
     }
-    Ledger { path: path.to_string(), status, rows, before: percent_after(text, "before"), after: percent_after(text, "after"), parsed, modified: 0 }
+    Ledger {
+        path: path.to_string(),
+        status,
+        rows,
+        before: percent_after(text, "before"),
+        after: percent_after(text, "after"),
+        parsed,
+        modified: 0,
+    }
 }
 
 /// Resolve each row's pull request to a live state with `gh pr view` (read-only, at most 30 lookups).
@@ -249,14 +313,22 @@ pub fn read_ledger(root: &Path, rel: &str, use_gh: bool) -> Result<Ledger, Strin
     if !rel.to_lowercase().ends_with(".md") {
         return Err("a ledger must be a .md file".into());
     }
-    let full = if Path::new(rel).is_absolute() { Path::new(rel).to_path_buf() } else { root.join(rel) };
+    let full = if Path::new(rel).is_absolute() {
+        Path::new(rel).to_path_buf()
+    } else {
+        root.join(rel)
+    };
     let meta = fs::metadata(&full).map_err(|e| format!("{rel}: {e}"))?;
     if !meta.is_file() || meta.len() > 1_000_000 {
         return Err(format!("{rel}: not a readable ledger (a file under 1 MB)"));
     }
     let text = fs::read_to_string(&full).map_err(|e| format!("{rel}: {e}"))?;
     let mut l = parse_ledger(rel, &text);
-    l.modified = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+    l.modified = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
     if use_gh && root.join(".git").exists() {
         add_pr_states(root, &mut l.rows);
     }
@@ -273,13 +345,34 @@ mod tests {
     fn stripping_cost_also_hides_amounts_written_in_free_text() {
         for (text, want) in [
             ("cost $40 so far.", "cost [amount hidden] so far."),
-            ("spent €1,200.50 and £3k", "spent [amount hidden] and [amount hidden]"),
-            ("about 12.5k USD, 40 dollars", "about [amount hidden], [amount hidden]"),
-            ("used 1.5M tokens (900 tokens cached)", "used [amount hidden] ([amount hidden] cached)"),
-            ("12k tokens, 1,200 tokens, 3.5M tokens", "[amount hidden], [amount hidden], [amount hidden]"),
-            ("took 45 minutes, 1.5 hours, 30 min, 2 hrs", "took [amount hidden], [amount hidden], [amount hidden], [amount hidden]"),
-            ("update the design tokens; token budget; a few minutes later; an hour or so", "update the design tokens; token budget; a few minutes later; an hour or so"),
-            ("PR #41 took 3 tries, see $HOME and v2.0", "PR #41 took 3 tries, see $HOME and v2.0"),
+            (
+                "spent €1,200.50 and £3k",
+                "spent [amount hidden] and [amount hidden]",
+            ),
+            (
+                "about 12.5k USD, 40 dollars",
+                "about [amount hidden], [amount hidden]",
+            ),
+            (
+                "used 1.5M tokens (900 tokens cached)",
+                "used [amount hidden] ([amount hidden] cached)",
+            ),
+            (
+                "12k tokens, 1,200 tokens, 3.5M tokens",
+                "[amount hidden], [amount hidden], [amount hidden]",
+            ),
+            (
+                "took 45 minutes, 1.5 hours, 30 min, 2 hrs",
+                "took [amount hidden], [amount hidden], [amount hidden], [amount hidden]",
+            ),
+            (
+                "update the design tokens; token budget; a few minutes later; an hour or so",
+                "update the design tokens; token budget; a few minutes later; an hour or so",
+            ),
+            (
+                "PR #41 took 3 tries, see $HOME and v2.0",
+                "PR #41 took 3 tries, see $HOME and v2.0",
+            ),
         ] {
             assert_eq!(redact_amounts(text), want);
         }
@@ -299,13 +392,27 @@ mod tests {
         assert!(l.parsed);
         assert_eq!(l.status.as_deref(), Some("running"));
         let st: Vec<&str> = l.rows.iter().map(|r| r.status.as_str()).collect();
-        assert_eq!(st, vec!["merged", "inReview", "building", "needsDecision", "parked", "queued", "unknown"]);
+        assert_eq!(
+            st,
+            vec![
+                "merged",
+                "inReview",
+                "building",
+                "needsDecision",
+                "parked",
+                "queued",
+                "unknown"
+            ]
+        );
         assert_eq!(l.rows[0].pr, Some(41));
         assert_eq!(l.rows[1].pr, Some(42));
         assert_eq!(l.rows[3].note, "pick a provider");
         assert_eq!(l.rows[4].raw_status, "parked (two failed fixes)");
         assert_eq!((l.before, l.after), (Some(12), Some(19)));
-        assert!(!l.rows.iter().any(|r| r.item == "Repeat"), "only the first status table is the queue");
+        assert!(
+            !l.rows.iter().any(|r| r.item == "Repeat"),
+            "only the first status table is the queue"
+        );
     }
 
     #[test]
@@ -335,16 +442,31 @@ mod tests {
     fn optional_cost_tokens_and_minutes_columns_are_read() {
         let md = "Status: running\n\n| Item | Status | Cost | Tokens | Minutes |\n|---|---|---|---|---|\n| A | merged | $1,234.50 | 1.2M | 45 |\n| B | building | ~3 | 12,345 | |\n| C | queued | n/a | lots | -5 |\n";
         let l = parse_ledger("L.md", md);
-        assert_eq!((l.rows[0].cost, l.rows[0].tokens, l.rows[0].minutes), (Some(1234.5), Some(1_200_000), Some(45.0)));
-        assert_eq!((l.rows[1].cost, l.rows[1].tokens, l.rows[1].minutes), (Some(3.0), Some(12_345), None));
-        assert_eq!((l.rows[2].cost, l.rows[2].tokens, l.rows[2].minutes), (None, None, None));
+        assert_eq!(
+            (l.rows[0].cost, l.rows[0].tokens, l.rows[0].minutes),
+            (Some(1234.5), Some(1_200_000), Some(45.0))
+        );
+        assert_eq!(
+            (l.rows[1].cost, l.rows[1].tokens, l.rows[1].minutes),
+            (Some(3.0), Some(12_345), None)
+        );
+        assert_eq!(
+            (l.rows[2].cost, l.rows[2].tokens, l.rows[2].minutes),
+            (None, None, None)
+        );
         let plain = parse_ledger("L.md", SAMPLE);
-        assert!(plain.rows.iter().all(|r| r.cost.is_none() && r.tokens.is_none() && r.minutes.is_none()));
+        assert!(plain
+            .rows
+            .iter()
+            .all(|r| r.cost.is_none() && r.tokens.is_none() && r.minutes.is_none()));
     }
 
     #[test]
     fn no_queue_table_means_not_parsed() {
-        let l = parse_ledger("L.md", "# Notes\n\nStatus: running\n\nJust prose.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n");
+        let l = parse_ledger(
+            "L.md",
+            "# Notes\n\nStatus: running\n\nJust prose.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n",
+        );
         assert!(!l.parsed);
         assert!(l.rows.is_empty());
         assert_eq!(l.status.as_deref(), Some("running"));
@@ -359,7 +481,10 @@ mod tests {
         fs::create_dir_all(t.path().join("build-log")).unwrap();
         fs::write(t.path().join("build-log/A_RUN.md"), SAMPLE).unwrap();
         fs::write(t.path().join("README.md"), "x").unwrap();
-        assert_eq!(find_ledgers(t.path(), DEFAULT_PATTERNS), vec!["build-log/A_RUN.md".to_string()]);
+        assert_eq!(
+            find_ledgers(t.path(), DEFAULT_PATTERNS),
+            vec!["build-log/A_RUN.md".to_string()]
+        );
         let l = read_ledger(t.path(), "build-log/A_RUN.md", false).unwrap();
         assert_eq!(l.rows.len(), 7);
         assert!(l.modified > 1_700_000_000, "the file's change time is read");

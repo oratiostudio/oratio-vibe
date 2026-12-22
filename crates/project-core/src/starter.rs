@@ -25,14 +25,19 @@ pub fn write_starter(dir: &Path) -> Result<String, String> {
         std::fs::create_dir_all(&folder).map_err(|e| format!("prompts: {e}"))?;
     }
     let target = folder.join("dev-lead.md");
-    let mut f = OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            format!("{STARTER_LEAD_PATH} already exists: it was left as it is")
-        } else {
-            format!("{STARTER_LEAD_PATH}: {e}")
-        }
-    })?;
-    f.write_all(STARTER_LEAD.as_bytes()).map_err(|e| format!("{STARTER_LEAD_PATH}: {e}"))?;
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                format!("{STARTER_LEAD_PATH} already exists: it was left as it is")
+            } else {
+                format!("{STARTER_LEAD_PATH}: {e}")
+            }
+        })?;
+    f.write_all(STARTER_LEAD.as_bytes())
+        .map_err(|e| format!("{STARTER_LEAD_PATH}: {e}"))?;
     Ok(STARTER_LEAD_PATH.to_string())
 }
 
@@ -52,11 +57,18 @@ mod tests {
     fn writes_once_and_is_found_as_the_lead_prompt() {
         let d = tmp("ok");
         assert_eq!(write_starter(&d).unwrap(), "prompts/dev-lead.md");
-        assert_eq!(std::fs::read_to_string(d.join("prompts/dev-lead.md")).unwrap(), STARTER_LEAD);
+        assert_eq!(
+            std::fs::read_to_string(d.join("prompts/dev-lead.md")).unwrap(),
+            STARTER_LEAD
+        );
         assert_eq!(find_lead_prompt(&d).as_deref(), Some("prompts/dev-lead.md"));
         std::fs::write(d.join("prompts/dev-lead.md"), "mine").unwrap();
         assert!(write_starter(&d).unwrap_err().contains("already exists"));
-        assert_eq!(std::fs::read_to_string(d.join("prompts/dev-lead.md")).unwrap(), "mine", "never overwritten");
+        assert_eq!(
+            std::fs::read_to_string(d.join("prompts/dev-lead.md")).unwrap(),
+            "mine",
+            "never overwritten"
+        );
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -72,7 +84,23 @@ mod tests {
     fn the_text_is_tool_neutral() {
         // Names of instruction files (`AGENTS.md`, `CLAUDE.md`) are read by several tools and are fine.
         let t = STARTER_LEAD.to_lowercase().replace("claude.md", "");
-        for w in ["opus", "sonnet", "haiku", "/code-review", "/security-review", "oratio", "claude", "codex", "copilot", "gemini", "grok", "cursor", "chatgpt", "openai", "anthropic"] {
+        for w in [
+            "opus",
+            "sonnet",
+            "haiku",
+            "/code-review",
+            "/security-review",
+            "oratio",
+            "claude",
+            "codex",
+            "copilot",
+            "gemini",
+            "grok",
+            "cursor",
+            "chatgpt",
+            "openai",
+            "anthropic",
+        ] {
             assert!(!t.contains(w), "{w}");
         }
     }

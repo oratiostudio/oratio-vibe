@@ -10,7 +10,11 @@ fn run(file: &std::path::Path, data: &std::path::Path) -> serde_json::Value {
         .env("PROJECT_EXPLORER_DATA", data)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -32,7 +36,12 @@ fn ledger_json_has_no_cost_unless_the_project_is_allowed() {
         assert!(off["rows"][0][k].is_null(), "{k}: {off}");
     }
 
-    project_core::exposure::set(&data, std::fs::canonicalize(&proj).unwrap().to_str().unwrap(), true).unwrap();
+    project_core::exposure::set(
+        &data,
+        std::fs::canonicalize(&proj).unwrap().to_str().unwrap(),
+        true,
+    )
+    .unwrap();
     let on = run(&file, &data);
     assert_eq!(on["rows"][0]["cost"], 2.5);
 

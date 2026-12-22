@@ -50,7 +50,9 @@ fn open(p: &Project) -> bool {
 
 pub fn priority_of(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"\bP[0-3]\b").unwrap()).find(text).map(|m| m.as_str().to_string())
+    R.get_or_init(|| Regex::new(r"\bP[0-3]\b").unwrap())
+        .find(text)
+        .map(|m| m.as_str().to_string())
 }
 
 /// One tracker row as the org tools return it: item text only when the repository is public.
@@ -84,8 +86,14 @@ fn citing(all: &[&Project], id: &str, own_hash: &str, own_project: &str) -> Vec<
     let mut out = vec![];
     for p in all {
         for it in p.items.iter().chain(p.tracked.iter().map(|t| &t.item)) {
-            if it.state != State::Done && !(p.name == own_project && it.hash == own_hash) && cites(&it.text, id) {
-                out.push(Blocks { project: p.name.clone(), text: open(p).then(|| it.text.clone()) });
+            if it.state != State::Done
+                && !(p.name == own_project && it.hash == own_hash)
+                && cites(&it.text, id)
+            {
+                out.push(Blocks {
+                    project: p.name.clone(),
+                    text: open(p).then(|| it.text.clone()),
+                });
             }
         }
     }
@@ -93,7 +101,10 @@ fn citing(all: &[&Project], id: &str, own_hash: &str, own_project: &str) -> Vec<
 }
 
 fn prio(r: &Row) -> u32 {
-    r.priority.as_deref().and_then(|s| s[1..].parse().ok()).unwrap_or(9)
+    r.priority
+        .as_deref()
+        .and_then(|s| s[1..].parse().ok())
+        .unwrap_or(9)
 }
 
 /// Band 1: open owner and decision rows, and queue items held because a person must act. Highest priority first,
@@ -102,7 +113,9 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
     let mut rows = vec![];
     for p in all {
         for t in &p.tracked {
-            if !matches!(t.kind, TrackerKind::Owner | TrackerKind::Decisions) || t.item.state == State::Done {
+            if !matches!(t.kind, TrackerKind::Owner | TrackerKind::Decisions)
+                || t.item.state == State::Done
+            {
                 continue;
             }
             let mut r = row(p, &t.item);
@@ -113,10 +126,15 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
         }
         for h in &p.queue.on_hold {
             let reason = h.reason.as_str();
-            if ["claimed by", "stale claim", "depends on"].iter().any(|s| reason.starts_with(s)) {
+            if ["claimed by", "stale claim", "depends on"]
+                .iter()
+                .any(|s| reason.starts_with(s))
+            {
                 continue;
             }
-            let Some(it) = p.items.iter().find(|i| i.id == h.id) else { continue };
+            let Some(it) = p.items.iter().find(|i| i.id == h.id) else {
+                continue;
+            };
             let mut r = row(p, it);
             r.why = Some(if open(p) {
                 h.reason.clone()
@@ -129,19 +147,39 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
             rows.push(r);
         }
     }
-    rows.sort_by(|a, b| prio(a).cmp(&prio(b)).then(b.blocks.len().cmp(&a.blocks.len())));
+    rows.sort_by(|a, b| {
+        prio(a)
+            .cmp(&prio(b))
+            .then(b.blocks.len().cmp(&a.blocks.len()))
+    });
     rows
 }
 
 /// Band 2 totals: blocked items by what blocks them.
 pub fn blocked(all: &[&Project]) -> Vec<(String, Vec<Row>)> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let re = R.get_or_init(|| Regex::new(r"(?i)\b(?:blocked (?:by|on)|waiting (?:on|for)|depends on)\s+([^.;,()]+)").unwrap());
+    let re = R.get_or_init(|| {
+        Regex::new(r"(?i)\b(?:blocked (?:by|on)|waiting (?:on|for)|depends on)\s+([^.;,()]+)")
+            .unwrap()
+    });
     let mut groups: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     for p in all {
         for it in p.items.iter().filter(|i| i.state == State::Blocked) {
             // the group name quotes the row, so a repository that is not shared falls into one group
-            let by = if !open(p) { "(reason withheld)".to_string() } else { re.captures(&it.text).map(|c| c[1].split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()).unwrap_or_else(|| "No reason given".to_string()) };
+            let by = if !open(p) {
+                "(reason withheld)".to_string()
+            } else {
+                re.captures(&it.text)
+                    .map(|c| {
+                        c[1].split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .chars()
+                            .take(80)
+                            .collect()
+                    })
+                    .unwrap_or_else(|| "No reason given".to_string())
+            };
             groups.entry(by).or_default().push(row(p, it));
         }
     }
@@ -159,9 +197,15 @@ fn bot(s: &str) -> bool {
 pub fn in_flight_count(all: &[&Project]) -> usize {
     all.iter()
         .map(|p| {
-            p.tracked.iter().filter(|t| t.kind == TrackerKind::InFlight).count()
+            p.tracked
+                .iter()
+                .filter(|t| t.kind == TrackerKind::InFlight)
+                .count()
                 + p.items.iter().filter(|i| i.state == State::Partial).count()
-                + p.prs.iter().filter(|x| !bot(&x.author) && !bot(&x.branch)).count()
+                + p.prs
+                    .iter()
+                    .filter(|x| !bot(&x.author) && !bot(&x.branch))
+                    .count()
         })
         .sum()
 }
@@ -171,9 +215,15 @@ pub fn next_up(all: &[&Project], per_repo: usize) -> Vec<Row> {
     let mut rows = vec![];
     for p in all {
         for (n, e) in p.queue.ready.iter().take(per_repo).enumerate() {
-            let Some(it) = p.items.iter().find(|i| i.id == e.id) else { continue };
+            let Some(it) = p.items.iter().find(|i| i.id == e.id) else {
+                continue;
+            };
             let mut r = row(p, it);
-            r.why = Some(if n == 0 { "first ready item in the queue".into() } else { format!("ready item {} in the queue", n + 1) });
+            r.why = Some(if n == 0 {
+                "first ready item in the queue".into()
+            } else {
+                format!("ready item {} in the queue", n + 1)
+            });
             rows.push(r);
         }
     }
@@ -187,14 +237,25 @@ pub fn orgs(all: &[Project]) -> Vec<(String, Vec<&Project>)> {
         by.entry(links::org_of(p)).or_default().push(p);
     }
     let mut v: Vec<_> = by.into_iter().collect();
-    v.sort_by(|a, b| (a.0 == links::LOCAL_ORG).cmp(&(b.0 == links::LOCAL_ORG)).then(a.0.cmp(&b.0)));
+    v.sort_by(|a, b| {
+        (a.0 == links::LOCAL_ORG)
+            .cmp(&(b.0 == links::LOCAL_ORG))
+            .then(a.0.cmp(&b.0))
+    });
     v
 }
 
 /// Names that look like `want`, for an error that helps.
 pub fn closest(names: &[String], want: &str) -> Vec<String> {
     let w = want.to_lowercase();
-    let mut v: Vec<String> = names.iter().filter(|n| { let n = n.to_lowercase(); n.contains(&w) || w.contains(&n) || n.chars().next() == w.chars().next() }).cloned().collect();
+    let mut v: Vec<String> = names
+        .iter()
+        .filter(|n| {
+            let n = n.to_lowercase();
+            n.contains(&w) || w.contains(&n) || n.chars().next() == w.chars().next()
+        })
+        .cloned()
+        .collect();
     v.truncate(5);
     if v.is_empty() {
         v = names.iter().take(5).cloned().collect();
@@ -204,7 +265,10 @@ pub fn closest(names: &[String], want: &str) -> Vec<String> {
 
 pub fn role_of(p: &Project) -> Option<String> {
     match &p.manifest {
-        ManifestState::Valid(m) => m.role.and_then(|r| serde_json::to_value(r).ok()).and_then(|v| v.as_str().map(String::from)),
+        ManifestState::Valid(m) => m
+            .role
+            .and_then(|r| serde_json::to_value(r).ok())
+            .and_then(|v| v.as_str().map(String::from)),
         _ => None,
     }
 }
@@ -224,7 +288,11 @@ pub fn dependencies(report: &LinkReport, all: &[Project], subjects: &[&Project])
     let in_subjects = |x: &Option<String>| x.as_deref().is_some_and(|x| paths.contains(&x));
     // Whether an endpoint may be named next to a public repository: public, or shared by the owner (spec 8.3). A repository we
     // did not scan has no manifest we can read, so it counts as not public.
-    let public = |x: &Option<String>| x.as_deref().and_then(|x| all.iter().find(|p| p.path == x)).is_some_and(open);
+    let public = |x: &Option<String>| {
+        x.as_deref()
+            .and_then(|x| all.iter().find(|p| p.path == x))
+            .is_some_and(open)
+    };
     let mut links = vec![];
     let mut withheld = 0;
     for l in &report.links {
@@ -233,7 +301,9 @@ pub fn dependencies(report: &LinkReport, all: &[Project], subjects: &[&Project])
         }
         // A public repository that is a subject must not be shown a link to one that is not public, even when both are subjects
         // (an org-wide answer). A link whose only subject is the private side is fine: the answer is about that repository.
-        let leaks = |from: &Option<String>, to: &Option<String>| in_subjects(from) && public(from) && !public(to);
+        let leaks = |from: &Option<String>, to: &Option<String>| {
+            in_subjects(from) && public(from) && !public(to)
+        };
         if leaks(&l.from_path, &l.to_path) || leaks(&l.to_path, &l.from_path) {
             withheld += 1;
             continue;
@@ -263,14 +333,33 @@ mod tests {
     use crate::queue::{OnHold, QueueEntry};
 
     fn item(text: &str, state: State, row_id: Option<&str>) -> Item {
-        Item { id: format!("i-{text}"), text: text.into(), state, kind: Kind::Checkbox, file: "ROADMAP.md".into(), line: 3, section: String::new(), refs: vec![], tag: None, hash: crate::queue::item_hash(text), row_id: row_id.map(String::from) }
+        Item {
+            id: format!("i-{text}"),
+            text: text.into(),
+            state,
+            kind: Kind::Checkbox,
+            file: "ROADMAP.md".into(),
+            line: 3,
+            section: String::new(),
+            refs: vec![],
+            tag: None,
+            hash: crate::queue::item_hash(text),
+            row_id: row_id.map(String::from),
+        }
     }
 
     fn project(name: &str, vis: Visibility) -> Project {
         Project {
             name: name.into(),
             path: format!("/r/{name}"),
-            manifest: ManifestState::Valid(Manifest { schema: 1, org: Some("acme".into()), role: None, visibility: vis, trackers: vec![], links: vec![] }),
+            manifest: ManifestState::Valid(Manifest {
+                schema: 1,
+                org: Some("acme".into()),
+                role: None,
+                visibility: vis,
+                trackers: vec![],
+                links: vec![],
+            }),
             ..Default::default()
         }
     }
@@ -278,13 +367,21 @@ mod tests {
     #[test]
     fn needs_you_withholds_private_text_and_counts_what_each_row_holds_up() {
         let mut owner = project("private-repo", Visibility::Private);
-        owner.tracked.push(TrackedItem { kind: TrackerKind::Owner, item: item("Q54 P1 sign the certificate", State::Todo, Some("Q54")) });
+        owner.tracked.push(TrackedItem {
+            kind: TrackerKind::Owner,
+            item: item("Q54 P1 sign the certificate", State::Todo, Some("Q54")),
+        });
         let mut cite = project("pub", Visibility::Public);
-        cite.items.push(item("ship the build, blocked by Q54", State::Blocked, None));
+        cite.items
+            .push(item("ship the build, blocked by Q54", State::Blocked, None));
         let mut unk = project("no-manifest", Visibility::Unknown);
         unk.manifest = ManifestState::Absent;
         unk.items.push(item("secret plan", State::Todo, Some("Q9")));
-        unk.queue.on_hold.push(OnHold { id: "i-secret plan".to_string(), reason: "needs: legal".into(), stale: false });
+        unk.queue.on_hold.push(OnHold {
+            id: "i-secret plan".to_string(),
+            reason: "needs: legal".into(),
+            stale: false,
+        });
 
         let all = [&owner, &cite, &unk];
         let rows = needs_you(&all);
@@ -292,15 +389,29 @@ mod tests {
         let q54 = &rows[0];
         assert_eq!(q54.row_id.as_deref(), Some("Q54"));
         assert_eq!(q54.priority.as_deref(), Some("P1"));
-        assert!(q54.private && q54.text.is_none(), "private text must be withheld");
+        assert!(
+            q54.private && q54.text.is_none(),
+            "private text must be withheld"
+        );
         assert_eq!(q54.blocks.len(), 1);
         assert_eq!(q54.blocks[0].project, "pub");
-        assert!(q54.blocks[0].text.is_some(), "the citing row is in a public repository");
+        assert!(
+            q54.blocks[0].text.is_some(),
+            "the citing row is in a public repository"
+        );
         let held = &rows[1];
         assert!(held.text.is_none(), "unknown visibility counts as private");
-        assert!(held.why.as_deref().unwrap().starts_with("held"), "a reason can quote the row: {:?}", held.why);
-        assert!(!serde_json::to_string(&rows).unwrap().contains("certificate"));
-        assert!(!serde_json::to_string(&rows).unwrap().contains("secret plan"));
+        assert!(
+            held.why.as_deref().unwrap().starts_with("held"),
+            "a reason can quote the row: {:?}",
+            held.why
+        );
+        assert!(!serde_json::to_string(&rows)
+            .unwrap()
+            .contains("certificate"));
+        assert!(!serde_json::to_string(&rows)
+            .unwrap()
+            .contains("secret plan"));
     }
 
     #[test]
@@ -379,7 +490,10 @@ mod tests {
         let mut p = project("pub", Visibility::Public);
         for n in 0..4 {
             let it = item(&format!("task {n}"), State::Todo, None);
-            p.queue.ready.push(QueueEntry { id: it.id.clone(), hash: it.hash.clone() });
+            p.queue.ready.push(QueueEntry {
+                id: it.id.clone(),
+                hash: it.hash.clone(),
+            });
             p.items.push(it);
         }
         let rows = next_up(&[&p], 2);
@@ -392,8 +506,10 @@ mod tests {
     #[test]
     fn blocked_groups_by_blocker_largest_first() {
         let mut p = project("pub", Visibility::Public);
-        p.items.push(item("a, blocked by certificate", State::Blocked, None));
-        p.items.push(item("b, waiting on certificate", State::Blocked, None));
+        p.items
+            .push(item("a, blocked by certificate", State::Blocked, None));
+        p.items
+            .push(item("b, waiting on certificate", State::Blocked, None));
         p.items.push(item("c has no reason", State::Blocked, None));
         let g = blocked(&[&p]);
         assert_eq!(g[0].0, "certificate");
@@ -406,13 +522,36 @@ mod tests {
         let public = project("pub", Visibility::Public);
         let private = project("priv", Visibility::Private);
         let other = project("other", Visibility::Public);
-        let link = |from: &Project, to: &Project| Link { from: from.name.clone(), to: to.name.clone(), from_path: Some(from.path.clone()), to_path: Some(to.path.clone()), kind: None, what: String::new(), inferred: false, evidence: vec![] };
-        let report = LinkReport { links: vec![link(&public, &private), link(&public, &other), link(&private, &public)], warnings: vec![] };
+        let link = |from: &Project, to: &Project| Link {
+            from: from.name.clone(),
+            to: to.name.clone(),
+            from_path: Some(from.path.clone()),
+            to_path: Some(to.path.clone()),
+            kind: None,
+            what: String::new(),
+            inferred: false,
+            evidence: vec![],
+        };
+        let report = LinkReport {
+            links: vec![
+                link(&public, &private),
+                link(&public, &other),
+                link(&private, &public),
+            ],
+            warnings: vec![],
+        };
         let all = vec![public.clone(), private.clone(), other.clone()];
 
         let d = dependencies(&report, &all, &[&all[0]]);
-        assert_eq!(d.withheld, 2, "both the outbound and the inbound link name the private repository");
-        assert!(d.links.iter().all(|l| l.to != "priv" && l.from != "priv"), "{:?}", d.links);
+        assert_eq!(
+            d.withheld, 2,
+            "both the outbound and the inbound link name the private repository"
+        );
+        assert!(
+            d.links.iter().all(|l| l.to != "priv" && l.from != "priv"),
+            "{:?}",
+            d.links
+        );
         assert!(d.links.iter().any(|l| l.to == "other"));
         // an org-wide answer holds both ends, and still leaves out what a public repository would name
         let d = dependencies(&report, &all, &[&all[0], &all[1], &all[2]]);

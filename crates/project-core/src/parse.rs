@@ -52,7 +52,9 @@ const SPEC_DIRS: &[&str] = &["specs", "spec", "plans", "plan"];
 pub fn in_spec_dir(rel: &str) -> bool {
     let mut parts: Vec<&str> = rel.split('/').collect();
     parts.pop();
-    parts.iter().any(|d| SPEC_DIRS.contains(&d.to_lowercase().as_str()))
+    parts
+        .iter()
+        .any(|d| SPEC_DIRS.contains(&d.to_lowercase().as_str()))
 }
 
 /// The role of a markdown file: by its name, and as a spec when it lives in a specs or plans folder.
@@ -64,19 +66,35 @@ pub fn role_for(rel: &str) -> Option<FileRole> {
     }
     Some(match by_name {
         Some(r) => FileRole { spec: true, ..r },
-        None => FileRole { default_state: None, all_in_flight: false, spec: true, active_only: false },
+        None => FileRole {
+            default_state: None,
+            all_in_flight: false,
+            spec: true,
+            active_only: false,
+        },
     })
 }
 
 /// How to read a file the manifest lists with a tracker kind. A roadmap file keeps the name-based role when it has one.
 pub fn role_for_kind(rel: &str, kind: crate::manifest::TrackerKind) -> FileRole {
     use crate::manifest::TrackerKind as K;
-    let base = FileRole { default_state: None, all_in_flight: false, spec: false, active_only: false };
+    let base = FileRole {
+        default_state: None,
+        all_in_flight: false,
+        spec: false,
+        active_only: false,
+    };
     match kind {
         K::Roadmap => role_for(rel).unwrap_or(base),
         // open rows are things a person must do or decide: a bare bullet is open
-        K::Owner | K::Decisions => FileRole { default_state: Some(State::Todo), ..base },
-        K::InFlight => FileRole { active_only: true, ..base },
+        K::Owner | K::Decisions => FileRole {
+            default_state: Some(State::Todo),
+            ..base
+        },
+        K::InFlight => FileRole {
+            active_only: true,
+            ..base
+        },
         K::Procedure => base,
     }
 }
@@ -85,13 +103,39 @@ pub fn file_role(file_name: &str) -> Option<FileRole> {
     let stem = file_name.rsplit_once('.').map(|x| x.0).unwrap_or(file_name);
     let n = norm(stem);
     if any(&n, &["in flight", "inflight"]) {
-        return Some(FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false, active_only: false });
+        return Some(FileRole {
+            default_state: Some(State::Partial),
+            all_in_flight: true,
+            spec: false,
+            active_only: false,
+        });
     }
     if any(&n, &["backlog", "todo", "tasks", "task list"]) {
-        return Some(FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false, active_only: false });
+        return Some(FileRole {
+            default_state: Some(State::Todo),
+            all_in_flight: false,
+            spec: false,
+            active_only: false,
+        });
     }
-    if any(&n, &["roadmap", "state", "plan", "progress", "milestones", "checklist", "kanban"]) {
-        return Some(FileRole { default_state: None, all_in_flight: false, spec: false, active_only: false });
+    if any(
+        &n,
+        &[
+            "roadmap",
+            "state",
+            "plan",
+            "progress",
+            "milestones",
+            "checklist",
+            "kanban",
+        ],
+    ) {
+        return Some(FileRole {
+            default_state: None,
+            all_in_flight: false,
+            spec: false,
+            active_only: false,
+        });
     }
     None
 }
@@ -99,12 +143,38 @@ pub fn file_role(file_name: &str) -> Option<FileRole> {
 /// Ticket fields ("Tests: ...", "Review: ...") describe a task above them; they are not tasks themselves.
 fn is_field_label(body: &str) -> bool {
     const LABELS: &[&str] = &[
-        "acceptance", "acceptance criteria", "tests", "test", "review", "reviews", "note", "notes", "owner", "files", "depends on",
-        "effort", "priority", "phase", "requirements", "exit", "evidence", "risk", "risks", "scope", "out of scope", "why", "how",
+        "acceptance",
+        "acceptance criteria",
+        "tests",
+        "test",
+        "review",
+        "reviews",
+        "note",
+        "notes",
+        "owner",
+        "files",
+        "depends on",
+        "effort",
+        "priority",
+        "phase",
+        "requirements",
+        "exit",
+        "evidence",
+        "risk",
+        "risks",
+        "scope",
+        "out of scope",
+        "why",
+        "how",
     ];
-    let t = body.trim_start_matches(|c: char| c == '*' || c == '_' || c == '`' || c.is_whitespace());
-    let Some((label, _)) = t.split_once(':') else { return false };
-    let label = label.trim_matches(|c: char| c == '*' || c == '_' || c == '`' || c.is_whitespace()).to_lowercase();
+    let t =
+        body.trim_start_matches(|c: char| c == '*' || c == '_' || c == '`' || c.is_whitespace());
+    let Some((label, _)) = t.split_once(':') else {
+        return false;
+    };
+    let label = label
+        .trim_matches(|c: char| c == '*' || c == '_' || c == '`' || c.is_whitespace())
+        .to_lowercase();
     LABELS.contains(&label.as_str())
 }
 
@@ -115,10 +185,17 @@ fn leads_with_deferral(n: &str) -> bool {
     let digits = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
     if t.first().is_some_and(|w| digits(w)) {
         t.remove(0);
-    } else if t.len() > 1 && digits(t[1]) && t[0].chars().all(|c| c.is_ascii_alphabetic()) && t[0].len() <= 3 {
+    } else if t.len() > 1
+        && digits(t[1])
+        && t[0].chars().all(|c| c.is_ascii_alphabetic())
+        && t[0].len() <= 3
+    {
         t.drain(..2);
     }
-    matches!(t.as_slice(), ["later", ..] | ["future", "work", ..] | ["someday", ..])
+    matches!(
+        t.as_slice(),
+        ["later", ..] | ["future", "work", ..] | ["someday", ..]
+    )
 }
 
 /// A heading only sets a meaning when it is short and plain ("Backlog", "In progress"), so a prose
@@ -131,11 +208,23 @@ fn heading_state(title: &str) -> Option<State> {
     }
     if any(&n, &["blocked", "waiting", "on hold", "parked"]) {
         Some(State::Blocked)
-    } else if any(&n, &["in progress", "doing", "wip", "in flight", "underway"]) {
+    } else if any(
+        &n,
+        &["in progress", "doing", "wip", "in flight", "underway"],
+    ) {
         Some(State::Partial)
-    } else if any(&n, &["done", "completed", "shipped", "finished", "released"]) {
+    } else if any(
+        &n,
+        &["done", "completed", "shipped", "finished", "released"],
+    ) {
         Some(State::Done)
-    } else if any(&n, &["backlog", "todo", "to do", "next", "up next", "planned", "later", "ideas", "someday", "upcoming"]) {
+    } else if any(
+        &n,
+        &[
+            "backlog", "todo", "to do", "next", "up next", "planned", "later", "ideas", "someday",
+            "upcoming",
+        ],
+    ) {
         Some(State::Todo)
     } else {
         None
@@ -148,9 +237,28 @@ fn spec_heading_state(title: &str, spec_done: bool) -> Option<State> {
     if n.split_whitespace().count() > 5 {
         return None;
     }
-    if any(&n, &["open questions", "open decisions", "decisions needed", "unresolved"]) {
+    if any(
+        &n,
+        &[
+            "open questions",
+            "open decisions",
+            "decisions needed",
+            "unresolved",
+        ],
+    ) {
         Some(State::Blocked)
-    } else if any(&n, &["phasing", "phases", "phase plan", "rollout", "milestones", "implementation plan", "build order"]) {
+    } else if any(
+        &n,
+        &[
+            "phasing",
+            "phases",
+            "phase plan",
+            "rollout",
+            "milestones",
+            "implementation plan",
+            "build order",
+        ],
+    ) {
         Some(if spec_done { State::Done } else { State::Todo })
     } else {
         None
@@ -162,8 +270,31 @@ fn spec_heading_state(title: &str, spec_done: bool) -> Option<State> {
 /// A cell that starts with a withdrawal word (dropped, withdrawn, cancelled, abandoned, retired) is skipped
 /// like a `[-]` checkbox, even when its note later says "done" or "merged" about something else.
 /// A "done" cell that also says it is not wired, untested or needs a re-check counts as partial.
-const LEADS_DONE: [&str; 9] = ["done", "merged", "complete", "completed", "shipped", "built", "released", "landed", "finished"];
-const WITHDRAWN: [&str; 12] = ["dropped", "withdrawn", "cancelled", "canceled", "abandoned", "retired", "wontfix", "won t do", "won t fix", "superseded", "obsolete", "n a"];
+const LEADS_DONE: [&str; 9] = [
+    "done",
+    "merged",
+    "complete",
+    "completed",
+    "shipped",
+    "built",
+    "released",
+    "landed",
+    "finished",
+];
+const WITHDRAWN: [&str; 12] = [
+    "dropped",
+    "withdrawn",
+    "cancelled",
+    "canceled",
+    "abandoned",
+    "retired",
+    "wontfix",
+    "won t do",
+    "won t fix",
+    "superseded",
+    "obsolete",
+    "n a",
+];
 
 fn is_withdrawn(s: &str) -> bool {
     let n = norm(s);
@@ -192,28 +323,99 @@ fn classify_status(s: &str, strict: bool) -> Option<State> {
     // this runs before the todo words below, which would otherwise read "open" or "not yet" as not started
     if strict
         && LEADS_DONE.iter().any(|w| n.starts_with(&format!(" {w} ")))
-        && any(&n, &["not wired", "not yet", "untested", "not tested", "re check", "recheck", "still open"])
+        && any(
+            &n,
+            &[
+                "not wired",
+                "not yet",
+                "untested",
+                "not tested",
+                "re check",
+                "recheck",
+                "still open",
+            ],
+        )
     {
         return Some(State::Partial);
     }
-    if any(&n, &["not started", "not executed", "not built", "nothing built", "proposal", "not done", "not yet", "todo", "to do", "planned", "backlog", "next", "pending", "proposed", "open"])
-        && !any(&n, &["in progress"])
+    if any(
+        &n,
+        &[
+            "not started",
+            "not executed",
+            "not built",
+            "nothing built",
+            "proposal",
+            "not done",
+            "not yet",
+            "todo",
+            "to do",
+            "planned",
+            "backlog",
+            "next",
+            "pending",
+            "proposed",
+            "open",
+        ],
+    ) && !any(&n, &["in progress"])
     {
         return Some(State::Todo);
     }
-    if any(&n, &["partial", "partly", "partially", "in progress", "wip", "started", "building", "review", "in review", "draft", "active", "claimed", "working", "not merged"])
-        || raw.contains('🚧')
+    if any(
+        &n,
+        &[
+            "partial",
+            "partly",
+            "partially",
+            "in progress",
+            "wip",
+            "started",
+            "building",
+            "review",
+            "in review",
+            "draft",
+            "active",
+            "claimed",
+            "working",
+            "not merged",
+        ],
+    ) || raw.contains('🚧')
     {
         return Some(State::Partial);
     }
-    if any(&n, &["done", "merged", "complete", "completed", "shipped", "built", "released", "closed", "landed", "finished", "yes"]) || raw.contains('✅') {
+    if any(
+        &n,
+        &[
+            "done",
+            "merged",
+            "complete",
+            "completed",
+            "shipped",
+            "built",
+            "released",
+            "closed",
+            "landed",
+            "finished",
+            "yes",
+        ],
+    ) || raw.contains('✅')
+    {
         return Some(State::Done);
     }
     None
 }
 
 fn block_words(n: &str) -> bool {
-    any(n, &["blocked", "blocked by", "waiting on", "waiting for", "on hold"])
+    any(
+        n,
+        &[
+            "blocked",
+            "blocked by",
+            "waiting on",
+            "waiting for",
+            "on hold",
+        ],
+    )
 }
 
 pub fn clean(s: &str) -> String {
@@ -232,7 +434,10 @@ pub fn clean(s: &str) -> String {
 pub fn pr_refs(s: &str) -> Vec<u32> {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = re(&R, r"(?i)(?:\bPRs?\s*#?|\bpull request\s*#?|#)(\d{1,6})\b");
-    let mut v: Vec<u32> = r.captures_iter(s).filter_map(|c| c[1].parse().ok()).collect();
+    let mut v: Vec<u32> = r
+        .captures_iter(s)
+        .filter_map(|c| c[1].parse().ok())
+        .collect();
     v.sort_unstable();
     v.dedup();
     v
@@ -246,22 +451,36 @@ pub(crate) fn split_row(line: &str) -> Vec<String> {
 }
 
 pub(crate) fn is_separator(cells: &[String]) -> bool {
-    !cells.is_empty() && cells.iter().all(|c| {
-        let c = c.trim();
-        c.len() >= 2 && c.chars().all(|ch| ch == '-' || ch == ':')
-    })
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let c = c.trim();
+            c.len() >= 2 && c.chars().all(|ch| ch == '-' || ch == ':')
+        })
 }
 
 /// A stable id at the start of a row: `Q54`, `HD-131`, `OQ-3`. Priorities (`P0` to `P3`) are not ids.
 pub fn row_id(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = re(&R, r"^(?:[A-Z]{1,5}-\d{1,5}|[A-Z]{1,3}\d{1,5})\b");
-    let m = r.find(text.trim_start_matches(|c: char| c == '[' || c.is_whitespace()))?.as_str();
+    let m = r
+        .find(text.trim_start_matches(|c: char| c == '[' || c.is_whitespace()))?
+        .as_str();
     let is_priority = m.len() == 2 && m.starts_with('P') && matches!(m.as_bytes()[1], b'0'..=b'3');
-    if is_priority { None } else { Some(m.to_string()) }
+    if is_priority {
+        None
+    } else {
+        Some(m.to_string())
+    }
 }
 
-fn make(file: &str, line: usize, section: &str, text: &str, state: State, kind: Kind) -> Option<Item> {
+fn make(
+    file: &str,
+    line: usize,
+    section: &str,
+    text: &str,
+    state: State,
+    kind: Kind,
+) -> Option<Item> {
     let text = clean(text);
     // a parenthetical fragment is a wrapped continuation line, not a task
     if text.chars().count() < 3 || text.starts_with('(') {
@@ -270,7 +489,19 @@ fn make(file: &str, line: usize, section: &str, text: &str, state: State, kind: 
     let refs = pr_refs(&text);
     let hash = crate::queue::item_hash(&text);
     let row_id = row_id(&text);
-    Some(Item { id: String::new(), text, state, kind, file: file.to_string(), line: line as u32, section: section.to_string(), refs, tag: None, hash, row_id })
+    Some(Item {
+        id: String::new(),
+        text,
+        state,
+        kind,
+        file: file.to_string(),
+        line: line as u32,
+        section: section.to_string(),
+        refs,
+        tag: None,
+        hash,
+        row_id,
+    })
 }
 
 pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> {
@@ -282,7 +513,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let head = re(&HEAD, r"^(#{1,6})\s+(.*?)\s*#*\s*$");
 
     static STATUS: OnceLock<Regex> = OnceLock::new();
-    let status_re = re(&STATUS, r"(?i)^\s*(?:[-*+]\s+)?[*_]*status[*_]*\s*[:：]\s*[*_]*\s*(.*\S)\s*$");
+    let status_re = re(
+        &STATUS,
+        r"(?i)^\s*(?:[-*+]\s+)?[*_]*status[*_]*\s*[:：]\s*[*_]*\s*(.*\S)\s*$",
+    );
     let mut spec_done = false;
     let mut spec_status_seen = false;
     let mut items = Vec::new();
@@ -302,11 +536,28 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             continue;
         }
         let ln = i + 1;
-        let section = || heads.iter().rev().take(2).map(|h| h.1.as_str()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" › ");
-        let cur_heading_state = heads
-            .last()
-            .and_then(|h| heading_state(&h.1))
-            .or_else(|| if role.spec { heads.iter().rev().find_map(|h| spec_heading_state(&h.1, spec_done)) } else { None });
+        let section = || {
+            heads
+                .iter()
+                .rev()
+                .take(2)
+                .map(|h| h.1.as_str())
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join(" › ")
+        };
+        let cur_heading_state = heads.last().and_then(|h| heading_state(&h.1)).or_else(|| {
+            if role.spec {
+                heads
+                    .iter()
+                    .rev()
+                    .find_map(|h| spec_heading_state(&h.1, spec_done))
+            } else {
+                None
+            }
+        });
 
         if role.spec && !spec_status_seen {
             if let Some(c) = status_re.captures(line) {
@@ -314,8 +565,26 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 let status = clean(&c[1]);
                 if let Some(st) = classify_status(&status, false) {
                     spec_done = st == State::Done;
-                    let title = heads.iter().find(|h| h.0 == 1).map(|h| h.1.clone()).unwrap_or_else(|| rel_path.rsplit('/').next().unwrap_or(rel_path).trim_end_matches(".md").to_string());
-                    if let Some(it) = make(rel_path, ln, &section(), &format!("{title}: {status}"), st, Kind::Spec) {
+                    let title = heads
+                        .iter()
+                        .find(|h| h.0 == 1)
+                        .map(|h| h.1.clone())
+                        .unwrap_or_else(|| {
+                            rel_path
+                                .rsplit('/')
+                                .next()
+                                .unwrap_or(rel_path)
+                                .trim_end_matches(".md")
+                                .to_string()
+                        });
+                    if let Some(it) = make(
+                        rel_path,
+                        ln,
+                        &section(),
+                        &format!("{title}: {status}"),
+                        st,
+                        Kind::Spec,
+                    ) {
                         items.push(it);
                     }
                 }
@@ -340,7 +609,14 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         let n = norm(c);
                         any(&n, &["status", "state", "done", "progress"])
                     });
-                    let taskish = cells.iter().any(|c| any(&norm(c), &["id", "task", "tasks", "item", "feature", "story", "ticket", "work"]));
+                    let taskish = cells.iter().any(|c| {
+                        any(
+                            &norm(c),
+                            &[
+                                "id", "task", "tasks", "item", "feature", "story", "ticket", "work",
+                            ],
+                        )
+                    });
                     table = Some((status_col, ln, cells.len(), taskish));
                 }
                 Some((status_col, hdr, width, taskish)) => {
@@ -361,26 +637,42 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             cells.len() - 1
                         } else {
                             // a stray pipe before the Status column shifts it right by up to `extra` cells
-                            (ix..=ix + extra).find(|&j| status_state(&cells[j]).is_some()).unwrap_or(ix)
+                            (ix..=ix + extra)
+                                .find(|&j| status_state(&cells[j]).is_some())
+                                .unwrap_or(ix)
                         }
                     });
                     let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),
-                        None if role.active_only => heads.last().filter(|h| has(&norm(&h.1), "active")).map(|_| State::Partial),
+                        None if role.active_only => heads
+                            .last()
+                            .filter(|h| has(&norm(&h.1), "active"))
+                            .map(|_| State::Partial),
                         // a task table (an ID, Task or Item column) with no Status column under a backlog-style heading lists work not yet started
                         None if taskish => cur_heading_state.filter(|s| *s == State::Todo),
                         None => None,
                     };
                     let ix_status = ix;
                     // a withdrawn row stays skipped even in an in-flight file
-                    let withdrawn = ix.and_then(|i| cells.get(i)).is_some_and(|c| is_withdrawn(c));
-                    let state = if role.all_in_flight && !withdrawn { state.or(Some(State::Partial)) } else { state };
+                    let withdrawn = ix
+                        .and_then(|i| cells.get(i))
+                        .is_some_and(|c| is_withdrawn(c));
+                    let state = if role.all_in_flight && !withdrawn {
+                        state.or(Some(State::Partial))
+                    } else {
+                        state
+                    };
                     if let Some(mut st) = state {
                         let parts: Vec<&str> = cells
                             .iter()
                             .enumerate()
-                            .filter(|(ix, c)| Some(*ix) != ix_status && !c.trim().is_empty() && c.trim() != "—" && c.trim() != "-")
+                            .filter(|(ix, c)| {
+                                Some(*ix) != ix_status
+                                    && !c.trim().is_empty()
+                                    && c.trim() != "—"
+                                    && c.trim() != "-"
+                            })
                             .map(|(_, c)| c.as_str())
                             .take(2)
                             .collect();
@@ -407,7 +699,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 _ => State::Todo,
             };
             let body = &c[3];
-            if st != State::Done && (block_words(&norm(body)) || cur_heading_state == Some(State::Blocked)) {
+            if st != State::Done
+                && (block_words(&norm(body)) || cur_heading_state == Some(State::Blocked))
+            {
                 st = State::Blocked;
             }
             if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
@@ -425,7 +719,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             if let Some(mut st) = st {
                 let body = &c[2];
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
-                if body.chars().count() > if role.spec { 240 } else { 160 } || is_field_label(body) {
+                if body.chars().count() > if role.spec { 240 } else { 160 } || is_field_label(body)
+                {
                     continue;
                 }
                 if st != State::Done && block_words(&norm(body)) {
@@ -445,7 +740,12 @@ mod tests {
     use super::*;
 
     fn role() -> FileRole {
-        FileRole { default_state: None, all_in_flight: false, spec: false, active_only: false }
+        FileRole {
+            default_state: None,
+            all_in_flight: false,
+            spec: false,
+            active_only: false,
+        }
     }
 
     #[test]
@@ -465,18 +765,40 @@ mod tests {
     #[test]
     fn specs_use_their_status_line_phasing_and_open_questions() {
         let md = "# Core split\n\nStatus: proposal, nothing built.\n\n## Phasing\n\n1. Extract the crate\n2. Publish the mod\n- not a long one but fine\n\n## Notes\n\n- prose bullet\n\n## Open questions\n\n- Which license?\n";
-        let spec = FileRole { default_state: None, all_in_flight: false, spec: true, active_only: false };
+        let spec = FileRole {
+            default_state: None,
+            all_in_flight: false,
+            spec: true,
+            active_only: false,
+        };
         let it = parse_markdown("docs/specs/a.md", md, &spec);
-        let got: Vec<(Kind, State, &str)> = it.iter().map(|i| (i.kind, i.state, i.text.as_str())).collect();
-        assert_eq!(got[0], (Kind::Spec, State::Todo, "Core split: proposal, nothing built."));
+        let got: Vec<(Kind, State, &str)> = it
+            .iter()
+            .map(|i| (i.kind, i.state, i.text.as_str()))
+            .collect();
+        assert_eq!(
+            got[0],
+            (
+                Kind::Spec,
+                State::Todo,
+                "Core split: proposal, nothing built."
+            )
+        );
         assert_eq!(got[1], (Kind::Bullet, State::Todo, "Extract the crate"));
         assert_eq!(got[2].2, "Publish the mod");
-        assert_eq!(*got.last().unwrap(), (Kind::Bullet, State::Blocked, "Which license?"));
+        assert_eq!(
+            *got.last().unwrap(),
+            (Kind::Bullet, State::Blocked, "Which license?")
+        );
         assert!(!got.iter().any(|g| g.2 == "prose bullet"));
         // the same text in an ordinary file is not a spec
         assert!(parse_markdown("NOTES.md", md, &role()).is_empty());
         // a finished spec marks its phases done
-        let done = parse_markdown("s.md", "# S\nStatus: implemented and shipped\n## Phases\n1. One\n", &spec);
+        let done = parse_markdown(
+            "s.md",
+            "# S\nStatus: implemented and shipped\n## Phases\n1. One\n",
+            &spec,
+        );
         assert_eq!(done[1].state, State::Done);
     }
 
@@ -496,7 +818,10 @@ mod tests {
         let md = "| Phase | Name | Status |\n|---|---|---|\n| 1 | Core | Merged (PR 5) |\n| 2 | UI | Partly |\n| 3 | Docs | |\n| 4 | Sync | Blocked on keys |\n| 5 | Odd | whatever |\n";
         let it = parse_markdown("PLAN.md", md, &role());
         let st: Vec<State> = it.iter().map(|i| i.state).collect();
-        assert_eq!(st, vec![State::Done, State::Partial, State::Todo, State::Blocked]);
+        assert_eq!(
+            st,
+            vec![State::Done, State::Partial, State::Todo, State::Blocked]
+        );
         assert_eq!(it[0].text, "1 — Core");
         assert_eq!(it[0].refs, Vec::<u32>::new());
     }
@@ -504,10 +829,16 @@ mod tests {
     #[test]
     fn withdrawn_status_cells_are_skipped_even_when_the_note_says_done() {
         assert_eq!(status_state("dropped (HD-078)"), None);
-        assert_eq!(status_state("Dropped for now (2026-11-24): replaced by the done PX-38"), None);
+        assert_eq!(
+            status_state("Dropped for now (2026-11-24): replaced by the done PX-38"),
+            None
+        );
         assert_eq!(status_state("withdrawn, merged elsewhere"), None);
         // a leading "done" followed by a note that mentions dropping something is still done
-        assert_eq!(status_state("done (#88). Presenter cues dropped (HD-078)"), Some(State::Done));
+        assert_eq!(
+            status_state("done (#88). Presenter cues dropped (HD-078)"),
+            Some(State::Done)
+        );
     }
 
     #[test]
@@ -520,8 +851,14 @@ mod tests {
 
     #[test]
     fn caveats_beat_the_todo_words_in_a_done_cell() {
-        assert_eq!(status_state("done (#5), still open on Windows"), Some(State::Partial));
-        assert_eq!(status_state("done (#81; not yet wired)"), Some(State::Partial));
+        assert_eq!(
+            status_state("done (#5), still open on Windows"),
+            Some(State::Partial)
+        );
+        assert_eq!(
+            status_state("done (#81; not yet wired)"),
+            Some(State::Partial)
+        );
         // a cell that does not lead with a done word keeps its plain meaning
         assert_eq!(status_state("not yet done"), Some(State::Todo));
         assert_eq!(status_state("open"), Some(State::Todo));
@@ -529,7 +866,12 @@ mod tests {
 
     #[test]
     fn withdrawn_rows_stay_skipped_in_in_flight_files() {
-        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false, active_only: false };
+        let r = FileRole {
+            default_state: Some(State::Partial),
+            all_in_flight: true,
+            spec: false,
+            active_only: false,
+        };
         let md = "| ID | Task | Status |\n|---|---|---|\n| 1 | kept | doing |\n| 2 | gone | dropped (superseded) |\n| 3 | odd | whatever |\n";
         let it = parse_markdown("IN_FLIGHT.md", md, &r);
         let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
@@ -546,10 +888,22 @@ mod tests {
 
     #[test]
     fn later_only_labels_a_heading_when_it_leads() {
-        assert_eq!(heading_state("PX-10. Later (not part of this delivery)"), Some(State::Todo));
-        assert_eq!(heading_state("3. Later, platform and institution (not scheduled)"), Some(State::Todo));
-        assert_eq!(heading_state("Future work and ideas for the importer"), Some(State::Todo));
-        assert_eq!(heading_state("How the importer handles later schema versions"), None);
+        assert_eq!(
+            heading_state("PX-10. Later (not part of this delivery)"),
+            Some(State::Todo)
+        );
+        assert_eq!(
+            heading_state("3. Later, platform and institution (not scheduled)"),
+            Some(State::Todo)
+        );
+        assert_eq!(
+            heading_state("Future work and ideas for the importer"),
+            Some(State::Todo)
+        );
+        assert_eq!(
+            heading_state("How the importer handles later schema versions"),
+            None
+        );
     }
 
     #[test]
@@ -562,7 +916,13 @@ mod tests {
 
     #[test]
     fn more_withdrawal_words_are_skipped() {
-        for c in ["won't do: out of scope", "Won't fix", "superseded by PX-4, done", "obsolete", "n/a"] {
+        for c in [
+            "won't do: out of scope",
+            "Won't fix",
+            "superseded by PX-4, done",
+            "obsolete",
+            "n/a",
+        ] {
             assert_eq!(status_state(c), None, "{c}");
         }
     }
@@ -570,20 +930,36 @@ mod tests {
     #[test]
     fn a_caveated_spec_status_still_marks_phasing_done() {
         let md = "# Spec\n\nStatus: shipped in phases 1 to 5 (not wired yet)\n\n## 9. Phasing\n\n- [x] Phase 1\n";
-        let r = FileRole { default_state: None, all_in_flight: false, spec: true, active_only: false };
+        let r = FileRole {
+            default_state: None,
+            all_in_flight: false,
+            spec: true,
+            active_only: false,
+        };
         let it = parse_markdown("docs/specs/x.md", md, &r);
         assert_eq!(it[0].state, State::Done);
     }
 
     #[test]
     fn a_decision_not_yet_executed_is_todo() {
-        assert_eq!(status_state("decided 2026-11-24: retire. Not executed: the old app stays read-only"), Some(State::Todo));
+        assert_eq!(
+            status_state("decided 2026-11-24: retire. Not executed: the old app stays read-only"),
+            Some(State::Todo)
+        );
     }
 
     #[test]
     fn caveated_done_cells_count_as_partial() {
-        assert_eq!(status_state("done (#81, 2026-11-24; not wired yet)"), Some(State::Partial));
-        assert_eq!(status_state("done (#75) (status set against the earlier wording of this row, so re-check it)"), Some(State::Partial));
+        assert_eq!(
+            status_state("done (#81, 2026-11-24; not wired yet)"),
+            Some(State::Partial)
+        );
+        assert_eq!(
+            status_state(
+                "done (#75) (status set against the earlier wording of this row, so re-check it)"
+            ),
+            Some(State::Partial)
+        );
         assert_eq!(status_state("done (#97)"), Some(State::Done));
     }
 
@@ -599,7 +975,12 @@ mod tests {
     fn tables_without_status_are_skipped_unless_in_flight() {
         let md = "| Name | Notes |\n|---|---|\n| a | b |\n";
         assert!(parse_markdown("README.md", md, &role()).is_empty());
-        let r = FileRole { default_state: Some(State::Partial), all_in_flight: true, spec: false, active_only: false };
+        let r = FileRole {
+            default_state: Some(State::Partial),
+            all_in_flight: true,
+            spec: false,
+            active_only: false,
+        };
         let it = parse_markdown("IN_FLIGHT.md", md, &r);
         assert_eq!(it.len(), 1);
         assert_eq!(it[0].state, State::Partial);
@@ -611,7 +992,12 @@ mod tests {
         let it = parse_markdown("NOTES.md", md, &role());
         let st: Vec<State> = it.iter().map(|i| i.state).collect();
         assert_eq!(st, vec![State::Todo, State::Blocked, State::Done]);
-        let r = FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false, active_only: false };
+        let r = FileRole {
+            default_state: Some(State::Todo),
+            all_in_flight: false,
+            spec: false,
+            active_only: false,
+        };
         assert_eq!(parse_markdown("TODO.md", "- one thing\n", &r).len(), 1);
     }
 
@@ -626,7 +1012,16 @@ mod tests {
     #[test]
     fn ticket_fields_are_not_tasks() {
         let md = "## Backlog\n### B0-00 Doc check\n- **Acceptance:** lints all files\n- **Tests:** run it\n- Review: RV-DOC.\n- Fix: the login bug\n- add dark mode\n";
-        let it = parse_markdown("BACKLOG.md", md, &FileRole { default_state: Some(State::Todo), all_in_flight: false, spec: false, active_only: false });
+        let it = parse_markdown(
+            "BACKLOG.md",
+            md,
+            &FileRole {
+                default_state: Some(State::Todo),
+                all_in_flight: false,
+                spec: false,
+                active_only: false,
+            },
+        );
         let t: Vec<&str> = it.iter().map(|i| i.text.as_str()).collect();
         assert_eq!(t, vec!["Fix: the login bug", "add dark mode"]);
     }
@@ -650,8 +1045,14 @@ mod tests {
 
     #[test]
     fn refs_and_clean() {
-        assert_eq!(pr_refs("see PR 265 and demo-app PR #46, issue #7"), vec![7, 46, 265]);
-        assert_eq!(clean("**Do** [the thing](http://x) `now`"), "Do the thing now");
+        assert_eq!(
+            pr_refs("see PR 265 and demo-app PR #46, issue #7"),
+            vec![7, 46, 265]
+        );
+        assert_eq!(
+            clean("**Do** [the thing](http://x) `now`"),
+            "Do the thing now"
+        );
     }
 
     #[test]
@@ -666,7 +1067,11 @@ mod tests {
         let it = parse_markdown("OWNER_ACTIONS.md", md, &role());
         assert_eq!(it[0].row_id.as_deref(), Some("Q54"));
         assert_eq!(it[1].row_id.as_deref(), Some("HD-9"));
-        let cb = parse_markdown("ROADMAP.md", "- [ ] OQ-3 Choose a name\n- [ ] No id here\n", &role());
+        let cb = parse_markdown(
+            "ROADMAP.md",
+            "- [ ] OQ-3 Choose a name\n- [ ] No id here\n",
+            &role(),
+        );
         assert_eq!(cb[0].row_id.as_deref(), Some("OQ-3"));
         assert_eq!(cb[1].row_id, None);
     }

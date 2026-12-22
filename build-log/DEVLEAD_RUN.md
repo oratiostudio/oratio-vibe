@@ -32,8 +32,9 @@ Queue: /Users/riogrande100/Library/Application Support/dev.project-explorer.app/
 | C1 project-runner crate | merged | #80 | branch queue/project-runner; off by default, launches nothing |
 | C1 follow-up: fence stale runners, late pull requests, approval on fix | merged | #84 | branch queue/runner-store-fencing; nothing calls recover_pr or request_fix yet |
 | C2 Agent adapters | merged | #82 | branch queue/agent-adapters; nothing calls them yet; no real agent session run |
-| C3 Job worktree, branch and cleanup | in review | #83 | branch queue/job-worktrees; launches nothing |
-| C6 keychain credentials and protection check | in review | #86 | branch queue/runner-credentials |
+| C3 Job worktree, branch and cleanup | merged | #83 | branch queue/job-worktrees; launches nothing |
+| C6 keychain credentials and protection check | merged | #86 | branch queue/runner-credentials |
+| Format the Rust code and check it in CI | in review | #87 | branch queue/format; cargo fmt default style, formatting only; check runs on the Linux Rust job |
 
 ## Decisions asked
 

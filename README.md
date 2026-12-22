@@ -375,7 +375,7 @@ CI builds and tests on all three. macOS has had the most hands-on use; the Windo
 
 ## Quality and security
 
-CI runs on every push and pull request: typecheck, build, Rust tests and Clippy on Ubuntu, macOS and Windows,
+CI runs on every push and pull request: typecheck, build, Rust tests and Clippy on Ubuntu, macOS and Windows, a Rust format check,
 `npm audit` and `cargo audit`, **CodeQL** (JavaScript/TypeScript, Rust, GitHub Actions) and dependency review.
 See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
 

@@ -23,10 +23,24 @@ const MAX_CODE_TODOS: usize = 80;
 const MAX_BRANCHES: usize = 60;
 const MAX_TRACKER_FILES: usize = 60;
 const MAX_TRACKED: usize = 1000;
-const SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "archive", "archived", "venv", "__pycache__", "Pods"];
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "archive",
+    "archived",
+    "venv",
+    "__pycache__",
+    "Pods",
+];
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
@@ -34,7 +48,10 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
     if !root.is_dir() {
         return Err(format!("{path} is not a directory"));
     }
-    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string());
     let is_git = root.join(".git").exists();
     let github_dir = root.join(".github").is_dir();
 
@@ -95,12 +112,18 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
     let mut roadmap_found = false;
     for rel in files {
         let full = root.join(&rel);
-        let Ok(meta) = fs::metadata(&full) else { continue };
+        let Ok(meta) = fs::metadata(&full) else {
+            continue;
+        };
         if meta.len() > 600_000 {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&full) else { continue };
-        let Some(role) = parse::role_for(&rel) else { continue };
+        let Ok(text) = fs::read_to_string(&full) else {
+            continue;
+        };
+        let Some(role) = parse::role_for(&rel) else {
+            continue;
+        };
         let found = parse::parse_markdown(&rel, &text, &role);
         if !found.is_empty() {
             roadmap_found = true;
@@ -119,12 +142,18 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
             continue;
         }
         seen_declared.push(rel.clone());
-        let Some(full) = crate::manifest::resolve_inside(&root, &rel) else { continue };
-        let Ok(meta) = fs::metadata(&full) else { continue };
+        let Some(full) = crate::manifest::resolve_inside(&root, &rel) else {
+            continue;
+        };
+        let Ok(meta) = fs::metadata(&full) else {
+            continue;
+        };
         if meta.len() > 600_000 {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&full) else { continue };
+        let Ok(text) = fs::read_to_string(&full) else {
+            continue;
+        };
         let role = parse::role_for_kind(&rel, t.kind);
         let found = parse::parse_markdown(&rel, &text, &role);
         if found.is_empty() {
@@ -203,26 +232,55 @@ fn agent_file_signals(root: &Path) -> Vec<String> {
         (".mcp.json", ".mcp.json"),
         (".aider.conf.yml", "aider config"),
     ];
-    checks.iter().filter(|(f, _)| root.join(f).exists()).map(|(_, l)| l.to_string()).collect()
+    checks
+        .iter()
+        .filter(|(f, _)| root.join(f).exists())
+        .map(|(_, l)| l.to_string())
+        .collect()
 }
 
 fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
-    p.branch = git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "HEAD");
-    p.remote = git::run(root, &["remote", "get-url", "origin"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    p.last_commit_ts = git::run(root, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-    p.dirty = git::run(root, &["status", "--porcelain=v1", "-uno"]).map(|s| s.lines().count() as u32).unwrap_or(0);
-
-    let default = git::run(root, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+    p.branch = git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .ok()
-        .map(|s| s.trim().trim_start_matches("origin/").to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            ["main", "master", "trunk", "develop"]
-                .iter()
-                .find(|b| git::run(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_ok())
-                .map(|b| b.to_string())
-        })
-        .or_else(|| p.branch.clone());
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "HEAD");
+    p.remote = git::run(root, &["remote", "get-url", "origin"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    p.last_commit_ts = git::run(root, &["log", "-1", "--format=%ct"])
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    p.dirty = git::run(root, &["status", "--porcelain=v1", "-uno"])
+        .map(|s| s.lines().count() as u32)
+        .unwrap_or(0);
+
+    let default = git::run(
+        root,
+        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    )
+    .ok()
+    .map(|s| s.trim().trim_start_matches("origin/").to_string())
+    .filter(|s| !s.is_empty())
+    .or_else(|| {
+        ["main", "master", "trunk", "develop"]
+            .iter()
+            .find(|b| {
+                git::run(
+                    root,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        &format!("refs/heads/{b}"),
+                    ],
+                )
+                .is_ok()
+            })
+            .map(|b| b.to_string())
+    })
+    .or_else(|| p.branch.clone());
     p.default_branch = default.clone();
 
     // worktrees: path per branch
@@ -242,7 +300,15 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
 
     // branches (most recent first)
     let fmt = "%(refname:short)%09%(committerdate:unix)%09%(HEAD)%09%(subject)";
-    if let Ok(out) = git::run(root, &["for-each-ref", "--sort=-committerdate", &format!("--format={fmt}"), "refs/heads"]) {
+    if let Ok(out) = git::run(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            &format!("--format={fmt}"),
+            "refs/heads",
+        ],
+    ) {
         for l in out.lines().take(MAX_BRANCHES) {
             let c: Vec<&str> = l.splitn(4, '\t').collect();
             if c.len() < 4 {
@@ -253,7 +319,15 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
             let is_default = Some(&bname) == default.as_ref();
             let (mut ahead, mut behind) = (0u32, 0u32);
             if let (Some(d), false) = (&default, is_default) {
-                if let Ok(o) = git::run(root, &["rev-list", "--left-right", "--count", &format!("{d}...{bname}")]) {
+                if let Ok(o) = git::run(
+                    root,
+                    &[
+                        "rev-list",
+                        "--left-right",
+                        "--count",
+                        &format!("{d}...{bname}"),
+                    ],
+                ) {
                     let mut it = o.split_whitespace();
                     behind = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
                     ahead = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
@@ -288,13 +362,20 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
 
     // agent co-authorship in recent history
     if let Ok(out) = git::run(root, &["log", "-n", "100", "--format=%x00%B"]) {
-        let agent = Regex::new(r"(?i)co-authored-by:[^\n]*(claude|copilot|cursor|codex|gemini|aider|devin|anthropic)").unwrap();
+        let agent = Regex::new(
+            r"(?i)co-authored-by:[^\n]*(claude|copilot|cursor|codex|gemini|aider|devin|anthropic)",
+        )
+        .unwrap();
         let n = out.split('\0').filter(|c| agent.is_match(c)).count();
         if n > 0 {
             signals.push(format!("{n} of last 100 commits co-authored by an agent"));
         }
     }
-    if p.branches.iter().any(|b| ["claude/", "codex/", "copilot/", "cursor/", "agent/"].iter().any(|pre| b.name.starts_with(pre))) {
+    if p.branches.iter().any(|b| {
+        ["claude/", "codex/", "copilot/", "cursor/", "agent/"]
+            .iter()
+            .any(|pre| b.name.starts_with(pre))
+    }) {
         signals.push("agent-named branches".into());
     }
 }
@@ -315,11 +396,25 @@ fn read_runner_branches(root: &Path, p: &mut Project, data_dir: Option<&Path>) {
     args.extend(unmerged.as_deref());
     args.push("refs/remotes/origin/queue");
     // Only the pushed refs are capped: a job worktree's claim is never dropped.
-    let mut found: Vec<String> = git::run(root, &args).map(|o| o.lines().take(MAX_RUNNER_BRANCHES).map(String::from).collect()).unwrap_or_default();
+    let mut found: Vec<String> = git::run(root, &args)
+        .map(|o| {
+            o.lines()
+                .take(MAX_RUNNER_BRANCHES)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
 
     // The runner keys its folders by the lower-cased repository name.
-    let repository = p.remote.as_deref().and_then(crate::links::remote_slug).map(|s| s.to_ascii_lowercase());
-    if let (Some(data), Some((owner, name))) = (data_dir, repository.as_deref().and_then(|r| r.split_once('/'))) {
+    let repository = p
+        .remote
+        .as_deref()
+        .and_then(crate::links::remote_slug)
+        .map(|s| s.to_ascii_lowercase());
+    if let (Some(data), Some((owner, name))) = (
+        data_dir,
+        repository.as_deref().and_then(|r| r.split_once('/')),
+    ) {
         if ![owner, name].iter().any(|part| matches!(*part, "." | "..")) {
             let trees = data.join("runner-worktrees").join(owner).join(name);
             for entry in fs::read_dir(trees).into_iter().flatten().flatten() {
@@ -336,22 +431,49 @@ fn read_runner_branches(root: &Path, p: &mut Project, data_dir: Option<&Path>) {
 
 fn read_code_todos(root: &Path, p: &mut Project) {
     let args = [
-        "grep", "-n", "-I", "-E", r"(^|[^A-Za-z])(TODO|FIXME|HACK)[:( ]", "--", ".",
-        ":!*.md", ":!*.lock", ":!*lock.json", ":!*.min.js", ":!*.svg", ":!*.snap", ":!node_modules", ":!vendor", ":!dist",
+        "grep",
+        "-n",
+        "-I",
+        "-E",
+        r"(^|[^A-Za-z])(TODO|FIXME|HACK)[:( ]",
+        "--",
+        ".",
+        ":!*.md",
+        ":!*.lock",
+        ":!*lock.json",
+        ":!*.min.js",
+        ":!*.svg",
+        ":!*.snap",
+        ":!node_modules",
+        ":!vendor",
+        ":!dist",
     ];
-    let Ok(out) = git::run(root, &args) else { return };
+    let Ok(out) = git::run(root, &args) else {
+        return;
+    };
     let tag = Regex::new(r"\b(TODO|FIXME|HACK)\b").unwrap();
     for l in out.lines() {
         let mut parts = l.splitn(3, ':');
-        let (Some(f), Some(n), Some(body)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        let (Some(f), Some(n), Some(body)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
         p.code_todo_total += 1;
         if p.code_todos.len() >= MAX_CODE_TODOS {
             continue;
         }
         let t = tag.find(body).map(|m| m.as_str().to_string());
-        let text = body.split_once(t.as_deref().unwrap_or("TODO")).map(|x| x.1).unwrap_or(body).trim_start_matches([':', '(', ')', ' ']).to_string();
+        let text = body
+            .split_once(t.as_deref().unwrap_or("TODO"))
+            .map(|x| x.1)
+            .unwrap_or(body)
+            .trim_start_matches([':', '(', ')', ' '])
+            .to_string();
         let text = parse::clean(&text);
-        let text = if text.is_empty() { parse::clean(body) } else { text };
+        let text = if text.is_empty() {
+            parse::clean(body)
+        } else {
+            text
+        };
         p.code_todos.push(Item {
             id: String::new(),
             hash: crate::queue::item_hash(&text),
@@ -381,7 +503,16 @@ fn read_prs(root: &Path, p: &mut Project) {
         p.gh = "no-gh".into();
         return;
     };
-    let args = ["pr", "list", "--state", "open", "--limit", "40", "--json", "number,title,headRefName,isDraft,url,updatedAt,author"];
+    let args = [
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        "40",
+        "--json",
+        "number,title,headRefName,isDraft,url,updatedAt,author",
+    ];
     match git::run_timeout(&gh, root, &args, 12) {
         Ok(out) => {
             let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
@@ -408,27 +539,58 @@ fn read_prs(root: &Path, p: &mut Project) {
 /// GitHub issues as read-only items: open ones as to do (blocked or in progress by label, or in flight when an open pull request
 /// cites them), closed-as-completed ones as done. Closed as not planned are left out. Any failure leaves the project as it was.
 fn read_issues(root: &Path, p: &mut Project) {
-    if !p.remote.as_deref().is_some_and(|r| r.contains("github.com")) {
+    if !p
+        .remote
+        .as_deref()
+        .is_some_and(|r| r.contains("github.com"))
+    {
         return;
     }
     let Some(gh) = find_bin("gh") else { return };
-    let args = ["issue", "list", "--state", "all", "--limit", "100", "--json", "number,title,state,stateReason,labels"];
-    let Ok(out) = git::run_timeout(&gh, root, &args, 12) else { return };
+    let args = [
+        "issue",
+        "list",
+        "--state",
+        "all",
+        "--limit",
+        "100",
+        "--json",
+        "number,title,state,stateReason,labels",
+    ];
+    let Ok(out) = git::run_timeout(&gh, root, &args, 12) else {
+        return;
+    };
     let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
-    let cited: Vec<u32> = p.prs.iter().flat_map(|x| parse::pr_refs(&x.title)).collect();
+    let cited: Vec<u32> = p
+        .prs
+        .iter()
+        .flat_map(|x| parse::pr_refs(&x.title))
+        .collect();
     p.items.extend(issue_items(&v, &cited));
 }
 
 fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
     const MAX_ISSUES: usize = 100;
     let mut out = Vec::new();
-    for x in v.as_array().cloned().unwrap_or_default().iter().take(MAX_ISSUES) {
+    for x in v
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .take(MAX_ISSUES)
+    {
         let n = x["number"].as_u64().unwrap_or(0) as u32;
         let title = x["title"].as_str().unwrap_or("");
         if n == 0 || title.trim().is_empty() {
             continue;
         }
-        let labels: Vec<String> = x["labels"].as_array().cloned().unwrap_or_default().iter().filter_map(|l| l["name"].as_str().map(parse::norm)).collect();
+        let labels: Vec<String> = x["labels"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|l| l["name"].as_str().map(parse::norm))
+            .collect();
         let has_label = |words: &[&str]| labels.iter().any(|l| parse::any(l, words));
         let state = if x["state"].as_str() == Some("CLOSED") {
             if x["stateReason"].as_str() == Some("NOT_PLANNED") {
@@ -444,7 +606,19 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
         };
         let text = parse::clean(title);
         let hash = crate::queue::item_hash(&text);
-        out.push(Item { id: String::new(), text, state, kind: Kind::Issue, file: format!("GitHub issue #{n}"), line: 0, section: "GitHub issues".into(), refs: vec![], tag: None, hash, row_id: None });
+        out.push(Item {
+            id: String::new(),
+            text,
+            state,
+            kind: Kind::Issue,
+            file: format!("GitHub issue #{n}"),
+            line: 0,
+            section: "GitHub issues".into(),
+            refs: vec![],
+            tag: None,
+            hash,
+            row_id: None,
+        });
     }
     out
 }
@@ -479,7 +653,14 @@ mod tests {
     use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").status().unwrap().success();
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .status()
+            .unwrap()
+            .success();
         assert!(ok, "git {args:?}");
     }
 
@@ -492,7 +673,14 @@ mod tests {
             let ok = std::process::Command::new("git")
                 .arg("-C")
                 .arg(&repo)
-                .args(["-c", "user.name=t", "-c", "user.email=t@e.com", "-c", "commit.gpgsign=false"])
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@e.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
                 .args(args)
                 .status()
                 .unwrap()
@@ -502,15 +690,30 @@ mod tests {
         sh(&["init", "-q", "-b", "main"]);
         sh(&["commit", "-q", "--allow-empty", "-m", "first"]);
         sh(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-        sh(&["update-ref", "refs/remotes/origin/queue/merged-long-ago-j1a1", "HEAD"]);
+        sh(&[
+            "update-ref",
+            "refs/remotes/origin/queue/merged-long-ago-j1a1",
+            "HEAD",
+        ]);
         sh(&["commit", "-q", "--allow-empty", "-m", "work"]);
-        sh(&["update-ref", "refs/remotes/origin/queue/add-export-screen-j2a1", "HEAD"]);
+        sh(&[
+            "update-ref",
+            "refs/remotes/origin/queue/add-export-screen-j2a1",
+            "HEAD",
+        ]);
         fs::create_dir_all(data.join("runner-worktrees/owner/name/fix-login-form-j3a1")).unwrap();
         fs::write(data.join("runner-worktrees/owner/name/not-a-folder"), "").unwrap();
 
-        let mut p = Project { default_branch: Some("main".into()), remote: Some("git@github.com:Owner/Name.git".into()), ..Default::default() };
+        let mut p = Project {
+            default_branch: Some("main".into()),
+            remote: Some("git@github.com:Owner/Name.git".into()),
+            ..Default::default()
+        };
         read_runner_branches(&repo, &mut p, Some(&data));
-        assert_eq!(p.runner_branches, ["queue/add-export-screen-j2a1", "queue/fix-login-form-j3a1"]);
+        assert_eq!(
+            p.runner_branches,
+            ["queue/add-export-screen-j2a1", "queue/fix-login-form-j3a1"]
+        );
         // without the app data folder, or for another repository, only the pushed ones
         p.remote = Some("https://github.com/owner/other".into());
         read_runner_branches(&repo, &mut p, Some(&data));
@@ -526,7 +729,14 @@ mod tests {
             let ok = std::process::Command::new("git")
                 .arg("-C")
                 .arg(&repo)
-                .args(["-c", "user.name=t", "-c", "user.email=t@e.com", "-c", "commit.gpgsign=false"])
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@e.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
                 .args(args)
                 .status()
                 .unwrap()
@@ -536,13 +746,23 @@ mod tests {
         sh(&["init", "-q", "-b", "main"]);
         sh(&["commit", "-q", "--allow-empty", "-m", "first"]);
         for i in 0..=MAX_RUNNER_BRANCHES {
-            sh(&["update-ref", &format!("refs/remotes/origin/queue/a{i:04}"), "HEAD"]);
+            sh(&[
+                "update-ref",
+                &format!("refs/remotes/origin/queue/a{i:04}"),
+                "HEAD",
+            ]);
         }
         fs::create_dir_all(data.join("runner-worktrees/owner/name/zz-last-job-j3a1")).unwrap();
 
-        let mut p = Project { remote: Some("git@github.com:owner/name.git".into()), ..Default::default() };
+        let mut p = Project {
+            remote: Some("git@github.com:owner/name.git".into()),
+            ..Default::default()
+        };
         read_runner_branches(&repo, &mut p, Some(&data));
-        assert!(p.runner_branches.iter().any(|b| b == "queue/zz-last-job-j3a1"));
+        assert!(p
+            .runner_branches
+            .iter()
+            .any(|b| b == "queue/zz-last-job-j3a1"));
         assert_eq!(p.runner_branches.len(), MAX_RUNNER_BRANCHES + 1);
     }
 
@@ -554,12 +774,24 @@ mod tests {
         git(r, &["config", "user.email", "t@t"]);
         git(r, &["config", "user.name", "t"]);
         fs::write(r.join("CLAUDE.md"), "rules").unwrap();
-        fs::write(r.join("ROADMAP.md"), "# Plan\n- [x] one\n- [~] two\n- [ ] three\n- [ ] four blocked by keys\n").unwrap();
+        fs::write(
+            r.join("ROADMAP.md"),
+            "# Plan\n- [x] one\n- [~] two\n- [ ] three\n- [ ] four blocked by keys\n",
+        )
+        .unwrap();
         fs::create_dir_all(r.join("archive")).unwrap();
         fs::write(r.join("archive/OLD_ROADMAP.md"), "- [ ] ignored\n").unwrap();
         fs::write(r.join("a.rs"), "// TODO: wire this up\nfn main(){}\n").unwrap();
         git(r, &["add", "."]);
-        git(r, &["commit", "-q", "-m", "init\n\nCo-Authored-By: Claude <noreply@anthropic.com>"]);
+        git(
+            r,
+            &[
+                "commit",
+                "-q",
+                "-m",
+                "init\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+            ],
+        );
         git(r, &["checkout", "-q", "-b", "feat/x"]);
         fs::write(r.join("b.txt"), "x").unwrap();
         git(r, &["add", "."]);
@@ -569,7 +801,15 @@ mod tests {
         assert!(p.agentic);
         assert!(p.signals.iter().any(|s| s == "CLAUDE.md"));
         assert!(p.signals.iter().any(|s| s.contains("co-authored")));
-        assert_eq!(p.counts, Counts { done: 1, partial: 1, todo: 1, blocked: 1 });
+        assert_eq!(
+            p.counts,
+            Counts {
+                done: 1,
+                partial: 1,
+                todo: 1,
+                blocked: 1
+            }
+        );
         assert_eq!(p.percent, 38);
         assert_eq!(p.sources, vec!["ROADMAP.md".to_string()]);
         assert_eq!(p.code_todo_total, 1);
@@ -587,16 +827,37 @@ mod tests {
         fs::create_dir_all(r.join("docs/specs")).unwrap();
         fs::create_dir_all(r.join("docs/other")).unwrap();
         fs::write(r.join("docs/specs/core-split.md"), "# Core split\n\nStatus: phases 1-5 done, publishing the mod is not done\n\n## Phasing\n\n1. Extract the crate\n2. Publish the mod\n\n## Open questions\n\n- Which license?\n").unwrap();
-        fs::write(r.join("docs/other/notes.md"), "# Notes\n\n- not a tracker\n").unwrap();
+        fs::write(
+            r.join("docs/other/notes.md"),
+            "# Notes\n\n- not a tracker\n",
+        )
+        .unwrap();
         let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
         assert_eq!(p.sources, vec!["docs/specs/core-split.md".to_string()]);
         let by = |k: Kind| p.items.iter().filter(|i| i.kind == k).count();
         assert_eq!(by(Kind::Spec), 1);
-        assert_eq!(p.items.iter().filter(|i| i.state == State::Blocked && i.text == "Which license?").count(), 1);
-        assert!(p.items.iter().any(|i| i.text == "Publish the mod" && i.state == State::Todo));
+        assert_eq!(
+            p.items
+                .iter()
+                .filter(|i| i.state == State::Blocked && i.text == "Which license?")
+                .count(),
+            1
+        );
+        assert!(p
+            .items
+            .iter()
+            .any(|i| i.text == "Publish the mod" && i.state == State::Todo));
         // the Status summary is not work; the phases and the open question are
-        assert!(!p.queue.ready.iter().any(|e| p.items.iter().any(|i| i.id == e.id && i.kind == Kind::Spec)));
-        assert!(p.queue.ready.len() == 2 && p.queue.on_hold.len() == 1, "{:?}", p.queue);
+        assert!(!p
+            .queue
+            .ready
+            .iter()
+            .any(|e| p.items.iter().any(|i| i.id == e.id && i.kind == Kind::Spec)));
+        assert!(
+            p.queue.ready.len() == 2 && p.queue.on_hold.len() == 1,
+            "{:?}",
+            p.queue
+        );
     }
 
     #[test]
@@ -612,10 +873,25 @@ mod tests {
         ]"#).unwrap();
         let it = issue_items(&v, &[4]);
         let st: Vec<(String, State)> = it.iter().map(|i| (i.text.clone(), i.state)).collect();
-        assert_eq!(st, vec![("Add export".into(), State::Todo), ("Needs keys".into(), State::Blocked), ("Sync engine".into(), State::Partial), ("Fix login".into(), State::Partial), ("Shipped thing".into(), State::Done)]);
-        assert!(it.iter().all(|i| i.kind == Kind::Issue && i.file.starts_with("GitHub issue #")));
+        assert_eq!(
+            st,
+            vec![
+                ("Add export".into(), State::Todo),
+                ("Needs keys".into(), State::Blocked),
+                ("Sync engine".into(), State::Partial),
+                ("Fix login".into(), State::Partial),
+                ("Shipped thing".into(), State::Done)
+            ]
+        );
+        assert!(it
+            .iter()
+            .all(|i| i.kind == Kind::Issue && i.file.starts_with("GitHub issue #")));
         // never in a run queue
-        let mut p = scan_project(t_empty().path().to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
+        let mut p = scan_project(
+            t_empty().path().to_str().unwrap(),
+            &ScanOptions { use_gh: false },
+        )
+        .unwrap();
         p.items = it;
         for (n, i) in p.items.iter_mut().enumerate() {
             i.id = format!("i{n}");
@@ -653,9 +929,16 @@ mod tests {
         )
         .unwrap();
         // the escaping path makes the whole manifest invalid, so first check that nothing is read from it
-        fs::write(r.join("OWNER_ACTIONS.md"), "- [ ] Q54 Decide pricing\n- [x] Q50 Sign the lease\n").unwrap();
+        fs::write(
+            r.join("OWNER_ACTIONS.md"),
+            "- [ ] Q54 Decide pricing\n- [x] Q50 Sign the lease\n",
+        )
+        .unwrap();
         let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
-        assert!(matches!(p.manifest, crate::manifest::ManifestState::Invalid(_)));
+        assert!(matches!(
+            p.manifest,
+            crate::manifest::ManifestState::Invalid(_)
+        ));
         assert!(p.tracked.is_empty());
 
         fs::write(
@@ -663,15 +946,29 @@ mod tests {
             "schema = 1\norg = \"acme\"\n[[trackers]]\npath = \"OWNER_ACTIONS.md\"\nkind = \"owner\"\n[[trackers]]\npath = \"docs/RELEASE_CHECKLIST.md\"\nkind = \"procedure\"\n[[trackers]]\npath = \"CLAIMS.md\"\nkind = \"in-flight\"\n",
         )
         .unwrap();
-        fs::write(r.join("docs/RELEASE_CHECKLIST.md"), "- [ ] Tag the release\n- [ ] Publish notes\n").unwrap();
-        fs::write(r.join("CLAIMS.md"), "## Active\n| Branch | Surface |\n|---|---|\n| queue/a | parse.rs |\n").unwrap();
+        fs::write(
+            r.join("docs/RELEASE_CHECKLIST.md"),
+            "- [ ] Tag the release\n- [ ] Publish notes\n",
+        )
+        .unwrap();
+        fs::write(
+            r.join("CLAIMS.md"),
+            "## Active\n| Branch | Surface |\n|---|---|\n| queue/a | parse.rs |\n",
+        )
+        .unwrap();
         // no roadmap anywhere: No tracker, not 0%
         let p = scan_project(r.to_str().unwrap(), &ScanOptions { use_gh: false }).unwrap();
-        assert!(matches!(p.manifest, crate::manifest::ManifestState::Valid(_)));
+        assert!(matches!(
+            p.manifest,
+            crate::manifest::ManifestState::Valid(_)
+        ));
         assert!(p.items.is_empty() && p.no_tracker);
         let kinds: Vec<_> = p.tracked.iter().map(|t| t.kind).collect();
         use crate::manifest::TrackerKind as K;
-        assert_eq!(kinds, vec![K::Owner, K::Owner, K::Procedure, K::Procedure, K::InFlight]);
+        assert_eq!(
+            kinds,
+            vec![K::Owner, K::Owner, K::Procedure, K::Procedure, K::InFlight]
+        );
         assert_eq!(p.tracked[0].item.row_id.as_deref(), Some("Q54"));
         assert_eq!(p.tracked[4].item.state, State::Partial);
         assert_eq!(p.percent, 0);
@@ -682,8 +979,15 @@ mod tests {
         assert!(!p.no_tracker);
         assert_eq!(p.counts.total(), 2);
         assert_eq!(p.percent, 50);
-        assert!(p.queue.ready.iter().all(|q| p.items.iter().find(|i| i.id == q.id).is_some_and(|i| !i.text.contains("Tag the release"))));
+        assert!(p.queue.ready.iter().all(|q| p
+            .items
+            .iter()
+            .find(|i| i.id == q.id)
+            .is_some_and(|i| !i.text.contains("Tag the release"))));
         // the manifest wins over the name rule: a checklist file is not also read as a roadmap
-        assert!(!p.items.iter().any(|i| i.file == "docs/RELEASE_CHECKLIST.md"));
+        assert!(!p
+            .items
+            .iter()
+            .any(|i| i.file == "docs/RELEASE_CHECKLIST.md"));
     }
 }
