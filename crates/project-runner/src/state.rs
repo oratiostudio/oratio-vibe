@@ -408,6 +408,28 @@ mod tests {
     }
 
     #[test]
+    fn a_found_pull_request_must_be_new_and_unmerged() {
+        let f = Facts {
+            state: S::Failed,
+            attempts: 1,
+            pr: Some(PullRequest {
+                number: 3,
+                closed: true,
+            }),
+            merged: false,
+        };
+        // The closed pull request that is already recorded must not come back as open.
+        assert!(next(&f, Event::PrFound { number: 3 }).is_err());
+        let none = Facts { pr: None, ..f };
+        assert!(next(&none, Event::PrFound { number: 0 }).is_err());
+        let merged = Facts {
+            merged: true,
+            ..none
+        };
+        assert!(next(&merged, Event::PrFound { number: 7 }).is_err());
+    }
+
+    #[test]
     fn another_number_cannot_replace_an_open_pull_request() {
         let f = Facts {
             state: S::Building,

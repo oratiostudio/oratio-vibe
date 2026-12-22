@@ -874,3 +874,35 @@ fn a_fix_turn_needs_the_approved_row_and_prompt() {
     enable(d.path(), REPOS);
     assert_eq!(fix(&mut s, id, "one", 5).unwrap().state, State::Building);
 }
+
+#[test]
+fn an_idle_older_runner_cannot_judge_a_job_a_newer_one_took_over() {
+    let limit = Event::NeedsDecision(DecisionReason::LimitHit);
+    for takeover in ["fix turn", "new attempt"] {
+        let (d, mut first) = setup();
+        let id = queue(&mut first, "o/a", "one");
+        to_pr_open(&mut first, id);
+        first.apply(id, Event::ChecksStarted, 3).unwrap();
+        // Opened now, but it never starts a turn for the job.
+        let mut idle = Store::open(d.path()).unwrap();
+        let mut new = Store::open(d.path()).unwrap();
+        if takeover == "fix turn" {
+            fix(&mut new, id, "one", 4).unwrap();
+        } else {
+            new.apply(id, Event::Park, 4).unwrap();
+            new.apply(id, Event::Requeue, 5).unwrap();
+            launch(&mut new, id, 6).unwrap();
+            new.apply(id, Event::AgentStarted, 7).unwrap();
+        }
+        new.apply(id, Event::PrOpened { number: 5 }, 8).unwrap();
+        new.apply(id, Event::ChecksStarted, 9).unwrap();
+        for event in [limit, Event::Fail(FailReason::ChecksFailed)] {
+            let got = idle.apply(id, event, 10);
+            assert!(matches!(got, Err(Error::NotHolder)), "{takeover}");
+        }
+        let got = fix(&mut idle, id, "one", 10);
+        assert!(matches!(got, Err(Error::NotHolder)), "{takeover}");
+        assert_eq!(count(d.path(), "run_locks"), 1);
+        assert_eq!(state_of(&new, id), State::ChecksRunning);
+    }
+}

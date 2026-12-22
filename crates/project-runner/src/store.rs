@@ -301,6 +301,13 @@ fn matches_approval(
     )
 }
 
+/// Whether the store behind `holder` was opened after the one behind `mine`. A holder this build did
+/// not write counts as later, so nothing is taken from it.
+fn opened_later(holder: &str, mine: &str) -> bool {
+    let opened = |h: &str| h.split_once(':').and_then(|(_, t)| t.parse::<u128>().ok());
+    opened(holder).is_none_or(|t| Some(t) > opened(mine))
+}
+
 /// The holder, attempt and heartbeat of the job's open run while an agent turn is under way.
 fn open_turn(conn: &Connection, job_id: i64) -> Result<Option<(String, u32, i64)>> {
     Ok(conn
@@ -798,8 +805,10 @@ impl Store {
     ///
     /// A runner that was replaced cannot change the newer attempt. What an agent turn reports is
     /// accepted only from the process that holds the job's open run. So is a failure or a request for
-    /// a decision while a turn is running, and neither is accepted from a runner that lost the job to
-    /// another, since both free the run lock. What the owner does and what GitHub shows about a
+    /// a decision while a turn is running. Neither is accepted from a runner that another has replaced:
+    /// one that had started a turn for the job, or was opened before the latest holder's store (by the
+    /// wall clock). Both events free the run lock, and a fix turn is refused on the same terms, since it
+    /// takes the run over. What the owner does and what GitHub shows about a
     /// recorded pull request are accepted from any process.
     pub fn apply(&mut self, job_id: i64, event: Event, now: i64) -> Result<Job> {
         if event.starts_an_agent() {
@@ -890,18 +899,18 @@ impl Store {
             Event::Fail(_) | Event::NeedsDecision(_) | Event::FixRequested
         );
         if from_agent || judgement {
-            let other: Option<(bool, bool)> = tx
+            let other: Option<(bool, bool, String)> = tx
                 .query_row(
-                    "SELECT r.ended_at IS NULL, j.state IN ('launching','building') FROM runs r JOIN jobs j ON j.id = r.job_id
+                    "SELECT r.ended_at IS NULL, j.state IN ('launching','building'), r.holder FROM runs r JOIN jobs j ON j.id = r.job_id
                      WHERE r.job_id = ?1 AND r.holder <> ?2 AND r.attempt = (SELECT MAX(attempt) FROM runs WHERE job_id = ?1)",
                     params![job_id, self.holder],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?;
-            if let Some((open, in_turn)) = other {
-                if (from_agent && open)
-                    || (judgement && ((open && in_turn) || self.held.contains(&job_id)))
-                {
+            if let Some((open, in_turn, holder)) = other {
+                // Taken over: this store worked the job before, or the other one is newer.
+                let replaced = self.held.contains(&job_id) || opened_later(&holder, &self.holder);
+                if (from_agent && open) || (judgement && ((open && in_turn) || replaced)) {
                     return Err(Error::NotHolder);
                 }
             }
