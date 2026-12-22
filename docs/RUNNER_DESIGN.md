@@ -158,6 +158,11 @@ protection against edited check commands, a run lock). Handing the queue to an a
 approval, then item after item) without any of that. If it is ever built, those are the requirements to start from, and it
 would sit behind a separate off-by-default switch in a separate binary.
 
+**Amendment, 2026-12-21.** In the queue approved on this date the owner decided to build that runner, as a separate binary
+that is off by default, meeting the requirements above. See [specs/lead-runner.md](specs/lead-runner.md). Nothing is built
+yet. The text above records the version 1 decision: the app itself still starts no unattended session, and sections 2, 4
+and 11 still describe the app.
+
 ## 11. Decisions (open questions settled 2026-12-14)
 
 1. **Hand-off file location:** the app's data folder, outside every project. The session may ask once to read a path outside
