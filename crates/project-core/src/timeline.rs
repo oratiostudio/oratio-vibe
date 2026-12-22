@@ -23,10 +23,12 @@ const MAX_FILE_BYTES: usize = 600_000;
 const MIN_PREFIX: usize = 12;
 /// How alike (percent of shared letter pairs) a reworded row must be to the one that went.
 const SIMILAR: u32 = 80;
+/// How alike a row with the same id must be to count as the same row on a merged branch.
+const SIMILAR_ID: u32 = 50;
 /// Beyond this many old and new unmatched rows multiplied, only rows with an equal id or text are matched.
 const MAX_PAIRS: usize = 20_000;
 /// Commits of a merged branch looked at to find the one that ticked a row.
-const MAX_BRANCH_COMMITS: &str = "50";
+const MAX_BRANCH_COMMITS: usize = 50;
 /// The first git that obeys `GIT_NO_LAZY_FETCH`.
 const NO_LAZY_FETCH_SINCE: (u32, u32) = (2, 45);
 
@@ -102,7 +104,9 @@ struct Row {
     key: String,
     added: Option<i64>,
     done_at: Option<i64>,
-    done_sha: Option<String>,
+    /// The commit on the checked-out branch that the row turned done in, and the row as it was then: it can be reworded
+    /// or moved later.
+    ticked: Option<(String, Item)>,
 }
 
 struct Commit {
@@ -144,15 +148,41 @@ fn safe(path: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
-/// The files the project's current rows come from. Issues have no file, and owner or decision trackers are not progress.
+/// The files the project's current rows come from, and the roadmap files that hold none now: rows can have moved out of
+/// them. Issues have no file, and owner or decision trackers are not progress. Empty when no file holds a row.
 fn tracker_files(p: &Project) -> Vec<String> {
-    p.items
+    let mut files: BTreeSet<String> = p
+        .items
         .iter()
         .filter(|i| i.kind != crate::model::Kind::Issue && safe(&i.file))
         .map(|i| i.file.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+        .collect();
+    if files.is_empty() || p.remote_only {
+        return files.into_iter().collect();
+    }
+    let declared = match &p.manifest {
+        ManifestState::Valid(m) => m.trackers.as_slice(),
+        _ => &[],
+    };
+    let root = Path::new(&p.path);
+    let mut named = vec![];
+    crate::scan::collect_trackers(root, root, 0, &mut named);
+    // spec files are left out: there are many, and each would use up some of the history read
+    named.retain(|f| {
+        parse::role_for(f).is_some_and(|r| !r.spec)
+            && declared
+                .iter()
+                .all(|t| t.path.trim_start_matches("./") != f)
+    });
+    files.extend(named);
+    files.extend(
+        declared
+            .iter()
+            .filter(|t| t.kind == TrackerKind::Roadmap)
+            .map(|t| t.path.trim_start_matches("./").to_string())
+            .filter(|f| safe(f) && root.join(f).is_file()),
+    );
+    files.into_iter().collect()
 }
 
 fn parse_file(p: &Project, path: &str, text: &str) -> Vec<Item> {
@@ -178,6 +208,9 @@ fn history(root: &Path, files: &[String], max: usize) -> Result<(Vec<Commit>, bo
     let mut args = vec![
         "-c",
         "core.quotePath=false",
+        // with one path, `log.follow` would turn renames on again
+        "-c",
+        "log.follow=false",
         "log",
         "--first-parent",
         "--diff-merges=first-parent",
@@ -280,24 +313,33 @@ struct Unseen {
 /// Match the rows of a new version to the ones before it, and date what turned done.
 fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen) -> Vec<Row> {
     let mut old: Vec<Option<Row>> = before.into_iter().map(Some).collect();
-    let mut exact: HashMap<(String, String), Vec<usize>> = HashMap::new();
-    for (n, r) in old.iter().enumerate().rev() {
-        if let Some(r) = r {
-            exact
-                .entry((r.item.file.clone(), r.key.clone()))
-                .or_default()
-                .push(n);
+    let keys: Vec<String> = items.iter().map(key).collect();
+    let mut found: Vec<Option<Row>> = items.iter().map(|_| None).collect();
+    // the same text in the same file. It can repeat ("Write tests" under each phase), so first under the same heading
+    // and as done as it was, then under the same heading, then as done, then any
+    for (by_section, by_done) in [(true, true), (true, false), (false, true), (false, false)] {
+        let group = |i: &Item, k: &str| {
+            (
+                i.file.clone(),
+                k.to_string(),
+                by_section.then(|| i.section.clone()),
+                by_done.then(|| i.state == State::Done),
+            )
+        };
+        let mut exact: HashMap<_, Vec<usize>> = HashMap::new();
+        for (n, r) in old.iter().enumerate().rev() {
+            if let Some(r) = r {
+                exact.entry(group(&r.item, &r.key)).or_default().push(n);
+            }
+        }
+        for (n, (i, k)) in items.iter().zip(&keys).enumerate() {
+            if found[n].is_none() {
+                if let Some(o) = exact.get_mut(&group(i, k)).and_then(Vec::pop) {
+                    found[n] = old[o].take();
+                }
+            }
         }
     }
-    let keys: Vec<String> = items.iter().map(key).collect();
-    let mut found: Vec<Option<Row>> = items
-        .iter()
-        .zip(&keys)
-        .map(|(i, k)| {
-            let n = exact.get_mut(&(i.file.clone(), k.clone()))?.pop()?;
-            old[n].take()
-        })
-        .collect();
     // then a row moved to another tracker file, or reworded: best pairs first
     let new_left: Vec<usize> = (0..items.len()).filter(|&n| found[n].is_none()).collect();
     let old_left: Vec<usize> = (0..old.len()).filter(|&n| old[n].is_some()).collect();
@@ -335,11 +377,11 @@ fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen)
                 Some(r) => r.added,
                 None => (!done && !gap && arrived != Some(&true)).then_some(commit.ts),
             };
-            let (done_at, done_sha) = match was {
-                Some(r) if done && was_done => (r.done_at, r.done_sha),
+            let (done_at, ticked) = match was {
+                Some(r) if done && was_done => (r.done_at, r.ticked),
                 // a row that arrives ticked with its file, or after a gap, was ticked at a time not known
                 _ if done && !gap && arrived.is_none() => {
-                    (Some(commit.ts), Some(commit.sha.clone()))
+                    (Some(commit.ts), Some((commit.sha.clone(), item.clone())))
                 }
                 _ => (None, None),
             };
@@ -348,32 +390,54 @@ fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen)
                 key,
                 added,
                 done_at,
-                done_sha,
+                ticked,
             }
         })
         .collect()
 }
 
-/// The commit that ticked a row that landed with `sha`: for a merge, the one on the merged branch.
+/// Is the row ticked in this version of its file? By its text, under its heading if the text repeats; else by its id,
+/// which can repeat too, so only for a row that reads alike.
+fn ticked_in(items: &[Item], row: &Item) -> bool {
+    let wanted = key(row);
+    let same: Vec<&Item> = items.iter().filter(|i| key(i) == wanted).collect();
+    if !same.is_empty() {
+        let here = same.iter().any(|i| i.section == row.section);
+        return same
+            .iter()
+            .any(|i| (!here || i.section == row.section) && i.state == State::Done);
+    }
+    items
+        .iter()
+        .filter(|i| i.row_id.is_some() && i.row_id == row.row_id)
+        .map(|i| (likeness(&key(i), &wanted), i.state == State::Done))
+        .max()
+        .is_some_and(|(alike, done)| done && alike >= SIMILAR_ID)
+}
+
+/// The commit that ticked `row`, which landed with `sha`: for a merge, the one on the merged branch. `sha` itself when
+/// the branch does not show which.
 fn ticking_commit(
     root: &Path,
     p: &Project,
     sha: &str,
-    row: &Row,
-    versions: &mut HashMap<(String, String), Vec<Item>>,
+    row: &Item,
+    versions: &mut HashMap<(String, String), Option<Vec<Item>>>,
 ) -> String {
     let range = format!("{sha}^1..{sha}^2");
-    let spec = format!(":(literal){}", row.item.file);
-    // fails for a commit with one parent
+    let spec = format!(":(literal){}", row.file);
+    // one more than is looked at, to know whether there are more; fails for a commit with one parent
     let branch = git::run(
         root,
         &[
+            "-c",
+            "log.follow=false",
             "log",
             "--topo-order",
             "--no-show-signature",
             "--format=%H",
             "-n",
-            MAX_BRANCH_COMMITS,
+            &(MAX_BRANCH_COMMITS + 1).to_string(),
             &range,
             "--",
             &spec,
@@ -382,15 +446,15 @@ fn ticking_commit(
     .unwrap_or_default();
     let mut ticked = None;
     // newest first, for as long as the row is still ticked
-    for commit in branch.lines() {
+    for (n, commit) in branch.lines().enumerate() {
         let items = versions
-            .entry((commit.to_string(), row.item.file.clone()))
-            .or_insert_with(|| read_version(root, p, commit, &row.item.file).unwrap_or_default());
-        let done = items.iter().any(|i| {
-            i.state == State::Done
-                && (key(i) == row.key || i.row_id.is_some() && i.row_id == row.item.row_id)
-        });
-        if !done {
+            .entry((commit.to_string(), row.file.clone()))
+            .or_insert_with(|| read_version(root, p, commit, &row.file));
+        // still ticked past the last commit looked at, or in a version that cannot be read: not known
+        let Some(items) = items.as_ref().filter(|_| n < MAX_BRANCH_COMMITS) else {
+            return sha.to_string();
+        };
+        if !ticked_in(items, row) {
             break;
         }
         ticked = Some(commit.to_string());
@@ -638,8 +702,8 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
     let mut done: Vec<DoneItem> = finished()
         .map(|r| {
             done_item(r, activity, |r| {
-                let landed = r.done_sha.as_deref()?;
-                let sha = ticking_commit(root, p, landed, r, &mut branch_versions);
+                let (landed, as_ticked) = r.ticked.as_ref()?;
+                let sha = ticking_commit(root, p, landed, as_ticked, &mut branch_versions);
                 seen.entry(sha)
                     .or_insert_with_key(|sha| commit_classification(root, sha))
                     .clone()

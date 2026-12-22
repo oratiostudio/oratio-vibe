@@ -124,5 +124,5 @@ export interface TimelineItem {
   leadTimeSecs: number | null; pulls: number[]; source: "pulls" | "commit" | "none"; agents: Attribution[];
   conflict: boolean; commitsUnread: boolean;
 }
-/** `status` is ok | no-history | no-tracker | remote-only | error: ... ; `github` is as in RepoActivity. */
+/** `status` is ok | no-history | no-tracker | remote-only | partial-clone | error: ... ; `github` is as in RepoActivity. */
 export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean }

@@ -431,3 +431,127 @@ fn a_partial_clone_is_not_fetched_into() {
     assert!(!would_fetch(&clone, "git version 2.45.0"));
     assert!(!would_fetch(t.path(), "git version 2.31.0"));
 }
+
+/// Commits `versions` on a branch and merges it into `main`.
+fn on_branch(r: &Path, versions: &[(&str, &str)]) {
+    git(r, T0, &["checkout", "-q", "-b", "work"]);
+    for (roadmap, message) in versions {
+        commit(r, T0 + DAY, roadmap, message);
+    }
+    git(r, T0, &["checkout", "-q", "main"]);
+    let merge = ["merge", "-q", "--no-ff", "work", "-m", "merge"];
+    git(r, T0 + 2 * DAY, &merge);
+}
+
+#[test]
+fn a_repeated_row_id_does_not_credit_the_wrong_commit_on_a_branch() {
+    let t = repo();
+    let r = t.path();
+    let open = "- [x] C1 runner crate\n- [ ] C1 follow-up\n";
+    commit(r, T0, open, "plan");
+    let noted = format!("{open}\nA note.\n");
+    on_branch(
+        r,
+        &[
+            (&noted, &format!("note\n\n{CLAUDE}")),
+            ("- [x] C1 runner crate\n- [x] C1 follow-up\n", "tick"),
+        ],
+    );
+    let got = read(&scan(r), &activity(vec![]));
+    assert!(item(&got, "C1 follow-up").agents.is_empty());
+
+    // added already ticked: an older row with the same id is another row
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "- [x] C1 runner crate\n", "plan");
+    on_branch(
+        r,
+        &[
+            (
+                "- [x] C1 runner crate\n\nA note.\n",
+                &format!("note\n\n{CLAUDE}"),
+            ),
+            ("- [x] C1 runner crate\n- [x] C1 follow-up\n", "add"),
+        ],
+    );
+    let got = read(&scan(r), &activity(vec![]));
+    assert!(item(&got, "C1 follow-up").agents.is_empty());
+}
+
+#[test]
+fn a_tick_from_a_branch_survives_later_rewording_and_moving() {
+    // the wording fixed in place; the row moved out, leaving its file without rows
+    for (file, text) in [
+        ("ROADMAP.md", "- [x] Ship the thing\n"),
+        ("TODO.md", "- [x] Ship the thign\n"),
+    ] {
+        let t = repo();
+        let r = t.path();
+        commit(r, T0, "- [ ] Ship the thign\n", "plan");
+        on_branch(
+            r,
+            &[("- [x] Ship the thign\n", &format!("tick\n\n{CLAUDE}"))],
+        );
+        std::fs::write(r.join("ROADMAP.md"), "# Plan\n").unwrap();
+        std::fs::write(r.join(file), text).unwrap();
+        git(r, T0 + 3 * DAY, &["add", "-A"]);
+        git(r, T0 + 3 * DAY, &["commit", "-q", "-m", "tidy"]);
+        let got = read(&scan(r), &activity(vec![]));
+        assert_eq!(got.done[0].file, file);
+        assert_eq!(got.done[0].done_at, Some(T0 + 2 * DAY), "{file}");
+        assert_eq!(got.done[0].agents[0].agent, Agent::Claude, "{file}");
+    }
+}
+
+#[test]
+fn a_tick_further_back_than_the_commits_looked_at_is_unknown() {
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "- [ ] Ship the thing\n", "plan");
+    let mut versions = vec![("- [x] Ship the thing\n".to_string(), "tick".to_string())];
+    for n in 0..MAX_BRANCH_COMMITS {
+        versions.push((
+            format!("- [x] Ship the thing\n\nNote {n}.\n"),
+            format!("note\n\n{CLAUDE}"),
+        ));
+    }
+    let versions: Vec<(&str, &str)> = versions
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    on_branch(r, &versions);
+    let got = read(&scan(r), &activity(vec![]));
+    assert!(got.done[0].agents.is_empty());
+}
+
+#[test]
+fn rows_with_the_same_text_keep_their_own_dates() {
+    let t = repo();
+    let r = t.path();
+    commit(r, T0, "## B\n- [ ] Write the tests\n", "a");
+    commit(r, T0 + DAY, "## B\n- [x] Write the tests\n", "b");
+    commit(
+        r,
+        T0 + 4 * DAY,
+        "## A\n- [ ] Write the tests\n## B\n- [x] Write the tests\n",
+        "c",
+    );
+    let got = read(&scan(r), &activity(vec![]));
+    assert_eq!(got.done.len(), 1);
+    assert_eq!(got.done[0].done_at, Some(T0 + DAY));
+}
+
+#[test]
+fn following_renames_in_the_git_config_changes_nothing() {
+    let t = repo();
+    let r = t.path();
+    git(r, T0, &["config", "log.follow", "true"]);
+    std::fs::write(r.join("notes.md"), "- [ ] One thing\n").unwrap();
+    git(r, T0, &["add", "-A"]);
+    git(r, T0, &["commit", "-q", "-m", "a"]);
+    git(r, T0 + DAY, &["mv", "notes.md", "ROADMAP.md"]);
+    git(r, T0 + DAY, &["commit", "-q", "-m", "rename"]);
+    let got = read(&scan(r), &activity(vec![]));
+    assert_eq!(got.status, "ok");
+    assert_eq!(got.points.len(), 1);
+}
