@@ -292,6 +292,8 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .gstep { min-width: 0; padding: 10px; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); }
 .gstep h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 14px; }
 .gstep h3 .count, .gband h2 .count { font-size: 12px; font-weight: 400; color: var(--fgColor-muted); }
+.steplink { padding: 0; border: 0; background: none; font: inherit; color: var(--fgColor-accent); cursor: pointer; }
+.steplink:hover { text-decoration: underline; }
 .gstep > p { margin: 2px 0 8px; }
 .gstep h3 + .gcards { margin-top: 8px; }
 /* what waits for approval is long: what is between two steps still stands right under them */
@@ -300,8 +302,6 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .gnowhere { grid-area: 3 / 1 / auto / -1; border-style: dashed; }
 @media (max-width: 1100px) { .gsteps { grid-template: none / minmax(0, 1fr); } .gstep, .gstep:first-child { grid-area: auto; } }
 .gcards { list-style: none; margin: 0; padding: 0; }
-.gcards .icard.still { cursor: default; border-left-color: var(--borderColor-default); }
-.gcards .icard.still:hover { border-color: var(--borderColor-default); box-shadow: none; }
 .gline { display: flex; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--fgColor-muted); }
 .gline > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .gline[data-tone="ok"] { color: var(--fgColor-success); }

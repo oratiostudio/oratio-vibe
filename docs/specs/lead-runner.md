@@ -243,7 +243,7 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
   private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app. (Amended: the `project-runner` binary also takes an approval typed at a terminal; see "As built (approval)" below.)
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
-**As built (D2).** The app asks the socket for `status` about every 15 s, for Home and the project cards. The Live tab asks it for `live` every 5 s while it is open: the 20 jobs that matter most,
+**As built (D2).** The app asks the socket for `status` about every 15 s, for Home and the project cards. The Live tab asks it for `live` every 5 s while it is open, and a panel on the graph that shows a job asks once, and again when the job changes state: the 20 jobs that matter most,
 each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
 report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
 command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and

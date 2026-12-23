@@ -271,6 +271,10 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
 | Review | An open pull request whose checks passed, were all skipped, or do not exist. The app does not read whether someone approved it. |
 | Merge | Merged, and the default branch is not known to be green with it yet |
 
+- Click a step's name for what repeats there, what stops it, which tool does the work and with which model, for the lead
+  runner and for a session you started. Click a card for the same about that work, where the app has it from, and a button to
+  its item, pull request or branch. A runner job's model and tokens are what its agent reported; a session's model is not
+  read. What the app does not have reads "not known".
 - The app works a place out; nothing reports it. Each card lists what it was worked out from. When two sources disagree, the
   one further along wins and the card names both.
 - Work is tied to an item by a pull request number in the item, by the item's id (such as `Q54`) as a whole word in a pull

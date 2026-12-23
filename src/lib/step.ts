@@ -1,0 +1,91 @@
+// What the step panel says: what repeats at a step and what stops it, which tool does the work, and with which model.
+import { tokenText } from "./live";
+import { PLACE_WORDS, signLine, STEPS, type Piece, type Place, type Sign } from "./graph";
+import { MASK } from "./amounts";
+import type { Project, RunnerLive } from "./types";
+
+type StepId = (typeof STEPS)[number]["id"];
+
+export interface Fact { loop: string; tool: string; model: string }
+
+const NO_AGENT = "None: no agent works at this step.";
+const NOT_REPORTED = "Not known: the runner does not report it yet.";
+/** lead-runner.md 5.1: no command runs the loop these limits belong to. */
+export const NOT_STARTED = "This is how the runner is built to work. Nothing starts its jobs yet, so they stay queued.";
+/** A step without an agent has neither tool nor model to know. */
+const agentless = (at: Place): boolean => at === "approve" || at === "merge";
+
+/** The runner's fixed limits, as docs/specs/lead-runner.md has them (4.3 and 5.1). A job's own count is not reported. */
+function runnerLoop(at: Place, hidden: boolean): string {
+  const most = "A job gets at most four further turns in all.";
+  switch (at) {
+    case "approve": return "Nothing repeats. The job stays queued: nothing starts jobs yet.";
+    case "build": return `One attempt, and a second one if the first fails. After that it needs your decision. So does a job that reaches a limit. The limits cover all its attempts and turns. Unless runner.json says otherwise they are ${hidden ? MASK : "2,000,000"} tokens, 100 turns and 60 minutes, and there is one on cost.`;
+    case "pullOpen":
+    case "checks": return `A required check that fails gets one further turn, and a second failure needs your decision. ${most}`;
+    case "review": return `A review comment starts a further turn, only when it is from an account that runner.json names. ${most}`;
+    case "merge": return "Nothing repeats. The next job in this repository waits until the default branch is green.";
+  }
+}
+
+export const runnerFacts = (at: Place, hidden: boolean): Fact => ({
+  loop: runnerLoop(at, hidden),
+  tool: agentless(at) ? NO_AGENT : NOT_REPORTED,
+  model: agentless(at) ? NO_AGENT : "The one its agent reports. The panel of a job says which.",
+});
+
+/** `prompt`: the project has a lead prompt file. */
+export function sessionFacts(at: Place, prompt: boolean): Fact {
+  const loop = prompt ? "Set by the dev-lead prompt, when the session was started with it." : "Not known: this project has no dev-lead prompt.";
+  if (at === "approve") return { loop: "Nothing repeats. Work starts when you approve it under Hand to agent, or start a session yourself.", tool: NO_AGENT, model: NO_AGENT };
+  return { loop, tool: "Claude Code", model: "Not known: the app does not read it." };
+}
+
+/** What the runner said about its jobs, `undefined` while it is being asked, `null` when it could not be. */
+export type Reports = RunnerLive | null | undefined;
+
+/** A job's model and tokens, as its agent reported them. */
+export function reported(live: Reports, id: number, hidden: boolean): { model: string; tokens: string } {
+  const both = (t: string) => ({ model: t, tokens: t });
+  if (live === undefined) return both("Asking the runner…");
+  if (live === null || live.type !== "live") return both("Not known: the runner's report could not be read.");
+  const found = live.jobs.find((j) => j.job.id === id);
+  // it answers with the jobs that matter most
+  if (!found) return both("Not known: this job is not in the runner's answer.");
+  const feed = found.feed;
+  if (!feed) return both("Not known: there is no report from its agent.");
+  return { model: feed.model ?? "Not known: its agent did not name it.", tokens: tokenText(feed.tokens, hidden) };
+}
+
+const BY: Record<NonNullable<Sign["by"]>, string> = {
+  number: "The item cites the pull request's number.",
+  title: "The pull request's title holds the item's id.",
+  branch: "The branch's name holds the item's id.",
+  words: "The branch is named with the item's words, so this can be wrong.",
+};
+
+/** How the app ties this work to its item. Each way once. */
+export const tiedBy = (x: Piece): string[] =>
+  x.itemId === null ? ["It could not be tied to an item."] : [...new Set(x.signs.flatMap((s) => (s.by ? [BY[s.by]] : [])))];
+
+export const placeText = (at: Place | null): string =>
+  at === null ? "Step not known" : at === "pullOpen" ? "Between Build and Checks: the pull request is open, its checks are not known" : PLACE_WORDS[at];
+
+export interface Worker { key: string; title: string; facts: Fact; tokens: string | null }
+
+/** Who works on a piece, with what is known of each. `at` of a stopped job is not known, so neither is its loop. */
+export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Reports, masked: boolean, hidden: boolean): Worker[] {
+  return x.signs.flatMap((s, n): Worker[] => {
+    if (s.from !== "job" && s.from !== "session") return [];
+    const l = signLine(s, x.place, masked);
+    const title = `${l.what}: ${l.word}`;
+    if (s.from === "session") return [{ key: `s${s.pid}-${n}`, title, facts: sessionFacts(x.place ?? "build", !!p.leadPrompt), tokens: null }];
+    if (s.place === "approve") return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
+    // no agent works on a merged job either, but one did
+    const { model, tokens } = reported(live, s.id, hidden);
+    return [{ key: `j${s.id}`, title, facts: { loop: s.place ? runnerLoop(s.place, hidden) : "Stopped. The runner does not say at which step.", tool: NOT_REPORTED, model }, tokens }];
+  });
+}
+
+export const stepOf = (id: StepId) => STEPS.find((s) => s.id === id)!;
+export type { StepId };

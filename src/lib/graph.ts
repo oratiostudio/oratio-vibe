@@ -56,8 +56,11 @@ export function signLine(s: Sign, place: Place | null, masked: boolean): Line {
   const guess = s.by === "words" ? " (matched by its words)" : "";
   switch (s.from) {
     case "row":
-      return s.waits ? { what: "Task list", glyph: "‖", word: masked || !s.reason ? "waits for another item" : s.reason, tone: "idle" }
-        : { what: "Task list", glyph: s.state === "partial" ? "◐" : "○", word: s.state === "partial" ? "marked in progress" : "ready to start", tone: "idle" };
+      if (s.waits) return { what: "Task list", glyph: "‖", word: masked || !s.reason ? "waits for another item" : s.reason, tone: "idle" };
+      if (s.state === "done") return { what: "Task list", glyph: "✓", word: "marked done", tone: "idle" };
+      // not ready to start: the queue says why, in words that can name a branch
+      if (s.place === null) return { what: "Task list", glyph: "‖", word: masked || !s.reason ? "not ready to start" : s.reason, tone: "idle" };
+      return { what: "Task list", glyph: s.state === "partial" ? "◐" : "○", word: s.state === "partial" ? "marked in progress" : "ready to start", tone: "idle" };
     case "branch": {
       const what = s.runner ? "Runner branch" : "Branch";
       return { what: masked ? what : `${what} ${s.name}`, glyph: "⑂", word: `${s.worktree ? "has a worktree" : "exists"}${guess}`, tone: "idle" };

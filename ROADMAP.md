@@ -167,7 +167,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes
 - [ ] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3
 - [x] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO4 Sessions and runner jobs
-- [ ] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph
+- [x] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph
 - [ ] AO8 Graph strip on Program (spec 6), depends on AO6 Live graph
 - [ ] AO9 Landed changes saved while the page is closed (spec 7), depends on Decide whether to build AO9 to AO16, and after AO5
 - [ ] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on Decide whether to build AO9 to AO16, and after AO3 and AO4
