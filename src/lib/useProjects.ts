@@ -1,94 +1,90 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
-import type { Found, Project } from "./types";
-import { shouldRescan } from "./rescan";
+import { useCallback, useEffect, useReducer, useState } from "react";
+import { api, isDesktop } from "./api";
+import { firstSettings, NOTHING, take, type Action, type Slot, type WatchUpdate } from "./watch";
 
-export interface Slot { data?: Project; loading: boolean; error?: string }
+export type { Slot };
 
 const ROOT_KEY = "pe.root";
 const GH_KEY = "pe.gh";
+const HANDED_KEY = "pe.handed";
 
+const said = (e: unknown) => String((e as Error)?.message ?? e);
+
+/** In a browser there is no watcher: the sample data is read once, as if it had been sent. */
+async function readSample(root: string, useGh: boolean, send: (a: Action) => void, generation: number) {
+  send({ kind: "list", generation, root, useGh, found: null, error: null });
+  try {
+    const found = await api.discover();
+    send({ kind: "list", generation, root, useGh, found, error: null });
+    const queue = [...found];
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let f = queue.shift(); f; f = queue.shift()) {
+        const u: WatchUpdate = { generation, path: f.path, error: null, readAt: Date.now(), waiting: false, githubAt: null, githubError: null };
+        await api.scan(f.path).then((project) => send({ kind: "project", ...u, project }), (e) => send({ kind: "project", ...u, error: said(e) }));
+      }
+    }));
+  } catch (e) {
+    send({ kind: "failed", error: said(e) });
+  }
+}
+
+/** Every project in the watched folder. The app's watcher keeps them up to date; nothing here asks on a timer. */
 export function useProjects() {
-  const [home, setHome] = useState("");
-  const [root, setRootState] = useState<string>(() => localStorage.getItem(ROOT_KEY) ?? "");
-  const [useGh, setUseGhState] = useState<boolean>(() => localStorage.getItem(GH_KEY) !== "0");
-  const [found, setFound] = useState<Found[]>([]);
-  const [slots, setSlots] = useState<Record<string, Slot>>({});
-  const [scanning, setScanning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = useRef(0);
-  const lastScan = useRef(0);
-  const busy = useRef(false);
-  const foundRef = useRef<Found[]>([]);
-  foundRef.current = found;
-  const ghRef = useRef(useGh);
-  ghRef.current = useGh;
+  const [s, send] = useReducer(take, NOTHING);
+  // why the choice could not be read or kept
+  const [note, setNote] = useState<string | null>(null);
 
-  const scanOne = useCallback(async (path: string, gh: boolean) => {
-    setSlots((s) => ({ ...s, [path]: { ...s[path], loading: true } }));
+  const watch = useCallback(async (root: string, useGh: boolean) => {
+    send({ kind: "scan", root });
+    if (!isDesktop) return readSample(root, useGh, send, 0);
     try {
-      const data = await api.scan(path, gh);
-      setSlots((s) => ({ ...s, [path]: { data, loading: false } }));
+      const unsaved = await api.watch(root, useGh);
+      setNote(unsaved && `The folder and the GitHub PRs switch could not be saved for next time: ${unsaved}`);
+      if (unsaved) return;
+      // the folder stays here too, for when the file is damaged; the switch does not
+      localStorage.setItem(ROOT_KEY, root);
+      localStorage.setItem(HANDED_KEY, "1");
+      localStorage.removeItem(GH_KEY);
     } catch (e) {
-      setSlots((s) => ({ ...s, [path]: { ...s[path], loading: false, error: String((e as Error)?.message ?? e) } }));
+      send({ kind: "failed", error: said(e) });
     }
   }, []);
 
-  const scan = useCallback(async (rootDir: string, gh: boolean) => {
-    const id = ++run.current;
-    setScanning(true); setError(null); busy.current = true;
-    try {
-      const list = await api.discover(rootDir);
-      if (id !== run.current) return;
-      setFound(list);
-      setSlots(Object.fromEntries(list.map((f) => [f.path, { loading: true }])));
-      // a few at a time, so cards fill in as they finish
-      const queue = [...list];
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        for (let f = queue.shift(); f; f = queue.shift()) { if (id !== run.current) return; await scanOne(f.path, gh); }
-      }));
-    } catch (e) {
-      if (id === run.current) setError(String((e as Error)?.message ?? e));
-    } finally {
-      if (id === run.current) { setScanning(false); busy.current = false; lastScan.current = Date.now(); }
-    }
-  }, [scanOne]);
-
-  // Re-read every known project in place (no discovery, no blanking of cards) when the window comes back, at most every 30 s.
   useEffect(() => {
-    const onBack = () => {
-      if (!shouldRescan(lastScan.current, Date.now(), busy.current, document.hidden)) return;
-      const list = [...foundRef.current];
-      if (!list.length) return;
-      busy.current = true; lastScan.current = Date.now();
-      Promise.all(Array.from({ length: 4 }, async () => {
-        for (let f = list.shift(); f; f = list.shift()) await scanOne(f.path, ghRef.current);
-      })).finally(() => { busy.current = false; lastScan.current = Date.now(); });
-    };
-    const onVis = () => { if (!document.hidden) onBack(); };
-    window.addEventListener("focus", onBack);
-    document.addEventListener("visibilitychange", onVis);
-    return () => { window.removeEventListener("focus", onBack); document.removeEventListener("visibilitychange", onVis); };
-  }, [scanOne]);
-
-  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | undefined;
+    // Until the snapshot is taken in, events wait: one that came first must not be replaced by the older state in it.
+    let held: Action[] | null = isDesktop ? [] : null;
+    const take = (a: Action) => { if (live) send(a); };
+    const heard = (a: Action) => { if (held) held.push(a); else take(a); };
+    const release = () => { const all = held ?? []; held = null; all.forEach(take); };
     (async () => {
-      const h = await api.homeDir();
-      setHome(h);
-      const r = root || `${h}/GitHub`;
-      if (!root) setRootState(r);
-      scan(r, useGh);
-    })();
-    // first load only
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const setRoot = (r: string) => { setRootState(r); localStorage.setItem(ROOT_KEY, r); };
-  const setUseGh = (v: boolean) => { setUseGhState(v); localStorage.setItem(GH_KEY, v ? "1" : "0"); };
+      const home = await api.homeDir();
+      const before = { root: localStorage.getItem(ROOT_KEY), gh: localStorage.getItem(GH_KEY), handed: localStorage.getItem(HANDED_KEY) !== null };
+      if (!isDesktop) { const f = firstSettings("missing", before, home); await readSample(f.root, f.useGh, take, 0); return; }
+      // listen first, then ask what is known: nothing sent in between is missed
+      stop = await api.onWatch(heard);
+      if (!live) { stop(); return; }
+      const saved = await api.settings();
+      if (!live) return;
+      if (saved.state !== "saved") {
+        const f = firstSettings(saved.state, before, home);
+        await watch(f.root, f.useGh);
+        if (live && f.note) setNote(f.note);
+      } else localStorage.setItem(HANDED_KEY, "1");
+      const known = await api.watchSnapshot();
+      if (known.list) take({ kind: "list", ...known.list });
+      known.projects.forEach((u) => take({ kind: "project", ...u }));
+      release();
+    })().catch((e) => { take({ kind: "failed", error: said(e) }); release(); });
+    return () => { live = false; stop?.(); };
+  }, [watch]);
 
   return {
-    home, root, setRoot, useGh, setUseGh, found, slots, scanning, error,
-    rescan: (r?: string) => scan(r ?? root, useGh),
-    refresh: (path: string) => scanOne(path, useGh),
+    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note,
+    /** Watch this folder; the one already watched is read again. */
+    scan: (root: string) => watch(root, s.useGh),
+    setUseGh: (on: boolean) => watch(s.root, on),
+    refresh: (path: string) => (isDesktop ? api.watchRefresh(path).catch(() => {}) : watch(s.root, s.useGh)),
   };
 }

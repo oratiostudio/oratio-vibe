@@ -6,8 +6,6 @@ import { ackText, buildRequests, candidateKey, missingAcks } from "../lib/cleanu
 import type { CleanupCandidate, CleanupOutcome, CleanupView, Project } from "../lib/types";
 import { useCopy } from "./ui";
 
-const scanRoot = (): string => { try { return localStorage.getItem("pe.root") ?? ""; } catch { return ""; } };
-
 /** What a masked project shows in place of the list, results and review: every one of them names branches and folders,
  *  and nothing should be removed by someone who cannot read what it is. */
 export function CleanupHidden({ ready, notOffered }: { ready: number; notOffered: number }) {
@@ -43,7 +41,7 @@ export function Cleanup({ p, useGh, onChanged, masked }: { p: Project; useGh: bo
   const confirm = async () => {
     setBusy(true);
     try {
-      const out = await api.cleanupRun(scanRoot(), p.path, useGh, buildRequests(all, selected, acked));
+      const out = await api.cleanupRun(p.path, useGh, buildRequests(all, selected, acked));
       setDone(out); setReview(false); setSelected(new Set()); setAcked(new Set());
       load(); onChanged();
     } catch (e) {

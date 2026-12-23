@@ -12,6 +12,7 @@ import { loadConsent } from "../lib/cost";
 import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
 import { priceRunnerRows } from "../lib/runnerUsage";
 import type { RunData } from "../lib/useRunData";
+import { carryClaims, compose, composedNote, recompose, rowKeys } from "../lib/follow";
 import { CostAlertNote, CostMarker } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
@@ -148,22 +149,44 @@ export function useMoneyShare(allowed: boolean, active: boolean) {
 
 export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Project; onRefresh: () => void; masked: boolean; active?: boolean }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in Hand to agent while it is shown, and only on the desktop.
-  const [snap, setSnap] = useState<QueueData | null>(null);
+  const [snap, setSnap] = useState<{ of: Project; queue: QueueData } | null>(null);
   const readFor = useRef<Project | null>(null);
   useEffect(() => {
     if (!active || !isDesktop || !scanned.git || readFor.current === scanned) return;
     let live = true;
-    api.worktrees(scanned, true).then((r) => { if (live) { readFor.current = scanned; setSnap(r.queue); } }).catch(() => live && setSnap(null));
+    api.worktrees(scanned, true).then((r) => { if (live) { readFor.current = scanned; setSnap({ of: scanned, queue: r.queue }); } }).catch(() => live && setSnap(null));
     return () => { live = false; };
   }, [scanned, active]);
-  const p = useMemo(() => (snap ? { ...scanned, queue: mergeQueue(scanned.queue, snap) } : scanned), [scanned, snap]);
-  // by content, so a rescan that finds the same items keeps the order and ticks being composed
+  // a snapshot of the scan before this one names its rows by other ids
+  const p = useMemo(() => {
+    if (!snap) return scanned;
+    const queue = snap.of === scanned ? mergeQueue(scanned.queue, snap.queue) : carryClaims(scanned, { items: snap.of.items, queue: snap.queue });
+    return { ...scanned, queue };
+  }, [scanned, snap]);
+  // by content: an update that finds the same rows changes nothing here
   const readyKey = queueKey(p, p.queue.ready);
   const staleKey = queueKey(p, p.queue.onHold.filter((h) => h.stale));
-  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const tool = useTool(p.path);
-  const [order, setOrder] = useState<string[]>(initial);
-  const [included, setIncluded] = useState<Set<string>>(new Set(initial));
+  // What is being put together, for the rows its ids belong to. It follows an update while drawing, so that there is never a
+  // moment in which a tick stands beside another row.
+  const [composed, setComposed] = useState(() => compose(p.items, p.queue));
+  const [of, setOf] = useState(`${readyKey}\n\n${staleKey}`);
+  let current = composed;
+  if (of !== `${readyKey}\n\n${staleKey}`) {
+    current = recompose(composed, p.items, p.queue, active);
+    setOf(`${readyKey}\n\n${staleKey}`);
+    setComposed(current);
+  }
+  const { order, included } = current;
+  const change = (c: Partial<typeof composed>) => setComposed((x) => ({ ...x, touched: true, ...c }));
+  const setOrder = (o: string[]) => change({ order: o });
+  const setIncluded = (s: Set<string>) => change({ included: s });
+  /** The owner went over the whole list. */
+  const setAllIncluded = (s: Set<string>) => change({ included: s, added: [], dropped: 0 });
+  const news = composedNote(current);
+  // until GitHub answered, a row that an open pull request already covers looks free
+  const unread = p.gh === "unread";
+  const keys = useMemo(() => rowKeys(p.items), [p.items]);
   const [topInput, setTopInput] = useState("5");
   const [all, setAll] = useState(false);
   const [held, setHeld] = useState(false);
@@ -175,15 +198,6 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
-
-  // a scan that changes what is ready replaces the queue
-  useEffect(() => { setOrder(initial); setIncluded(new Set(initial)); }, [initial]);
-  // a claim taken back is not in `ready`: when the claims change, only those have to be taken back again
-  useEffect(() => {
-    const ready = new Set(initial);
-    setOrder((o) => o.filter((id) => ready.has(id)));
-    setIncluded((s) => new Set([...s].filter((id) => ready.has(id))));
-  }, [staleKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
@@ -278,17 +292,18 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
         </details>
       )}
       <div className="qtools">
-        <Button onClick={() => setIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
-        <Button onClick={() => setIncluded(new Set())}>Select none</Button>
+        <Button onClick={() => setAllIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
+        <Button onClick={() => setAllIncluded(new Set())}>Select none</Button>
         <span className="topn">
           <TextInput aria-label="How many from the top" type="number" min={1} value={topInput} onChange={(e) => setTopInput(e.target.value)} style={{ width: 70 }} />
-          <Button onClick={() => setIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
+          <Button onClick={() => setAllIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
         </span>
         <span className="muted small">{chosen} of {items.length} selected</span>
       </div>
+      <p className="muted small" role="status">{news && `⚠ ${news}`}</p>
       <ol className="qlist">
         {shown.map((i, n) => (
-          <li key={i.id} className={included.has(i.id) ? "" : "off"}>
+          <li key={keys.get(i.id)} className={included.has(i.id) ? "" : "off"}>
             <Checkbox aria-label={`Include: ${masked ? `item ${n + 1}, ` : ""}${itemView(i, masked).full}`} checked={included.has(i.id)} onChange={(e) => { const s = new Set(included); if (e.target.checked) s.add(i.id); else s.delete(i.id); setIncluded(s); }} />
             <span className="qn" aria-hidden>{n + 1}</span>
             <span className="qtext">
@@ -334,9 +349,10 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
       </details>
 
       <div className="actions">
-        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
-        <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
+        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
+        <Button leadingVisual={CopyIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
+      <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
@@ -352,6 +368,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
 
 /** Held items. A hold's reason names a branch or another project's row, so a masked list gives only the state. */
 export function HoldList({ p, included, onTake, masked }: { p: Project; included: Set<string>; onTake: (id: string, on: boolean) => void; masked: boolean }) {
+  const keys = useMemo(() => rowKeys(p.items), [p.items]);
   const meta = (i: Item, h: OnHold) => (masked ? null : <span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span>);
   return (
     <ul className="holdlist">
@@ -362,14 +379,14 @@ export function HoldList({ p, included, onTake, masked }: { p: Project; included
         const row = <span className="ltext"><span className="itext">{text}</span>{meta(i, h)}</span>;
         if (h.stale) {
           return (
-            <li key={h.id}>
+            <li key={keys.get(h.id)}>
               <Tag lane="next">○ Old claim</Tag>
               {row}
               <Checkbox aria-label={`Take back into the queue: ${masked ? `held item ${n + 1}, ` : ""}${text}`} checked={included.has(h.id)} onChange={(e) => onTake(h.id, e.target.checked)} />
             </li>
           );
         }
-        return <li key={h.id}><Tag lane="blocked">■ On hold</Tag>{row}</li>;
+        return <li key={keys.get(h.id)}><Tag lane="blocked">■ On hold</Tag>{row}</li>;
       })}
     </ul>
   );

@@ -1,0 +1,494 @@
+use super::*;
+use crate::pace::Every;
+use project_core::manifest::Visibility;
+use project_core::Pr;
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@e.com"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+/// A folder with these repositories, each with one open row and an `origin` on GitHub.
+fn folder(names: &[&str]) -> (tempfile::TempDir, String) {
+    let t = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(t.path()).unwrap();
+    for n in names {
+        let dir = root.join(n);
+        fs::create_dir(&dir).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        fs::write(dir.join("ROADMAP.md"), "- [ ] One\n").unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "first"]);
+        let url = format!("https://github.com/o/{n}.git");
+        git(&dir, &["remote", "add", "origin", &url]);
+    }
+    let path = root.to_string_lossy().into_owned();
+    (t, path)
+}
+
+fn fast() -> Times {
+    let ms = Duration::from_millis;
+    let every = |m| Every {
+        motion: ms(m),
+        quiet: ms(m),
+        still: ms(m),
+    };
+    Times {
+        peek: ms(30),
+        local: every(60),
+        github: every(100),
+        discover: ms(100),
+        query_secs: 20,
+    }
+}
+
+type Answer = Arc<Mutex<GithubFacts>>;
+
+struct Watched {
+    w: Watcher,
+    events: Arc<Mutex<Vec<Event>>>,
+    asked: Arc<AtomicUsize>,
+    answer: Answer,
+}
+
+/// A watcher with a stand-in for GitHub, which answers for whatever `origin` the project has.
+fn watched(root: &str, use_gh: bool, times: Times) -> Watched {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let answer: Answer = Arc::new(Mutex::new(GithubFacts {
+        gh: "ok".into(),
+        visibility: Visibility::Public,
+        issues: Some(vec![]),
+        ..Default::default()
+    }));
+    let (sink, count, give) = (events.clone(), asked.clone(), answer.clone());
+    let w = Watcher::start_with(
+        None,
+        move |e| sink.lock().unwrap().push(e),
+        Box::new(move |path| {
+            count.fetch_add(1, Ordering::SeqCst);
+            GithubFacts {
+                origin: project_core::scan::origin_config(path),
+                ..give.lock().unwrap().clone()
+            }
+        }),
+        times,
+    )
+    .unwrap();
+    w.watch(settings(root, use_gh));
+    Watched {
+        w,
+        events,
+        asked,
+        answer,
+    }
+}
+
+fn settings(root: &str, use_gh: bool) -> Settings {
+    Settings {
+        root: root.into(),
+        use_gh,
+    }
+}
+
+fn until(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !f() {
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+impl Watched {
+    fn known(&self, name: &str) -> Option<Update> {
+        let all = self.w.snapshot().projects;
+        all.into_iter().find(|u| u.path.ends_with(name))
+    }
+
+    fn project(&self, name: &str) -> Project {
+        self.known(name).unwrap().project.unwrap()
+    }
+
+    fn settle(&self) {
+        until("everything read", || {
+            let s = self.w.snapshot();
+            s.list.is_some_and(|l| l.found.is_some())
+                && s.projects.iter().all(|u| !u.waiting && u.project.is_some())
+        });
+    }
+}
+
+fn pr(number: u32) -> Pr {
+    Pr {
+        number,
+        title: "A change".into(),
+        branch: "main".into(),
+        is_draft: false,
+        url: String::new(),
+        updated_at: String::new(),
+        author: String::new(),
+    }
+}
+
+#[test]
+fn a_commit_shows_by_itself_and_an_idle_project_is_not_scanned() {
+    let (_t, root) = folder(&["a", "b"]);
+    let x = watched(&root, false, fast());
+    x.settle();
+    let scans = x.w.scans();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(x.w.scans(), scans, "idle");
+    let seen = x.events.lock().unwrap().len();
+
+    let a = Path::new(&root).join("a");
+    fs::write(a.join("ROADMAP.md"), "- [x] One\n- [ ] Two\n").unwrap();
+    git(&a, &["commit", "-qam", "second"]);
+    until("the new row", || x.project("a").items.len() == 2);
+    until("the event", || x.events.lock().unwrap().len() > seen);
+    for e in &x.events.lock().unwrap()[seen..] {
+        let Event::Project(u) = e else {
+            panic!("the list did not change")
+        };
+        assert!(
+            Path::new(&u.path).ends_with("a"),
+            "only what changed is sent"
+        );
+    }
+    assert_eq!(x.asked.load(Ordering::SeqCst), 0, "the switch is off");
+}
+
+#[test]
+fn a_commit_shows_before_the_full_look_is_due() {
+    let (_t, root) = folder(&["a"]);
+    let slow = Duration::from_secs(3600);
+    let every = Every {
+        motion: slow,
+        quiet: slow,
+        still: slow,
+    };
+    let x = watched(
+        &root,
+        false,
+        Times {
+            local: every,
+            ..fast()
+        },
+    );
+    x.settle();
+    let head = x.project("a").head;
+    let a = Path::new(&root).join("a");
+    git(&a, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    until("the commit", || x.project("a").head != head);
+}
+
+#[test]
+fn a_local_change_asks_github_nothing_and_keeps_what_it_said() {
+    let (_t, root) = folder(&["a"]);
+    let slow = Duration::from_secs(3600);
+    let github = Every {
+        motion: slow,
+        quiet: slow,
+        still: slow,
+    };
+    let x = watched(&root, true, Times { github, ..fast() });
+    x.answer.lock().unwrap().prs = vec![pr(7)];
+    x.w.watch(settings(&root, true));
+    x.settle();
+    until("the pull request", || x.project("a").prs.len() == 1);
+    let asked = x.asked.load(Ordering::SeqCst);
+
+    let a = Path::new(&root).join("a");
+    fs::write(a.join("ROADMAP.md"), "- [ ] One\n- [ ] Two\n").unwrap();
+    until("the new row", || x.project("a").items.len() == 2);
+    let p = x.project("a");
+    assert_eq!((p.prs.len(), p.gh.as_str()), (1, "ok"));
+    assert_eq!(p.github_visibility, Visibility::Public);
+    assert_eq!(p.branches[0].pr, Some(7));
+    assert_eq!(x.asked.load(Ordering::SeqCst), asked);
+}
+
+const HOUR: Every = Every {
+    motion: Duration::from_secs(3600),
+    quiet: Duration::from_secs(3600),
+    still: Duration::from_secs(3600),
+};
+
+#[test]
+fn a_scan_that_is_owed_waits_for_the_next_full_look() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(
+        &root,
+        true,
+        Times {
+            local: HOUR,
+            ..fast()
+        },
+    );
+    x.settle();
+    let path = Path::new(&root).join("a").to_string_lossy().into_owned();
+    // as after a scan that failed with new answers in hand
+    {
+        let mut st = x.w.0.lock();
+        let e = st.entries.get_mut(&path).unwrap();
+        e.scan = true;
+        e.look_due = Instant::now() + Duration::from_millis(400);
+    }
+    let scans = x.w.scans();
+    until("the scan", || x.w.scans() > scans);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_answer_that_comes_during_a_look_is_shown() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_t, root) = folder(&["a"]);
+    let a = Path::new(&root).join("a");
+    let hook = Path::new(&root).join("slow.sh");
+    fs::write(&hook, "#!/bin/sh\nsleep 0.2\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    git(&a, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
+    let x = watched(
+        &root,
+        true,
+        Times {
+            local: HOUR,
+            ..fast()
+        },
+    );
+    x.settle();
+    let path = a.to_string_lossy().into_owned();
+    x.w.on_screen(Some(path.clone()));
+    until("a look under way", || x.w.0.lock().entries[&path].looking);
+    x.answer.lock().unwrap().prs = vec![pr(9)];
+    until("the pull request", || x.project("a").prs.len() == 1);
+}
+
+#[test]
+fn the_first_answer_of_github_is_no_change_of_the_project() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    until("the answer", || {
+        x.known("a")
+            .and_then(|u| u.project)
+            .is_some_and(|p| p.gh == "ok")
+    });
+    let changed = |x: &Watched| {
+        let st = x.w.0.lock();
+        st.entries.values().any(|e| e.changed_at.is_some())
+    };
+    assert!(!changed(&x));
+    x.answer.lock().unwrap().prs = vec![pr(9)];
+    until("the pull request", || x.project("a").prs.len() == 1);
+    assert!(changed(&x));
+}
+
+#[test]
+fn another_origin_drops_what_github_said_until_it_is_asked_again() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    x.answer.lock().unwrap().prs = vec![pr(7)];
+    until("the pull request", || {
+        x.known("a")
+            .and_then(|u| u.project)
+            .is_some_and(|p| p.prs.len() == 1)
+    });
+    x.answer.lock().unwrap().prs = vec![pr(8)];
+    x.answer.lock().unwrap().visibility = Visibility::Private;
+    let start = x.events.lock().unwrap().len();
+    let a = Path::new(&root).join("a");
+    git(
+        &a,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/o/other.git",
+        ],
+    );
+    until("the other repository", || {
+        let p = x.project("a");
+        p.remote.as_deref() == Some("https://github.com/o/other.git") && p.gh == "ok"
+    });
+    // never the old repository's answers beside the new address
+    for e in &x.events.lock().unwrap()[start..] {
+        if let Event::Project(u) = e {
+            if let Some(p) = u
+                .project
+                .as_ref()
+                .filter(|p| p.remote.as_deref() == Some("https://github.com/o/other.git"))
+            {
+                assert!(p.prs.iter().all(|x| x.number == 8));
+                assert_ne!(p.github_visibility, Visibility::Public);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_failed_question_keeps_the_pull_requests_and_says_so() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    x.answer.lock().unwrap().prs = vec![pr(7)];
+    until("the pull request", || {
+        x.known("a")
+            .and_then(|u| u.project)
+            .is_some_and(|p| p.prs.len() == 1)
+    });
+    *x.answer.lock().unwrap() = GithubFacts {
+        gh: "error: no network".into(),
+        ..Default::default()
+    };
+    until("the failure", || {
+        x.known("a").unwrap().github_error.is_some()
+    });
+    until("the scan with it", || {
+        x.project("a").gh.starts_with("error")
+    });
+    let u = x.known("a").unwrap();
+    let p = u.project.unwrap();
+    assert_eq!(p.prs.len(), 1);
+    assert!(u.github_at.is_some());
+    // "public" was not confirmed again
+    assert_eq!(p.github_visibility, Visibility::Unknown);
+}
+
+#[test]
+fn turning_the_switch_off_stops_the_questions_and_drops_the_answers() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    x.answer.lock().unwrap().prs = vec![pr(7)];
+    until("the pull request", || {
+        x.known("a")
+            .and_then(|u| u.project)
+            .is_some_and(|p| p.prs.len() == 1)
+    });
+    x.w.watch(settings(&root, false));
+    until("no answers", || x.project("a").gh == "off");
+    let asked = x.asked.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(x.asked.load(Ordering::SeqCst), asked);
+    let p = x.project("a");
+    assert!(p.prs.is_empty());
+    assert_eq!(p.github_visibility, Visibility::Unknown);
+}
+
+// a folder that git is reading cannot be moved on Windows
+#[cfg(unix)]
+#[test]
+fn a_new_and_a_removed_project_are_noticed() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, false, fast());
+    x.settle();
+    let b = Path::new(&root).join("b");
+    fs::create_dir(&b).unwrap();
+    git(&b, &["init", "-q"]);
+    until("the new project", || {
+        x.known("b").is_some_and(|u| u.project.is_some())
+    });
+    fs::remove_dir_all(&b).unwrap();
+    until("the removal", || x.known("b").is_none());
+
+    fs::rename(&root, format!("{root}-moved")).unwrap();
+    until("the missing folder", || {
+        x.w.snapshot().list.unwrap().error.is_some()
+    });
+    // what was known stays, and says that it cannot be read
+    until("the project's error", || {
+        x.known("a").unwrap().error.is_some()
+    });
+    assert!(x.known("a").unwrap().project.is_some());
+    fs::rename(format!("{root}-moved"), &root).unwrap();
+    until("the folder again", || {
+        x.w.snapshot().list.unwrap().error.is_none() && x.known("a").unwrap().error.is_none()
+    });
+}
+
+#[test]
+fn another_folder_replaces_everything() {
+    let (_t, one) = folder(&["a"]);
+    let (_u, two) = folder(&["b"]);
+    let x = watched(&one, false, fast());
+    x.settle();
+    let first = x.w.snapshot().list.unwrap().generation;
+    x.w.watch(settings(&two, false));
+    assert!(x.w.snapshot().projects.is_empty());
+    until("the other folder", || {
+        x.known("b").is_some_and(|u| u.project.is_some())
+    });
+    let s = x.w.snapshot();
+    assert_eq!(s.projects.len(), 1);
+    assert!(s.projects[0].generation > first);
+}
+
+#[test]
+fn a_refresh_ends_when_both_parts_were_read_again() {
+    let (_t, root) = folder(&["a"]);
+    let hour = Duration::from_secs(3600);
+    let never = Every {
+        motion: hour,
+        quiet: hour,
+        still: hour,
+    };
+    let times = Times {
+        peek: hour,
+        local: never,
+        github: never,
+        ..fast()
+    };
+    let x = watched(&root, true, times);
+    x.settle();
+    let a = Path::new(&root).join("a");
+    fs::write(a.join("ROADMAP.md"), "- [ ] One\n- [ ] Two\n").unwrap();
+    x.answer.lock().unwrap().prs = vec![pr(9)];
+    x.w.refresh(&a.to_string_lossy()).unwrap();
+    let u = x.known("a").unwrap();
+    let p = u.project.unwrap();
+    assert_eq!((p.items.len(), p.prs.len(), u.waiting), (2, 1, false));
+    assert!(x.w.refresh("/elsewhere").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_git_that_hangs_stops_only_its_own_project() {
+    use std::os::unix::fs::PermissionsExt;
+    let names = ["a", "b", "c", "d", "e", "ok"];
+    let (_t, root) = folder(&names);
+    let hook = Path::new(&root).join("hang.sh");
+    fs::write(&hook, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    // more of them than looks that run at once
+    for n in &names[..5] {
+        let dir = Path::new(&root).join(n);
+        git(&dir, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
+    }
+    let x = watched(
+        &root,
+        false,
+        Times {
+            query_secs: 1,
+            ..fast()
+        },
+    );
+    until("the healthy project", || {
+        x.known("ok").is_some_and(|u| u.project.is_some())
+    });
+    until("the others say why", || {
+        names[..5].iter().all(|n| {
+            x.known(n)
+                .and_then(|u| u.error)
+                .is_some_and(|e| e.contains("timed out"))
+        })
+    });
+}

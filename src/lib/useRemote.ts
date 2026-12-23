@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { Project } from "./types";
 import type { Slot } from "./useProjects";
@@ -19,14 +19,23 @@ export interface Remote {
 export type RemoteState = "reading" | "failed";
 
 /** What was asked, and whether the answer came. */
-export interface Asked { local: Project[]; orgs: string[]; failed: boolean }
+export interface Asked { of: string; orgs: string[]; failed: boolean }
+
+/** What decides which repositories are asked about. Anything else in a project changes often, and does not make the answer old. */
+export const askedOf = (local: Project[]): string => JSON.stringify(local.map((p) => {
+  const cited = [...p.items, ...(p.tracked ?? []).map((t) => t.item)].flatMap((i) => i.text.match(/[\w-]+\/[\w.-]+(?=#\d)/g) ?? []);
+  return [p.path, p.remote, p.manifest, [...new Set(cited)].sort()];
+}));
+
+/** How often the repositories are asked about again. The app keeps what it read for 10 minutes, so this is mostly cheap. */
+const AGAIN_MS = 5 * 60_000;
 
 /** `orgs` is null until the opted-in list is known. A running scan is reported by the scan itself. */
 export function remoteState(useGh: boolean, scanning: boolean, local: Project[], orgs: string[] | null, asked: Asked | null): RemoteState | undefined {
   if (!useGh) return undefined;
   if (orgs === null) return "reading";
   if (!orgs.length || scanning || !local.length) return undefined;
-  if (asked?.local !== local || asked.orgs !== orgs) return "reading";
+  if (asked?.of !== askedOf(local) || asked.orgs !== orgs) return "reading";
   return asked.failed ? "failed" : undefined;
 }
 
@@ -52,15 +61,25 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
   const local = useMemo(() => Object.values(slots).flatMap((s) => (s.data && !s.data.remoteOnly ? [s.data] : [])), [slots]);
   useEffect(() => { api.remoteOrgs().then(setOrgs, () => setOrgs([])); }, []);
   const enabled = useGh && orgs.length > 0;
+  const of = useMemo(() => askedOf(local), [local]);
+  const latest = useRef(local);
+  latest.current = local;
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const t = setInterval(() => setRound((n) => n + 1), AGAIN_MS);
+    return () => clearInterval(t);
+  }, [enabled]);
   useEffect(() => {
     let live = true;
+    const local = latest.current;
     if (!enabled || scanning || !local.length) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked(null); return; }
     api.remoteProjects(local, true).then(
-      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ local, orgs, failed: false }); } },
-      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ local, orgs, failed: true }); } },
+      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ of, orgs, failed: false }); } },
+      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ of, orgs, failed: true }); } },
     );
     return () => { live = false; };
-  }, [enabled, scanning, local, orgs]);
+  }, [enabled, scanning, of, orgs, round]);
   const setOrg = useCallback((org: string, on: boolean) => { api.setRemoteOrg(org, on).then(setOrgs, () => {}); }, []);
   return { orgs, setOrg, projects, ...counts, state: remoteState(useGh, scanning, local, known, asked) };
 }

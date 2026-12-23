@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYou } from "../components/NeedsYou";
 import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
-import { remoteState } from "./useRemote";
+import { remoteState, askedOf } from "./useRemote";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
@@ -130,9 +130,9 @@ describe("remote repository state", () => {
   it("is reading until this exact request is answered", () => {
     expect(remoteState(true, false, local, null, null)).toBe("reading");
     expect(remoteState(true, false, local, orgs, null)).toBe("reading");
-    expect(remoteState(true, false, local, orgs, { local: [...local], orgs, failed: false })).toBe("reading");
-    expect(remoteState(true, false, local, orgs, { local, orgs, failed: false })).toBeUndefined();
-    expect(remoteState(true, false, local, orgs, { local, orgs, failed: true })).toBe("failed");
+    expect(remoteState(true, false, local, orgs, { of: askedOf([proj("other")]), orgs, failed: false })).toBe("reading");
+    expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: false })).toBeUndefined();
+    expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: true })).toBe("failed");
   });
   it("has nothing to wait for when nothing is asked", () => {
     expect(remoteState(false, false, local, orgs, null)).toBeUndefined();

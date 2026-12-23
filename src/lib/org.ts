@@ -14,7 +14,8 @@ export function visibilityOf(p: Project): Visibility {
   if (said.includes("private")) return "private";
   if (said.includes("internal")) return "internal";
   if (p.manifest?.state === "invalid") return "unknown";
-  return said.includes("public") ? "public" : "unknown";
+  // while GitHub was not heard yet, "public" is only what the repository says of itself
+  return said.includes("public") && p.gh !== "unread" ? "public" : "unknown";
 }
 /** The words of a privacy badge; a public repository has none. */
 export const privacyLabel = (v: Visibility): string | null => (v === "public" ? null : v === "unknown" ? "visibility unknown" : v);
@@ -140,9 +141,11 @@ export function pullsNote(all: Project[], useGh: boolean): string {
   if (!useGh) return "Pull requests are not counted: turn on GitHub PRs above and scan again.";
   const away = unknown.filter(isRemote).length;
   const unasked = unknown.filter((p) => !isRemote(p) && p.gh === "off").length;
-  const failed = unknown.length - away - unasked;
+  const coming = unknown.filter((p) => !isRemote(p) && p.gh === "unread").length;
+  const failed = unknown.length - away - unasked - coming;
   return [
     failed && `Pull requests could not be read for ${failed} of ${all.length}.`,
+    coming && `Pull requests are still being read for ${coming} of ${all.length}.`,
     unasked && `Pull requests were not asked for in ${unasked} of ${all.length}: scan again.`,
     away && `Pull requests are not read for the ${away} not checked out.`,
     "The total leaves these out.",

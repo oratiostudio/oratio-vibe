@@ -1,4 +1,5 @@
 import type { Ask } from "./cache";
+import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, SpotReview } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -22,14 +23,21 @@ export interface ClearedCosts { records: number; priceVersions: number; programm
 
 export const api = {
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
-  discover: (root: string): Promise<Found[]> =>
-    isDesktop
-      ? invoke<Found[]>("discover_projects", { root })
-      : mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),
-  scan: (path: string, useGh: boolean): Promise<Project> =>
-    isDesktop
-      ? invoke<Project>("scan_project_cmd", { path, useGh })
-      : mock().then((ps) => ps.find((p) => p.path === path) ?? Promise.reject(new Error("not in mock data"))),
+  /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
+  discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),
+  scan: (path: string): Promise<Project> => mock().then((ps) => ps.find((p) => p.path === path) ?? Promise.reject(new Error("not in mock data"))),
+  settings: () => invoke<SavedSettings>("settings_cmd"),
+  /** Watch this folder and keep the choice; the same again reads everything again. Resolves to why it could not be kept. */
+  watch: (root: string, useGh: boolean) => invoke<string | null>("watch_cmd", { root, useGh }),
+  watchSnapshot: () => invoke<Snapshot>("watch_snapshot_cmd"),
+  /** Read one project again, and resolve when what was read has been sent. */
+  watchRefresh: (path: string) => invoke<void>("watch_refresh_cmd", { path }),
+  /** The project whose page is open is looked at most often. */
+  watchScreen: (path: string | null): Promise<void> => (isDesktop ? invoke<void>("watch_screen_cmd", { path }) : Promise.resolve()),
+  onWatch: async (f: (e: WatchEvent) => void): Promise<() => void> => {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<WatchEvent>("watch", (e) => f(e.payload));
+  },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
   openInClaude: (project: string, prompt: string, tool: string): Promise<Launched> =>
@@ -50,8 +58,8 @@ export const api = {
   setCleanupEnabled: (project: string, on: boolean): Promise<void> =>
     isDesktop ? invoke<void>("set_cleanup_enabled_cmd", { project, on }) : needsDesktop("Cleanup"),
   /** The only call that writes to a repository. The app re-checks every request against a fresh snapshot. */
-  cleanupRun: (root: string, project: string, useGh: boolean, actions: CleanupRequest[]): Promise<CleanupOutcome[]> =>
-    isDesktop ? invoke<CleanupOutcome[]>("cleanup_run_cmd", { root, project, useGh, actions }) : needsDesktop("Cleanup"),
+  cleanupRun: (project: string, useGh: boolean, actions: CleanupRequest[]): Promise<CleanupOutcome[]> =>
+    isDesktop ? invoke<CleanupOutcome[]>("cleanup_run_cmd", { project, useGh, actions }) : needsDesktop("Cleanup"),
   /** Live sessions in the project's folder. State and process ids only. */
   listSessions: (project: string): Promise<{ installed: boolean; sessions: Session[] }> =>
     isDesktop ? invoke<{ installed: boolean; sessions: Session[] }>("list_sessions_cmd", { project }) : needsDesktop("The sessions list"),

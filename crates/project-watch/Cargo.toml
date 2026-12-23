@@ -1,0 +1,14 @@
+[package]
+name = "project-watch"
+version = "0.2.0"
+description = "Decides when to look at each project again, so that the app's pages update by themselves. Reads only."
+license = "MIT"
+edition = "2021"
+
+[dependencies]
+project-core = { path = "../project-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

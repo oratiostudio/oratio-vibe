@@ -38,7 +38,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests.
 - **Guarded cleanup is the only other write into a repository** (Worktrees view, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The
-  Tauri commands in `src-tauri/src/cleanup.rs` refuse a project that the current scan did not find, and refuse any request that is not
+  Tauri commands in `src-tauri/src/cleanup.rs` refuse a project that a new search of the saved folder does not find (`settings.json` in the app's data folder; without it nothing is removed), and refuse any request that is not
   exactly one of the candidates computed right now from a fresh snapshot; a candidate needs both `worktree-core`'s verdict that it is
   removable and a reason from the project's own records. The write itself is `worktree_core::actions`, which re-reads and re-proves
   safety immediately before acting (no uncommitted, unpushed or unmerged work, no ignored files that removal would delete, no running

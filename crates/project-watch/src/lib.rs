@@ -1,0 +1,722 @@
+//! The watcher behind pages that update by themselves (docs/specs/always-on.md, section 5). It looks at each project now and
+//! then, scans one only when something differs, and tells the window what is new. It reads repositories through
+//! `project-core` and writes nothing anywhere.
+//!
+//! What it holds is for display. Approving a run, the hand-off and cleanup read for themselves.
+
+pub mod pace;
+
+use pace::{after_failures, pace, Facts, Times};
+use project_core::scan::{read_github, scan_with, Github, GithubFacts, UNREAD};
+use project_core::settings::Settings;
+use project_core::{changes, discover, Found, Project};
+use serde::Serialize;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Something the owner waits for: how often it was asked for, and up to which of those it was answered. An answer counts only for
+/// what was asked before it was begun.
+#[derive(Clone, Copy, Default)]
+struct Wanted {
+    asked: u64,
+    answered: u64,
+}
+
+impl Wanted {
+    fn open(self) -> bool {
+        self.answered < self.asked
+    }
+}
+
+/// Looks at projects that run at once, and questions to GitHub that do.
+const LOOKS: usize = 4;
+const QUESTIONS: usize = 4;
+/// How long a refresh waits for its answer: longer than the limits of the queries it is made of.
+const REFRESH: Duration = Duration::from_secs(180);
+
+/// The projects in the watched folder.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct List {
+    /// Raised by every change of the folder or the switch: anything older is about another set of projects.
+    pub generation: u64,
+    pub root: String,
+    pub use_gh: bool,
+    /// `None` until the folder was searched.
+    pub found: Option<Vec<Found>>,
+    /// Why the last search failed. `found` is then from an earlier one.
+    pub error: Option<String>,
+}
+
+/// What is known of one project.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Update {
+    pub generation: u64,
+    pub path: String,
+    /// Absent when it is as in the update before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<Project>,
+    /// Why the last look failed. The project is then from an earlier one.
+    pub error: Option<String>,
+    /// When a look last succeeded, in milliseconds; kept up to date only while `error` is set.
+    pub read_at: Option<i64>,
+    /// Something was asked for by the owner, or was never read, and has not come.
+    pub waiting: bool,
+    /// When GitHub last answered in full.
+    pub github_at: Option<i64>,
+    pub github_error: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Event {
+    List(List),
+    Project(Box<Update>),
+}
+
+/// All that is known, for a window that starts listening.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub list: Option<List>,
+    pub projects: Vec<Update>,
+}
+
+type AskGithub = Box<dyn Fn(&Path) -> GithubFacts + Send + Sync>;
+
+struct Entry {
+    git: bool,
+    looking: bool,
+    asking: bool,
+    peek: String,
+    print: Option<String>,
+    peek_due: Instant,
+    look_due: Instant,
+    ask_due: Instant,
+    /// The next look scans whatever it finds.
+    scan: bool,
+    look_wanted: Wanted,
+    ask_wanted: Wanted,
+    facts: Option<Arc<GithubFacts>>,
+    failures: u32,
+    project: Option<Project>,
+    content: u64,
+    changed_at: Option<Instant>,
+    error: Option<String>,
+    read_at: Option<i64>,
+    github_at: Option<i64>,
+    github_error: Option<String>,
+}
+
+impl Entry {
+    fn new(git: bool, asks: bool, now: Instant) -> Self {
+        let mut e = Entry {
+            git,
+            looking: false,
+            asking: false,
+            peek: String::new(),
+            print: None,
+            peek_due: now,
+            look_due: now,
+            ask_due: now,
+            scan: true,
+            look_wanted: Wanted::default(),
+            ask_wanted: Wanted::default(),
+            facts: None,
+            failures: 0,
+            project: None,
+            content: 0,
+            changed_at: None,
+            error: None,
+            read_at: None,
+            github_at: None,
+            github_error: None,
+        };
+        e.want(asks, now);
+        e
+    }
+
+    fn want(&mut self, asks: bool, now: Instant) {
+        self.want_scan(now);
+        self.ask_wanted.answered = self.ask_wanted.asked;
+        if self.git && asks {
+            self.want_github(now);
+        }
+        self.failures = 0;
+    }
+
+    fn want_scan(&mut self, now: Instant) {
+        self.scan = true;
+        self.look_wanted.asked += 1;
+        self.look_due = now;
+    }
+
+    fn want_github(&mut self, now: Instant) {
+        self.ask_wanted.asked += 1;
+        self.ask_due = now;
+    }
+
+    fn waiting(&self) -> bool {
+        self.look_wanted.open() || self.ask_wanted.open()
+    }
+
+    fn due(&self) -> Instant {
+        self.peek_due.min(self.look_due)
+    }
+}
+
+#[derive(Default)]
+struct State {
+    generation: u64,
+    settings: Option<Settings>,
+    found: Option<Vec<Found>>,
+    found_error: Option<String>,
+    discover_due: Option<Instant>,
+    discovering: bool,
+    entries: BTreeMap<String, Entry>,
+    screen: Option<String>,
+    looks: usize,
+    questions: usize,
+    scans: u64,
+    stopped: bool,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    /// Something ended or was asked for.
+    wake: Condvar,
+    out: Mutex<Sender<Event>>,
+    ask: AskGithub,
+    times: Times,
+    data_dir: Option<PathBuf>,
+}
+
+/// The running watcher. Dropping it ends its thread; a look under way finishes and is forgotten.
+pub struct Watcher(Arc<Shared>);
+
+fn millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn content_of(p: &Project) -> u64 {
+    let mut h = DefaultHasher::new();
+    serde_json::to_string(p).unwrap_or_default().hash(&mut h);
+    h.finish()
+}
+
+fn panicked() -> String {
+    "the look at this project broke off".into()
+}
+
+impl Watcher {
+    /// Start with nothing to watch. `sink` is called from one thread, in order.
+    pub fn start(
+        data_dir: Option<PathBuf>,
+        sink: impl Fn(Event) + Send + 'static,
+    ) -> Result<Self, String> {
+        Self::start_with(data_dir, sink, Box::new(read_github), Times::default())
+    }
+
+    fn start_with(
+        data_dir: Option<PathBuf>,
+        sink: impl Fn(Event) + Send + 'static,
+        ask: AskGithub,
+        times: Times,
+    ) -> Result<Self, String> {
+        let (tx, rx) = channel();
+        let named = |n: &str| std::thread::Builder::new().name(n.into());
+        named("watch-out")
+            .spawn(move || rx.into_iter().for_each(sink))
+            .map_err(|e| e.to_string())?;
+        let shared = Arc::new(Shared {
+            state: Mutex::default(),
+            wake: Condvar::new(),
+            out: Mutex::new(tx),
+            ask,
+            times,
+            data_dir,
+        });
+        let run = shared.clone();
+        named("watch")
+            .spawn(move || run.run())
+            .map_err(|e| e.to_string())?;
+        Ok(Watcher(shared))
+    }
+
+    /// Watch this folder. With the same settings as now, look at everything again.
+    pub fn watch(&self, settings: Settings) {
+        let now = Instant::now();
+        let mut st = self.0.lock();
+        let asks = settings.use_gh;
+        let same = st.settings.as_ref() == Some(&settings);
+        let same_root = st
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.root == settings.root);
+        if !same {
+            st.generation += 1;
+            st.discovering = false;
+        }
+        if same_root {
+            // the projects stay on screen while they are read again
+            for e in st.entries.values_mut() {
+                if !same {
+                    // what runs now asked under the other setting, and will be forgotten
+                    e.looking = false;
+                    e.asking = false;
+                    e.facts = None;
+                    e.github_at = None;
+                    e.github_error = None;
+                }
+                e.want(asks, now);
+            }
+        } else {
+            st.entries.clear();
+            st.found = None;
+            st.found_error = None;
+        }
+        st.settings = Some(settings);
+        st.discover_due = Some(now);
+        self.0.send_list(&st);
+        let paths: Vec<String> = st.entries.keys().cloned().collect();
+        for path in paths {
+            self.0.send_project(&st, &path, false);
+        }
+        self.0.wake.notify_all();
+    }
+
+    /// The project whose page is open. It is looked at at once, and most often while it is.
+    pub fn on_screen(&self, path: Option<String>) {
+        let mut st = self.0.lock();
+        let now = Instant::now();
+        if let Some(e) = path.as_ref().and_then(|p| st.entries.get_mut(p)) {
+            e.look_due = now;
+            self.0.sooner(e, now);
+        }
+        st.screen = path;
+        self.0.wake.notify_all();
+    }
+
+    /// Read one project again, GitHub included when it is on, and wait until that is done and sent.
+    pub fn refresh(&self, path: &str) -> Result<(), String> {
+        let until = Instant::now() + REFRESH;
+        let mut st = self.0.lock();
+        let generation = st.generation;
+        let asks = st.settings.as_ref().is_some_and(|s| s.use_gh);
+        st.entries
+            .get_mut(path)
+            .ok_or("this project is not in the watched folder")?
+            .want(asks, Instant::now());
+        self.0.send_project(&st, path, false);
+        self.0.wake.notify_all();
+        loop {
+            if st.generation != generation || !st.entries.get(path).is_some_and(Entry::waiting) {
+                return Ok(());
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err("reading this project takes too long".into());
+            }
+            st = self.0.wait(st, left);
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let st = self.0.lock();
+        Snapshot {
+            list: list_of(&st),
+            projects: st
+                .entries
+                .iter()
+                .map(|(path, e)| update_of(&st, path, e, true))
+                .collect(),
+        }
+    }
+
+    /// How many scans were started since the start.
+    pub fn scans(&self) -> u64 {
+        self.0.lock().scans
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.0.lock().stopped = true;
+        self.0.wake.notify_all();
+    }
+}
+
+fn list_of(st: &State) -> Option<List> {
+    st.settings.as_ref().map(|s| List {
+        generation: st.generation,
+        root: s.root.clone(),
+        use_gh: s.use_gh,
+        found: st.found.clone(),
+        error: st.found_error.clone(),
+    })
+}
+
+fn update_of(st: &State, path: &str, e: &Entry, whole: bool) -> Update {
+    Update {
+        generation: st.generation,
+        path: path.to_string(),
+        project: if whole { e.project.clone() } else { None },
+        error: e.error.clone(),
+        read_at: e.read_at,
+        waiting: e.waiting(),
+        github_at: e.github_at,
+        github_error: e.github_error.clone(),
+    }
+}
+
+/// What one look found.
+enum Looked {
+    Same,
+    /// Nothing differs; the times of git's files do.
+    Print(String),
+    Scanned(String, Box<Project>),
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn wait<'a>(&self, st: MutexGuard<'a, State>, time: Duration) -> MutexGuard<'a, State> {
+        self.wake
+            .wait_timeout(st, time)
+            .unwrap_or_else(|e| e.into_inner())
+            .0
+    }
+
+    // Sent while the state is held, so that events leave in the order things became known.
+    fn send(&self, event: Event) {
+        let _ = self
+            .out
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(event);
+    }
+
+    /// In motion now: GitHub is not left to the slower pace that was chosen before.
+    fn sooner(&self, e: &mut Entry, now: Instant) {
+        if e.failures == 0 {
+            e.ask_due = e.ask_due.min(now + self.times.github.motion);
+        }
+    }
+
+    fn send_list(&self, st: &State) {
+        if let Some(list) = list_of(st) {
+            self.send(Event::List(list));
+        }
+    }
+
+    fn send_project(&self, st: &State, path: &str, whole: bool) {
+        if let Some(e) = st.entries.get(path) {
+            self.send(Event::Project(Box::new(update_of(st, path, e, whole))));
+        }
+    }
+
+    fn run(self: Arc<Self>) {
+        let mut st = self.lock();
+        while !st.stopped {
+            let next = self.start_due(&mut st);
+            let time = next.map_or(Duration::from_secs(60), |at| {
+                at.saturating_duration_since(Instant::now())
+            });
+            // when every slot is taken the next one is overdue: the end of a job wakes this up
+            st = self.wait(st, time.max(Duration::from_millis(20)));
+        }
+    }
+
+    /// Start what is due, the longest overdue first, and say when the next thing is.
+    fn start_due(self: &Arc<Self>, st: &mut State) -> Option<Instant> {
+        let now = Instant::now();
+        let use_gh = st.settings.as_ref()?.use_gh;
+        let mut next: Vec<Instant> = Vec::new();
+        if !st.discovering {
+            match st.discover_due {
+                Some(at) if at <= now => {
+                    st.discovering = true;
+                    self.job(st.generation, |s, g| s.discover(g));
+                }
+                at => next.extend(at),
+            }
+        }
+        let mut due: Vec<(Instant, String, bool)> = Vec::new();
+        for (path, e) in &st.entries {
+            if !e.looking {
+                due.push((e.due(), path.clone(), false));
+            }
+            if use_gh && e.git && !e.asking {
+                due.push((e.ask_due, path.clone(), true));
+            }
+        }
+        due.sort();
+        for (at, path, asks) in due {
+            if at > now {
+                next.push(at);
+                break;
+            }
+            let (running, most) = if asks {
+                (&mut st.questions, QUESTIONS)
+            } else {
+                (&mut st.looks, LOOKS)
+            };
+            if *running >= most {
+                continue;
+            }
+            let Some(e) = st.entries.get_mut(&path) else {
+                continue;
+            };
+            *running += 1;
+            let generation = st.generation;
+            if asks {
+                e.asking = true;
+                self.job(generation, move |s, g| s.question(g, &path));
+            } else {
+                e.looking = true;
+                self.job(generation, move |s, g| s.look(g, &path));
+            }
+        }
+        next.into_iter().min()
+    }
+
+    fn job(self: &Arc<Self>, generation: u64, work: impl FnOnce(&Shared, u64) + Send + 'static) {
+        let shared = self.clone();
+        std::thread::spawn(move || {
+            work(&shared, generation);
+            shared.wake.notify_all();
+        });
+    }
+
+    fn discover(&self, generation: u64) {
+        let Some(root) = self.lock().settings.as_ref().map(|s| s.root.clone()) else {
+            return;
+        };
+        let answer = catch_unwind(|| discover(&root)).unwrap_or_else(|_| Err(panicked()));
+        let mut st = self.lock();
+        if st.generation != generation {
+            return;
+        }
+        let now = Instant::now();
+        st.discovering = false;
+        st.discover_due = Some(now + self.times.discover);
+        let asks = st.settings.as_ref().is_some_and(|s| s.use_gh);
+        let before = serde_json::to_string(&list_of(&st)).ok();
+        match answer {
+            Ok(found) => {
+                st.entries
+                    .retain(|path, _| found.iter().any(|f| f.path == *path));
+                for f in &found {
+                    let e = st
+                        .entries
+                        .entry(f.path.clone())
+                        .or_insert_with(|| Entry::new(f.git, asks, now));
+                    if e.git != f.git {
+                        e.git = f.git;
+                        e.want(asks, now);
+                    }
+                }
+                st.found = Some(found);
+                st.found_error = None;
+            }
+            Err(e) => st.found_error = Some(e),
+        }
+        if serde_json::to_string(&list_of(&st)).ok() != before {
+            self.send_list(&st);
+        }
+    }
+
+    fn look(&self, generation: u64, path: &str) {
+        let (print, last_peek, facts, use_gh, wanted, scan, full) = {
+            let mut st = self.lock();
+            let use_gh = st.settings.as_ref().is_some_and(|s| s.use_gh);
+            let current = st.generation == generation;
+            let Some(e) = st.entries.get_mut(path).filter(|_| current) else {
+                st.looks -= 1;
+                return;
+            };
+            let full = e.look_due <= Instant::now();
+            (
+                e.print.clone(),
+                e.peek.clone(),
+                e.facts.clone(),
+                use_gh,
+                e.look_wanted,
+                // a look at git's files alone may end without a scan: one that is owed stays owed
+                full && std::mem::take(&mut e.scan),
+                full,
+            )
+        };
+        let root = Path::new(path);
+        // Each look is taken before what it decides about, so that a change in between is seen by the next one.
+        let peek = catch_unwind(|| changes::peek(root)).unwrap_or_default();
+        let work = || -> Result<Looked, String> {
+            if !full && peek == last_peek {
+                return Ok(Looked::Same);
+            }
+            let now = changes::fingerprint(root, self.data_dir.as_deref(), self.times.query_secs)?;
+            if !scan && print.as_ref() == Some(&now) {
+                return Ok(Looked::Print(now));
+            }
+            self.lock().scans += 1;
+            let github = match &facts {
+                _ if !use_gh => Github::Off,
+                Some(facts) => Github::Kept(facts),
+                None => Github::Unread,
+            };
+            Ok(Looked::Scanned(now, Box::new(scan_with(path, github)?)))
+        };
+        let found = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err(panicked()));
+
+        let mut st = self.lock();
+        st.looks -= 1;
+        if st.generation != generation {
+            return;
+        }
+        let screen = st.screen.as_deref() == Some(path);
+        let Some(e) = st.entries.get_mut(path) else {
+            return;
+        };
+        let now = Instant::now();
+        e.looking = false;
+        e.look_wanted.answered = wanted.asked;
+        let had_error = e.error.take();
+        let mut whole = false;
+        let full = full || !matches!(found, Ok(Looked::Same));
+        match found {
+            // not looked at closely: what was wrong still is
+            Ok(Looked::Same) => e.error = had_error.clone(),
+            Ok(Looked::Print(print)) => e.print = Some(print),
+            Ok(Looked::Scanned(print, project)) => {
+                e.print = Some(print);
+                let content = content_of(&project);
+                if e.project.is_none() || content != e.content {
+                    // that GitHub answers now, or no longer does, is no change of the project
+                    if e.project.as_ref().is_some_and(|p| p.gh == project.gh) {
+                        e.changed_at = Some(now);
+                    }
+                    e.content = content;
+                    whole = true;
+                }
+                if project.gh == UNREAD && facts.is_some() {
+                    // `origin` is another repository now
+                    e.facts = None;
+                    e.want_github(now);
+                    e.github_at = None;
+                    e.github_error = None;
+                }
+                e.project = Some(*project);
+            }
+            Err(why) => {
+                e.error = Some(why);
+                // what was to be scanned still is
+                e.scan |= scan;
+            }
+        }
+        if e.error.is_none() && full {
+            e.read_at = Some(millis());
+        }
+        e.peek = peek;
+        e.peek_due = now + self.times.peek;
+        if full {
+            let every = self.times.local.at(pace_of(e, screen, now));
+            // GitHub may have answered during this look
+            let owed = e.look_wanted.open() || (e.scan && e.error.is_none());
+            e.look_due = if owed {
+                now
+            } else if e.error.is_some() {
+                // it may have taken until the time limit
+                now + every.max(self.times.local.quiet)
+            } else {
+                now + every
+            };
+        }
+        if whole && e.changed_at == Some(now) {
+            self.sooner(e, now);
+        }
+        if whole || wanted.open() || e.error != had_error {
+            self.send_project(&st, path, whole);
+        }
+    }
+
+    fn question(&self, generation: u64, path: &str) {
+        let (before, wanted) = {
+            let mut st = self.lock();
+            let current = st.generation == generation;
+            let Some(e) = st.entries.get(path).filter(|_| current) else {
+                st.questions -= 1;
+                return;
+            };
+            (e.facts.clone(), e.ask_wanted)
+        };
+        let answer = catch_unwind(AssertUnwindSafe(|| (self.ask)(Path::new(path))));
+
+        let mut st = self.lock();
+        st.questions -= 1;
+        if st.generation != generation {
+            return;
+        }
+        let screen = st.screen.as_deref() == Some(path);
+        let Some(e) = st.entries.get_mut(path) else {
+            return;
+        };
+        let now = Instant::now();
+        e.asking = false;
+        e.ask_wanted.answered = wanted.asked;
+        let problem = match answer {
+            Ok(facts) => {
+                let problem = facts.problem().map(String::from);
+                let facts = facts.or_before(before.as_deref());
+                if !before.as_ref().is_some_and(|b| b.same(&facts)) {
+                    e.facts = Some(Arc::new(facts));
+                    // shown by a scan, which joins it with what is on this computer
+                    e.scan = true;
+                    e.look_due = now;
+                    if wanted.open() {
+                        e.want_scan(now);
+                    }
+                }
+                problem
+            }
+            Err(_) => Some(panicked()),
+        };
+        e.failures = if problem.is_some() {
+            e.failures.saturating_add(1)
+        } else {
+            e.github_at = Some(millis());
+            0
+        };
+        e.github_error = problem;
+        let every = self.times.github;
+        e.ask_due = if e.ask_wanted.open() {
+            now
+        } else {
+            now + after_failures(every.at(pace_of(e, screen, now)), e.failures, every.still)
+        };
+        self.send_project(&st, path, false);
+    }
+}
+
+fn pace_of(e: &Entry, on_screen: bool, now: Instant) -> pace::Pace {
+    pace(&Facts {
+        open_pulls: e.project.as_ref().is_some_and(|p| !p.prs.is_empty()),
+        on_screen,
+        since_change: e.changed_at.map(|at| now.saturating_duration_since(at)),
+        last_commit_ts: e.project.as_ref().map_or(0, |p| p.last_commit_ts),
+        now: millis() / 1000,
+    })
+}
+
+#[cfg(test)]
+mod tests;

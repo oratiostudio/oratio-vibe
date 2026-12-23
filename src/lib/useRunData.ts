@@ -55,7 +55,8 @@ export function useRunData(p: Project, useGh: boolean) {
       setBusy(false);
       setLoaded(true);
     }
-  }, [p.path, path, useGh]);
+    // a run log that was written to is read again while it is shown
+  }, [p.path, path, useGh, p.ledgerStamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setPath = (v: string) => { setTyped(v); localStorage.setItem(LEDGER_KEY + p.path, v); };
   /** After a cost switch or "delete every cost record": draw again, and read the run record again. */
