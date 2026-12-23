@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { GraphView, Steps } from "../components/GraphView";
-import { given, githubNotes, leftOut, pieceView, signLine, type Graph, type Piece, type Place, type Sign } from "./graph";
+import { given, githubNotes, inSight, leftOut, pieceView, signLine, type Graph, type Piece, type Place, type Sign } from "./graph";
 import type { Work } from "./work";
 import type { Project } from "./types";
 
@@ -91,7 +91,22 @@ describe("the graph", () => {
     const many = Array.from({ length: 11 }, (_, n) => piece("approve", [row()], "i0", `k${n}`));
     expect(text(html(graph(many)))).toContain("+ 6 more");
   });
+  it("keeps the card with the keyboard in sight", () => {
+    const many = ["a", "b", "c", "d"].map((k) => piece("review", [], null, k));
+    expect(inSight(many, 2, "d").map((x) => x.key)).toEqual(["a", "b", "d"]);
+    expect(inSight(many, 2, "a").map((x) => x.key)).toEqual(["a", "b"]);
+    expect(inSight(many, 2, null)).toHaveLength(2);
+  });
+  it("shows the row's own line only when it places the card or waits", () => {
+    const lines = (place: Place, r: Sign, w: Sign) => pieceView(p, piece(place, [r, w], "i0"), false).lines.map((l) => l.what);
+    expect(lines("approve", row(), job("failed", null))).toEqual(["Task list", "Runner job 4"]);
+    expect(lines("build", row({ waits: true }), branch)).toEqual(["Task list", "Branch claude/llama"]);
+    expect(lines("build", row(), branch)).toEqual(["Branch claude/llama"]);
+  });
   it("puts a word beside every color", () => {
+    const colored = [...html(all).matchAll(/data-tone=/g)].length;
+    expect([...html(all).matchAll(/data-tone="\w+"><span aria-hidden="true">[^<]+<\/span> <span>[^<]*: \w/g)]).toHaveLength(colored);
+    expect(colored).toBeGreaterThan(8);
     for (const m of html(all).matchAll(/data-tone="\w+"><span aria-hidden="true">[^<]+<\/span> <span>([^<]*)/g)) expect(m[1]).toMatch(/: \w/);
   });
 });
@@ -100,6 +115,7 @@ describe("what is missing", () => {
   it("names GitHub when it is off, unread, failed or cut", () => {
     const at = (gh: string, note?: object, prs: unknown[] = [], masked = false) => githubNotes({ gh, prs, git: true } as never, note as never, masked).join(" ");
     expect(at("off")).toContain("is off");
+    expect(githubNotes({ gh: "off", prs: [], git: false }, undefined, false).join()).toMatch(/^This folder has no git history/);
     expect(at("unread")).toContain("not read yet");
     expect(at("no-gh")).toContain("gh command was not found");
     expect(at("no-remote")).toContain("no GitHub address");

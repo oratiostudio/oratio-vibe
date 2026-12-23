@@ -162,6 +162,7 @@ fn pr(number: u32) -> Pr {
         number,
         title: "A change".into(),
         branch: "main".into(),
+        fork: false,
         is_draft: false,
         url: String::new(),
         updated_at: String::new(),

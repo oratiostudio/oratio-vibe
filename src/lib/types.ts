@@ -20,7 +20,7 @@ export interface Branch {
   pr: number | null; worktree: string | null;
 }
 export interface Pr {
-  number: number; title: string; branch: string; isDraft: boolean; url: string; updatedAt: string; author: string;
+  number: number; title: string; branch: string; /** From another repository. */ fork?: boolean; isDraft: boolean; url: string; updatedAt: string; author: string;
 }
 export interface Counts { done: number; partial: number; todo: number; blocked: number }
 export interface Project {

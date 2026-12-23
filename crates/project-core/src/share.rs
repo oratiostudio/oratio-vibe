@@ -216,6 +216,7 @@ mod tests {
             number: 7,
             title: "secret title".into(),
             branch: "b".into(),
+            fork: false,
             is_draft: false,
             url: "u".into(),
             updated_at: String::new(),

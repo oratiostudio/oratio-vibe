@@ -713,7 +713,7 @@ fn read_prs(root: &Path, remote: Option<&str>) -> (String, Vec<Pr>) {
         "--limit",
         "40",
         "--json",
-        "number,title,headRefName,isDraft,url,updatedAt,author",
+        "number,title,headRefName,isCrossRepository,isDraft,url,updatedAt,author",
     ];
     let out = match git::run_timeout(&gh, root, &args, 12) {
         Ok(out) => out,
@@ -729,6 +729,7 @@ fn read_prs(root: &Path, remote: Option<&str>) -> (String, Vec<Pr>) {
             number: x["number"].as_u64().unwrap_or(0) as u32,
             title: x["title"].as_str().unwrap_or("").to_string(),
             branch: x["headRefName"].as_str().unwrap_or("").to_string(),
+            fork: x["isCrossRepository"].as_bool().unwrap_or(false),
             is_draft: x["isDraft"].as_bool().unwrap_or(false),
             url: x["url"].as_str().unwrap_or("").to_string(),
             updated_at: x["updatedAt"].as_str().unwrap_or("").to_string(),

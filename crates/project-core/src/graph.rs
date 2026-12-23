@@ -221,19 +221,26 @@ impl<'a> Rows<'a> {
             .collect()
     }
 
-    /// By the row's id, else by its words.
+    /// By the row's words and its id, else its words, else its id: a row's words can hold the id of another row.
     fn of_branch(&self, branch: &str) -> Vec<(usize, By)> {
         let named = self.named(|id| in_branch(branch, id));
-        if !named.is_empty() {
-            return named.into_iter().map(|ix| (ix, By::Branch)).collect();
-        }
-        (0..self.items.len())
-            .filter(|ix| {
-                let i = &self.items[*ix];
-                i.state != State::Done && branch_names_item(branch, i)
-            })
-            .map(|ix| (ix, By::Words))
-            .collect()
+        let worded: Vec<usize> = (0..self.items.len())
+            .filter(|ix| branch_names_item(branch, &self.items[*ix]))
+            .collect();
+        let both = named.iter().copied().filter(|ix| worded.contains(ix));
+        let both: Vec<usize> = both.collect();
+        let open = worded
+            .into_iter()
+            .filter(|ix| self.items[*ix].state != State::Done);
+        let open: Vec<usize> = open.collect();
+        let (rows, by) = if !both.is_empty() {
+            (both, By::Branch)
+        } else if !open.is_empty() {
+            (open, By::Words)
+        } else {
+            (named, By::Branch)
+        };
+        rows.into_iter().map(|ix| (ix, by)).collect()
     }
 }
 
@@ -308,8 +315,8 @@ pub fn build(given: &Given) -> Graph {
         threads.entry(&b.name).or_default().branch = Some(b);
     }
     for x in &p.prs {
-        // a fork's pull request can come from a branch named like the default one here
-        if Some(x.branch.as_str()) == default || x.branch.is_empty() {
+        // the branch of a fork is not the one with that name here
+        if x.fork || Some(x.branch.as_str()) == default || x.branch.is_empty() {
             alone.push(Thread {
                 pulls: vec![x],
                 ..Default::default()
@@ -353,7 +360,8 @@ pub fn build(given: &Given) -> Graph {
             tied.extend(titled.into_iter().map(|i| (i, By::Title)));
         }
         if tied.is_empty() {
-            tied.extend(branch.iter().flat_map(|b| rows.of_branch(b)));
+            let named = branch.or(t.pulls.first().map(|x| x.branch.as_str()));
+            tied.extend(named.iter().flat_map(|b| rows.of_branch(b)));
         }
         let mut seen = HashSet::new();
         tied.retain(|(ix, _)| seen.insert(*ix));
@@ -367,7 +375,8 @@ pub fn build(given: &Given) -> Graph {
             if (named && tied.is_empty()) || (b.status == "merged" && b.worktree.is_none()) {
                 continue;
             }
-            if tied.is_empty() && b.status != "active" {
+            let left = b.status == "merged" || t.sessions.is_empty();
+            if tied.is_empty() && b.status != "active" && left {
                 old_branches += u32::from(b.status != "merged");
                 continue;
             }

@@ -1,20 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, isDesktop } from "../lib/api";
 import { followItem } from "../lib/follow";
-import { given, githubNotes, leftOut, pieceView, STEPS, type Graph, type Piece, type Place } from "../lib/graph";
+import { given, githubNotes, inSight, leftOut, pieceView, STEPS, type Graph, type Piece, type Place } from "../lib/graph";
 import { useNow } from "../lib/useNow";
 import type { Note } from "../lib/watch";
 import { workNotes, type Work } from "../lib/work";
 import type { Project, Sel } from "../lib/types";
 
-/** The graph and the scan it was made from: the ids in it are that scan's. */
-export interface Drawn { p: Project; graph: Graph }
+/** The graph and the scan it was made from: the ids in it are that scan's. `keep` had the keyboard when it came. */
+export interface Drawn { p: Project; graph: Graph; keep?: string | null }
 
 const PAGE = 5;
 
 /** Five steps that stay where they are, and the work that moves over them. */
 export function GraphView({ p, note, work, sel, onSel, masked }: {
-  p: Project; note?: Note; work: Work | null; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean;
+  p: Project; note?: Note; work: Work | null; sel: Sel | null; masked: boolean;
+  /** `card` finds the card again, which an update can have moved. */ onSel: (s: Sel, card: () => HTMLElement | null) => void;
 }) {
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +24,7 @@ export function GraphView({ p, note, work, sel, onSel, masked }: {
   const cards = useRef(new Map<string, HTMLElement>());
   // the card with the keyboard, just before an update may move it to another step
   const held = useRef<string | null>(null);
+  const opened = useRef<string | null>(null);
   const look = note?.github;
   useEffect(() => {
     let current = true;
@@ -30,7 +32,9 @@ export function GraphView({ p, note, work, sel, onSel, masked }: {
       ([graph]) => {
         if (!current) return;
         held.current = [...cards.current].find(([, el]) => el === document.activeElement)?.[0] ?? null;
-        setDrawn({ p, graph });
+        // details that are open give the keyboard back to the card they came from
+        const keep = held.current ?? (document.activeElement?.closest("dialog") ? opened.current : null);
+        setDrawn({ p, graph, keep });
         setError(null);
       },
       (e) => { if (current) setError(String(e?.message ?? e)); },
@@ -51,19 +55,22 @@ export function GraphView({ p, note, work, sel, onSel, masked }: {
       <ul className="muted small gnotes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
       {error !== null && <p className="small" role="alert">⚠ The graph could not be made{masked ? "" : ` (${error})`}.{drawn && " What is shown is from before."}</p>}
       {!drawn ? error === null && <p className="muted">Working it out…</p>
-        : <Steps drawn={drawn} sel={sel} masked={masked} cards={cards.current} onSel={(s) => onSel(s.t === "item" ? { t: "item", id: followItem(drawn.p, p, s.id) } : s)} />}
+        : <Steps drawn={drawn} sel={sel} masked={masked} cards={cards.current} onSel={(s, key) => {
+          opened.current = key;
+          onSel(s.t === "item" ? { t: "item", id: followItem(drawn.p, p, s.id) } : s, () => cards.current.get(key) ?? null);
+        }} />}
     </div>
   );
 }
 
-interface Shared { p: Project; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean; cards?: Map<string, HTMLElement> }
+interface Shared { p: Project; keep?: string | null; sel: Sel | null; onSel: (s: Sel, key: string) => void; masked: boolean; cards?: Map<string, HTMLElement> }
 
-export function Steps({ drawn: { p, graph }, ...rest }: { drawn: Drawn } & Omit<Shared, "p">) {
+export function Steps({ drawn: { p, graph, keep }, ...rest }: { drawn: Drawn } & Omit<Shared, "p" | "keep">) {
   const linked = graph.pieces.filter((x) => x.itemId !== null), loose = graph.pieces.filter((x) => x.itemId === null);
   return (
     <>
-      <Row title="Items" empty="No item is ready, waiting for another or being worked on." pieces={linked} p={p} {...rest} />
-      {loose.length > 0 && <Row title="Not linked" hint="Work that no item could be tied to by a number, an id or its words." pieces={loose} p={p} {...rest} />}
+      <Row title="Items" empty="No item is ready, waiting for another or being worked on." pieces={linked} p={p} keep={keep} {...rest} />
+      {loose.length > 0 && <Row title="Not linked" hint="Work that no item could be tied to by a number, an id or its words." pieces={loose} p={p} keep={keep} {...rest} />}
     </>
   );
 }
@@ -105,10 +112,11 @@ function Row({ title, hint, empty, pieces, ...shared }: { title: string; hint?: 
 
 function Cards({ pieces, ...shared }: { pieces: Piece[] } & Shared) {
   const [all, setAll] = useState(false);
+  const shown = all ? pieces : inSight(pieces, PAGE, shared.keep ?? null);
   return (
     <>
-      {pieces.length > 0 && <ul className="gcards">{(all ? pieces : pieces.slice(0, PAGE)).map((x) => <li key={x.key}><Card x={x} {...shared} /></li>)}</ul>}
-      {!all && pieces.length > PAGE && <button type="button" className="more" onClick={() => setAll(true)}>+ {pieces.length - PAGE} more</button>}
+      {pieces.length > 0 && <ul className="gcards">{shown.map((x) => <li key={x.key}><Card x={x} {...shared} /></li>)}</ul>}
+      {shown.length < pieces.length && <button type="button" className="more" onClick={() => setAll(true)}>+ {pieces.length - shown.length} more</button>}
     </>
   );
 }
@@ -126,5 +134,5 @@ function Card({ x, p, sel, onSel, masked, cards }: { x: Piece } & Shared) {
     </>
   );
   if (!open) return <div className="icard still">{inside}</div>;
-  return <button ref={keep} type="button" className={`icard${isSel(sel, open) ? " on" : ""}`} data-item={open.t === "item" ? open.id : undefined} onClick={() => onSel(open)}>{inside}</button>;
+  return <button ref={keep} type="button" className={`icard${isSel(sel, open) ? " on" : ""}`} data-item={open.t === "item" ? open.id : undefined} onClick={() => onSel(open, x.key)}>{inside}</button>;
 }

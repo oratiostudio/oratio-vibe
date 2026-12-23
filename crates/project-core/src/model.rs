@@ -74,6 +74,9 @@ pub struct Pr {
     pub number: u32,
     pub title: String,
     pub branch: String,
+    /// From another repository: a branch of the same name here is not its branch.
+    #[serde(default)]
+    pub fork: bool,
     pub is_draft: bool,
     pub url: String,
     pub updated_at: String,

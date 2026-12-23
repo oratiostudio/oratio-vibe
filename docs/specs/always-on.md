@@ -202,7 +202,8 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
 - Work that cannot be tied to an item goes in a "Not linked" row with its pull request number or branch. A merged pull
   request is tied by its number alone, since the app keeps no titles or branch names of merges.
 - Items on hold for another reason than waiting for an item, and branches tied to no item without a recent commit, a pull
-  request or a session, are counted above the graph and not drawn. An idle session on the default branch is left out.
+  request or a session, are counted above the graph and not drawn. An idle session on the default branch,
+  on no branch or on a branch with nothing of its own is left out.
 - A source that is off, missing or failed is named above the graph, so that an empty step is not read as "nothing there".
 - Pieces are followed by row id, or by file and text when a row has none, never by the scan's item number.
 - Runner jobs are tied to items by pull request number only. The runner numbers items in its own way, and joining on that

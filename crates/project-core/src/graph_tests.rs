@@ -55,6 +55,7 @@ fn pull(number: u32, title: &str, branch: &str, is_draft: bool) -> Pr {
         number,
         title: title.into(),
         branch: branch.into(),
+        fork: false,
         is_draft,
         url: String::new(),
         updated_at: String::new(),
@@ -334,6 +335,11 @@ fn branches_and_sessions_without_a_row() {
     let x = run(g.clone());
     assert_eq!(places(&x), [("branch:new", B), ("session:5", B)]);
     assert_eq!(x.old_branches, 1);
+    // a session that is open there, idle or not, keeps it in sight
+    g.sessions = vec![session(Some("old"), "idle")];
+    let x = run(g.clone());
+    assert_eq!(places(&x), [("branch:new", B), ("branch:old", B)]);
+    assert_eq!(x.old_branches, 0);
     // somebody works on the old one
     g.sessions = vec![session(Some("old"), "busy")];
     let x = run(g);
@@ -392,4 +398,51 @@ fn the_window_reads_these_names() {
             { "from": "job", "id": 2, "state": "building", "pr": 7, "place": "build", "by": null },
         ] }], "held": 0, "oldBranches": 0 })
     );
+}
+
+#[test]
+fn a_row_that_mentions_another_rows_id_keeps_its_own_branch() {
+    for name in [
+        "queue/document-the-ao3-watcher-j1a1",
+        "claude/document-ao3-watcher",
+    ] {
+        let mut g = given(&[
+            ("AO3 Watch GitHub", State::Todo),
+            ("Document the AO3 watcher", State::Todo),
+        ]);
+        g.project.runner_branches = vec![name.into()];
+        let g = run(g);
+        let work = g.pieces.iter().find(|p| p.place == B).unwrap();
+        assert_eq!(work.item_id.as_deref(), Some("i1"), "{name}");
+        assert_eq!(work.signs[1].by, Some(By::Words));
+        assert_eq!((g.pieces.len(), g.held), (2, 0));
+    }
+    // both by its id and by its words: the other row only mentions it
+    let mut g = given(&[
+        ("AO3 Watch GitHub", State::Todo),
+        ("AO5 Tray after AO3 watch", State::Todo),
+    ]);
+    g.project.branches = vec![branch("claude/ao3-watch", "active")];
+    let g = run(g);
+    let work: Vec<_> = g.pieces.iter().filter(|p| p.place == B).collect();
+    assert_eq!(work.len(), 1);
+    assert_eq!(work[0].key, "row:AO3");
+}
+
+#[test]
+fn a_forks_branch_is_not_the_one_with_that_name_here() {
+    let mut g = given(&[("AO4 Sessions", State::Todo)]);
+    let fork = |n, title| Pr {
+        fork: true,
+        ..pull(n, title, "patch-1", false)
+    };
+    g.project.prs = vec![fork(5, "AO4: sessions"), fork(9, "Fix a typo")];
+    g.project.branches = vec![branch("patch-1", "active")];
+    g.look = checks(&[(5, CheckState::Pending), (9, CheckState::Passed)]);
+    let want = [
+        ("row:AO4", Some(Place::Checks)),
+        ("branch:patch-1", B),
+        ("pull:9", Some(Place::Review)),
+    ];
+    assert_eq!(places(&run(g)), want);
 }

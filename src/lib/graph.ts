@@ -87,8 +87,8 @@ export function pieceView(p: Project, x: Piece, masked: boolean): PieceView {
   const work = x.signs.filter((s) => s.from !== "row");
   if (x.itemId !== null) {
     const v = item && itemView(item, masked);
-    // what a row says of itself matters only while there is no work on it
-    const signs = work.length ? work : x.signs;
+    // "ready to start" says nothing once there is work on it, unless that is still what places it
+    const signs = x.signs.filter((s) => s.from !== "row" || !work.length || s.waits || (s.place !== null && s.place === x.place));
     return { tag: v?.tag ?? null, title: v?.rest ?? "An item", lines: signs.map((s) => signLine(s, x.place, masked)), sel: { t: "item", id: x.itemId } };
   }
   const lines = work.map((s) => signLine(s, x.place, masked));
@@ -118,12 +118,16 @@ export function githubNotes(p: Pick<Project, "gh" | "prs" | "git">, note: Pick<N
     "no-remote": "This project has no GitHub address, so it has no pull requests to show.",
     "no-gh": "The gh command was not found, so pull requests, checks and merges are not known.",
   };
+  if (!p.git) return ["This folder has no git history, so it has no branches or pull requests to show."];
   if (p.gh !== "ok") return [off[p.gh] ?? `⚠ Pull requests could not be read${masked ? "" : ` (${p.gh})`}.`];
   return [
     note?.githubError ? "⚠ GitHub could not be read again. What is shown of it is from before." : note?.github ? "" : "Checks and merges are not read yet.",
     p.prs.length >= MOST_PULLS ? `Only the ${MOST_PULLS} newest open pull requests are read.` : "",
   ].filter(Boolean);
 }
+
+/** The first ones of a step, and the one that has the keyboard wherever it stands. */
+export const inSight = (pieces: Piece[], most: number, keep: string | null): Piece[] => pieces.filter((x, n) => n < most || x.key === keep);
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

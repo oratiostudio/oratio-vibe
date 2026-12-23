@@ -45,6 +45,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
   // counts what the owner opens: the details start afresh for that, and not when an update gives the item another id
   const [opened, setOpened] = useState(0);
+  const graphCard = useRef<(() => HTMLElement | null) | null>(null);
   const select = useCallback((s: Sel | null) => { setSel(s); setOpened((n) => n + 1); }, []);
   // an update can give the open item another id: stay with the item, not with the id
   const [seen, setSeen] = useState(p);
@@ -93,7 +94,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
   // Previous and Next walk the board column the item sits in, as filtered by the search.
   const picked = tab === "board" && sel?.t === "item" ? p.items.find((i) => i.id === sel.id) : undefined;
   const column = picked && itemsIn(p, picked.state).filter((i) => matchesQuery(i, query, masked)).map((i) => i.id);
-  const cardOf = () => (sel?.t === "item" ? document.querySelector<HTMLElement>(`.icard[data-item="${CSS.escape(sel.id)}"]`) : null);
+  const cardOf = () => (sel?.t === "item" ? document.querySelector<HTMLElement>(`.icard[data-item="${CSS.escape(sel.id)}"]`) : null) ?? (tab === "graph" ? graphCard.current?.() ?? null : null);
 
   return (
     <div className="pv">
@@ -142,7 +143,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
 
         <div ref={panel} className="viewpanel" role="region" aria-label={VIEW_LABELS[tab]} tabIndex={-1}>
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
-          {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={select} masked={masked} />}
+          {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}

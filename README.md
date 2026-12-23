@@ -274,10 +274,10 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
 - The app works a place out; nothing reports it. Each card lists what it was worked out from. When two sources disagree, the
   one further along wins and the card names both.
 - Work is tied to an item by a pull request number in the item, by the item's id (such as `Q54`) as a whole word in a pull
-  request's title or a branch's name, or by a branch named with the item's words. A session is tied through its worktree's
+  request's title or a branch's name, or by an agent's or the runner's branch (`claude/…`, `queue/…`) named with the item's words. A session is tied through its worktree's
   branch. A merged pull request is tied by its number alone. Everything else is under **Not linked**.
 - A pull request whose checks were not read stands between Build and Checks. A runner job that stopped does not say at which
-  step, so it is under **Step not known**. A runner job without a pull request is never tied to an item.
+  step: alone it is under **Step not known**, and on a card its line says so. A runner job without a pull request is never tied to an item.
 - Lines above the graph say what is off, was not read or could not be read, and how much was left out: items on hold for
   another reason than waiting for an item, and branches tied to no item without a commit in two weeks.
 
