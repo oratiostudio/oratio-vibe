@@ -69,10 +69,12 @@ The app runs it on its own thread.
 - The scan folder and the "GitHub PRs" switch move to a settings file in the app's data folder. The window hands over the
   old values once, and the watcher waits for that. Worktree cleanup, which reads the folder from the window's storage, uses
   the same setting.
-- The cheap check compares, per project: HEAD, branches, worktrees, the uncommitted state of tracked files, and the size
+- The cheap check compares, per project: HEAD, branches, worktrees, the address of `origin`, the uncommitted state of tracked files, and the size
   and time of the task, ledger, manifest and prompt files. Only a difference starts a scan.
 - A scan started by a local change asks GitHub nothing. The last pull requests, issues and visibility are kept beside the
-  new local facts, unless the repository's remote changed. GitHub is then read at its own pace (AO3).
+  new local facts. If the address of `origin` changed they are dropped, and the visibility is unknown until it is read again.
+  GitHub is read at its own pace: AO2 keeps today's questions about pull requests, issues and visibility and asks them on the
+  GitHub interval below, and AO3 adds checks and the default branch.
 - An update carries a number, so an older answer cannot replace a newer one, and it is sent only when something differs.
 - The folder is searched for new and removed projects less often than projects are checked.
 - The rescan of everything on focus goes away. Scan and Refresh stay.
@@ -93,9 +95,11 @@ commit ids and answer tags, no titles.
   owner opens still asks, as today, and the runner keeps its own wait.
 - `events::poll` reports a merge once. The watcher keeps each merged pull request, with its number and merge commit, until
   the default branch has a result that includes it, so that the graph can show it.
+- Each look also reads the visibility again. A "public" that could not be confirmed counts as unknown, so Hide private masks
+  the project.
 - Turning "GitHub PRs" off stops a look that is under way before its next question.
 
-**Cost.** One look at a repository is at least 5 requests, plus 2 for each open pull request it checks, and more when a list
+**Cost.** One look at a repository is at least 5 requests and the visibility, plus 2 for each open pull request it checks, and more when a list
 runs over a page. GitHub's documentation says an unchanged answer does not count against the hourly limit when it is asked
 with its tag. The checks of a commit that run over a page are asked without a tag, so they count every time.
 
@@ -127,6 +131,7 @@ and a switch to open at login.
 **How.** Closing the window hides it. The first time, the app asks whether to keep running; without an answer, it quits.
 Quit always quits.
 
+- Pause is kept when the app is closed and opened again.
 - Pause stops the watcher and every timer that reads by itself, the Live view's included. Something the owner clicks still reads.
 - Opening at login is off until switched on, and opens the app hidden.
 - The number is the one on Home for all projects, and says so when not everything was read. Windows has no room for a number
@@ -184,8 +189,8 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
 - A source that is off, missing or failed is named above the graph, so that an empty step is not read as "nothing there".
 - Pieces are followed by row id, or by file and text when a row has none, never by the scan's item number.
 - Runner jobs are tied to items by pull request number only. The runner numbers items in its own way, and joining on that
-  number would put a job on the wrong item. A job with no pull request yet is listed on its own line, "Runner jobs, item
-  not known", with its state, and is not counted on a step, because its item already stands on one.
+  number would put a job on the wrong item. A job with no pull request yet stands on its own step, marked
+  "Runner job, item not known". It is counted as a job and not as an item, since its item may also stand on Approve.
 
 **More links, with tests.** Today's rules tie little work to its item until the pull request is merged. AO6 adds two: a
 branch name or pull request title that holds the row's id as a whole word, and a session through its worktree's branch.
@@ -266,8 +271,8 @@ the window hidden once AO5 is built.
 ## 10. Phasing
 
 The order of work and the state of each step are the rows AO1 to AO16 in `ROADMAP.md`, under "Always-on graph". They are not
-listed again here, so that the app counts each step once. Each step is one pull request. The app reads one dependency per
-row, so AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be built side by side.
+listed again here, so that the app counts each step once. Each step is one pull request. AO5 waits for AO3 as well as for
+the decision on its package. The app reads one dependency per row, so that decision is ticked only once AO3 is done, and AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be built side by side.
 
 ## 11. Choices made in this spec
 

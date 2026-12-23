@@ -201,5 +201,5 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
-- [ ] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5); recommendation: yes
+- [ ] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5); recommendation: yes; tick it only once AO3 is done
 - [ ] Decide whether to build AO9 to AO16 (always-on spec 7); recommendation: after using the graph of AO1 to AO8
