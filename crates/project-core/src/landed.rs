@@ -21,6 +21,7 @@ use crate::model::{Item, Kind, Project, State};
 use crate::parse::pr_refs;
 use crate::pull_view::{file_flags, shown, Flag};
 use crate::remote::split_repo;
+use crate::saved::{Saved, Store};
 use crate::visibility::{github_repo, parse_visibility};
 use regex::Regex;
 use serde::Serialize;
@@ -48,7 +49,6 @@ const FILES_PAGE: usize = 100;
 const MAX_FLAGS: usize = 20;
 const MAX_LINKS: usize = 8;
 const MAX_TEXT_BYTES: usize = 16 * 1024;
-const MAX_CACHED: usize = 1000;
 const LOG_SECS: u64 = 20;
 /// Failed commits whose conclusions are read, per page.
 const MAX_CONFIRMS: usize = 20;
@@ -265,13 +265,19 @@ fn valid_oid(s: &str) -> bool {
 
 /// The newest changes on the default branch, or the next older page from `from`.
 ///
-/// `gh` is started only when `use_gh` is on and the repository is on github.com.
-pub fn read(project: &Project, use_gh: bool, from: Option<&str>) -> Result<Landed, String> {
+/// `gh` is started only when `use_gh` is on and the repository is on github.com. The history, checks and reviews are
+/// always read now; `store` only spares asking again for the files of a merged change.
+pub fn read(
+    project: &Project,
+    use_gh: bool,
+    from: Option<&str>,
+    store: Option<Store>,
+) -> Result<Landed, String> {
     let bin = if use_gh { find_bin("gh") } else { None };
     let gh = bin
         .as_ref()
         .map(|b| move |a: &[&str], s: u64, m: u64| run_gh(b, a, s, m));
-    read_with(project, use_gh, from, gh.as_ref().map(|f| f as &Gh))
+    read_with(project, use_gh, from, gh.as_ref().map(|f| f as &Gh), store)
 }
 
 /// `owner/name` on github.com: from the checkout's `origin`, or the address of a repository read remotely.
@@ -289,6 +295,7 @@ fn read_with(
     use_gh: bool,
     from: Option<&str>,
     gh: Option<&Gh>,
+    store: Option<Store>,
 ) -> Result<Landed, String> {
     if from.is_some_and(|f| !valid_oid(f)) {
         return Err("that is not a commit id".into());
@@ -303,7 +310,11 @@ fn read_with(
             Ok(data) => {
                 let mut page = assemble(&data, &slug, &items);
                 let name = current_name(&data, &slug);
-                add_files(&mut page.rows, gh, name, started);
+                let saved = store.map(|s| s.open(name));
+                add_files(&mut page.rows, gh, name, started, saved.as_ref());
+                if let Some(s) = &saved {
+                    s.save();
+                }
                 confirm_failures(&mut page.rows, gh, name, started);
                 page.rows.iter_mut().for_each(flag_attention);
                 return Ok(page);
@@ -1016,20 +1027,42 @@ fn confirm_failures(rows: &mut [Row], gh: &Gh, slug: &str, started: Instant) {
 
 // ---- changed files ----
 
-/// Results of fully or partly read changes. A merged change does not change, so they are kept while the app runs.
-fn file_cache() -> &'static Mutex<HashMap<String, Files>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Files>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
+/// The kinds [`file_flags`] gives, to read a stored flag back.
+const FLAG_KINDS: [&str; 4] = [
+    "check-file",
+    "removed-test-file",
+    "removed-test",
+    "skipped-test",
+];
+
+/// The flags stored for a change whose files were all read. A merged change does not change.
+fn kept(saved: &Saved, key: &str) -> Option<Files> {
+    let stored: Vec<(String, String)> = saved.get(key)?;
+    let flags = stored
+        .into_iter()
+        .map(|(kind, path)| {
+            let kind = FLAG_KINDS.into_iter().find(|k| *k == kind)?;
+            Some(Flag { kind, path })
+        })
+        .collect::<Option<_>>()?;
+    Some(Files {
+        state: "checked",
+        flags,
+        note: None,
+    })
 }
 
 /// The changed files of one change: a pull request's, or else the commit's against its first parent. One page.
-fn change_files(gh: &Gh, slug: &str, sha: &str, number: Option<u32>) -> Files {
-    let slug_key = slug.to_ascii_lowercase();
-    let key = match number {
-        Some(n) => format!("{slug_key}#{n}"),
-        None => format!("{slug_key}@{sha}"),
-    };
-    if let Some(hit) = file_cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+/// `number` is a merged pull request's.
+fn change_files(
+    gh: &Gh,
+    slug: &str,
+    sha: &str,
+    number: Option<u32>,
+    saved: Option<&Saved>,
+) -> Files {
+    let key = format!("files:{sha}:{}", number.unwrap_or(0));
+    if let Some(hit) = saved.and_then(|s| kept(s, &key)) {
         return hit;
     }
     let failed = || not_checked("The changed files could not be read");
@@ -1065,17 +1098,19 @@ fn change_files(gh: &Gh, slug: &str, sha: &str, number: Option<u32>) -> Files {
         flags,
         note,
     };
-    if let Ok(mut m) = file_cache().lock() {
-        if m.len() >= MAX_CACHED {
-            m.clear();
-        }
-        m.insert(key, files.clone());
+    if let Some(s) = saved.filter(|_| files.state == "checked") {
+        let stored: Vec<(&str, &str)> = files
+            .flags
+            .iter()
+            .map(|f| (f.kind, f.path.as_str()))
+            .collect();
+        s.put(&key, &stored);
     }
     files
 }
 
 /// Read the files of the newest rows, a few at a time, inside the page's time budget.
-fn add_files(rows: &mut [Row], gh: &Gh, slug: &str, started: Instant) {
+fn add_files(rows: &mut [Row], gh: &Gh, slug: &str, started: Instant, saved: Option<&Saved>) {
     let wanted: Vec<(String, Option<u32>)> = rows
         .iter()
         .take(EAGER_FILES)
@@ -1093,7 +1128,7 @@ fn add_files(rows: &mut [Row], gh: &Gh, slug: &str, started: Instant) {
                 if started.elapsed() >= BUDGET || !valid_oid(sha) {
                     continue;
                 }
-                let files = change_files(gh, slug, sha, *number);
+                let files = change_files(gh, slug, sha, *number, saved);
                 if let Ok(mut d) = done.lock() {
                     d.push((i, files));
                 }
@@ -1112,6 +1147,7 @@ pub fn read_files(
     use_gh: bool,
     sha: &str,
     number: Option<u32>,
+    store: Option<Store>,
 ) -> Result<Files, String> {
     if !valid_oid(sha) || number == Some(0) {
         return Err("that is not a commit id or pull request number".into());
@@ -1126,7 +1162,12 @@ pub fn read_files(
         return Ok(not_checked(reason("noGh")));
     };
     let gh = move |a: &[&str], s: u64, m: u64| run_gh(&bin, a, s, m);
-    Ok(change_files(&gh, &slug, sha, number))
+    let saved = store.map(|s| s.open(&slug));
+    let files = change_files(&gh, &slug, sha, number, saved.as_ref());
+    if let Some(s) = &saved {
+        s.save();
+    }
+    Ok(files)
 }
 
 // ---- git alone ----

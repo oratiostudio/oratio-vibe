@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BaseStyles, Button, Checkbox, Flash, FormControl, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
 import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
+import { pages } from "./lib/cache";
 import { useTheme, type ThemeChoice } from "./lib/theme";
 import { useProjects } from "./lib/useProjects";
 import { useProgrammes } from "./lib/useProgrammes";
@@ -61,7 +62,7 @@ export default function App() {
     return () => { live = false; };
   }, [base, programmes.list, r.slots]);
 
-  const commitRoot = (v: string) => { setDraft(null); if (!v) return; r.setRoot(v); setOpen(null); r.rescan(v); };
+  const commitRoot = (v: string) => { setDraft(null); if (!v) return; if (v !== r.root) pages.clear(); r.setRoot(v); setOpen(null); r.rescan(v); };
 
   return (
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
@@ -79,7 +80,7 @@ export default function App() {
               <Button variant="primary" leadingVisual={SearchIcon} disabled={r.scanning} onClick={() => commitRoot((draft ?? r.root).trim())}>{r.scanning ? "Scanning…" : "Scan"}</Button>
             </div>
             <FormControl layout="horizontal">
-              <Checkbox checked={r.useGh} onChange={(e) => r.setUseGh(e.target.checked)} />
+              <Checkbox checked={r.useGh} onChange={(e) => { pages.clear(); r.setUseGh(e.target.checked); }} />
               <FormControl.Label>GitHub PRs</FormControl.Label>
             </FormControl>
             <FormControl layout="horizontal">
@@ -100,7 +101,7 @@ export default function App() {
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
-              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
+              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (
               <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
             ) : view === "program" ? (

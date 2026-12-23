@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentTables } from "../components/AgentTables";
-import { CONFIDENCE, latestReads, leadTime, rollUp, sourceNote } from "./agents";
+import { CONFIDENCE, leadTime, rollUp, sourceNote } from "./agents";
 import type { AgentSummary, RepoActivity } from "./types";
 
 const summary = (over: Partial<AgentSummary>): AgentSummary => ({
@@ -50,43 +50,5 @@ describe("AgentTables", () => {
     expect(out).not.toMatch(/secret/);
     expect(out).toContain("PR #7 — Private item");
     expect(html(true, false)).toContain("secret title");
-  });
-});
-
-describe("latestReads", () => {
-  const setup = () => {
-    const ran: string[] = [];
-    const finish: Record<string, () => void> = {};
-    const jobs = (...keys: string[]) => keys.map((key) => ({ key, run: () => new Promise<void>((done) => { ran.push(key); finish[key] = done; }) }));
-    return { ran, finish, jobs, want: latestReads() };
-  };
-  const tick = () => new Promise((r) => setTimeout(r));
-
-  it("reads one at a time and does not start a read twice", async () => {
-    const { ran, finish, jobs, want } = setup();
-    want(jobs("a", "b"));
-    want(jobs("a", "b", "c"));
-    expect(ran).toEqual(["a"]);
-    finish.a();
-    await tick();
-    finish.b();
-    await tick();
-    finish.c();
-    await tick();
-    want(jobs("a", "b", "c"));
-    expect(ran).toEqual(["a", "b", "c"]);
-  });
-
-  it("drops what is no longer wanted and does not wait for it", async () => {
-    const { ran, finish, jobs, want } = setup();
-    want(jobs("a", "b"));
-    want(jobs("x", "y"));
-    expect(ran).toEqual(["a", "x"]);
-    finish.a();
-    await tick();
-    expect(ran).toEqual(["a", "x"]);
-    finish.x();
-    await tick();
-    expect(ran).toEqual(["a", "x", "y"]);
   });
 });

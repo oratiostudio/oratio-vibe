@@ -64,6 +64,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         agentic: false,
         signals: vec![],
         branch: None,
+        head: None,
         default_branch: None,
         dirty: 0,
         remote: None,
@@ -252,10 +253,10 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    p.last_commit_ts = git::run(root, &["log", "-1", "--format=%ct"])
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0);
+    let last = git::run(root, &["log", "-1", "--format=%ct %H"]).ok();
+    let mut last = last.iter().flat_map(|s| s.split_whitespace());
+    p.last_commit_ts = last.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    p.head = last.next().map(str::to_string);
     p.dirty = git::run(root, &["status", "--porcelain=v1", "-uno"])
         .map(|s| s.lines().count() as u32)
         .unwrap_or(0);
