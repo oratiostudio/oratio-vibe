@@ -174,7 +174,8 @@ written, a kind and its data. The kinds:
 - `read`: how far a read reached, written only when it adds coverage, with the repository's `owner/name` when it has one.
   A commit's own date can be older than the day it landed, so a page counts back only to the merge time of a pull request
   in its lower half, or else to its middle date. A read stamped later than a line after it, or than now, reaches only its
-  newest commit.
+  newest commit. A read never reaches past the time GitHub's rate limit window ends (`rateLimit.resetAt`, at most an hour
+  after it answered), so a clock that was ahead cannot stretch it even when nothing is written later.
 
 Spot check verdicts and launch records can be added as new kinds. A kind this version does not know is kept and reported.
 
@@ -429,13 +430,14 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 - Steps 1 and 2 are built. The rest is a plan.
 - The record is written whenever the Landed tab loads, with no separate switch, and the tab says so.
 - The first record holds what the first load shows; older changes are added only by "Load older changes".
-- An audit export includes private titles only with the project's share switch.
 - "No review" and "No linked item" are facts, not attention flags.
 - The record stays in the app data folder, not in repositories.
 - Not building: prompt or transcript capture, a second review agent, hash-chain anchoring, SLSA L3 and above.
 
 ## 11. Open questions
 
+- May an audit export include private text? Recommendation: only with the project's share switch. Step 2 is built this way;
+  the owner has not decided it.
 - What share of unflagged changes should be sampled? Recommendation: 10%, adjustable per project.
 - Approve an AGENTS.md write exception for editing tracker items? Recommendation: decide only after steps 1 to 4.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.

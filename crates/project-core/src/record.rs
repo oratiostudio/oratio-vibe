@@ -744,7 +744,8 @@ fn read_span(data: &Value, at: i64, earlier: &[Value]) -> Option<Span> {
     let newest = data["newestAt"].as_i64()?;
     let to = match data["from"].as_str() {
         // the newest page from GitHub says there is nothing newer at the time it was read
-        None if data["github"] == "ok" => at,
+        // the clock is not believed beyond what GitHub said the time could be
+        None if data["github"] == "ok" => data["answeredBy"].as_i64().map_or(at, |b| at.min(b)),
         None => newest,
         // an older page reaches up to the page that pointed at it
         Some(f) => earlier
@@ -847,7 +848,7 @@ fn read_line(
     let data = json!({
         "from": from, "next": landed.older, "newest": newest.0, "newestAt": newest.1, "oldest": oldest,
         "oldestAt": oldest_at, "github": landed.github, "branch": landed.default_branch, "complete": complete,
-        "repo": repo,
+        "repo": repo, "answeredBy": landed.answered_by,
     });
     let reads: Vec<Value> = log
         .events

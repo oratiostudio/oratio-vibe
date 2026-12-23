@@ -178,6 +178,6 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide encryption at rest for cost data and who holds the key (design 9.5), decided by the owner on 2026-12-15: the app does not encrypt; it only reports token and cost figures and never writes them into a repository, and protecting the files it produces is up to the user
 - [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration
 - [ ] Decide the spot check sampling rate (managed program spec 11); recommendation: 10%
-- [x] Decide whether an audit export may include private text (managed program spec 11), decided by the owner on 2026-12-23: only with the share switch
+- [ ] Decide whether an audit export may include private text (managed program spec 11); recommendation: only with the share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only

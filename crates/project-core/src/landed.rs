@@ -56,6 +56,7 @@ const MAX_CONFIRMS: usize = 20;
 const MAX_CONTEXTS_BYTES: u64 = 1024 * 1024;
 
 const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first: Int!) {
+  rateLimit { resetAt }
   repository(owner: $owner, name: $name) {
     nameWithOwner
     visibility
@@ -228,6 +229,10 @@ pub struct Landed {
     pub older: Option<String>,
     /// There are work items to match against. When false, no row is "without a linked item".
     pub items_checked: bool,
+    /// A time GitHub's answer cannot be later than: the end of its rate limit window. The record does not take this
+    /// computer's clock beyond it.
+    #[serde(skip)]
+    pub(crate) answered_by: Option<i64>,
     /// Set by the window after saving the page to the record.
     pub record: Option<crate::record::Status>,
 }
@@ -315,6 +320,7 @@ fn read_with(
             rows: vec![],
             older: None,
             items_checked: !items.is_empty(),
+            answered_by: None,
             record: None,
         });
     }
@@ -559,6 +565,7 @@ fn assemble(body: &Value, origin: &str, items: &[&Item]) -> Landed {
             .collect(),
         older: older.map(str::to_string),
         items_checked: !items.is_empty(),
+        answered_by: parse_iso(str_of(&body["data"]["rateLimit"]["resetAt"])),
         record: None,
     }
 }
@@ -1270,6 +1277,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
         rows,
         older,
         items_checked: !items.is_empty(),
+        answered_by: None,
         record: None,
     }
 }

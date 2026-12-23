@@ -80,6 +80,7 @@ fn landed(rows: Vec<Row>, github: &'static str, older: Option<String>) -> Landed
         rows,
         older,
         items_checked: true,
+        answered_by: None,
         record: None,
     }
 }
@@ -867,6 +868,16 @@ fn a_clock_that_was_ahead_does_not_hide_unread_periods() {
     f.save(&page(3, NOW + 40 * DAY), NOW + 40 * DAY);
     let spans = coverage(&f.log(), false, NOW + 40 * DAY);
     assert_eq!(spans.len(), 3, "{spans:?}");
+}
+
+#[test]
+fn a_clock_that_was_ahead_is_held_to_githubs_time_with_nothing_written_later() {
+    let f = fix();
+    let mut page = landed(vec![row(1, NOW - DAY)], "ok", Some(oid(99)));
+    page.answered_by = Some(NOW + 3600);
+    f.save(&page, NOW + 30 * DAY);
+    // real time has passed the wrong stamp, and nothing contradicts it
+    assert_eq!(coverage(&f.log(), false, NOW + 40 * DAY)[0].to, NOW + 3600);
 }
 
 #[test]

@@ -780,3 +780,12 @@ fn a_cancelled_check_on_the_merged_commit_is_a_plain_fact() {
     assert_eq!((r.checks, r.failed_after_merge), ("cancelled", true));
     assert_eq!(r.attention, ["checksCancelled", "failedAfterMerge"]);
 }
+
+#[test]
+fn the_end_of_the_rate_limit_window_bounds_when_github_answered() {
+    let mut body = answer(2, vec![]);
+    assert_eq!(built(&body).answered_by, None);
+    body["data"]["rateLimit"] = json!({ "resetAt": "1970-01-02T00:00:00Z" });
+    assert_eq!(built(&body).answered_by, Some(86_400));
+    assert!(QUERY.contains("rateLimit { resetAt }"));
+}

@@ -87,7 +87,9 @@ describe("the saved record and the export form", () => {
     const kept = addRecordPage(first, broken);
     expect([kept.entries, kept.total, kept.next, kept.status.warning]).toEqual([[change], 2, 1, broken.status.warning]);
     expect((await readRecord(async () => broken, first)).entries).toEqual([change]);
-    expect((await readRecord(async (o) => (o ? broken : first), { ...first, entries: [change, second] })).next).toBe(1);
+    const later = await readRecord(async (o) => (o ? broken : first), { ...first, entries: [change, second] });
+    expect(later.entries).toEqual([change, second]);
+    expect(later.status.warning).toBe(broken.status.warning);
   });
   it("reads again as far as was shown", async () => {
     const pages = async (o: number) => (o ? last : first);

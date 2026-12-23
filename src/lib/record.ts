@@ -92,7 +92,10 @@ export async function readRecord(page: (offset: number) => Promise<RecordPage>, 
   if (shown && failed(all)) return keepShown(shown, all);
   while (all.next !== null && all.entries.length < want) {
     const had = all.entries.length;
-    all = addRecordPage(all, await page(all.next));
+    const next = await page(all.next);
+    // a later page that cannot be read would drop older entries that are on screen
+    if (shown && failed(next)) return keepShown(shown, next);
+    all = addRecordPage(all, next);
     if (all.entries.length === had) break;
   }
   return all;
