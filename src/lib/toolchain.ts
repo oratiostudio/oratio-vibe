@@ -18,7 +18,7 @@ branches = ["art/*"] # branches that need it
 
 export type Column = 0 | 1 | 2 | 3;
 export const COLUMNS = ["Who worked", "Tools", "What they make", "Where it lands"] as const;
-export interface Node { id: string; col: Column; row: number; kicker: string; name: string; status: string; tone: "plain" | "warn"; details: [string, string][]; url?: string }
+export interface Node { id: string; col: Column; row: number; kicker: string; name: string; status: string; tone: "plain" | "warn"; details: [string, string][]; url?: string; file?: { dir: string; name: string } }
 /** history: read from git. setup: set up in the project, not proof of use. missing: set up, and the tool was not found. */
 export type EdgeKind = "history" | "setup" | "missing";
 export interface Edge { from: string; to: string; kind: EdgeKind; who: string[]; on: string[] }
@@ -41,10 +41,16 @@ export function toolStatus(t: Pick<ToolchainTool, "kind" | "status" | "detected"
 
 const KIND_WORDS: Record<ToolchainTool["kind"], string> = { mcp: "MCP server", app: "App", language: "Language" };
 
+/** The folder and the name apart, so a narrow node can cut the folder and keep the name. */
+function fileParts(file: string): { dir: string; name: string } {
+  const at = file.lastIndexOf("/") + 1;
+  return { dir: file.slice(0, at), name: file.slice(at) };
+}
+
 /** "Cargo.toml in the top folder": the file that revealed a language tool, in words. */
 function foundIn(file: string): string {
-  const at = file.lastIndexOf("/");
-  return at < 0 ? `${file} in the top folder` : `${file.slice(at + 1)} in the ${file.slice(0, at)} folder`;
+  const { dir, name } = fileParts(file);
+  return dir ? `${name} in the ${dir.slice(0, -1)} folder` : `${name} in the top folder`;
 }
 
 function howTo(t: ToolchainTool, name: string): string {
@@ -124,7 +130,7 @@ export function buildGraph(r: ToolchainReport, masked: boolean): Graph {
     const file = masked ? null : t.file;
     add(1, {
       id: `t${i}`, kicker: t.language && !masked ? `${KIND_WORDS[t.kind]} · ${t.language}` : KIND_WORDS[t.kind], name: toolName[i],
-      status: file ? `${toolStatus(t)} · ${file}` : toolStatus(t), tone: t.status === "missing" ? "warn" : "plain",
+      status: toolStatus(t), file: file ? fileParts(file) : undefined, tone: t.status === "missing" ? "warn" : "plain",
       details: [
         ["Status", toolStatus(t)],
         t.kind === "language"

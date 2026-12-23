@@ -452,6 +452,23 @@ struct Toolkit {
     file: String,
 }
 
+/// The names a language's program can be started by. python.org's Windows installer makes no `python3`.
+fn program_names(program: &'static str, windows: bool) -> Vec<&'static str> {
+    match program {
+        "python3" if windows => vec!["python3", "py", "python"],
+        _ => vec![program],
+    }
+}
+
+/// Windows puts a `python.exe` and a `python3.exe` here that only open the Store when Python is not installed.
+fn store_alias(name: &str, found: &Path) -> bool {
+    matches!(name, "python" | "python3")
+        && found
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|d| d.eq_ignore_ascii_case("WindowsApps"))
+}
+
 /// A regular file; a symlink is not followed.
 fn plain_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
@@ -466,8 +483,11 @@ fn project_folders(root: &Path) -> Vec<String> {
         .flatten()
         // the entry's own type, so a link to a folder is not one
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| label(e.file_name().to_str()?))
-        .filter(|n| !n.starts_with('.') && !SKIPPED_FOLDERS.contains(&n.as_str()))
+        // the name as it is on disk: a trimmed one can be a different entry, such as a link
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| {
+            label(n).is_some() && !n.starts_with('.') && !SKIPPED_FOLDERS.contains(&n.as_str())
+        })
         .collect();
     // the order of a folder listing differs between computers
     subfolders.sort();
@@ -885,7 +905,10 @@ fn tools_and_folders(
             continue;
         }
         // installers and version managers put these in many places, so not finding one says nothing
-        let status = if (machine.on_path)(kit.program) {
+        let found = program_names(kit.program, cfg!(windows))
+            .into_iter()
+            .any(|n| (machine.on_path)(n));
+        let status = if found {
             Availability::Found
         } else {
             Availability::Unknown
@@ -1035,8 +1058,10 @@ fn home_bins() -> Vec<PathBuf> {
 /// The toolchain of a checked-out project, with `activity` read for it.
 pub fn read(p: &Project, activity: &RepoActivity) -> Toolchain {
     let extra = home_bins();
-    let on_path =
-        |name: &str| find_bin(name).is_some() || extra.iter().any(|d| d.join(name).is_file());
+    let on_path = |name: &str| {
+        find_bin(name).is_some_and(|f| !(cfg!(windows) && store_alias(name, &f)))
+            || extra.iter().any(|d| d.join(name).is_file())
+    };
     build(
         p,
         activity,

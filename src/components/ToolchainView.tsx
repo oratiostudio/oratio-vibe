@@ -41,6 +41,8 @@ export function ToolchainGraph({ report, masked, initial = null }: { report: Too
   const { w, h } = size(g);
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   const picked = selected ? byId.get(selected) : undefined;
+  // what a node says, for the hover text and screen readers
+  const said = (n: (typeof g.nodes)[number]) => (n.file ? `${n.status}, ${n.file.dir}${n.file.name}` : n.status);
   const named = (id: string) => { const n = byId.get(id)!; return `${n.kicker} ${n.name}`; };
   const notes = [
     ...report.warnings,
@@ -75,10 +77,11 @@ export function ToolchainGraph({ report, masked, initial = null }: { report: Too
             ))}
           </svg>
           {g.nodes.map((n) => (
-            <button key={n.id} type="button" className={`tc-node ${n.tone}`} style={{ left: nodeX(n.col), top: nodeY(n.row), width: NODE.w, height: NODE.h }}
-              aria-pressed={selected === n.id} aria-label={`${n.kicker} ${n.name}, ${n.status}`} title={`${n.name}\n${n.status}`}
+            <button key={n.id} type="button" className={`tc-node ${n.tone}${n.file ? " has-file" : ""}`} style={{ left: nodeX(n.col), top: nodeY(n.row), width: NODE.w, height: NODE.h }}
+              aria-pressed={selected === n.id} aria-label={`${n.kicker} ${n.name}, ${said(n)}`} title={`${n.name}\n${said(n)}`}
               onClick={() => setSelected(selected === n.id ? null : n.id)}>
               <span className="tc-kicker">{n.kicker}</span><b>{n.name}</b><span className="tc-status">{n.status}</span>
+              {n.file && <span className="tc-file">{n.file.dir && <span>{n.file.dir}</span>}<span>{n.file.name}</span></span>}
             </button>
           ))}
         </div>
@@ -99,7 +102,7 @@ export function ToolchainGraph({ report, masked, initial = null }: { report: Too
       {!report.tools.some((t) => t.detected || t.declared) && <details className="starter"><summary>Add tools to this picture</summary><Example /></details>}
       <div className="tl-sr">
         <h2>Toolchain as a list</h2>
-        <ul>{g.nodes.map((n) => <li key={n.id}>{COLUMNS[n.col]}: {n.kicker} {n.name}, {n.status}</li>)}</ul>
+        <ul>{g.nodes.map((n) => <li key={n.id}>{COLUMNS[n.col]}: {n.kicker} {n.name}, {said(n)}</li>)}</ul>
         <h3>Links</h3>
         <ul>{g.edges.map((e) => <li key={`${e.from} ${e.to}`}>{named(e.from)} to {named(e.to)}: {EDGE_WORDS[e.kind]}</li>)}</ul>
       </div>

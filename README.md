@@ -318,7 +318,8 @@ metadata; commit authors with no sign of an AI agent are numbered, not named. To
   `package.json` (node, and pnpm, yarn, bun or npm from its lockfile, else the lockfile at the top), `pyproject.toml` or
   `requirements.txt` (python3, and uv with `uv.lock`) and `go.mod` (go). Hidden folders, symlinks, `node_modules`, `target`, `vendor`,
   `dist` and `build` are skipped, and at most 200 subfolders are checked. A language tool is **found** on the program search path or
-  **unknown**, never missing. An entry of the same name in `.mcp.json` or `[[tools]]` replaces it.
+  **unknown**, never missing. On Windows, `py` or `python` also counts for python3, and the
+  Store's placeholder `python.exe` does not. An entry of the same name in `.mcp.json` or `[[tools]]` replaces it.
 - `.mcp.json` can hold secrets. Only each server's name is kept; its command is used to look for the program and then dropped. Arguments,
   environment values, headers and URLs are never held, shown or logged.
 - A tool is called **missing** only when files and the program search path show it (a program on `PATH`, or an app bundle on macOS). Nothing is run.

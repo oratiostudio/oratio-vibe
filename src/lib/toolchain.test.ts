@@ -86,7 +86,12 @@ describe("toolchain picture", () => {
     const r = report();
     r.tools.push({ name: "cargo", kind: "language", status: "found", detected: false, declared: false, language: "Rust", file: "llama-core/Cargo.toml", makes: null, folder: null, branches: [] });
     const node = buildGraph(r, false).nodes.find((n) => n.id === "t2")!;
-    expect([node.kicker, node.name, node.status]).toEqual(["Language · Rust", "cargo", "Program found · llama-core/Cargo.toml"]);
+    expect([node.kicker, node.name, node.status]).toEqual(["Language · Rust", "cargo", "Program found"]);
+    // the file has its own line, with the folder apart so only the folder can be cut off
+    expect(node.file).toEqual({ dir: "llama-core/", name: "Cargo.toml" });
+    const open = render(r, false);
+    expect(open).toContain('<span class="tc-file"><span>llama-core/</span><span>Cargo.toml</span></span>');
+    expect(open).toContain("Language · Rust cargo, Program found, llama-core/Cargo.toml");
     expect(node.details).toContainEqual(["Found from", "Cargo.toml in the llama-core folder"]);
     expect(node.details.map(([k]) => k)).not.toContain("Listed in");
     expect(lines(r)).toEqual(lines(report()));

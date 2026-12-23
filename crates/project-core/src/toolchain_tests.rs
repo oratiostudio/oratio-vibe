@@ -605,3 +605,36 @@ fn a_language_tool_is_found_or_unknown_and_never_listed_twice() {
         (Some("Go"), Some("go.mod"))
     );
 }
+
+#[test]
+fn a_folder_name_is_used_as_it_is_on_disk() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path().join("repo");
+    put(&r, " web/go.mod", "x");
+    assert_eq!(kits(&r), expected(&[("go", " web/go.mod")]));
+    // Windows drops a trailing space, and needs a right to make links
+    #[cfg(unix)]
+    {
+        put(t.path(), "outside/Cargo.toml", "x");
+        put(&r, "x /notes.txt", "x");
+        std::os::unix::fs::symlink(t.path().join("outside"), r.join("x")).unwrap();
+        assert_eq!(kits(&r), expected(&[("go", " web/go.mod")]));
+    }
+}
+
+#[test]
+fn python_on_windows_may_go_by_other_names() {
+    assert_eq!(program_names("python3", true), ["python3", "py", "python"]);
+    assert_eq!(program_names("python3", false), ["python3"]);
+    assert_eq!(program_names("cargo", true), ["cargo"]);
+}
+
+#[test]
+fn a_store_alias_is_not_an_installed_python() {
+    let apps = Path::new("Local/Microsoft/WindowsApps");
+    assert!(store_alias("python", &apps.join("python.exe")));
+    assert!(store_alias("python3", &apps.join("python3.exe")));
+    assert!(!store_alias("py", &apps.join("py.exe")));
+    assert!(!store_alias("winget", &apps.join("winget.exe")));
+    assert!(!store_alias("python", Path::new("Python313/python.exe")));
+}
