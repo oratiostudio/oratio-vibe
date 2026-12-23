@@ -19,8 +19,8 @@ that, and only the owner can set them.
 - No second review agent. A spot check is a person's verdict.
 - No hash-chain anchoring, signed attestations of other projects, or SLSA Source L3 and above.
 - No change to GitHub settings, and no comments or labels on GitHub.
-- While this work is on: no new runner features, no extensions to Toolchain, Flow or the organization map, no
-  forecasting work.
+- This spec adds no runner features, no extensions to Toolchain, Flow or the organization map, and no forecasting.
+  Whether other runner work should pause meanwhile is an open question (section 11).
 
 ## 3. What exists today
 
@@ -41,70 +41,94 @@ touches, what it cannot promise, how to accept it, its size (S, M or L) and what
 ## 4. Step 1: the Landed view (version 1 contract)
 
 **Sees.** A new project tab, "Landed": what reached the default branch, newest first, one row per merged pull request or
-per commit that came without one. It is loaded only when the tab is opened, so scans and Home cost nothing more.
+per commit that came without one. It is read only when the tab is opened, and again on "Read again", so scans and Home
+cost nothing more.
 
 A row shows:
 
 - Title and when it landed.
-- Author or agent sign, from `agents.rs`. Authors are not named beyond what the app already shows. No sign means unknown.
-- How it landed: "Pull request #N" or "Straight to main" (with the real branch name).
-- Only "merged by the same account" or "merged by another account", compared with who opened it.
-- Checks at the merged head: passed, failed, still running, none ran, or unknown. They are what GitHub shows now.
-- Reviews: approved by someone else, changes requested, commented, or none. Bot reviews are told apart from people's.
-  An approval of an earlier commit says "approved before later changes". The author's own review does not approve.
-- Linked work items: scanned items whose id the pull request title, body or commit subject cites (whole token, as
-  `org.rs` matches ids), or whose text cites the pull request (`parse::pr_refs`).
-- Risk flags from `pull_view::file_flags`.
+- Signs of a coding agent, from `agents.rs`. No account is named. No sign means unknown.
+- How it landed: "Pull request #N", "Straight to main" (with the real branch name), or "not checked".
+- Checks at the pull request's last commit, or at the commit itself without a pull request: passed, failed, not
+  finished, no checks ran, or not checked. A passed pull request says "before merge", and a check that failed on the
+  merged commit is said beside it. They are what GitHub shows now.
+- Reviews: approved by someone else, changes requested, commented on and not approved, no review, or not checked. Bot
+  and agent reviews are kept apart from people's. The opener's own review and reviews given after the merge do not
+  count.
+- Linked work items: scanned items whose id the pull request title, body or a commit message cites (whole token), or
+  whose text cites the pull request. For Dependabot and Renovate only titles and commit subjects are matched, and a
+  citation of another repository (`owner/name#12`) does not count. When it was not read how the row landed, or it came
+  through another branch, and no item matches, the row says "Linked items not checked".
+- "Opened by Dependabot", "Renovate" or "a bot" on bot pull requests.
 
-**Attention flags**, each a glyph plus a word: straight to the default branch, checks failed, no checks ran, risky files
-or weakened tests. "No review" and "No linked item" are plain facts, counted but not flagged, because a solo owner has no
-second reviewer. Bot pull requests (Dependabot, Renovate) are listed and labelled "bot".
+Opening a row adds: the number of commits and the commit id; whether the account that merged it is the one that opened
+it (same, another, or not checked); bot reviews; the linked items; the risk flags of the changed files from
+`pull_view::file_flags`; and a link to GitHub.
 
-**Summary strip.** Changes, straight to main, failed or missing checks, no review, no linked item. Each counts the listed
-rows only and filters the list when clicked. A count with unknown rows says how many, for example "2, and 3 unknown".
+**Attention flags**, shown as "Needs a look" with words: no pull request into the default branch, checks failed, a
+check failed on the merged commit, no checks ran, risky files or weakened tests. "No review" and "No linked item" are
+plain facts, counted but not flagged, because a solo owner has no second reviewer.
 
-**Bound.** The view says "the last N changes, back to <date>". "Load more" reads the next page. Nothing older is implied.
+**Summary.** A headline says how many of the listed changes need a look and how many are not fully checked. The counts
+below it are changes, straight to main, failed or missing checks, no review, and no linked item (left out when the
+project has no work items). Each counts the listed rows only and filters the list when clicked. A count with unknown
+rows says how many are not checked, and shows "?" instead of zero.
 
-**Unknown is never good or bad.** Unreadable, truncated, not signed in, GitHub lookups off and rate limited each show
-"Not checked" with the reason. The view never says "all clear" about data it did not read.
+**Bound.** The view says "the last N changes, back to <date>", or "all N changes" only when nothing older is left and
+nothing was noted as missing. "Load older changes" reads the next page.
+
+**Unknown is never good or bad.** Unreadable, cut short, not signed in, `gh` missing, GitHub lookups off and rate
+limited each show "Not checked" with the reason. The view never says "all clear" about data it did not read.
 
 Cases it must handle:
 
 - Squash merge: one commit, one pull request row.
-- Merge commit: the branch's commits fold into the pull request's row, also across pages.
-- Rebase merge: several commits, one pull request row. They must not look like direct pushes.
+- Merge commit: only the default branch's first-parent line is walked, so the merge is the pull request's row.
+- Rebase merge: several commits, one pull request row, also across pages. A commit that GitHub did not link, with the
+  same commit time as the rebased commit above it, joins that row so it does not read as a direct push.
 - A pull request merged into another branch does not count as review of the default branch. If its commits arrive with
-  no pull request into the default branch, the row is "Straight to main" and names that pull request.
+  no pull request into the default branch, the row says "Pull request #N into <branch>, then on to main without one",
+  and is flagged and counted with the straight-to-main rows.
+- A renamed or transferred repository is followed to its new name. A partial answer that does not name a pull request
+  is "not checked", never a direct push.
 - Empty repository, detached head, and default branches not called `main`.
-- No GitHub remote: local first-parent commits of the default branch, marked "Not checked: no GitHub remote".
+- GitHub not asked or not readable (no github.com remote, lookups off, `gh` missing, not signed in, rate limited): the
+  local first-parent commits of the default branch, marked "Not checked" with the reason. A repository that is not
+  checked out has no local commits to list.
 
 **Reads.** A new `crates/project-core/src/landed.rs`.
 
-- One `gh api graphql` query per page: default branch name and history (50 commits), and for each commit its pull
-  requests (base branch, merge commit, head, opener, merger, reviews, checks, title, body). Direct commits carry their
-  own checks. The query is a constant; owner, name and cursor go as fields, never built into the query text. Owner and
-  name pass `split_repo`, and only a github.com remote is asked.
-- Changed files: `pulls/{n}/files` or `commits/{sha}` by GET, at most 4 at a time, for the newest 20 rows inside the
-  time budget. Other rows are read when expanded and show "Files not checked" until then.
-- Without GitHub: `git log --first-parent` on the local default branch. No fetch.
-- Limits: 12 seconds per call, a total time budget, a size cap per answer, and capped checks, reviews and flags. Any cap
-  that is hit is said on the row or the view.
+- One `gh api graphql` query per page: current name, visibility, default branch name and history (60 commits), and for
+  each commit up to 3 of its pull requests (base branch, merge commit, head, opener, merger, last 30 reviews, last 10
+  commits, checks, title, body). The query is a constant; owner, name and the starting commit go as fields, never built
+  into the query text. Owner and name pass `split_repo`, and only a github.com remote is asked.
+- Changed files: `pulls/{n}/files` or `commits/{sha}` by GET, one page of 100 files, at most 4 at a time, for the newest
+  12 rows. Other rows are read when opened and show "Not checked" until then, so they cannot be flagged for risky files.
+- Without GitHub: `git log --first-parent` on the local default branch, with a 20-second and 8 MiB limit. No fetch.
+- Limits: 25 seconds for the query and 12 for each file call, no file read started 45 seconds after the page was asked
+  for, 8 MiB for the query answer and 4 MiB for a file answer, 20 flags and 8 linked items a row.
 
-**Stores.** Nothing. Pull request bodies are used for id matching and then dropped.
+**Stores.** Nothing on disk. Pull request bodies and commit messages are used for matching and agent signs, then
+dropped. File check results are kept in memory while the app runs.
 
-**Reuses.** `pull_view.rs` (`file_flags`, check states), `agents.rs` and the trailer reading in `activity.rs`,
-`parse::pr_refs`, id matching in `org.rs`, `remote::split_repo`, `git.rs` (`run`, `run_capture`), `ProjectView.tsx`.
+**Reuses.** `pull_view.rs` (`file_flags`, text cleaning), `agents.rs` and the trailer reading in `activity.rs`, the
+pull request references of scanned items (`parse::pr_refs`), `remote::split_repo`, `visibility.rs`, `git.rs`,
+`ProjectView.tsx`.
 
 **Rules and privacy.** `project-core` stays read-only. With Hide private on, titles, branch names, item text and file
-names are masked for private, internal and unknown repositories, as in the other tabs. The app window only: not in MCP,
-the command line or exports in this version. Text from GitHub is stripped of control characters and length-capped.
+names are masked and the GitHub link is withheld for private, internal and unknown repositories; item ids and pull
+request numbers stay. The app window only: not in MCP, the command line or exports in this version. Titles, branch
+names and file paths from GitHub are stripped of control characters and length-capped.
 
 **Also.** Plain words for readers who are not engineers, usable by keyboard and screen reader, and in light, dark and
-narrow windows. Browser mode reads `/mock/landed.json`, made-up data in the git-ignored `public/mock` folder.
+narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm run mock` writes to the git-ignored
+`public/mock` folder.
 
 **Cannot promise.**
 
 - "Straight to main" rests on GitHub's link between a commit and its pull request, which can lag just after a merge.
+- Version 1 does not say which commit an approval was for. An approval given before later changes still reads as
+  approved.
 - Checks ran on the pull request head, which may not equal the merged result, and may have been re-run since.
 - Flags are hints from file names and diff lines. No flag does not mean safe, and they do not cover every file that
   steers a build or an agent (for example lock files and instruction files).
@@ -112,12 +136,13 @@ narrow windows. Browser mode reads `/mock/landed.json`, made-up data in the git-
 
 **Acceptance.**
 
-- Tests with recorded answers cover squash, merge-commit, rebase, direct push, a merge into another branch, a bot pull
-  request, a stale approval, no checks, a failed check, a truncated answer and a failing `gh`.
-- No failing or partial read produces "passed", "approved" or a zero count without "unknown".
-- Local tests cover no remote, a non-GitHub remote, an empty repository, a detached head and a `trunk` default branch.
-- UI tests cover each filter, masking under Hide private, and the accessible name of each glyph.
-- One manual check against a real repository that has all three merge styles.
+- Tests with made-up answers cover squash, merge-commit, rebase, direct push, a merge into another branch, a bot pull
+  request, a renamed repository, a partial answer, checks passed, failed, missing and unknown, a failure after the
+  merge, reviews by people and bots and after the merge, and a failing `gh`.
+- No failing or partial read produces "passed", "approved" or a zero count without saying what was not checked.
+- Local tests cover no remote, lookups off, an empty repository, a detached head and a `trunk` default branch.
+- UI tests cover the counts and their filters, masking under Hide private, and a word beside every glyph.
+- One manual check against a real repository that has all three merge styles (not recorded as done).
 - A project scan and Home make no new calls.
 
 **Size** M. **Depends on** nothing.
@@ -177,7 +202,8 @@ Each is yes, no or unknown, with steps for the owner to apply.
 **Data.** GitHub GETs for branch rules, classic protection, ruleset bypass lists and repository security settings, run
 with the owner's `gh`. Nothing is stored beyond a line in the record when the answers change.
 
-**Reuses.** The protection reading in `crates/project-runner/src/preflight.rs`, moved into `project-core`.
+**Reuses.** The rules in `crates/project-runner/src/preflight.rs` for what counts as protected, moved into
+`project-core`. The runner asks GitHub with its own stored token; the card asks with `gh`.
 
 **Rules and privacy.** Read-only. The app changes no settings and writes no ruleset file into a repository.
 
@@ -203,7 +229,8 @@ is no hand-off, asks for a branch and `Oratio-Run: <id>` in the pull request bod
 Prompt text is not stored, only its hash.
 
 **Cannot promise.** The agent may leave the line out, and anyone can type it. A link made without it is marked
-"inferred". Codex and the Claude desktop app take no session id from the app. Sessions started elsewhere are not recorded.
+"inferred". Codex and the Claude desktop app take no session id from the app. Sessions started elsewhere are not
+recorded.
 
 **Acceptance.** Each launch button writes one line; a failed launch is recorded as failed; a pull request with the line
 links to its run; one without it is never shown as linked with certainty.
@@ -317,7 +344,7 @@ switch, outside `project-core`, hash check, diff preview, symlink refusal, tests
 
 **Size** L. **Depends on** step 2 and the owner's decision.
 
-## 7. Step 12: simpler navigation, and what pauses
+## 7. Step 12: simpler navigation
 
 **Sees.** By default: Home, Activity, Plan, Safety, Cost. Everything else sits under Advanced. Live is hidden unless the
 runner is on. Proposed grouping: Activity is Landed and Timeline; Plan is Board and Run; Safety is spot checks and
@@ -344,23 +371,14 @@ stays behind its own switches.
 
 ## 9. Phasing
 
-- Landed view: what reached the default branch, with checks, reviews, linked items and attention flags.
-- Permanent record: append-only log in the app data folder and an audit export by date range.
-- Spot checks: every flagged change plus a fixed-rate sample, with a short checklist and a saved verdict.
-- Guardrails card: branch protection, who can bypass, secret and dependency scanning, with steps for the owner.
-- Launch record: every launch button logs tool, hashes, base commit, branch and session id, and asks for a run line.
-- Session guard settings: optional Claude rules passed from the app data folder, stated as bypassable.
-- Goals: a goals tracker kind with progress per goal and items with no goal.
-- Dated decisions and risks log, extending the decisions tracker kind.
-- Status report export for a project or group.
-- Owners, dates and milestones on items.
-- Add and edit items in the app, after the owner approves an AGENTS.md write exception.
-- Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on.
+The order of work and the state of each step are the rows MP1 to MP12 in `ROADMAP.md`, under "Managed program". They
+are not listed again here, so that the app counts each step once. MP1 is step 1, MP2 to MP6 are steps 2 to 6, MP7 to
+MP11 are steps 7 to 11, and MP12 is step 12.
 
-## 10. Decisions
+## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Only step 1 is being built now. The plan as a whole is written up with the owner's approval.
+- Only step 1 is being built now. The rest is a plan.
 - "No review" and "No linked item" are facts, not attention flags.
 - The record stays in the app data folder, not in repositories.
 - Not building: prompt or transcript capture, a second review agent, hash-chain anchoring, SLSA L3 and above.
@@ -370,7 +388,7 @@ stays behind its own switches.
 - What share of unflagged changes should be sampled? Recommendation: 10%, adjustable per project.
 - May an audit export include private text? Recommendation: redacted by default, included only with the share switch.
 - Record landed changes whenever the Landed tab loads, without a separate switch? Recommendation: yes, and say so there.
-- How far back should the first record reach? Recommendation: what the first load shows, more only by "Load more".
+- How far back should the first record reach? Recommendation: what the first load shows, more only by "Load older changes".
 - Approve an AGENTS.md write exception for editing tracker items? Recommendation: decide only after steps 1 to 4.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
 - Risks in the decisions file or their own file? Recommendation: their own `RISKS.md`, read by the same rules.

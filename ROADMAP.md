@@ -145,6 +145,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 ## Managed program (docs/specs/managed-program.md)
 
 - [~] MP1 Landed view: what reached the default branch, with checks, reviews, linked items and attention flags (spec 4)
+- [ ] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view
 - [ ] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view
 - [ ] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate
 - [ ] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3)
@@ -155,7 +156,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks
 - [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
 - [ ] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception
-- [ ] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7), depends on MP4 Guardrails card
+- [ ] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7), after MP4, depends on MP3 Spot checks
 
 ## Related work and follow-ups
 
