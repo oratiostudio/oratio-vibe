@@ -100,7 +100,7 @@ commit ids and answer tags, no titles.
   number and merge commit, until the branch is green with it, or has no checks or only skipped ones, so that the graph can
   show it. It is also let go when the 30 newest commits of the branch do not have it twice in a row.
 - The watcher also waits when less than a fifth of either hourly limit is left (GitHub counts `gh api` and `gh pr list` apart),
-  so that the owner's own clicks still work. In a wait, only Refresh on a project asks.
+  so that the owner's own clicks still work. In a wait the watcher asks only for a Refresh on a project; pages the owner opens ask as today.
 - The checks go to the window beside the scan, not in it, so a new result starts no scan.
 - Each look also reads the visibility again (an answer is reused for five minutes). A "public" that could not be confirmed counts as unknown, so Hide private masks
   the project.

@@ -627,13 +627,15 @@ fn an_answer_about_the_origin_before_is_dropped() {
         Box::new(move |q| {
             let origin = project_core::scan::origin_config(q.root);
             let first = origin.contains("o/a");
-            if first && hold.load(Ordering::SeqCst) == 1 {
+            let none = !origin.contains("o/");
+            if (first || none) && hold.load(Ordering::SeqCst) == 1 {
                 hold.store(2, Ordering::SeqCst);
-                until("the gate", || hold.load(Ordering::SeqCst) == 3);
+                until("the gate", || hold.load(Ordering::SeqCst) == 3 || !(q.go)());
             }
             Answer {
                 facts: GithubFacts {
                     origin,
+                    repo: Some("o/r".into()),
                     gh: "ok".into(),
                     issues: Some(vec![]),
                     ..Default::default()
@@ -671,4 +673,10 @@ fn an_answer_about_the_origin_before_is_dropped() {
     gate.store(3, Ordering::SeqCst);
     until("an answer", || shown().is_some());
     assert_eq!(shown().unwrap().branch, CheckState::Passed);
+
+    // and with no origin at all, what was known goes before anything is asked
+    until("the facts", || gh() == "ok");
+    gate.store(1, Ordering::SeqCst);
+    git(&dir, &["remote", "remove", "origin"]);
+    until("the checks go", || shown().is_none());
 }

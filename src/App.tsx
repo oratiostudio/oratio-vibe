@@ -37,7 +37,7 @@ export default function App() {
   const programmes = useProgrammes();
   const amounts = useAmounts();
   const hidePrivate = useHidePrivate();
-  const remote = useRemote(r.slots, r.useGh, r.scanning);
+  const remote = useRemote(r.slots, r.useGh, r.scanning, r.githubWait !== null);
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
   const [view, setView] = useState<View>("home");

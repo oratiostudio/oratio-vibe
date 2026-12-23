@@ -684,8 +684,12 @@ impl Shared {
                     e.content = content;
                     whole = true;
                 }
-                if project.gh == UNREAD && facts.is_some() {
-                    // `origin` is another repository now
+                let gone = |f: &GithubFacts| project.remote.is_none() && f.repo.is_some();
+                if facts
+                    .as_ref()
+                    .is_some_and(|f| project.gh == UNREAD || gone(f))
+                {
+                    // `origin` is another repository now, or none
                     e.facts = None;
                     e.look = None;
                     e.feed = None;

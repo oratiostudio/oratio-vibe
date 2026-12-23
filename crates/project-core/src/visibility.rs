@@ -35,7 +35,7 @@ pub fn combined(manifest: &ManifestState, github: Visibility) -> Visibility {
     }
 }
 
-/// `owner/name` of a remote whose host is exactly github.com. An SSH alias, a local path or a look-alike host is `None`.
+/// `owner/name` of a remote whose host is exactly github.com, or ssh.github.com, its address for SSH over the HTTPS port. An SSH alias, a local path or a look-alike host is `None`.
 pub(crate) fn github_repo(remote: &str) -> Option<String> {
     let r = remote.trim();
     let path = match r.split_once("://") {
@@ -45,7 +45,8 @@ pub(crate) fn github_repo(remote: &str) -> Option<String> {
             }
             let (authority, path) = rest.split_once('/')?;
             let host = authority.rsplit('@').next()?.split(':').next()?;
-            host.eq_ignore_ascii_case("github.com").then_some(path)?
+            let over_https = scheme == "ssh" && host.eq_ignore_ascii_case("ssh.github.com");
+            (over_https || host.eq_ignore_ascii_case("github.com")).then_some(path)?
         }
         None => {
             let (authority, path) = r.split_once(':')?;
@@ -189,6 +190,15 @@ pub fn remote_visibility(root: &Path, use_gh: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ssh_over_the_https_port_is_github_too() {
+        let repo = |url| github_repo(url).as_deref() == Some("a/b");
+        assert!(repo("ssh://git@ssh.github.com:443/a/b.git"));
+        assert!(!repo("https://ssh.github.com/a/b.git"));
+        assert!(!repo("ssh://git@ssh.github.com.evil.example/a/b.git"));
+        assert!(!repo("ssh://git@my-ssh.github.com/a/b.git"));
+    }
 
     #[test]
     fn nothing_is_asked_once_told_to_stop() {

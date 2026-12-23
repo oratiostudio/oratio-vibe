@@ -64,8 +64,8 @@ impl Fake {
         let script = format!(
             r#"#!/bin/sh
 echo "$*" >> "{d}/calls.log"
-[ "$1" = api ] && [ "$2" = --method ] && [ "$3" = GET ] && [ "$4" = --include ] || {{ echo "bad argv" >&2; exit 2; }}
-shift 4
+[ "$1" = api ] && [ "$2" = --method ] && [ "$3" = GET ] && [ "$4" = --include ] && [ "$5 $6" = "--hostname github.com" ] || {{ echo "bad argv" >&2; exit 2; }}
+shift 6
 inm=""
 if [ "$1" = -H ]; then inm="${{2#If-None-Match: }}"; shift 2; fi
 f="{d}/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"
@@ -201,9 +201,9 @@ fn baseline_emits_nothing_and_unchanged_polls_send_the_etag_and_emit_nothing() {
     let calls = f.calls()[n..].to_vec();
     assert_eq!(calls.len(), n);
     assert!(
-        calls
-            .iter()
-            .all(|c| c.starts_with("api --method GET --include -H If-None-Match: W/\"v")),
+        calls.iter().all(|c| c.starts_with(
+            "api --method GET --include --hostname github.com -H If-None-Match: W/\"v"
+        )),
         "{calls:?}"
     );
     // a 304 keeps what was known

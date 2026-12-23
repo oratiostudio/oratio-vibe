@@ -36,4 +36,4 @@ export function githubTrouble(p: Pick<Project, "prs">, look: GithubLook | null |
 
 /** Why GitHub is not asked right now. */
 export const waitText = (until: number): string =>
-  `GitHub is asked again by itself at ${new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: its limit for this account is used up, or nearly. Refresh on a project still asks.`;
+  `GitHub is asked again by itself at ${new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: its limit for this account is used up, or nearly. Refresh on a project and pages that read GitHub when you open them still ask.`;

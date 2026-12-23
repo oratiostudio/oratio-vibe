@@ -425,7 +425,9 @@ impl<'a> Client<'a> {
         let header = etag
             .filter(|e| valid_etag(e))
             .map(|e| format!("If-None-Match: {e}"));
+        // the repository was read from a github.com address, and `gh` may be signed in elsewhere
         let mut args = vec!["api", "--method", "GET", "--include"];
+        args.extend(["--hostname", "github.com"]);
         if let Some(h) = &header {
             args.extend(["-H", h.as_str()]);
         }
