@@ -231,6 +231,12 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
 }
 
+/// Whether `it` is called `want` (normalised). What it says about its own dependency does not count: rows that wait for the
+/// same item would name each other.
+fn names(it: &Item, want: &str) -> bool {
+    norm(&depends_on().replace_all(&it.text, " ")).contains(want)
+}
+
 /// The unfinished item that `it` says it depends on ("depends on X"), if any.
 fn named_dependency<'a>(it: &Item, unfinished: &[&'a Item]) -> Option<&'a Item> {
     let c = depends_on().captures(&it.text)?;
@@ -241,7 +247,7 @@ fn named_dependency<'a>(it: &Item, unfinished: &[&'a Item]) -> Option<&'a Item> 
     }
     unfinished
         .iter()
-        .find(|o| o.id != it.id && norm(&o.text).contains(want))
+        .find(|o| o.id != it.id && names(o, want))
         .copied()
 }
 
@@ -427,7 +433,7 @@ pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
         let found: Vec<&Item> = other
             .items
             .iter()
-            .filter(|o| queueable(o) && norm(&o.text).contains(text))
+            .filter(|o| queueable(o) && names(o, text))
             .collect();
         // held while any matching item is unfinished; a target that is only found as done does not hold
         if let Some(t) = found.iter().find(|o| o.state != State::Done) {
@@ -721,6 +727,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rows_that_wait_for_the_same_item_do_not_name_each_other() {
+        let mut p = project(vec![
+            item(0, "Sync UI (depends on pick a vendor)", State::Todo, vec![]),
+            item(1, "Sync CLI, depends on pick a vendor", State::Todo, vec![]),
+            item(2, "Decide: pick a vendor", State::Blocked, vec![]),
+        ]);
+        let q = build_queue(&p);
+        assert!(q.ready.is_empty(), "{:?}", ids(&q));
+        for id in ["i0", "i1"] {
+            assert!(why(&q, id).starts_with("depends on a held item"));
+        }
+        // once it is done, neither waits for the other
+        p.items[2].state = State::Done;
+        assert_eq!(ids(&build_queue(&p)), ["i0", "i1"]);
+        assert!(unfinished_dependency(&p.items, &p.items[0]).is_none());
+        assert!(unfinished_dependency(&p.items, &p.items[1]).is_none());
+    }
+
+    #[test]
     fn dependencies_go_first_and_propagate_holds() {
         let q = build_queue(&project(vec![
             item(0, "Sync UI (depends on sync engine)", State::Todo, vec![]),
@@ -758,6 +783,8 @@ pub(crate) mod tests {
             vec![
                 item(0, "Ship the v2 endpoint", State::Todo, vec![]),
                 item(1, "Old thing", State::Done, vec![]),
+                // waits for a page of that name, and is not the page
+                item(2, "Invoices (depends on billing page)", State::Todo, vec![]),
             ],
         );
         let app = named(
@@ -784,6 +811,12 @@ pub(crate) mod tests {
                 ),
                 item(3, "Local (depends on use v2)", State::Todo, vec![]),
                 item(4, "Self (depends on app: local)", State::Todo, vec![]),
+                item(
+                    5,
+                    "Tidy (depends on api: billing page)",
+                    State::Todo,
+                    vec![],
+                ),
             ],
         );
         let holds = cross_project_holds(&app, &[api.clone(), app.clone()]);

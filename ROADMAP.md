@@ -159,6 +159,25 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception
 - [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar, hiding Live. The rest after MP4, depends on MP3 Spot checks
 
+## Always-on graph (docs/specs/always-on.md)
+
+- [x] AO1 Always-on spec and roadmap rows
+- [ ] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec
+- [ ] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes
+- [ ] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO2 Local changes
+- [ ] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on AO3 GitHub changes
+- [ ] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO3 GitHub changes, and after AO4
+- [ ] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph
+- [ ] AO8 Graph strip on Program (spec 6), depends on AO6 Live graph
+- [ ] AO9 Landed changes saved while the page is closed (spec 7), depends on Decide whether to build AO9 to AO16, and after AO5
+- [ ] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on Decide whether to build AO9 to AO16, and after AO3 and AO4
+- [ ] AO11 Harness view comparing the tools (spec 7), depends on Decide whether to build AO9 to AO16, and after MP4
+- [ ] AO12 Runner keeps harness, model and step (spec 7), depends on Decide whether to build AO9 to AO16, and after AO6 and MP4
+- [ ] AO13 Model names from usage logs (spec 7), depends on Decide whether to build AO9 to AO16
+- [ ] AO14 Model view with tokens and results by model (spec 7), depends on Decide whether to build AO9 to AO16, and after AO13
+- [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO9 to AO16, and after AO10
+- [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO9 to AO16, and after AO15
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
@@ -182,3 +201,4 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
+- [ ] Decide whether to build AO9 to AO16 (always-on spec 7); recommendation: after using the graph of AO1 to AO8
