@@ -1,4 +1,4 @@
-// Made-up data for the Landed tab in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json and spot.json,
+// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json and graph.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -79,6 +79,36 @@ const spot = {
   on: true, rate: 10, since: iso(START - 30 * DAY), from: null, lastLanded: rows[0].when, queue: picks.filter((p) => p.waiting), done: picks.filter((p) => !p.waiting), passed: 0, failed: 1,
   notPicked: 4, unread: [{ from: START - 20 * DAY, to: START - 18 * DAY }], status,
 };
+// the graph: the project's own rows that can start, and made-up work on the ones after them
+const graphOf = (p) => {
+  const row = (i, o = {}) => ({ from: "row", state: i.state, waits: false, reason: null, place: "approve", by: null, ...o });
+  const pull = (number, place, checks, o = {}) => ({ from: "pull", number, draft: false, checks, place, by: "number", ...o });
+  const branch = (name, by = null) => ({ from: "branch", name, worktree: true, runner: false, place: "build", by });
+  const session = (pid, status, by, waitingFor = null) => ({ from: "session", branch: "claude/work", pid, name: `Session ${pid}`, status, waitingFor, place: "build", by });
+  const job = (id, state, place, pr = null) => ({ from: "job", id, state, pr, place, by: pr && "number" });
+  const work = [
+    ["build", [branch("claude/work", "words"), session(1, "waiting", "words", "permission to run a command")]],
+    ["build", [branch("queue/draft", "branch"), pull(41, "build", "failed", { draft: true, by: "branch" })]],
+    ["pullOpen", [pull(42, "pullOpen", "unknown")]],
+    ["checks", [pull(43, "checks", "failed"), job(6, "building", "build", 43)]],
+    ["checks", [pull(44, "checks", "pending")]],
+    ["review", [pull(45, "review", "passed"), session(2, "busy", "number")]],
+    ["merge", [{ from: "merged", number: 46, branch: "pending", place: "merge", by: "number" }]],
+  ];
+  const ready = p.queue.ready.map((e) => p.items.find((i) => i.id === e.id));
+  const pieces = ready.map((i, n) => (work[n]
+    ? { key: `row:${n}`, itemId: i.id, place: work[n][0], signs: [row(i, { place: null }), ...work[n][1]] }
+    : { key: `row:${n}`, itemId: i.id, place: "approve", signs: [row(i, n % 3 ? {} : { waits: true, reason: "depends on a held item: Pick a name" })] }));
+  const loose = [
+    ["branch:claude/other", "build", [branch("claude/other")]],
+    ["session:3", "build", [session(3, "busy", null)]],
+    ["pull:47", "merge", [{ from: "merged", number: 47, branch: "failed", place: "merge", by: null }]],
+    ["job:7", "approve", [job(7, "queued", "approve")]],
+    ["job:8", null, [job(8, "needs decision", null)]],
+  ].map(([key, place, signs]) => ({ key, itemId: null, place, signs }));
+  return { pieces: [...pieces, ...loose], held: 2, oldBranches: 1 };
+};
+writeFileSync(at("graph.json"), JSON.stringify(Object.fromEntries(projects.map((p) => [p.path, graphOf(p)])), null, 1));
 writeFileSync(at("spot.json"), byProject(spot));
 writeFileSync(at("landed.json"), byProject(page));
 writeFileSync(at("record.json"), byProject(saved));

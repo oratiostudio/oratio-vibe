@@ -62,7 +62,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO1 Always-on spec and roadmap rows | merged | #112 | branch queue/always-on-spec; docs, and a fix to how dependencies are read; AO1 to AO8 approved by the owner on 2026-12-23, AO9 to AO16 not |
 | AO2 Local changes show by themselves | merged | #113 | branch queue/local-watch; new crate project-watch, settings file, approval re-reads the rows |
 | AO3 GitHub changes show by themselves | merged | #114 | branch queue/github-watch; checks, default branch, saved state per repository, one wait for all repositories |
-| AO4 Sessions and runner jobs on Home and project cards | open | #115 | branch queue/live-sessions; one list for all projects every 15 seconds; runner jobs not tried in the running app |
+| AO4 Sessions and runner jobs on Home and project cards | merged | #115 | branch queue/live-sessions; one list for all projects every 15 seconds; runner jobs not tried in the running app |
 
 ## Decisions asked
 

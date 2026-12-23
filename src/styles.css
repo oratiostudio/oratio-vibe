@@ -284,6 +284,29 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .isec > span { overflow: hidden; text-overflow: ellipsis; }
 .prtag { flex: none; color: var(--fgColor-attention); }
 .idtag { display: inline-block; padding: 0 6px; border: 1px solid var(--borderColor-default); border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--fgColor-muted); white-space: nowrap; }
+.graph { --c: var(--fgColor-accent); }
+.gnotes { list-style: none; margin: 0 0 14px; padding: 0; }
+.gnotes li { margin: 2px 0; }
+.gband { margin-bottom: 20px; }
+.gsteps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: auto 1fr; gap: 12px; align-items: start; list-style: none; margin: 8px 0 0; padding: 0; }
+.gstep { min-width: 0; padding: 10px; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); }
+.gstep h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 14px; }
+.gstep h3 .count, .gband h2 .count { font-size: 12px; font-weight: 400; color: var(--fgColor-muted); }
+.gstep > p { margin: 2px 0 8px; }
+.gstep h3 + .gcards { margin-top: 8px; }
+/* what waits for approval is long: what is between two steps still stands right under them */
+.gstep:first-child { grid-row: 1 / span 2; }
+.gbetween { grid-area: 2 / 2 / auto / span 2; border-style: dashed; }
+.gnowhere { grid-area: 3 / 1 / auto / -1; border-style: dashed; }
+@media (max-width: 1100px) { .gsteps { grid-template: none / minmax(0, 1fr); } .gstep, .gstep:first-child { grid-area: auto; } }
+.gcards { list-style: none; margin: 0; padding: 0; }
+.gcards .icard.still { cursor: default; border-left-color: var(--borderColor-default); }
+.gcards .icard.still:hover { border-color: var(--borderColor-default); box-shadow: none; }
+.gline { display: flex; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--fgColor-muted); }
+.gline > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.gline[data-tone="ok"] { color: var(--fgColor-success); }
+.gline[data-tone="warn"] { color: var(--fgColor-attention); }
+.gline[data-tone="bad"] { color: var(--fgColor-danger); }
 .more { width: 100%; border: 1px dashed var(--borderColor-default); background: transparent; border-radius: var(--radius-control); min-height: var(--control); padding: 0 6px; cursor: pointer; color: var(--fgColor-muted); }
 .box { border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); padding: 8px 12px 16px; overflow: auto; }
 .hint { margin: 6px 0 8px; }

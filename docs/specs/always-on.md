@@ -199,7 +199,10 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
 - The runner's states blocked, parked, needs decision and failed do not say at which step the job stopped. Such a job is
   marked with that word and "step not known". A finished job is not shown.
 - Two sources can disagree. The one further along wins, and the piece names both.
-- Work that cannot be tied to an item goes in a "Not linked" row with its pull request number or branch.
+- Work that cannot be tied to an item goes in a "Not linked" row with its pull request number or branch. A merged pull
+  request is tied by its number alone, since the app keeps no titles or branch names of merges.
+- Items on hold for another reason than waiting for an item, and branches tied to no item without a recent commit, a pull
+  request or a session, are counted above the graph and not drawn. An idle session on the default branch is left out.
 - A source that is off, missing or failed is named above the graph, so that an empty step is not read as "nothing there".
 - Pieces are followed by row id, or by file and text when a row has none, never by the scan's item number.
 - Runner jobs are tied to items by pull request number only. The runner numbers items in its own way, and joining on that
@@ -207,7 +210,8 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
   "Runner job, item not known". It is counted as a job and not as an item, since its item may also stand on Approve.
 
 **More links, with tests.** Today's rules tie little work to its item until the pull request is merged. AO6 adds two: a
-branch name or pull request title that holds the row's id as a whole word, and a session through its worktree's branch.
+branch name (in any case) or pull request title that holds the row's id as a whole word, and a session through its
+worktree's branch.
 
 **Done when.** Tests cover every runner state, every pull request state, two sources that disagree, and nothing known. The
 graph works by keyboard and has a word beside every color.
