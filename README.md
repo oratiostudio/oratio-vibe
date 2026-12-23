@@ -153,7 +153,8 @@ The counts at the top filter the list: changes, straight to the default branch, 
 
 ### Spot checks
 
-**Safety** on a project page is where you check changes yourself. It is off until you switch it on, per project. From then on it
+**Safety** on a project page is where you check changes yourself. It is off until you switch it on, per project, and
+**Include the last 30 days** adds what landed before that. From then on it
 lists every flagged change that lands ("Needs a look", below) and a fixed share of the rest, 10% unless you choose another.
 
 - The share is picked from the commit id, so reading again never changes the pick. A new share counts from when you save it.

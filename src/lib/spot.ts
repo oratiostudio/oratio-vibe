@@ -25,14 +25,14 @@ export const ratesWith = (rate: number) => [...new Set([...RATES, rate])].sort((
 export const rateText = (rate: number) => (rate === 0 ? "Flagged changes, no sample" : rate === 100 ? "Every change" : `Flagged changes and ${rate}% of the rest`);
 
 /** The waiting changes under why they were picked. */
-export function groups(queue: SpotPick[]): { title: string; hint: string; picks: SpotPick[] }[] {
+export function groups(queue: SpotPick[]): { title: string; hint: string; picks: SpotPick[]; /** Those whose files can still be read. */ unread: SpotPick[] }[] {
   const of = (why: SpotPick["why"]) => queue.filter((p) => p.why === why);
   return [
     { title: "Needs a look", hint: "Something about these was flagged.", picks: of("flagged") },
     { title: "Could not be checked in full", hint: "Something was not read, so the app cannot say whether they need a look.", picks: of("unclear") },
     { title: "Part of it was checked before", hint: "You checked commits of these before the app knew all that landed together.", picks: of("regrouped") },
     { title: "Picked by the sample", hint: "Nothing was flagged. They were picked by their commit id, so reading again never changes the pick.", picks: of("sample") },
-  ].filter((g) => g.picks.length > 0);
+  ].filter((g) => g.picks.length > 0).map((g) => ({ ...g, unread: g.picks.filter((p) => p.change.files === null) }));
 }
 
 /** The sentence above the list. It never says all is well about changes that were not looked at. */
@@ -58,6 +58,24 @@ export function spotSummary(r: SpotReview): string {
     `${r.passed} passed`, `${r.failed} failed`,
     r.notPicked ? `${changes(r.notPicked)} not picked and not looked at` : "",
   ].filter(Boolean).join(" · ");
+}
+
+/** How far back "earlier changes" reaches. */
+export const BACK_DAYS = 30;
+
+/** Whether asking for earlier changes would add any days to what is covered now. */
+export const canGoBack = (r: SpotReview, now = Date.now()): boolean => {
+  const start = r.from ?? (r.since ? Date.parse(r.since) / 1000 : null);
+  return r.on && start !== null && start > now / 1000 - (BACK_DAYS - 1) * 86_400;
+};
+
+/** Why the list is empty. Said only when everything that landed was read. */
+export function emptyText(r: SpotReview, now = Date.now()): string {
+  if (!r.on || r.queue.length) return "";
+  const day = (t: number) => localDay(new Date(t * 1000));
+  if (r.passed + r.failed + r.notPicked) return "Of what landed since then, nothing is left to look at.";
+  const since = r.from !== null ? `since ${day(r.from)}` : r.since ? `since you switched this on (${day(Date.parse(r.since) / 1000) === localDay(new Date(now)) ? "today" : localDay(new Date(r.since))})` : "yet";
+  return `Nothing has landed ${since}.${r.lastLanded === null ? "" : ` The last change landed on ${day(r.lastLanded)}.`} The next change that is flagged or picked will show here.`;
 }
 
 export function unreadText(r: SpotReview): string {

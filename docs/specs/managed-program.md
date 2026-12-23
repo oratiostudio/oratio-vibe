@@ -233,7 +233,9 @@ was asked, what changed, was it tried, is anything unexpected), then pass or fai
 **Data.** The sample is chosen from the merge commit id (part of it modulo 100, below the rate), so re-reading cannot
 change the pick. Stored in the record of step 2: verdict, date, commit id, rate then in force, note, why it was picked, its
 flags and what was not known. Only changes after the date spot checks were switched on are queued, at the rate in force when
-they landed. The rate is 10% unless changed (0 to 100). A change that was not fully read, in a way that could hide a flag
+they landed. The owner can also include the last 30 days, when switching on or later: a setting line then holds how far back
+it reaches, and its rate applies only where nothing was in force. An empty list says why it is empty when everything was
+read. The rate is 10% unless changed (0 to 100). A change that was not fully read, in a way that could hide a flag
 (how it landed, checks before or after the merge, files), is queued as "could not be checked in full" until it is read or decided. A flag that appears
 after a verdict brings the change back, and so does a commit with a verdict that turns out to be part of a larger change, with
 that verdict shown; a verdict is refused when the change has a flag the window did not show. Periods

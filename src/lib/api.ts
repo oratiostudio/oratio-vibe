@@ -174,9 +174,9 @@ export const api = {
       : fetch("/mock/spot.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, SpotReview>>) : Promise.reject(new Error("no mock spot checks: run `npm run mock`"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("Spot checks need the desktop app"))),
-  /** Switch spot checks on or off, or change the rate, from now on. */
-  setSpotChecks: (project: Project, on: boolean, rate: number): Promise<SpotReview> =>
-    isDesktop ? invoke<SpotReview>("set_spot_checks_cmd", { project, on, rate }) : needsDesktop("Changing spot checks"),
+  /** Switch spot checks on or off, or change the rate, from now on. `days` also asks for what landed in the days before. */
+  setSpotChecks: (project: Project, on: boolean, rate: number, days: number | null = null): Promise<SpotReview> =>
+    isDesktop ? invoke<SpotReview>("set_spot_checks_cmd", { project, on, rate, days }) : needsDesktop("Changing spot checks"),
   /** Save a verdict. `seen` is the flags that were shown; a change with a newer flag is refused. */
   spotVerdict: (project: Project, sha: string, verdict: "pass" | "fail", note: string, seen: string[]): Promise<SpotReview> =>
     isDesktop ? invoke<SpotReview>("spot_verdict_cmd", { project, sha, verdict, note, seen }) : needsDesktop("Saving a spot check"),

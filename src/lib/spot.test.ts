@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SavedEntry } from "../components/LandedRecord";
 import { SpotList } from "../components/SpotChecks";
-import { againText, flagText, groups, itemOf, noteTooLong, rateText, ratesWith, spotHeadline, spotSummary, unreadText } from "./spot";
+import { againText, canGoBack, emptyText, flagText, groups, itemOf, noteTooLong, rateText, ratesWith, spotHeadline, spotSummary, unreadText } from "./spot";
 import type { Item, RecordStatus, SpotPick, SpotReview, SpotVerdict } from "./types";
 
 // Primer imports CSS, which the node test environment cannot load
@@ -25,10 +25,10 @@ const pick = (n: string, o: Partial<SpotPick> = {}, verdicts: SpotVerdict[] = []
   },
   why: "flagged", rate: 10, flags: ["checksFailed"], unknown: ["files"], waiting: true, url: "https://github.com/o/llama/pull/7", ...o,
 });
-const review = (o: Partial<SpotReview> = {}): SpotReview => ({ on: true, rate: 10, since: "2026-03-01T00:00:00Z", queue: [], done: [], passed: 0, failed: 0, notPicked: 0, unread: [], status, ...o });
+const review = (o: Partial<SpotReview> = {}): SpotReview => ({ on: true, rate: 10, since: "2026-03-01T00:00:00Z", from: null, lastLanded: null, queue: [], done: [], passed: 0, failed: 0, notPicked: 0, unread: [], status, ...o });
 const items = [{ id: "i1", rowId: "EX-1", hash: "ffff", text: "EX-1 llama export" }, { id: "i2", rowId: null, hash: "0123", text: "llama row" }] as unknown as Item[];
 const show = (r: SpotReview, masked = false, notes = {}) => renderToStaticMarkup(createElement(SpotList, {
-  review: r, items, branch: "main", masked, busy: false, notes, onNote: () => {}, onSet: () => {}, onDecide: () => {}, onItem: () => {}, onLanded: () => {}, onFiles: () => {},
+  review: r, items, branch: "main", masked, busy: false, notes, onNote: () => {}, onSet: () => {}, onDecide: () => {}, onItem: () => {}, onLanded: () => {}, onFiles: () => {}, onAllFiles: () => {},
 }));
 
 describe("what is said about spot checks", () => {
@@ -40,6 +40,28 @@ describe("what is said about spot checks", () => {
     for (const s of [{ damaged: 1 }, { unknownKinds: 1 }]) expect(spotHeadline(review({ status: { ...status, ...s } }))).toBe("The list may be incomplete");
     expect(spotHeadline(review(), true)).toBe("The list may be incomplete");
     expect(spotSummary(review({ passed: 2, notPicked: 4 }))).toBe("2 passed · 0 failed · 4 changes not picked and not looked at");
+  });
+  it("says why the list is empty, and only when it is", () => {
+    const noon = (d: number) => new Date(2026, 2, d, 12);
+    const secs = (d: number) => noon(d).getTime() / 1000;
+    const r = review({ since: noon(20).toISOString(), lastLanded: secs(16) });
+    expect(emptyText(r, noon(20).getTime())).toBe("Nothing has landed since you switched this on (today). The last change landed on 2026-03-16. The next change that is flagged or picked will show here.");
+    expect(emptyText(r, noon(22).getTime())).toContain("since you switched this on (2026-03-20).");
+    expect(emptyText({ ...r, from: secs(1), lastLanded: null }, noon(20).getTime())).toMatch(/^Nothing has landed since 2026-03-01\. The next/);
+    expect(emptyText({ ...r, notPicked: 2 })).not.toContain("Nothing has landed");
+    for (const o of [{ on: false }, { queue: [pick("a")] }]) expect(emptyText({ ...r, ...o })).toBe("");
+    // never beside a list that may have holes
+    expect(show(r)).toContain("Nothing has landed");
+    for (const o of [{ unread: [{ from: secs(20), to: secs(21) }] }, { status: { ...status, damaged: 1 } }]) expect(show({ ...r, ...o })).not.toContain("Nothing has landed");
+  });
+  it("offers earlier changes until they are covered", () => {
+    const now = Date.parse("2026-03-20T12:00:00Z"), day = 86_400;
+    const r = review({ since: "2026-03-20T10:00:00Z" });
+    expect(canGoBack(r, now)).toBe(true);
+    expect(canGoBack({ ...r, from: now / 1000 - 30 * day }, now)).toBe(false);
+    expect(canGoBack({ ...r, since: "2026-01-01T00:00:00Z" }, now)).toBe(false);
+    expect(canGoBack({ ...r, on: false, since: null }, now)).toBe(false);
+    expect(show(review({ on: false, since: null }))).toContain("Include the last 30 days");
   });
   it("groups by why a change was picked, and leaves out empty groups", () => {
     const g = groups([pick("a", { why: "sample" }), pick("b"), pick("c", { why: "unclear" })]);
@@ -71,6 +93,11 @@ describe("the list", () => {
   it("shows the four questions, what is not known, and both answers", () => {
     const html = show(review({ queue: [pick("b")] }));
     for (const t of ["What was asked?", "What changed?", "Was it tried?", "Anything unexpected?", "Its changed files were not checked", "Checks failed", "EX-1 llama export", "Check its files for risks", "✓ Pass", "✕ Fail"]) expect(html).toContain(t);
+  });
+  it("offers to check the files of several changes at once", () => {
+    const two = ["b", "c"].map((n) => pick(n, { why: "unclear", flags: [] }));
+    expect(show(review({ queue: two }))).toContain("Check the files of these 2");
+    expect(show(review({ queue: two.slice(1) }))).not.toContain("Check the files of these");
   });
   it("says that a checked change was flagged again, and keeps what was said before", () => {
     const sha = "b".repeat(40);

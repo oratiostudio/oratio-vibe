@@ -95,7 +95,7 @@ impl Fix {
         self.save_page(rows, None, now);
     }
     fn set(&self, on: bool, rate: u8, now: i64) -> Review {
-        set(&self.data, &self.project, Setting { on, rate }, now).unwrap()
+        set(&self.data, &self.project, on, rate, None, now).unwrap()
     }
     fn review(&self) -> Review {
         review(&self.data, &self.project, NOW + 100 * HOUR).unwrap()
@@ -232,16 +232,7 @@ fn only_what_landed_while_they_were_on_is_queued_at_the_rate_then_in_force() {
     let r = f.review();
     assert_eq!(why(&r.queue), [(oid(140), "sample"), (oid(109), "sample")]);
     assert_eq!(r.not_picked, 2);
-    assert!(set(
-        &f.data,
-        &f.project,
-        Setting {
-            on: true,
-            rate: 101
-        },
-        NOW
-    )
-    .is_err());
+    assert!(set(&f.data, &f.project, true, 101, None, NOW).is_err());
 }
 
 #[test]
@@ -508,4 +499,57 @@ fn a_verdict_on_a_commit_goes_with_the_change_it_turns_out_to_be_part_of() {
     whole.merged_checks = "failed";
     f.save(vec![whole], NOW + 7 * HOUR);
     assert_eq!(why(&f.review().queue), [(oid(3), "flagged")]);
+}
+
+#[test]
+fn earlier_changes_can_be_asked_for_and_move_no_pick_already_made() {
+    let f = fix();
+    let day = 24 * HOUR;
+    let back = |rate, days, now| set(&f.data, &f.project, true, rate, Some(days), now);
+    f.set(true, 10, NOW);
+    f.set(false, 10, NOW + 2 * day);
+    f.save(
+        vec![
+            row(130, NOW + 3 * day), // off then: 50% reaches it
+            row(140, NOW + day),     // 10% was in force: stays unpicked
+            row(120, NOW - day),     // before it was ever on
+            row(110, NOW - 9 * day), // too long ago
+        ],
+        NOW + 4 * day,
+    );
+    let r = f.set(true, 50, NOW + 4 * day);
+    assert_eq!((r.queue.len(), r.from), (0, None));
+    assert_eq!(r.last_landed, Some(NOW + 3 * day));
+    let r = back(50, 9, NOW + 4 * day).unwrap();
+    assert_eq!(why(&r.queue), [(oid(130), "sample"), (oid(120), "sample")]);
+    assert_eq!(r.from, Some(NOW - 5 * day));
+    // still on since the day it was switched on, and a new rate later changes neither
+    let r = f.set(true, 0, NOW + 5 * day);
+    assert_eq!(r.since, Some(iso_utc(NOW + 4 * day)));
+    assert_eq!((r.queue.len(), r.from), (2, Some(NOW - 5 * day)));
+    assert!(f
+        .export(Format::Markdown, true)
+        .contains("50% of the rest, also for what landed from 2026-03-05T00:00:00Z"));
+    assert_eq!(f.set(false, 0, NOW + 6 * day).from, None);
+    for (rate, days) in [(10, 0), (10, 366), (101, 30)] {
+        assert!(back(rate, days, NOW).is_err());
+    }
+    assert!(set(&f.data, &f.project, false, 10, Some(30), NOW).is_err());
+}
+
+#[test]
+fn earlier_days_that_were_not_read_are_said_once() {
+    let f = fix();
+    let day = 24 * HOUR;
+    f.save_page(vec![row(50, NOW - 2 * day)], Some("older".into()), NOW);
+    f.set(true, 10, NOW);
+    set(&f.data, &f.project, true, 10, Some(30), NOW + HOUR).unwrap();
+    set(&f.data, &f.project, true, 10, Some(30), NOW + HOUR).unwrap();
+    assert_eq!(
+        f.review().unread,
+        [Unread {
+            from: NOW + HOUR - 30 * day,
+            to: NOW - 2 * day
+        }]
+    );
 }

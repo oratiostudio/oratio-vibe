@@ -7,7 +7,7 @@ import { ago } from "../lib/format";
 import { checksOf, howText, landedMasked, withFiles } from "../lib/landed";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { localDay, problemTexts } from "../lib/record";
-import { againText, flagText, groups, itemOf, MAX_NOTE, noteTooLong, ratesWith, rateText, SPOT_WORD, spotHeadline, spotSummary, unknownText, unreadText } from "../lib/spot";
+import { againText, BACK_DAYS, canGoBack, emptyText, flagText, groups, itemOf, MAX_NOTE, noteTooLong, ratesWith, rateText, SPOT_WORD, spotHeadline, spotSummary, unknownText, unreadText } from "../lib/spot";
 import type { Item, Landed, Project, SpotPick, SpotReview } from "../lib/types";
 import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
@@ -25,6 +25,9 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
   const [unread, setUnread] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
+  // leaving the project stops a run through many changes
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const [notes, setNotes] = useState<Record<string, string>>({});
   // while they are off nothing is asked of GitHub
   const { key, entry, refresh } = useLanded(p, useGh, active && !!review?.on);
@@ -76,7 +79,7 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       (e) => { setError(String(e?.message ?? e)); setSaves((n) => n + 1); },
     ).finally(() => setBusy(false));
   };
-  const set = (on: boolean, rate: number) => act(api.setSpotChecks(p, on, rate), on ? "Spot checks are on." : "Spot checks are off.", -1);
+  const set = (on: boolean, rate: number, days: number | null = null) => act(api.setSpotChecks(p, on, rate, days), days ? `The last ${days} days are included.` : on ? "Spot checks are on." : "Spot checks are off.", -1);
   const decide: Decide = (pick, verdict) => {
     const sha = pick.change.sha;
     const at = [...(box.current?.querySelectorAll("details[data-sha]") ?? [])].findIndex((d) => d.getAttribute("data-sha") === sha);
@@ -96,6 +99,37 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       (e) => { setSaid(""); setError(String(e?.message ?? e)); },
     ).finally(() => setBusy(false));
   };
+  /** One after the other, so GitHub is not asked for everything at once. Stops at the first that cannot be read. */
+  const checkAll = async (picks: SpotPick[]) => {
+    setBusy(true); setError(null);
+    let done = 0;
+    let why = "";
+    const read = new Map<string, Awaited<ReturnType<typeof api.landedFiles>>>();
+    try {
+      for (const { change: { sha, how } } of picks) {
+        if (!here.current) return;
+        setSaid(`Checking files: ${done + 1} of ${picks.length}…`);
+        const got = await api.landedFiles(p, useGh, sha, how.kind === "pull" ? how.number : null);
+        if (got.recordWarning) { setError(got.recordWarning); break; }
+        if (got.state === "notChecked") { why = got.note ?? "the files could not be read"; break; }
+        read.set(sha, got);
+        done++;
+      }
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e));
+    }
+    if (!here.current) return;
+    pages.update<Landed>(key, (l) => ({ ...l, rows: l.rows.map((r) => {
+      const got = read.get(r.sha);
+      if (!got) return r;
+      const { recordWarning: _, ...files } = got;
+      return withFiles(r, files);
+    }) }));
+    setSaid(`Files checked for ${done} of ${picks.length}.${why ? ` Stopped: ${why}.` : ""}`);
+    if (done) place.current = -1;
+    setSaves((n) => n + 1);
+    setBusy(false);
+  };
 
   return (
     <div className="ld" ref={box}>
@@ -106,24 +140,28 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       {review?.on && entry.error && <p role="alert">⚠ {masked ? "What landed could not be read." : entry.error}</p>}
       {warning && <p role="alert">⚠ {masked ? HIDDEN_WARNING : warning}</p>}
       {review && <SpotList incomplete={review.on && (!landed || !!warning || !!entry.error || !!entry.problem)} review={review} items={p.items} branch={landed?.defaultBranch ?? null} masked={masked} busy={busy} notes={notes} head={head}
-        onNote={(sha, note) => setNotes((n) => ({ ...n, [sha]: note }))} onSet={set} onDecide={decide} onItem={onItem} onLanded={onLanded} onFiles={useGh ? checkFiles : undefined} />}
+        onNote={(sha, note) => setNotes((n) => ({ ...n, [sha]: note }))} onSet={set} onDecide={decide} onItem={onItem} onLanded={onLanded} onFiles={useGh ? checkFiles : undefined} onAllFiles={useGh ? (picks) => void checkAll(picks) : undefined} />}
     </div>
   );
 }
 
 interface ListProps {
   review: SpotReview; /** What landed was not read, or not saved. */ incomplete?: boolean; items: Item[]; branch: string | null; masked: boolean; busy: boolean; notes: Record<string, string>;
-  head?: React.Ref<HTMLHeadingElement>; onNote: (sha: string, note: string) => void; onSet: (on: boolean, rate: number) => void; onDecide: Decide;
-  onItem: (id: string) => void; onLanded: () => void; onFiles?: (pick: SpotPick) => void;
+  head?: React.Ref<HTMLHeadingElement>; onNote: (sha: string, note: string) => void; onSet: (on: boolean, rate: number, days?: number | null) => void; onDecide: Decide;
+  onItem: (id: string) => void; onLanded: () => void; onFiles?: (pick: SpotPick) => void; onAllFiles?: (picks: SpotPick[]) => void;
 }
 
 /** Renders from its props alone, so it renders in a test. */
 export function SpotList(props: ListProps) {
   const { review, masked, busy, head, onSet, onLanded } = props;
   const [draft, setDraft] = useState<number | null>(null);
+  const [back, setBack] = useState(false);
   const rate = draft ?? review.rate;
   const { status } = review;
   const missing = unreadText(review);
+  const headline = spotHeadline(review, props.incomplete);
+  // a reason is given only when the list is known to be whole
+  const empty = missing || headline !== spotHeadline({ ...review, status: { ...status, warning: null, truncated: false, damaged: 0, unknownKinds: 0 } }) ? "" : emptyText(review);
   const choose = (
     <label className="sc-rate">Check <Select value={String(rate)} onChange={(e) => setDraft(Number(e.target.value))}>
       {ratesWith(review.rate).map((r) => <Select.Option key={r} value={String(r)}>{rateText(r).toLowerCase()}</Select.Option>)}
@@ -132,25 +170,31 @@ export function SpotList(props: ListProps) {
   return (
     <>
       <div className="ld-head">
-        <h2 ref={head} tabIndex={-1}>{review.on || review.queue.length ? spotHeadline(review, props.incomplete) : "Spot checks are off"}</h2>
+        <h2 ref={head} tabIndex={-1}>{review.on || review.queue.length ? headline : "Spot checks are off"}</h2>
         {(review.passed > 0 || review.failed > 0 || review.on) && <span className="muted small">{spotSummary(review)}</span>}
       </div>
       {problemTexts(masked && status.warning ? { ...status, warning: HIDDEN_WARNING } : status).map((t) => <p key={t} role="status">⚠ {t}</p>)}
+      {empty && <p className="muted">{empty}</p>}
       <div className="panel sc-set">
         {!review.on && <p>A spot check is you looking at a change that landed. When this is on, the app lists every flagged change, any it could not read in full and a fixed share of the rest, and saves your verdict to this project's record.</p>}
         <div className="ld-range">
           {choose}
           {review.on
-            ? <>{rate !== review.rate && <Button variant="primary" disabled={busy} onClick={() => onSet(true, rate)}>Save share</Button>}<Button disabled={busy} onClick={() => onSet(false, review.rate)}>Switch off</Button></>
-            : <Button variant="primary" disabled={busy} onClick={() => onSet(true, rate)}>Switch on spot checks</Button>}
+            ? <>{rate !== review.rate && <Button variant="primary" disabled={busy} onClick={() => onSet(true, rate)}>Save share</Button>}<Button disabled={busy} onClick={() => onSet(false, review.rate)}>Switch off</Button>
+              {canGoBack(review) && rate === review.rate && <Button disabled={busy} onClick={() => onSet(true, review.rate, BACK_DAYS)}>Include the last {BACK_DAYS} days</Button>}</>
+            : <>
+              <label><input type="checkbox" checked={back} onChange={(e) => setBack(e.target.checked)} /> Include the last {BACK_DAYS} days</label>
+              <Button variant="primary" disabled={busy} onClick={() => onSet(true, rate, back ? BACK_DAYS : null)}>Switch on spot checks</Button>
+            </>}
         </div>
-        <p className="muted small">{review.on && review.since ? `On since ${localDay(new Date(review.since))}. ` : ""}Only what lands while this is on is listed, and a new share counts from then on. A pass records that you looked, not that the change is correct.</p>
+        <p className="muted small">{review.on && review.since ? `On since ${localDay(new Date(review.since))}. ` : ""}{review.on && review.from !== null ? `What landed from ${localDay(new Date(review.from * 1000))} is included; otherwise only` : "Only"} what lands while this is on is listed, and a new share counts from then on. A pass records that you looked, not that the change is correct.</p>
       </div>
       {missing && <p>⚠ {missing} <button type="button" className="linkbtn" onClick={onLanded}>Load older changes in Landed</button></p>}
       {groups(review.queue).map((g) => (
         <section key={g.title} className="sc-group">
           <h3>{g.title} ({g.picks.length})</h3>
           <p className="muted small">{g.hint}</p>
+          {props.onAllFiles && g.unread.length > 1 && <p><button type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) props.onAllFiles!(g.unread); }}>Check the files of these {g.unread.length}</button></p>}
           <ul className="ld-rows panel">{g.picks.map((k) => <Pick key={k.change.sha} pick={k} {...props} />)}</ul>
         </section>
       ))}

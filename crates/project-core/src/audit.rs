@@ -175,8 +175,11 @@ fn spot_lines(log: &Log, changes: &[Change], grouped: &[Change], redact: bool) -
             at,
             sha: String::new(),
             detail: if s.on {
+                let back = s.from.map_or_else(String::new, |f| {
+                    format!(", also for what landed from {}", iso_utc(f))
+                });
                 format!(
-                    "spot checks on: every flagged change and {}% of the rest",
+                    "spot checks on: every flagged change and {}% of the rest{back}",
                     s.rate
                 )
             } else {

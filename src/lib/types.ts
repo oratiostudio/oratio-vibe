@@ -256,6 +256,7 @@ export interface SpotPick {
 }
 export interface SpotReview {
   on: boolean; /** Percent of the unflagged changes. */ rate: number; since: string | null;
+  /** Earlier changes were asked for too, from then on. Seconds since the Unix epoch, like `lastLanded`. */ from: number | null; lastLanded: number | null;
   /** Newest first. */ queue: SpotPick[]; /** The newest 100 with a verdict. */ done: SpotPick[]; passed: number; failed: number; notPicked: number;
   /** Periods no read covered, in seconds since the Unix epoch. */ unread: { from: number; to: number }[]; status: RecordStatus;
 }

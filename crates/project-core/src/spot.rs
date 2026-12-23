@@ -21,6 +21,9 @@ pub const DEFAULT_RATE: u8 = 10;
 /// Decided changes sent to the window; all are counted.
 const MAX_DONE: usize = 100;
 const MAX_NOTE: usize = 2_000;
+/// The most days back that earlier changes can be asked for.
+const MAX_DAYS: u16 = 365;
+const DAY: i64 = 86_400;
 
 /// One line of kind `spotChecks`: from then on.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,9 @@ pub struct Setting {
     pub on: bool,
     /// Percent of the unflagged changes.
     pub rate: u8,
+    /// Also what landed from this time on, in seconds since the Unix epoch, where nothing was in force then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<i64>,
 }
 
 /// One line of kind `verdict`.
@@ -88,6 +94,10 @@ pub struct Review {
     pub rate: u8,
     /// When they were last switched on, while they are on.
     pub since: Option<String>,
+    /// Earlier changes were asked for too, from this time on, in seconds since the Unix epoch. While they are on.
+    pub from: Option<i64>,
+    /// When the newest recorded change landed.
+    pub last_landed: Option<i64>,
     /// Waiting for a verdict, newest first.
     pub queue: Vec<Pick>,
     /// With a verdict, newest first: the first [`MAX_DONE`].
@@ -126,12 +136,19 @@ pub(crate) fn settings(log: &Log) -> Vec<(String, Setting)> {
         .collect()
 }
 
-/// The setting in force at `t`, if spot checks were on.
+/// The rate for what landed at `t`: that of the setting in force then or, where spot checks were off, of the first later
+/// one that reaches back to it. So asking for earlier changes never moves a pick that was already made.
 fn in_force(settings: &[(String, Setting)], t: i64) -> Option<u8> {
+    let made = |at: &str| parse_iso(at);
     settings
         .iter()
-        .rfind(|(at, _)| parse_iso(at).is_some_and(|a| a <= t))
+        .rfind(|(at, _)| made(at).is_some_and(|a| a <= t))
         .filter(|(_, s)| s.on)
+        .or_else(|| {
+            settings.iter().find(|(at, s)| {
+                s.on && s.from.is_some_and(|f| f <= t) && made(at).is_some_and(|a| t < a)
+            })
+        })
         .map(|(_, s)| s.rate)
 }
 
@@ -285,7 +302,7 @@ fn unread(log: &Log, now: i64) -> Vec<Unread> {
         return vec![];
     };
     let settings = settings(log);
-    let mut out = Vec::new();
+    let mut periods: Vec<(i64, i64)> = Vec::new();
     for (i, (at, s)) in settings.iter().enumerate() {
         let Some(start) = parse_iso(at).filter(|_| s.on) else {
             continue;
@@ -294,7 +311,14 @@ fn unread(log: &Log, now: i64) -> Vec<Unread> {
             .get(i + 1)
             .and_then(|(at, _)| parse_iso(at))
             .map_or(last, |e| e.min(last));
-        let mut from = start;
+        periods.push((s.from.map_or(start, |f| f.min(start)), end));
+    }
+    periods.sort_unstable();
+    let mut out = Vec::new();
+    // up to where earlier periods were looked at, so that none is said twice
+    let mut done = i64::MIN;
+    for (start, end) in periods {
+        let mut from = start.max(done);
         for span in &spans {
             if span.from > from && from < end {
                 out.push(Unread {
@@ -304,6 +328,7 @@ fn unread(log: &Log, now: i64) -> Vec<Unread> {
             }
             from = from.max(span.to);
         }
+        done = done.max(end);
     }
     out
 }
@@ -340,6 +365,18 @@ fn review_of(
     Review {
         on,
         rate: current.map_or(DEFAULT_RATE, |s| s.rate),
+        from: settings
+            .iter()
+            .skip(started)
+            .filter(|_| on)
+            .filter_map(|(_, s)| s.from)
+            .min(),
+        last_landed: record::entries(log)
+            .0
+            .iter()
+            .filter(|c| c.facts.part_of.is_none())
+            .filter_map(|c| c.facts.when)
+            .max(),
         since: settings
             .get(started)
             .filter(|_| on)
@@ -360,19 +397,34 @@ pub fn review(data_dir: &Path, project: &Project, now: i64) -> Result<Review, St
     Ok(review_of(&path, project, &log, warning, now))
 }
 
-/// Switch spot checks on or off, or change the rate, from now on.
+/// Switch spot checks on or off, or change the rate, from now on. `days` also asks for what landed in the days before.
 pub fn set(
     data_dir: &Path,
     project: &Project,
-    setting: Setting,
+    on: bool,
+    rate: u8,
+    days: Option<u16>,
     now: i64,
 ) -> Result<Review, String> {
-    if setting.rate > 100 {
+    if rate > 100 {
         return Err("the sampling rate is a percentage from 0 to 100".into());
     }
+    if days.is_some_and(|d| !on || d == 0 || d > MAX_DAYS) {
+        return Err(format!(
+            "earlier changes can be asked for from 1 to {MAX_DAYS} days back, with spot checks on"
+        ));
+    }
+    let setting = Setting {
+        on,
+        rate,
+        from: days.map(|d| now - i64::from(d) * DAY),
+    };
     let path = record::record_file(data_dir, project);
     let log = record::add_line(&path, now, |log| {
-        let same = settings(log).last().is_some_and(|(_, s)| *s == setting);
+        let same = setting.from.is_none()
+            && settings(log)
+                .last()
+                .is_some_and(|(_, s)| (s.on, s.rate) == (on, rate));
         Ok((!same).then(|| ("spotChecks", json!(setting))))
     })?;
     Ok(review_of(&path, project, &log, None, now))

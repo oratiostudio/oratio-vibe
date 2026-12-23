@@ -1182,20 +1182,21 @@ async fn spot_checks_cmd(
     blocking(move || project_core::spot::review(&data, &project, now_secs())).await?
 }
 
-/// Switch spot checks on or off for one project, or change the sampling rate, from now on. Adds a line to the record.
+/// Switch spot checks on or off for one project, or change the sampling rate, from now on; `days` also asks for what
+/// landed in the days before. Adds a line to the record.
 #[tauri::command]
 async fn set_spot_checks_cmd(
     app: tauri::AppHandle,
     project: Project,
     on: bool,
     rate: u8,
+    days: Option<u16>,
 ) -> Result<project_core::spot::Review, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
     }
     let data = data_dir(&app)?;
-    let setting = project_core::spot::Setting { on, rate };
-    blocking(move || project_core::spot::set(&data, &project, setting, now_secs())).await?
+    blocking(move || project_core::spot::set(&data, &project, on, rate, days, now_secs())).await?
 }
 
 /// Save the owner's verdict on one picked change. Adds a line to the record; nothing is sent to GitHub.

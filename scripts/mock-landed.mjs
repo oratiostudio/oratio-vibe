@@ -76,7 +76,7 @@ const picks = rows.map((r) => {
   return { change: { ...c, verdicts }, why: flags.length ? "flagged" : unknown.length ? "unclear" : "sample", rate: 10, flags, unknown, waiting: !verdicts.length, url: r.url };
 });
 const spot = {
-  on: true, rate: 10, since: iso(START - 30 * DAY), queue: picks.filter((p) => p.waiting), done: picks.filter((p) => !p.waiting), passed: 0, failed: 1,
+  on: true, rate: 10, since: iso(START - 30 * DAY), from: null, lastLanded: rows[0].when, queue: picks.filter((p) => p.waiting), done: picks.filter((p) => !p.waiting), passed: 0, failed: 1,
   notPicked: 4, unread: [{ from: START - 20 * DAY, to: START - 18 * DAY }], status,
 };
 writeFileSync(at("spot.json"), byProject(spot));
