@@ -74,7 +74,7 @@ pub fn render_csv(l: &Ledger, include_cost: bool) -> String {
     o
 }
 
-fn md_cell(s: &str) -> String {
+pub(crate) fn md_cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
 
@@ -243,7 +243,7 @@ pub fn render(
 }
 
 /// File-name safe: letters, digits and dashes only.
-fn slug(s: &str) -> String {
+pub(crate) fn slug(s: &str) -> String {
     let t: String = s
         .chars()
         .map(|c| {
@@ -278,9 +278,14 @@ pub fn write_report(
     content: &str,
     secs: i64,
 ) -> Result<PathBuf, String> {
-    let dir = exports_dir(data_dir);
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(format!("{}-cost-{secs}.{}", slug(project), format.ext()));
+    let name = format!("{}-cost-{secs}.{}", slug(project), format.ext());
+    write_new(&exports_dir(data_dir), &name, content)
+}
+
+/// Write a new file into `dir`, creating the folder. An existing file is never overwritten.
+pub(crate) fn write_new(dir: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(name);
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

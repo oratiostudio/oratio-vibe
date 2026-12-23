@@ -9,6 +9,7 @@ use project_core::handoff::{
 use project_core::ledger::{read_ledger, Ledger};
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
+use project_core::record;
 use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
 use serde::Serialize;
@@ -409,6 +410,13 @@ fn inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     }
 }
 
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
@@ -462,6 +470,8 @@ struct Approved {
     command: String,
     terminal: Option<String>,
     paste_prompt: bool,
+    /// Why the approval was not saved to the permanent record. The approval itself stands.
+    record_warning: Option<String>,
 }
 
 /// Validate an approval and build its record. Reads the project only to check paths; writes nothing.
@@ -664,6 +674,10 @@ fn approve_run(
         secs,
         share_money,
     )?;
+    let record_warning = data_dir(&app)
+        .and_then(|data| project_core::record::record_approval_in(&data, &dir, &record, secs))
+        .err()
+        .map(|e| format!("Not saved to the record: {e}"));
     let prompt = handoff_prompt(
         record.lead_prompt.as_deref(),
         &record.handoff_file,
@@ -683,6 +697,7 @@ fn approve_run(
         command,
         terminal,
         paste_prompt,
+        record_warning,
     })
 }
 
@@ -1011,10 +1026,11 @@ async fn toolchain_cmd(
 }
 
 /// What reached the default branch of one project, a page at a time, for the Landed tab (read-only: `git` queries, and with
-/// `use_gh` one `gh api graphql` query and a few `gh api` GET calls). Asked only when the tab is opened. Only the window
-/// gets this.
+/// `use_gh` one `gh api graphql` query and a few more reads). Asked only when the tab is opened. Only the window gets
+/// this. What it returns is saved to the permanent record in the app's data folder; `record` says how that went.
 #[tauri::command]
 async fn landed_cmd(
+    app: tauri::AppHandle,
     project: Project,
     use_gh: bool,
     from: Option<String>,
@@ -1022,21 +1038,97 @@ async fn landed_cmd(
     if !project.remote_only {
         project_dir(&project.path)?;
     }
-    blocking(move || project_core::landed::read(&project, use_gh, from.as_deref())).await?
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let mut page = project_core::landed::read(&project, use_gh, from.as_deref())?;
+        page.record = Some(record::record_page(
+            &data,
+            &project,
+            &page,
+            from.as_deref(),
+            now_secs(),
+        ));
+        Ok(page)
+    })
+    .await?
 }
 
-/// The risk flags of one Landed row, read when it is opened (read-only, as above).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RowFiles {
+    #[serde(flatten)]
+    files: project_core::landed::Files,
+    record_warning: Option<String>,
+}
+
+/// The risk flags of one Landed row, read when it is opened (read-only, as above), and added to the record.
 #[tauri::command]
 async fn landed_files_cmd(
+    app: tauri::AppHandle,
     project: Project,
     use_gh: bool,
     sha: String,
     number: Option<u32>,
-) -> Result<project_core::landed::Files, String> {
+) -> Result<RowFiles, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
     }
-    blocking(move || project_core::landed::read_files(&project, use_gh, &sha, number)).await?
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let files = project_core::landed::read_files(&project, use_gh, &sha, number)?;
+        let record_warning = record::record_files(&data, &project, &sha, &files, now_secs());
+        Ok(RowFiles {
+            files,
+            record_warning,
+        })
+    })
+    .await?
+}
+
+/// Everything in the permanent record of one project, newest first, a page at a time. Works offline. Window only.
+#[tauri::command]
+async fn landed_record_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    offset: u32,
+) -> Result<record::Page, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    let data = data_dir(&app)?;
+    blocking(move || record::page(&data, &project, offset, now_secs())).await
+}
+
+/// Write the audit record of one project for a range of days to the app's `audit-exports` folder. Titles are withheld
+/// for a private, internal or unknown-visibility repository unless "share private items" is on for it, checked now and
+/// failing closed. Window only.
+#[tauri::command]
+async fn export_audit_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    format: String,
+    range: project_core::audit::Range,
+    use_gh: bool,
+) -> Result<project_core::audit::Exported, String> {
+    let dir = if project.remote_only {
+        None
+    } else {
+        Some(project_dir(&project.path)?)
+    };
+    let fmt = Format::parse(&format).ok_or("format must be csv or markdown")?;
+    let data = data_dir(&app)?;
+    let version = app.package_info().version.to_string();
+    blocking(move || {
+        let open = match &dir {
+            Some(root) => project_core::share::root_text_open(root, Some(&data), use_gh),
+            // read remotely: there is no folder to share, so only a public one is open
+            None => {
+                use_gh && project.remote_visibility == project_core::manifest::Visibility::Public
+            }
+        };
+        project_core::audit::export(&data, &project, fmt, &range, open, &version, now_secs())
+    })
+    .await?
 }
 
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
@@ -1134,6 +1226,8 @@ pub fn run() {
             toolchain_cmd,
             landed_cmd,
             landed_files_cmd,
+            landed_record_cmd,
+            export_audit_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
             share_private_cmd,

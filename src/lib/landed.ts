@@ -14,7 +14,8 @@ export function inFilter(row: LandedRow, filter: LandedFilter, itemsChecked: boo
     case "changes": return true;
     // both reached the default branch without a pull request into it
     case "straight": return row.how.kind === "direct" || row.how.kind === "otherBranch";
-    case "checks": return row.checks === "failed" || row.checks === "none" || row.failedAfterMerge;
+    // cancelled checks vouch for nothing, so they count with missing ones
+    case "checks": return row.checks === "failed" || row.checks === "cancelled" || row.checks === "none" || row.failedAfterMerge;
     case "noReview": return row.review.people === "none";
     case "noItem": return itemsChecked && itemsRead(row) && row.items.length === 0;
   }

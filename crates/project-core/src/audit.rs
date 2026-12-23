@@ -1,0 +1,731 @@
+//! "Export audit record": the permanent record ([`crate::record`]) for a range of days, as Markdown or CSV, written to
+//! `<app data>/audit-exports/`, which "delete every cost record" does not touch. Built from the record alone, so it
+//! works offline.
+//!
+//! It never implies that it is complete: periods no read covered, history older than the record, facts that were not
+//! checked and damaged lines are all written into the file. Titles are repository text and are withheld unless the
+//! caller says the repository's text is open, by the rule of every export ([`crate::share::root_text_open`]).
+
+use crate::activity::parse_iso;
+use crate::export::{self, csv_cell, md_cell, Format};
+use crate::handoff::iso_utc;
+use crate::model::Project;
+use crate::record::{self, Approval, Change, Correction, Log};
+use crate::share::WITHHELD;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Said in every export.
+pub const WHAT_IT_IS: &str = "This is the record one computer kept of what the app read while it was open. It is not tamper-proof: anyone who can use this computer account can edit it. It is not proof that nothing else happened, and it is not a review of the changes. Checks and reviews are as GitHub showed them when they were read.";
+const NOT_ENCRYPTED: &str =
+    "This file is not encrypted. Anyone who can read it, or who you send it to, can read what is in it.";
+
+/// The days asked for, in the owner's own time zone. The window turns the local days into instants, so that a change
+/// of clocks inside the range is handled by the system that knows the zone.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Range {
+    /// First day, `YYYY-MM-DD`; `None` from the beginning.
+    pub from_day: Option<String>,
+    /// Last day, included; `None` to now.
+    pub to_day: Option<String>,
+    /// Local midnight at the start of `from_day`, in seconds since the Unix epoch.
+    pub from_secs: Option<i64>,
+    /// Local midnight at the end of `to_day`.
+    pub to_secs: Option<i64>,
+    /// IANA name, for example `Europe/Lisbon`.
+    pub time_zone: String,
+}
+
+fn utc_midnight(day: &str) -> Option<i64> {
+    let digits = day.len() == 10
+        && day.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    if !digits {
+        return None;
+    }
+    let secs = parse_iso(&format!("{day}T00:00:00Z"))?;
+    iso_utc(secs).starts_with(day).then_some(secs)
+}
+
+impl Range {
+    fn validate(&self) -> Result<(), String> {
+        let zone = &self.time_zone;
+        if zone.is_empty()
+            || zone.len() > 64
+            || !zone
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_+-/:".contains(c))
+        {
+            return Err("that is not a time zone".into());
+        }
+        // a local midnight is within a day of the same date's midnight in UTC
+        let near = |day: &Option<String>, secs: Option<i64>, after: i64| match (day, secs) {
+            (None, None) => true,
+            (Some(d), Some(s)) => utc_midnight(d).is_some_and(|m| (s - m - after).abs() <= 93_600),
+            _ => false,
+        };
+        if !near(&self.from_day, self.from_secs, 0) || !near(&self.to_day, self.to_secs, 86_400) {
+            return Err("that is not a date range".into());
+        }
+        if matches!((self.from_secs, self.to_secs), (Some(a), Some(b)) if a >= b) {
+            return Err("the first day is after the last".into());
+        }
+        Ok(())
+    }
+
+    fn holds(&self, t: i64) -> bool {
+        self.from_secs.is_none_or(|a| t >= a) && self.to_secs.is_none_or(|b| t < b)
+    }
+
+    fn words(&self) -> String {
+        if self.from_day.is_none() && self.to_day.is_none() {
+            return format!("everything recorded, time zone {}", self.time_zone);
+        }
+        let day = |d: &Option<String>, open: &str| d.clone().unwrap_or_else(|| open.to_string());
+        let at = |s: Option<i64>| s.map_or_else(|| "no limit".to_string(), iso_utc);
+        format!(
+            "{} to {} (both days included), time zone {}; in UTC from {} up to {}",
+            day(&self.from_day, "the beginning of the record"),
+            day(&self.to_day, "now"),
+            self.time_zone,
+            at(self.from_secs),
+            at(self.to_secs),
+        )
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Exported {
+    pub path: String,
+    pub changes: u32,
+    pub approvals: u32,
+    pub gaps: u32,
+    pub damaged: u32,
+    /// Titles were left out.
+    pub redacted: bool,
+}
+
+struct Report<'a> {
+    project: &'a str,
+    version: &'a str,
+    generated: String,
+    range: String,
+    changes: Vec<Change>,
+    approvals: Vec<Approval>,
+    gaps: Vec<String>,
+    unchecked: Vec<(String, String)>,
+    log: &'a Log,
+    redacted: bool,
+}
+
+/// The parts of the range that no read covered.
+fn gaps(log: &Log, range: &Range, now: i64) -> Vec<String> {
+    let spans = record::coverage(log, false);
+    let end = range.to_secs.map_or(now, |t| t.min(now));
+    let start = range.from_secs.unwrap_or(i64::MIN);
+    let mut out = Vec::new();
+    if start >= end {
+        return out;
+    }
+    let Some(first) = spans.first() else {
+        out.push("No read of this project's history is in the record, so no part of the range is covered.".into());
+        return out;
+    };
+    if start < first.from {
+        out.push(format!(
+            "History older than the record: nothing before {} was read.",
+            iso_utc(first.from.min(end))
+        ));
+    }
+    for pair in spans.windows(2) {
+        let (a, b) = (pair[0].to.max(start), pair[1].from.min(end));
+        if a < b {
+            out.push(format!("Never read: {} to {}.", iso_utc(a), iso_utc(b)));
+        }
+    }
+    let last = spans.iter().map(|s| s.to).max().unwrap_or(first.to);
+    if last < end {
+        out.push(format!(
+            "Not covered: {} to {}, after the last recorded read. A later read on the same day that found nothing new is not recorded.",
+            iso_utc(last.max(start)),
+            iso_utc(end)
+        ));
+    }
+    out
+}
+
+/// The facts of one change that the record does not know.
+fn not_checked(c: &Change) -> Vec<&'static str> {
+    let f = &c.facts;
+    let mut out = Vec::new();
+    if f.how.kind == "unknown" {
+        out.push("how it landed");
+    }
+    if f.checks == "unknown" {
+        out.push("checks");
+    }
+    if f.review_people == "unknown" || f.review_bots == "unknown" {
+        out.push("reviews");
+    }
+    match &f.files {
+        None => out.push("changed files"),
+        Some(x) if x.state != "checked" => out.push("some changed files"),
+        _ => {}
+    }
+    if f.items.is_empty() && !matches!(f.how.kind.as_str(), "pull" | "direct") {
+        out.push("linked items");
+    }
+    out
+}
+
+fn how(kind: &str, number: Option<u64>, base: Option<&str>) -> String {
+    let n = number.map(|n| format!(" #{n}")).unwrap_or_default();
+    match kind {
+        "pull" => format!("pull request{n}"),
+        "direct" => "straight to the default branch".into(),
+        "otherBranch" => format!(
+            "pull request{n} into {}, then on without one",
+            base.unwrap_or("another branch")
+        ),
+        _ => "not checked".into(),
+    }
+}
+
+fn how_of(c: &Change) -> String {
+    let h = &c.facts.how;
+    how(&h.kind, h.number.map(u64::from), h.base.as_deref())
+}
+
+fn check_words(state: &str) -> &str {
+    match state {
+        "cancelled" => "cancelled (not passed)",
+        "none" => "no checks ran",
+        "unknown" => "not checked",
+        "pending" => "not finished",
+        other => other,
+    }
+}
+
+fn checks_of(c: &Change) -> String {
+    let mut s = check_words(&c.facts.checks).to_string();
+    if c.facts.failed_after_merge == Some(true) {
+        s.push_str("; a check failed on the merged commit");
+    }
+    if c.facts.cancelled_after_merge == Some(true) {
+        s.push_str("; checks on the merged commit were cancelled");
+    }
+    s
+}
+
+fn review_words(state: &str) -> &str {
+    match state {
+        "changesRequested" => "changes requested",
+        "commented" => "commented, not approved",
+        "none" => "no review",
+        "unknown" => "not checked",
+        other => other,
+    }
+}
+
+fn items_of(c: &Change) -> String {
+    c.facts
+        .items
+        .iter()
+        .map(|i| i.id.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn agents_of(c: &Change) -> String {
+    let mut names: Vec<&str> = c.facts.agents.iter().map(|a| a.agent.as_str()).collect();
+    names.dedup();
+    if names.is_empty() {
+        "unknown".into()
+    } else {
+        names.join(" ")
+    }
+}
+
+fn flags_of(c: &Change) -> String {
+    let mut out: Vec<String> = c
+        .attention
+        .iter()
+        .filter(|a| **a != "riskyFiles")
+        .map(|a| {
+            match *a {
+                "straight" => "no pull request into the default branch",
+                "checksFailed" => "checks failed",
+                "checksCancelled" => "checks were cancelled",
+                "noChecks" => "no checks ran",
+                "failedAfterMerge" => "failed after merge",
+                other => other,
+            }
+            .to_string()
+        })
+        .collect();
+    if let Some(f) = &c.facts.files {
+        out.extend(f.flags.iter().map(|(kind, n)| format!("{kind} x{n}")));
+    }
+    out.join("; ")
+}
+
+fn field_words(field: &str) -> &str {
+    match field {
+        "how" => "how it landed",
+        "when" => "landed at",
+        "mergedBy" => "merged by",
+        "failedAfterMerge" => "failed on the merged commit",
+        "cancelledAfterMerge" => "cancelled on the merged commit",
+        "reviewPeople" => "people's review",
+        "reviewBots" => "bot review",
+        "items" => "linked items",
+        "agents" => "agent signs",
+        "files" => "changed files",
+        "also" => "other commits",
+        "partOf" => "part of",
+        other => other,
+    }
+}
+
+fn merged_by_words(state: &str) -> &'static str {
+    match state {
+        "same" => "the opener",
+        "another" => "another account",
+        "notApplicable" => "no pull request",
+        _ => "not checked",
+    }
+}
+
+/// The value of one corrected field in words.
+fn value_words(field: &str, v: &Value) -> String {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let list = |name: fn(&Value) -> &Value| {
+        let all: Vec<String> = v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| text(name(x)))
+            .collect();
+        if all.is_empty() {
+            "none".to_string()
+        } else {
+            all.join(" ")
+        }
+    };
+    let said = match (field, v) {
+        (_, Value::Null) => "not known".into(),
+        ("how", _) => how(
+            v["kind"].as_str().unwrap_or_default(),
+            v["number"].as_u64(),
+            v["base"].as_str(),
+        ),
+        ("checks", _) => check_words(&text(v)).to_string(),
+        ("reviewPeople" | "reviewBots", _) => review_words(&text(v)).to_string(),
+        ("mergedBy", _) => merged_by_words(&text(v)).to_string(),
+        ("when", _) => v.as_i64().map(iso_utc).unwrap_or_default(),
+        ("items", _) => list(|x| &x["id"]),
+        ("agents", _) => list(|x| &x["agent"]),
+        ("also", _) => list(|x| x),
+        ("files", _) => {
+            let mut words = vec![text(&v["state"])];
+            for (kind, n) in v["flags"].as_object().into_iter().flatten() {
+                words.push(format!("{kind} x{n}"));
+            }
+            words.join(", ")
+        }
+        (_, Value::Bool(b)) => if *b { "yes" } else { "no" }.into(),
+        (_, Value::String(s)) => s.clone(),
+        (_, other) => other.to_string(),
+    };
+    crate::pull_view::shown(&said)
+}
+
+/// One corrected field in words. `redact` leaves titles out of the old and new values too.
+fn correction_words(field: &str, value: &Value, redact: bool) -> String {
+    let say = |v: &Value| {
+        if redact && field == "title" {
+            WITHHELD.to_string()
+        } else {
+            value_words(field, v)
+        }
+    };
+    format!(
+        "{}: {} -> {}",
+        field_words(field),
+        say(&value["old"]),
+        say(&value["new"])
+    )
+}
+
+fn corrections_of(c: &Correction, redact: bool) -> String {
+    c.changes
+        .iter()
+        .map(|(field, v)| correction_words(field, v, redact))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn when_of(c: &Change) -> String {
+    c.facts
+        .when
+        .map(iso_utc)
+        .unwrap_or_else(|| format!("not known (recorded {})", c.recorded_at))
+}
+
+fn title_of(c: &Change) -> String {
+    match &c.facts.part_of {
+        Some(sha) => format!("{} (later seen as part of {sha})", c.facts.title),
+        None => c.facts.title.clone(),
+    }
+}
+
+fn approval_words(a: &Approval) -> (String, String) {
+    let items: Vec<String> = a
+        .items
+        .iter()
+        .map(|i| format!("{} ({})", i.id, i.hash))
+        .collect();
+    let l = &a.limits;
+    let mut limits = Vec::new();
+    for (name, v) in [
+        ("minutes per item", l.per_item_minutes.map(u64::from)),
+        ("minutes per run", l.run_minutes.map(u64::from)),
+        ("tokens per item", l.per_item_tokens),
+        ("tokens per run", l.run_tokens),
+    ] {
+        if let Some(v) = v {
+            limits.push(format!("{v} {name}"));
+        }
+    }
+    let mut detail = format!(
+        "run {}; {} held back; limits: {}",
+        a.run_id,
+        a.held,
+        if limits.is_empty() {
+            "none".to_string()
+        } else {
+            limits.join(", ")
+        }
+    );
+    if a.imported {
+        detail.push_str("; imported from an earlier run record");
+    }
+    (items.join(" "), detail)
+}
+
+fn damaged_words(log: &Log) -> Vec<String> {
+    let mut out: Vec<String> = log
+        .damaged
+        .iter()
+        .take(200)
+        .map(|n| format!("Line {n} of the record is damaged and could not be read."))
+        .collect();
+    if log.damaged.len() > 200 {
+        out.push(format!(
+            "{} more damaged lines are not listed.",
+            log.damaged.len() - 200
+        ));
+    }
+    if log.unknown > 0 {
+        out.push(format!(
+            "{} lines are of a kind this version of the app does not know; they are kept in the record and not shown here.",
+            log.unknown
+        ));
+    }
+    if log.truncated {
+        out.push("The record is larger than the app reads: everything after the limit is missing from this file.".into());
+    }
+    out
+}
+
+fn md(s: &str) -> String {
+    md_cell(&s.replace('\\', "\\\\"))
+        .replace('<', "&lt;")
+        .replace('[', "\\[")
+        .replace('`', "\\`")
+}
+
+fn markdown(r: &Report) -> String {
+    let mut o = format!(
+        "# Audit record: {}\n\n> **{NOT_ENCRYPTED}**\n\n{WHAT_IT_IS}\n\n- Range: {}\n- Generated: {}\n- App version: {}\n",
+        md(r.project),
+        md(&r.range),
+        r.generated,
+        r.version
+    );
+    if r.redacted {
+        o.push_str("- Titles are withheld: the repository is not public and sharing private items is off.\n");
+    }
+    let list = |o: &mut String, title: &str, lines: &[String], none: &str| {
+        o.push_str(&format!("\n## {title}\n\n"));
+        if lines.is_empty() {
+            o.push_str(&format!("{none}\n"));
+        }
+        for l in lines {
+            o.push_str(&format!("- {}\n", md(l)));
+        }
+    };
+    list(
+        &mut o,
+        "Gaps",
+        &r.gaps,
+        "No period in the range is known to be unread. This does not show that the record is complete.",
+    );
+    o.push_str(&format!("\n## Landed changes ({})\n\n", r.changes.len()));
+    if r.changes.is_empty() {
+        o.push_str("None recorded in the range.\n");
+    } else {
+        o.push_str("| Landed (UTC) | Commit | How | Title | Checks | People's review | Bot review | Merged by | Linked items | Agent signs | Flags |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
+    }
+    for c in &r.changes {
+        let cells = [
+            when_of(c),
+            c.facts.sha.chars().take(12).collect(),
+            how_of(c),
+            title_of(c),
+            checks_of(c),
+            review_words(&c.facts.review_people).to_string(),
+            review_words(&c.facts.review_bots).to_string(),
+            merged_by_words(&c.facts.merged_by).to_string(),
+            items_of(c),
+            agents_of(c),
+            flags_of(c),
+        ];
+        let cells: Vec<String> = cells.iter().map(|s| md(s)).collect();
+        o.push_str(&format!("| {} |\n", cells.join(" | ")));
+    }
+    let corrections: Vec<String> = r
+        .changes
+        .iter()
+        .flat_map(|c| {
+            c.corrections.iter().map(move |x| {
+                format!(
+                    "{} commit {}: {}",
+                    x.at,
+                    c.facts.sha.chars().take(12).collect::<String>(),
+                    corrections_of(x, r.redacted)
+                )
+            })
+        })
+        .collect();
+    list(&mut o, "Corrections", &corrections, "None recorded.");
+    let approvals: Vec<String> = r
+        .approvals
+        .iter()
+        .map(|a| {
+            let (items, detail) = approval_words(a);
+            format!("{} approved: {items}; {detail}", a.approved_at)
+        })
+        .collect();
+    list(
+        &mut o,
+        "Run approvals",
+        &approvals,
+        "None recorded in the range.",
+    );
+    list(
+        &mut o,
+        "Damaged or unread lines",
+        &damaged_words(r.log),
+        "None.",
+    );
+    let mut by_what: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (sha, what) in &r.unchecked {
+        by_what.entry(what).or_default().push(sha);
+    }
+    let unchecked: Vec<String> = by_what
+        .iter()
+        .map(|(what, shas)| format!("{what}, {} commits: {}", shas.len(), shas.join(" ")))
+        .collect();
+    list(
+        &mut o,
+        "Facts not checked",
+        &unchecked,
+        "None among the changes listed.",
+    );
+    o
+}
+
+fn csv(r: &Report) -> String {
+    let mut o = String::from(
+        "record,time_utc,commit,how,title,checks,people_review,bot_review,merged_by,linked_items,agent_signs,flags,detail\n",
+    );
+    let mut line = |cells: [&str; 13]| {
+        o.push_str(&cells.map(csv_cell).join(","));
+        o.push('\n');
+    };
+    let note =
+        |line: &mut dyn FnMut([&str; 13]), kind: &str, time: &str, sha: &str, detail: &str| {
+            line([kind, time, sha, "", "", "", "", "", "", "", "", "", detail]);
+        };
+    note(&mut line, "about", &r.generated, "", WHAT_IT_IS);
+    note(&mut line, "about", "", "", NOT_ENCRYPTED);
+    note(
+        &mut line,
+        "about",
+        "",
+        "",
+        &format!("Project: {}", r.project),
+    );
+    note(&mut line, "about", "", "", &format!("Range: {}", r.range));
+    note(
+        &mut line,
+        "about",
+        "",
+        "",
+        &format!("App version: {}", r.version),
+    );
+    if r.redacted {
+        note(
+            &mut line,
+            "about",
+            "",
+            "",
+            "Titles are withheld: the repository is not public and sharing private items is off.",
+        );
+    }
+    for g in &r.gaps {
+        note(&mut line, "gap", "", "", g);
+    }
+    for c in &r.changes {
+        line([
+            "change",
+            &when_of(c),
+            &c.facts.sha,
+            &how_of(c),
+            &title_of(c),
+            &checks_of(c),
+            review_words(&c.facts.review_people),
+            review_words(&c.facts.review_bots),
+            merged_by_words(&c.facts.merged_by),
+            &items_of(c),
+            &agents_of(c),
+            &flags_of(c),
+            &format!("first recorded {}", c.recorded_at),
+        ]);
+    }
+    for c in &r.changes {
+        for x in &c.corrections {
+            note(
+                &mut line,
+                "correction",
+                &x.at,
+                &c.facts.sha,
+                &corrections_of(x, r.redacted),
+            );
+        }
+    }
+    for a in &r.approvals {
+        let (items, detail) = approval_words(a);
+        line([
+            "approval",
+            &a.approved_at,
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            &items,
+            "",
+            "",
+            &detail,
+        ]);
+    }
+    for d in damaged_words(r.log) {
+        note(&mut line, "damaged", "", "", &d);
+    }
+    for (sha, what) in &r.unchecked {
+        note(&mut line, "not-checked", "", sha, what);
+    }
+    o
+}
+
+pub fn audit_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("audit-exports")
+}
+
+/// Write the audit record of `project` for `range` and return where it went. `text_open` is what
+/// [`crate::share::root_text_open`] says now; when false, titles are withheld.
+#[allow(clippy::too_many_arguments)] // one flat argument per input the report is built from
+pub fn export(
+    data_dir: &Path,
+    project: &Project,
+    format: Format,
+    range: &Range,
+    text_open: bool,
+    version: &str,
+    now: i64,
+) -> Result<Exported, String> {
+    range.validate()?;
+    let (_, log, warning) = record::open_record(data_dir, project, now)?;
+    let (mut changes, mut approvals) = record::entries(&log);
+    changes.retain(|c| range.holds(c.time()));
+    changes.sort_by_key(|c| std::cmp::Reverse(c.time()));
+    if !text_open {
+        for c in &mut changes {
+            c.facts.title = WITHHELD.to_string();
+        }
+    }
+    approvals.retain(|a| range.holds(parse_iso(&a.approved_at).unwrap_or(0)));
+    approvals.sort_by(|a, b| b.approved_at.cmp(&a.approved_at));
+    let mut gaps = gaps(&log, range, now);
+    if let Some(w) = warning {
+        gaps.push(format!("Some run approvals may be missing. {w}"));
+    }
+    let unchecked = changes
+        .iter()
+        .filter(|c| c.facts.part_of.is_none())
+        .filter_map(|c| {
+            let what = not_checked(c);
+            (!what.is_empty()).then(|| {
+                (
+                    c.facts.sha.chars().take(12).collect(),
+                    format!("{} not checked", what.join(", ")),
+                )
+            })
+        })
+        .collect();
+    let report = Report {
+        project: &project.name,
+        version,
+        generated: iso_utc(now),
+        range: range.words(),
+        changes,
+        approvals,
+        gaps,
+        unchecked,
+        log: &log,
+        redacted: !text_open,
+    };
+    let body = match format {
+        Format::Markdown => markdown(&report),
+        Format::Csv => csv(&report),
+    };
+    let dir = audit_dir(data_dir);
+    let stem = format!("{}-audit-{now}", export::slug(&project.name));
+    let name = (1..100)
+        .map(|n| match n {
+            1 => format!("{stem}.{}", format.ext()),
+            n => format!("{stem}-{n}.{}", format.ext()),
+        })
+        .find(|name| !dir.join(name).exists())
+        .ok_or("too many exports at once")?;
+    let path = export::write_new(&dir, &name, &body)?;
+    let path = path.to_string_lossy();
+    Ok(Exported {
+        path: path.strip_prefix(r"\\?\").unwrap_or(&path).to_string(),
+        changes: report.changes.len() as u32,
+        approvals: report.approvals.len() as u32,
+        gaps: report.gaps.len() as u32,
+        damaged: log.damaged.len() as u32,
+        redacted: report.redacted,
+    })
+}

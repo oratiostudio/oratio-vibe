@@ -12,6 +12,7 @@ const CHECKS: Record<LandedRow["checks"], Mark> = {
   passed: { glyph: "✓", word: "Checks passed", tone: "ok" },
   failed: { glyph: "✕", word: "Checks failed", tone: "bad" },
   pending: { glyph: "…", word: "Checks not finished", tone: "warn" },
+  cancelled: { glyph: "⚠", word: "Checks were cancelled", tone: "warn" },
   none: { glyph: "⚠", word: "No checks ran", tone: "warn" },
   unknown: { glyph: "?", word: "Checks not checked", tone: "idle" },
 };
@@ -30,7 +31,7 @@ const BOTS: Record<LandedRow["review"]["bots"], string> = {
 };
 
 const ATTENTION: Record<LandedAttention, string> = {
-  straight: "No pull request into the default branch", checksFailed: "Checks failed", failedAfterMerge: "A check failed on the merged commit",
+  straight: "No pull request into the default branch", checksFailed: "Checks failed", checksCancelled: "Checks were cancelled", failedAfterMerge: "A check failed on the merged commit",
   noChecks: "No checks ran", riskyFiles: "Risky files or weakened tests",
 };
 const BOT_NAMES = { dependabot: "Dependabot", renovate: "Renovate", other: "a bot" };
@@ -217,7 +218,7 @@ function Details({ id, checking, r, landed, masked, onItem, itemIds }: { id: str
         <dd>{howText(r, landed, masked)} · {r.commits} {r.commits === 1 ? "commit" : "commits"} · <code>{r.sha.slice(0, 7)}</code></dd>
         {r.mergedBy !== "notApplicable" && <><dt>Merge</dt><dd>{MERGED[r.mergedBy]}</dd></>}
         <dt>Checks</dt>
-        <dd><Said m={checksOf(r)} />{r.failedAfterMerge && <> · <Said m={AFTER} /></>}</dd>
+        <dd><Said m={checksOf(r)} />{r.failedAfterMerge && <> · <Said m={AFTER} /></>}{r.cancelledAfterMerge && " · Checks on the merged commit were cancelled"}</dd>
         <dt>Review</dt>
         <dd><Said m={PEOPLE[r.review.people]} /> · {BOTS[r.review.bots]}</dd>
         <dt>Agent signs</dt>

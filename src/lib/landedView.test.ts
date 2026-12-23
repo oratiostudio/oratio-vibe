@@ -7,7 +7,7 @@ import type { Landed, LandedRow } from "./types";
 // Every piece of repository text in this made-up fixture says "llama", so one match is one leak.
 const row: LandedRow = {
   sha: "a".repeat(40), url: "https://github.com/llama/llama/pull/7", title: "Feed the llama", when: 0, commits: 1,
-  how: { kind: "otherBranch", number: 7, base: "llama-branch" }, agents: [], bot: null, mergedBy: "unknown", checks: "failed", failedAfterMerge: false,
+  how: { kind: "otherBranch", number: 7, base: "llama-branch" }, agents: [], bot: null, mergedBy: "unknown", checks: "failed", failedAfterMerge: false, cancelledAfterMerge: false,
   review: { people: "none", bots: "approved" }, attention: ["checksFailed", "riskyFiles"],
   items: [{ itemId: "i1", rowId: "PX-03", text: "PX-03 — Feed the llama", state: "todo", by: "id" }],
   files: { state: "checked", flags: [{ kind: "skipped-test", path: "src/llama.test.ts" }], note: null },
