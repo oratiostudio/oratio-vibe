@@ -119,14 +119,19 @@ off, no `gh` command runs. A failure after a "passed" shows "not known".
 **Sees.** On Home and on project cards: sessions working now, and sessions waiting for you.
 
 **How.** The watcher runs `claude agents --json`, the one fixed command the app already runs, once for all projects, and
-asks the runner's socket for its status when the runner is on. Hand to agent shows the same list instead of asking again.
+asks the runner's socket for its status when the runner is on, both every 15 seconds. Hand to agent shows the same list
+instead of asking again.
 
 - A session belongs to the project and branch of the innermost worktree folder that contains it, including worktrees
   outside the project folder. A session in no known project is counted without its name or folder.
 - Home already has a "Running now" panel for draft pull requests and part-done items. Sessions get their own words, and a
   session waiting for the owner counts in "Needs you".
 - A state the app does not know is shown as "state unknown", not as working or waiting.
-- A runner job that needs a decision is a job, not a session, and says so.
+- A runner job that needs a decision is a job, not a session, and says so. A job belongs to the project whose `origin` is
+  its repository; of several clones, the one with the newest commit. One in no project here is shown with its repository.
+- Which worktrees there are is read from git's own files, so listing sessions starts one program and not one per project.
+- A failed read keeps the last list and says how old it is. "Nothing needs you" is not claimed then, nor while a session is
+  in a state the app does not know.
 
 **Done when.** A session that starts waiting shows on Home within 30 seconds. Without Claude Code or a runner there is no
 warning, only a quiet line where the sessions would be.
@@ -163,7 +168,8 @@ First settings, to be tuned in use.
 | Quiet | 30 seconds | 5 minutes |
 | No commit for 14 days, and no change seen since the app started | 5 minutes | 30 minutes |
 
-The times are for the cheap check and for GitHub; sessions and runner jobs count from AO4 on. A project that changes moves up at once. If one round takes longer than its interval, the next waits for it to end, and
+The times are for the cheap check and for GitHub. A runner job counts while it is under way, not while it is queued or
+stopped. A project that changes moves up at once. If one round takes longer than its interval, the next waits for it to end, and
 the projects that were not reached go first.
 
 ## 6. The graph

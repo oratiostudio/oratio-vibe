@@ -75,13 +75,14 @@ export function useProjects() {
       const known = await api.watchSnapshot();
       if (known.list) take({ kind: "list", ...known.list });
       known.projects.forEach((u) => take({ kind: "project", ...u }));
+      if (known.work) take({ kind: "work", ...known.work });
       release();
     })().catch((e) => { take({ kind: "failed", error: said(e) }); release(); });
     return () => { live = false; stop?.(); };
   }, [watch]);
 
   return {
-    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note, githubWait: s.githubWait,
+    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note, githubWait: s.githubWait, work: s.work,
     /** Watch this folder; the one already watched is read again. */
     scan: (root: string) => watch(root, s.useGh),
     setUseGh: (on: boolean) => watch(s.root, on),

@@ -52,7 +52,7 @@ Paths are in `crates/project-core/src` unless they say otherwise.
 | Hand-off and run record | Delimited item data, per-item and per-run limits as a request, planned and actual figures | `handoff.rs`, `runcost.rs` |
 | Launch | Opens Claude Code or Codex in a terminal the owner watches | `src-tauri/src/launch.rs`, `src-tauri/src/lib.rs` |
 | Ledger | Reads `*_RUN.md`, resolves each row's pull request state | `ledger.rs` |
-| Live sessions | `claude agents --json`, every 10 s while Hand to agent is shown (busy, idle, waiting) | `sessions.rs` |
+| Live sessions | `claude agents --json`, about every 15 s while the app is open (busy, idle, waiting) | `sessions.rs` |
 | Usage and cost | Token usage from Claude Code's local logs, price table, budgets, forecasts, exports | `usage.rs`, `prices.rs` |
 | Remote reads | `gh api --method GET` for repositories that are not checked out, opt-in | `remote.rs` |
 | Cross-repo | Manifest, orgs, programmes, links | `manifest.rs`, `org.rs`, `programme.rs`, `links.rs` |
@@ -243,7 +243,7 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
   private-text and cost withholding as today's tools. Starting, stopping and approving stay in the app. (Amended: the `project-runner` binary also takes an approval typed at a terminal; see "As built (approval)" below.)
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
-**As built (D2).** The app's Live tab asks the socket for `live` every 5 s while it is open: the 20 jobs that matter most,
+**As built (D2).** The app asks the socket for `status` about every 15 s, for Home and the project cards. The Live tab asks it for `live` every 5 s while it is open: the 20 jobs that matter most,
 each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
 report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
 command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and

@@ -25,6 +25,7 @@ import { groupOf, keepViews, showGroup, shownGroups, showView, START, VIEW_LABEL
 import { useRunData } from "../lib/useRunData";
 import { followItem, rowKeys } from "../lib/follow";
 import type { Note } from "../lib/watch";
+import type { Work } from "../lib/work";
 import { WatchNote } from "./WatchNote";
 import { BranchChecks, Checks } from "./Checks";
 import { pullChecks, type GithubLook } from "../lib/checks";
@@ -32,8 +33,8 @@ import { ToolchainView } from "./ToolchainView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-export function ProjectView({ p, note, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
-  p: Project; /** How its last looks went. */ note?: Note; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
+export function ProjectView({ p, note, work = null, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
+  p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
   const [tabs, setTabs] = useState(START);
   const tab = tabs.view;
@@ -140,7 +141,7 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
 
         <div ref={panel} className="viewpanel" role="region" aria-label={VIEW_LABELS[tab]} tabIndex={-1}>
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
-          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
+          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}

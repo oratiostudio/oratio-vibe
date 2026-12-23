@@ -117,6 +117,49 @@ pub fn peek(root: &Path) -> String {
     digest(&parts)
 }
 
+/// The folders of a repository's worktrees, the main one first, each with the branch checked out in it. Read from git's own
+/// files, so it starts no program. A folder without git has one entry, itself. A worktree whose folder is gone, or holds
+/// something else by now, is left out.
+pub(crate) fn checkouts(root: &Path) -> Vec<(PathBuf, Option<String>)> {
+    let branch = |dir: &Path| {
+        let head = fs::read_to_string(dir.join("HEAD")).ok()?;
+        let name = head.trim().strip_prefix("ref: refs/heads/")?;
+        // with reftable the file is a stand-in
+        (name != ".invalid").then(|| name.to_string())
+    };
+    let Some((own, common)) = git_dirs(root) else {
+        return vec![(root.to_path_buf(), None)];
+    };
+    // seen from a worktree it is `…/.git/worktrees/x/../..`, which has no name
+    let common = fs::canonicalize(&common).unwrap_or(common);
+    let mut out = Vec::new();
+    if common.file_name().is_some_and(|n| n == ".git") {
+        if let Some(main) = common.parent() {
+            out.push((main.to_path_buf(), branch(&common)));
+        }
+    }
+    let trees = fs::read_dir(common.join("worktrees"));
+    for tree in trees.into_iter().flatten().flatten().take(MAX_ENTRIES) {
+        let own = tree.path();
+        let Ok(to) = fs::read_to_string(own.join("gitdir")) else {
+            continue;
+        };
+        // the path of the worktree's `.git` file, which can be relative to this folder
+        let dot = own.join(to.trim());
+        let Some(folder) = dot.parent() else {
+            continue;
+        };
+        let back = git_dirs(folder).and_then(|(back, _)| fs::canonicalize(back).ok());
+        if back.is_some() && back == fs::canonicalize(&own).ok() {
+            out.push((folder.to_path_buf(), branch(&own)));
+        }
+    }
+    if out.iter().all(|(p, _)| p != root) {
+        out.push((root.to_path_buf(), branch(&own)));
+    }
+    out
+}
+
 /// Paths of the changed tracked files in `git status --porcelain=v2 -z`.
 fn changed_files(status: &str) -> Vec<&str> {
     status

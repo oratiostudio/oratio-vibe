@@ -97,3 +97,10 @@ pub async fn watch_screen_cmd(
     let watcher = watch.0.clone();
     blocking(move || watcher.on_screen(path)).await
 }
+
+/// List the sessions and the runner's jobs now, and wait for it.
+#[tauri::command]
+pub async fn watch_work_cmd(watch: tauri::State<'_, Watch>) -> Result<(), String> {
+    let watcher = watch.0.clone();
+    blocking(move || watcher.refresh_work()).await?
+}

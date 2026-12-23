@@ -84,9 +84,9 @@ written to the project until you click the button.
 
 | View | Shows |
 |---|---|
-| Home | Snapshot numbers, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
+| Home | Snapshot numbers, a heading with how many things need you, one **Needs you** panel across all projects (Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work), then **Running now** (sessions at work, runner jobs under way, items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Create and edit groups here. Click a group to see its projects. |
-| Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
+| Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
@@ -121,7 +121,7 @@ While the app is open it looks at every project in the folder by itself, and sca
 
 | Project | Task files and uncommitted changes | GitHub, when "GitHub PRs" is on |
 |---|---|---|
-| Its page is open, it has an open pull request, or it changed in the last 10 minutes | every 5 seconds | every minute |
+| Its page is open, it has an open pull request, a Claude Code session or a runner job under way, or it changed in the last 10 minutes | every 5 seconds | every minute |
 | Any other | every 30 seconds | every 5 minutes |
 | No commit for 14 days, and no change seen since the app started | every 5 minutes | every 30 minutes |
 
@@ -556,8 +556,8 @@ Cost tracking is optional, off for every project, and about figures that are com
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is open (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
-  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While Hand to agent is shown, `claude agents --json` is run every 10 seconds to list live sessions
-  if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
+  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While the app is open, `claude agents --json` is run about every 15 seconds to list live sessions
+  if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" under Cost
@@ -653,13 +653,13 @@ npm test                      # vitest + cargo test --workspace
 crates/project-core   scanner: discovery, agent detection, tracker parsing, git/gh queries (no I/O beyond reads)
 crates/project-cli    `scan` and `mcp` commands
 crates/project-runner the lead runner, a separate binary that is off by default
-crates/project-watch  decides when the app looks at each project again
+crates/project-watch  decides when the app looks at each project again, and lists sessions and runner jobs
 crates/runner-link    the local socket between the app and the runner
 src-tauri             Tauri shell: the watcher, its settings and page commands, plus the VS Code / Claude / URL launchers
 src/                  React UI (Home, Board, Flow, Detail, Live and more)
 ```
 
-`project-core` shells out to `git` and `gh` (and, for Hand to agent's Sessions list, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
+`project-core` shells out to `git` and `gh` (and, for the list of sessions, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
 (folder walking, worktree discovery) are copied in spirit, not yet extracted into a common crate.
 
 ## Command line

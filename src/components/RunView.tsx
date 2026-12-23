@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, Select, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
@@ -8,6 +8,9 @@ import { HIDDEN_TEXT, visibilityOf } from "../lib/org";
 import { sessionState, buildApproval, changedSince, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, queueKey, resumePrompt, topN } from "../lib/run";
 import type { Item, Limits, OnHold, Project, Queue as QueueData, Session, LedgerRow, PriceTable } from "../lib/types";
 import { ago } from "../lib/format";
+import { agoText } from "../lib/cache";
+import { useNow } from "../lib/useNow";
+import { sessionsOf, type Work } from "../lib/work";
 import { loadConsent } from "../lib/cost";
 import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
 import { priceRunnerRows } from "../lib/runnerUsage";
@@ -25,8 +28,8 @@ const SHOWN = 40;
 
 const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
 
-export function RunView({ p, data, onRefresh, masked, active = true, onCost }: {
-  p: Project; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
+export function RunView({ p, work, data, onRefresh, masked, active = true, onCost }: {
+  p: Project; work: Work | null; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
 }) {
   const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
   const toggle = (v: boolean) => {
@@ -55,37 +58,36 @@ export function RunView({ p, data, onRefresh, masked, active = true, onCost }: {
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
       <ToolPicker path={p.path} />
-      <Sessions path={p.path} masked={masked} active={active} />
+      <Sessions path={p.path} work={work} masked={masked} />
       <Queue p={p} onRefresh={onRefresh} masked={masked} active={active} />
       <Progress p={p} data={data} onRefresh={onRefresh} masked={masked} active={active} onCost={onCost} />
     </div>
   );
 }
 
-/** Live Claude Code sessions in this folder, from `claude agents --json`: state and process id only, nothing from the sessions themselves. */
-function Sessions({ path, masked, active }: { path: string; masked: boolean; active: boolean }) {
-  const [list, setList] = useState<{ installed: boolean; sessions: Session[] } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(() => {
-    api.listSessions(path).then((r) => { setList(r); setErr(null); }).catch((e) => setErr(String((e as Error)?.message ?? e)));
-  }, [path]);
-  useEffect(() => {
-    if (!active) return;
-    load();
-    const t = setInterval(() => { if (!document.hidden) load(); }, 10000);
-    return () => clearInterval(t);
-  }, [load, active]);
+/** This project's Claude Code sessions, from the watcher's list. */
+export function Sessions({ path, work, masked }: { path: string; work: Work | null; masked: boolean }) {
+  const now = useNow();
+  const read = work?.sessions;
+  const seen = useRef<number | null | undefined>(null);
+  seen.current = read?.readAt;
+  const [err, setErr] = useState<{ why: string; readAt?: number | null } | null>(null);
+  const load = () => { setErr(null); api.watchWork().catch((e) => setErr({ why: String((e as Error)?.message ?? e), readAt: seen.current })); };
+  const list = sessionsOf(work, path);
+  // a click that failed is forgotten once a later read arrives
+  const why = read?.error ?? (err && err.readAt === read?.readAt ? err.why : null);
   return (
     <div className="sessions box">
       <div className="sessionsbar">
-        <b className="small">Sessions in this folder</b>
+        <b className="small">Sessions in this project</b>
         <button className="linkbtn small" onClick={load}>Refresh</button>
       </div>
-      {err && <p className="muted small">Could not read the sessions{!masked && `: ${err}`}</p>}
-      {list && !list.installed && <p className="muted small">Claude Code was not found on your PATH, so its sessions cannot be listed.</p>}
-      {list?.installed && list.sessions.length === 0 && <p className="muted small">No Claude Code sessions are running in this folder.</p>}
-      {list && <SessionList sessions={list.sessions} masked={masked} />}
-      <p className="muted small">Only each session's state and process id are read: no output or transcript. Sessions from other tools are not listed yet.</p>
+      {why && <p className="muted small">Could not read the sessions{!masked && `: ${why}`}{read?.error && read.readAt !== null && list.length > 0 && ` (what is shown: ${agoText(read.readAt, Math.max(now, read.readAt))})`}</p>}
+      {!read && !why && <p className="muted small">{isDesktop ? "Reading the sessions…" : "Sessions are listed only in the desktop app."}</p>}
+      {read && !why && !read.found && <p className="muted small">Claude Code was not found on this computer, so its sessions cannot be listed.</p>}
+      {read?.found && !why && list.length === 0 && <p className="muted small">No Claude Code sessions are running in this project's folder or its worktrees.</p>}
+      <SessionList sessions={list} masked={masked} />
+      <p className="muted small">Only each session's folder, name, id, start time, state, what it waits for and process id are kept: no output or transcript. Sessions from other tools are not listed yet.</p>
     </div>
   );
 }
@@ -101,6 +103,7 @@ export function SessionList({ sessions, masked }: { sessions: Session[]; masked:
             <span className="sdot" aria-hidden="true" />
             <span className="sname">{masked ? "Private session" : s.name || "(unnamed session)"}</span>
             <span className="sstate">{st.label}</span>
+            {!masked && s.branch && <span className="muted small">⑂ {s.branch}</span>}
             <span className="muted small">started {ago(s.startedAtMs / 1000)} · pid {s.pid}</span>
           </div>
         );

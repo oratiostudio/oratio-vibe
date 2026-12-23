@@ -1,6 +1,6 @@
 import type { Ask } from "./cache";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, SpotReview } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, SpotReview } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -60,9 +60,8 @@ export const api = {
   /** The only call that writes to a repository. The app re-checks every request against a fresh snapshot. */
   cleanupRun: (project: string, useGh: boolean, actions: CleanupRequest[]): Promise<CleanupOutcome[]> =>
     isDesktop ? invoke<CleanupOutcome[]>("cleanup_run_cmd", { project, useGh, actions }) : needsDesktop("Cleanup"),
-  /** Live sessions in the project's folder. State and process ids only. */
-  listSessions: (project: string): Promise<{ installed: boolean; sessions: Session[] }> =>
-    isDesktop ? invoke<{ installed: boolean; sessions: Session[] }>("list_sessions_cmd", { project }) : needsDesktop("The sessions list"),
+  /** List the sessions and the runner's jobs again, and resolve when that has been sent. */
+  watchWork: (): Promise<void> => (isDesktop ? invoke<void>("watch_work_cmd") : needsDesktop("The sessions list")),
   approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean, tool: string): Promise<Approved> =>
     isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool }) : needsDesktop("Approving a run"),
   /** Exactly what a session would be given for this approval. Writes and starts nothing. */

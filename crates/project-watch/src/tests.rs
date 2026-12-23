@@ -54,6 +54,7 @@ fn fast() -> Times {
         peek: ms(30),
         local: every(60),
         github: every(100),
+        work: ms(50),
         discover: ms(100),
         query_secs: 20,
     }
@@ -71,6 +72,15 @@ struct Watched {
     rest: Rest,
 }
 
+/// GitHub's stand-in, with no sessions and no runner.
+fn only_github(github: impl Fn(Ask) -> Answer + Send + Sync + 'static) -> Sources {
+    Sources {
+        github: Box::new(github),
+        sessions: Box::new(|| Ok(None)),
+        runner: Box::new(|| Ok(None)),
+    }
+}
+
 /// A watcher with a stand-in for GitHub, which answers for whatever `origin` the project has.
 fn watched(root: &str, use_gh: bool, times: Times) -> Watched {
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -86,7 +96,7 @@ fn watched(root: &str, use_gh: bool, times: Times) -> Watched {
     let w = Watcher::start_with(
         None,
         move |e| sink.lock().unwrap().push(e),
-        Box::new(move |q| {
+        only_github(move |q| {
             count.fetch_add(1, Ordering::SeqCst);
             let (look, wait_until) = more.lock().unwrap().clone();
             Answer {
@@ -602,7 +612,7 @@ fn turning_the_switch_off_stops_a_question_that_is_under_way() {
     let w = Watcher::start_with(
         None,
         |_| {},
-        Box::new(move |q| {
+        only_github(move |q| {
             asked.fetch_add(1, Ordering::SeqCst);
             until("the stop", || !(q.go)());
             seen.fetch_add(1, Ordering::SeqCst);
@@ -626,7 +636,7 @@ fn an_answer_about_the_origin_before_is_dropped() {
     let w = Watcher::start_with(
         None,
         |_| {},
-        Box::new(move |q| {
+        only_github(move |q| {
             let origin = project_core::scan::origin_config(q.root);
             let first = origin.contains("o/a");
             let none = !origin.contains("o/");
@@ -681,4 +691,132 @@ fn an_answer_about_the_origin_before_is_dropped() {
     gate.store(1, Ordering::SeqCst);
     git(&dir, &["remote", "remove", "origin"]);
     until("the checks go", || shown().is_none());
+}
+
+fn session(cwd: &Path, status: &str) -> project_core::sessions::Session {
+    project_core::sessions::Session {
+        pid: 1,
+        cwd: cwd.to_string_lossy().into_owned(),
+        name: "a name".into(),
+        session_id: String::new(),
+        started_at_ms: 0,
+        status: status.into(),
+        waiting_for: None,
+    }
+}
+
+fn job(repository: &str, state: &str) -> runner_link::JobSummary {
+    runner_link::JobSummary {
+        id: 4,
+        repository: repository.into(),
+        item_id: "i1".into(),
+        state: state.into(),
+        pr: None,
+        updated_at: 0,
+    }
+}
+
+#[test]
+fn sessions_and_jobs_show_by_themselves_and_a_failure_keeps_them() {
+    let (_t, root) = folder(&["a", "b"]);
+    let listed: Arc<Mutex<Listed>> = Arc::new(Mutex::new(Ok(None)));
+    let status: Arc<Mutex<Status>> = Arc::new(Mutex::new(Ok(None)));
+    let events = Arc::new(Mutex::new(0));
+    let (l, s, n) = (listed.clone(), status.clone(), events.clone());
+    let w = Watcher::start_with(
+        None,
+        move |e| *n.lock().unwrap() += i32::from(matches!(e, Event::Work(_))),
+        Sources {
+            sessions: Box::new(move || l.lock().unwrap().clone()),
+            runner: Box::new(move || s.lock().unwrap().clone()),
+            ..only_github(|_| Answer::default())
+        },
+        fast(),
+    )
+    .unwrap();
+    w.watch(settings(&root, false));
+    let work = || w.snapshot().work.unwrap_or_default();
+    until("a first list", || work().sessions.read_at.is_some());
+    assert_eq!((work().sessions.found, work().runner.found), (None, None));
+    // nothing new, nothing sent
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(*events.lock().unwrap(), 1);
+
+    let a = Path::new(&root).join("a");
+    let outside = std::env::temp_dir();
+    *listed.lock().unwrap() = Ok(Some(vec![
+        session(&a, "waiting"),
+        session(&outside, "waiting"),
+        session(&outside, "something new"),
+    ]));
+    *status.lock().unwrap() = Ok(Some((
+        vec![
+            job("O/B", "building"),
+            job("o/b", "done"),
+            job("x/y", "queued"),
+        ],
+        false,
+    )));
+    until("the session", || work().sessions.found.is_some());
+    let found = work().sessions.found.unwrap();
+    assert_eq!(found.list.len(), 1);
+    assert_eq!(found.list[0].path, a.to_string_lossy());
+    assert_eq!(found.list[0].branch.as_deref(), Some("main"));
+    assert_eq!((found.elsewhere.waiting, found.elsewhere.unknown), (1, 1));
+    let b = Path::new(&root).join("b").to_string_lossy().into_owned();
+    until("the jobs", || {
+        let jobs = work().runner.found.unwrap_or_default().list;
+        jobs.iter().map(|j| j.path.clone()).collect::<Vec<_>>() == [Some(b.clone()), None]
+    });
+    until("both in motion", || {
+        w.0.lock().entries.values().all(|e| e.worked_on)
+    });
+
+    *listed.lock().unwrap() = Err("no".into());
+    w.refresh_work().unwrap();
+    let now = work().sessions;
+    assert_eq!(now.error.as_deref(), Some("no"));
+    assert_eq!(now.found.map(|f| f.list.len()), Some(1));
+
+    // another folder: nothing of it is known
+    let (_other, other) = folder(&["c"]);
+    *listed.lock().unwrap() = Ok(Some(vec![session(&a, "busy")]));
+    w.watch(settings(&other, false));
+    until("the new folder", || work().sessions.found.is_some());
+    let found = work().sessions.found.unwrap();
+    assert_eq!((found.list.len(), found.elsewhere.busy), (0, 1));
+}
+
+#[test]
+fn a_job_finds_its_project_as_soon_as_that_is_read() {
+    let (_t, root) = folder(&["a", "b"]);
+    // a second clone of the same repository, whose name sorts first and whose commit is older
+    let (a, b) = (Path::new(&root).join("a"), Path::new(&root).join("b"));
+    git(
+        &a,
+        &["remote", "set-url", "origin", "https://github.com/o/b.git"],
+    );
+    fs::write(b.join("new.txt"), "x").unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    git(&b, &["add", "."]);
+    git(&b, &["commit", "-q", "-m", "newer"]);
+    let w = Watcher::start_with(
+        None,
+        |_| {},
+        Sources {
+            runner: Box::new(|| Ok(Some((vec![job("o/b", "needs decision")], false)))),
+            ..only_github(|_| Answer::default())
+        },
+        Times {
+            // no second listing by itself
+            work: Duration::from_secs(600),
+            ..fast()
+        },
+    )
+    .unwrap();
+    w.watch(settings(&root, false));
+    until("the job's project", || {
+        let jobs = w.snapshot().work.and_then(|w| w.runner.found);
+        jobs.is_some_and(|j| j.list[0].path.as_deref() == Some(&*b.to_string_lossy()))
+    });
 }
