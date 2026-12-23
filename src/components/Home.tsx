@@ -94,7 +94,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
         </Select></label>
       </div>
 
-      {filter !== "all" && <p className="muted small" role="status"><span id="home-show-about">{filterAbout}</span> {!noMatch && clearFilter}</p>}
+      {filter !== "all" && <p className="muted small about" role="status"><span id="home-show-about">{filterAbout}</span> {!noMatch && clearFilter}</p>}
 
       {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
@@ -130,7 +130,9 @@ function Stat({ n, label, tone }: { n: number; label: string; tone?: string }) {
 /** A repository card. Clicking it filters Home to the repository; "Open" goes to its page. */
 export function Card({ p, warnings, selected, onPick, onOpen }: { p: Project; warnings: string[]; selected: boolean; onPick: () => void; onOpen: () => void }) {
   const none = !hasRoadmap(p);
-  const loose = looseEnds(p);
+  const ends = looseEnds(p);
+  // the count row below already says how many are blocked, so that is repeated here only when it is the sole reason
+  const loose = ends.length > 1 ? ends.filter((r) => !r.endsWith(" blocked")) : ends;
   return (
     <div className={`card pickable${selected ? " on" : ""}`}>
       <div className="card-top">

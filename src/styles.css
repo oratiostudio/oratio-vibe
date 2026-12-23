@@ -175,6 +175,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .home { display: flex; flex-direction: column; gap: 24px; }
 .home .toolbar { margin: 0; justify-content: flex-start; gap: 12px 20px; }
 .home > section[aria-label="Project groups"] > .h2 { margin-top: 0; }
+.home > .about { margin: -14px 0 -4px; }
 .lead { margin: 0 0 20px; font-size: var(--font-title); line-height: 1.2; letter-spacing: -.02em; }
 .panel { background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); overflow: hidden; }
 .ph { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 16px 20px; font-size: 14px; font-weight: 600; color: var(--fgColor-muted); }

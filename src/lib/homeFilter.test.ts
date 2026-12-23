@@ -192,6 +192,13 @@ describe("card status pills", () => {
     expect(statuses(none)).toBeUndefined();
     for (const s of ["Loose ends", "Has a roadmap", "AI agents"]) expect(none).not.toContain(s);
   });
+  it("names the blocked count beside Loose ends only when it is the sole reason, as the count row shows it too", () => {
+    const counts = { done: 0, partial: 0, todo: 0, blocked: 3 };
+    expect(statuses(card(proj("only", { counts })))).toContain("3 blocked");
+    const both = statuses(card(proj("both", { counts, dirty: 2 })))!;
+    expect(both).toContain("2 uncommitted");
+    expect(both).not.toContain("3 blocked");
+  });
   it("does not repeat the uncommitted count in the footer", () => {
     expect(card(proj("dirty", { dirty: 2 }))).not.toContain("2 changed");
   });
