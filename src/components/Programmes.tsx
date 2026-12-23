@@ -6,16 +6,22 @@ import { loadConsent, projectCostOn } from "../lib/cost";
 import { useAmounts } from "../lib/amounts";
 import { fmtAge, maskLog, rollup, type LogEntry, type Rollup } from "../lib/programme";
 import { latestPrice } from "../lib/runnerUsage";
-import type { Ledger, PriceTable, Programme, Project, RunRecord } from "../lib/types";
+import type { Ledger, LinkReport, PriceTable, Programme, Project, RunRecord } from "../lib/types";
+import { useGraphs } from "../lib/useGraphs";
+import type { Note } from "../lib/watch";
+import type { Work } from "../lib/work";
+import { GroupGraph } from "./GroupGraph";
 import type { Slot } from "../lib/useProjects";
 
 const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "set aside" };
 const MAX_LEDGERS = 3;
+const NO_NOTES: Record<string, Note> = {};
+const NO_LINKS: LinkReport = { links: [], warnings: [] };
 
 /** The Program page: every project group with its roll-up, decision and risk log, and a small editor. */
-export function Programmes({ slots, list, error, hidePrivate = false, onShow, onSave, onOpen }: {
+export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LINKS, list, error, hidePrivate = false, onShow, onSave, onOpen }: {
   hidePrivate?: boolean; /** Go to the group's projects. */ onShow: (name: string) => void;
-  slots: Record<string, Slot>; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
+  slots: Record<string, Slot>; /** How each project's last looks went. */ notes?: Record<string, Note>; work?: Work | null; links?: LinkReport; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
 }) {
   const { usd, hidden } = useAmounts();
   const projects = useMemo(() => Object.fromEntries(Object.entries(slots).flatMap(([k, s]) => (s.data ? [[k, s.data]] : []))) as Record<string, Project>, [slots]);
@@ -28,6 +34,8 @@ export function Programmes({ slots, list, error, hidePrivate = false, onShow, on
   const [tick, setTick] = useState(0);
 
   const paths = useMemo(() => [...new Set(list.flatMap((p) => p.projects))].filter((p) => projects[p]), [list, projects]);
+  const members = useMemo(() => paths.map((p) => projects[p]), [paths, projects]);
+  const { graphs, error: graphError } = useGraphs(members, notes, work);
   // Read each member's ledgers (local files, no network) and, for projects with cost tracking on, the latest run record.
   useEffect(() => {
     let live = true;
@@ -68,13 +76,14 @@ export function Programmes({ slots, list, error, hidePrivate = false, onShow, on
           onDelete={editing.at >= 0 ? () => persist(list.filter((_, i) => i !== editing.at)) : undefined} />
       )}
       {list.length === 0 && !editing && <p className="muted small">No project groups yet. Group projects to see their spend, stuck work and open decisions together.</p>}
-      <div className="grid">
+      {graphError && list.length > 0 && <p className="small" role="alert">⚠ The counts per step could not be worked out{hidePrivate ? "" : ` (${graphError})`}.</p>}
+      <div className="groups">
         {rolls.map((r, ix) => (
           <div key={r.programme.name} className="card programme pickable">
             <h3><button type="button" className="pick" aria-label={`See the projects in ${r.programme.name}`} onClick={() => onShow(r.programme.name)}>{r.programme.name}</button></h3>
             <p className="small">
               {r.found} of {r.programme.projects.length} projects found
-              {r.missing.length > 0 && <span className="muted"> (not in this scan: {r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}
+              {r.missing.length > 0 && <span className="muted"> (not in this scan: {hidePrivate ? r.missing.length : r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}
             </p>
             <p className="small">
               <b>{r.stuck}</b> stuck · <b>{r.decisions}</b> {r.decisions === 1 ? "decision" : "decisions"} open
@@ -87,6 +96,7 @@ export function Programmes({ slots, list, error, hidePrivate = false, onShow, on
                 {r.budget !== null && <> of {usd(r.budget)}{r.remaining !== null && (r.remaining >= 0 ? <> · remaining <b>{usd(r.remaining)}</b></> : <> · <b className="prtag">over by {usd(-r.remaining)}</b></>)}</>}
               </p>
             ) : r.programme.budgetUsd ? <p className="muted small">The budget is hidden until cost tracking is on for a project in this group.</p> : null}
+            <GroupGraph projects={[...new Set(r.programme.projects)].flatMap((path) => (projects[path] ? [projects[path]] : []))} graphs={graphs} notes={notes} work={work} links={links} hidePrivate={hidePrivate} onOpen={onOpen} />
             <div className="actions">
               <Button onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions and blockers (${r.log.length})`}</Button>
               <Button onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>

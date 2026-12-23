@@ -80,14 +80,17 @@ fn little_left_of_the_other_limit_is_a_wait_too() {
 #[test]
 fn a_question_that_fails_is_told_apart_from_a_limit_of_this_app() {
     let f = Fake::standard();
-    assert!(!checks(question(None, None), REPO, &f.opts()).failed);
+    let whole = checks(question(None, None), REPO, &f.opts());
+    assert!(!whole.failed && whole.look.unwrap().whole);
     let few = Options {
         max_checked_prs: 0,
         ..f.opts()
     };
-    assert!(!checks(question(None, None), REPO, &few).failed);
+    let cut = checks(question(None, None), REPO, &few);
+    assert!(!cut.failed && !cut.look.unwrap().whole);
     f.fail(&runs_ep(1), "404 Not Found", "", "{}");
-    assert!(checks(question(None, None), REPO, &f.opts()).failed);
+    let part = checks(question(None, None), REPO, &f.opts());
+    assert!(part.failed && !part.look.unwrap().whole);
 }
 
 #[test]
@@ -119,7 +122,8 @@ fn a_refusal_says_until_when() {
     f.fail(OPEN, "429 Too Many Requests", "Retry-After: 900\r\n", "{}");
     let a = checks(question(None, None), REPO, &f.opts());
     assert_eq!(a.wait_until, Some(1_000_900));
-    assert!(a.look.unwrap().pulls.is_empty());
+    let look = a.look.unwrap();
+    assert!(look.pulls.is_empty() && !look.whole);
 }
 
 #[test]

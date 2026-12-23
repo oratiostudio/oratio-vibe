@@ -72,12 +72,6 @@ describe("the panel of a piece", () => {
     expect(runnerFacts("approve", false).loop).toContain("nothing starts jobs yet");
     for (const id of ["build", "checks", "review", "merge"] as const) expect(show({ t: "step", id }, [])).toContain("Nothing starts its jobs yet");
   });
-  it("promises no second attempt to a job on a further turn", () => {
-    const loop = (pr: number | null) => workersOf(piece("build", [{ ...job("building", "build"), pr } as Sign]), p, live(null), false, false)[0].facts.loop;
-    expect(loop(7)).toContain("If it fails, the job needs your decision.");
-    expect(loop(7)).not.toContain("second one");
-    expect(loop(null)).toContain("a second one if the first fails");
-  });
   it("does not guess at which step a stopped job is", () => {
     const [w] = workersOf(piece(null, [job("needs decision", null)]), p, live(null), false, false);
     expect(w.facts.loop).toBe("Stopped. The runner does not say at which step.");

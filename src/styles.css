@@ -434,7 +434,17 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .costpaths li { margin-bottom: 6px; }
 .costswitches { border: 0; padding: 0; margin: 8px 0; }
 .costmarker { display: inline-block; }
-.programme { text-align: left; gap: 10px; }
+.groups { display: grid; gap: 14px; }
+.programme { text-align: left; gap: 10px; min-width: 0; }
+.gstrip { overflow-x: auto; cursor: auto; }
+.gstrip table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gstrip caption { text-align: left; padding: 0 0 6px; }
+.gstrip th, .gstrip td { padding: 7px 14px 7px 0; border-top: 1px solid var(--borderColor-default); text-align: left; vertical-align: top; font-weight: 400; }
+.gstrip thead th { border-top: 0; color: var(--fgColor-muted); font-size: 12px; white-space: nowrap; }
+.gstrip .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gstrip td.num + td:last-child, .gstrip th.num + th:last-child { padding-left: 14px; }
+.gstrip tbody th { min-width: 180px; }
+.gnote, .gdep { display: block; }
 .programme h3, .programme p { margin: 0; }
 .programme .actions { margin-top: 8px; }
 .pagehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -444,7 +454,7 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .pickable:hover { border-color: var(--borderColor-accent-emphasis); }
 .pick { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pick::after, .opens::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
-.pickable .actions > *, .pickable .proglog, .pickable [title] { position: relative; z-index: 1; }
+.pickable .actions > *, .pickable .proglog, .pickable .gstrip, .pickable [title] { position: relative; z-index: 1; }
 .showing { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--target); padding: 0 20px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); overflow-wrap: anywhere; }
 .showing .linkbtn { min-height: var(--target); }
 .proglog { padding-left: 18px; margin: 8px 0; }

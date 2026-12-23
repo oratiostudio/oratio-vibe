@@ -106,7 +106,7 @@ export function applyHolds(p: Project, holds: OnHold[]): Project {
 export const maskLog = (log: LogEntry[], projects: Record<string, Project | undefined>, hidePrivate: boolean): LogEntry[] =>
   log.map((e) => {
     const p = projects[e.path];
-    return { ...e, text: shown({ text: e.text, private: !p || isPrivate(p) }, hidePrivate) };
+    return { ...e, project: hidePrivate && (!p || isPrivate(p)) ? "Private project" : e.project, text: shown({ text: e.text, private: !p || isPrivate(p) }, hidePrivate) };
   });
 
 export function fmtAge(secs: number | null): string {

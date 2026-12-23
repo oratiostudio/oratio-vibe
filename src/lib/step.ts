@@ -9,8 +9,6 @@ type StepId = (typeof STEPS)[number]["id"];
 export interface Fact { loop: string; tool: string; model: string }
 
 const NO_AGENT = "None: no agent works at this step.";
-/** The runner sets a job back to building when a check or a review asks for more. */
-const FURTHER_TURN = "A further turn on an open pull request. If it fails, the job needs your decision. A job gets at most four further turns in all.";
 const NOT_REPORTED = "Not known: the runner does not report it yet.";
 /** lead-runner.md 5.1: no command runs the loop these limits belong to. */
 export const NOT_STARTED = "This is how the runner is built to work. Nothing starts its jobs yet, so they stay queued.";
@@ -85,7 +83,7 @@ export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Report
     if (s.place === "approve") return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
     // no agent works on a merged job either, but one did
     const { model, tokens } = reported(live, s.id, hidden);
-    return [{ key: `j${s.id}`, title, facts: { loop: s.place === "build" && s.pr !== null ? FURTHER_TURN : s.place ? runnerLoop(s.place, hidden) : "Stopped. The runner does not say at which step.", tool: NOT_REPORTED, model }, tokens }];
+    return [{ key: `j${s.id}`, title, facts: { loop: s.place ? runnerLoop(s.place, hidden) : "Stopped. The runner does not say at which step.", tool: NOT_REPORTED, model }, tokens }];
   });
 }
 

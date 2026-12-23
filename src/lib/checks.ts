@@ -11,6 +11,8 @@ export interface GithubLook {
   pulls: { number: number; head: string; checks: CheckState }[];
   /** In the default branch, which is not known to be green with them yet. `seen` is in seconds. */
   merged: { number: number; mergeCommit: string; seen: number }[];
+  /** Everything above was read. */
+  whole: boolean;
 }
 
 export const CHECK_STATES: Record<CheckState, Mark> = {

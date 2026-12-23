@@ -244,6 +244,11 @@ between its repositories, and each says whether it was declared or worked out fr
 are counted as "not known". When a source is off or failed, the line says so and the counts it feeds read "not known",
 not 0.
 
+A piece stands on the furthest step that a source gives it, so a source that is off or failed also makes the steps before it
+not known. The links do not say whether what a project depends
+on is done, so the column reads "Depends on". A citation alone is not a dependency, and a declared link of another kind
+between the same two projects hides one that was worked out.
+
 **Done when.** The counts match each project's graph, and Hide private masks the names.
 
 ## 7. Not approved: AO9 to AO16

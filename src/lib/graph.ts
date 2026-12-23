@@ -124,7 +124,7 @@ export function githubNotes(p: Pick<Project, "gh" | "prs" | "git">, note: Pick<N
   if (!p.git) return ["This folder has no git history, so it has no branches or pull requests to show."];
   if (p.gh !== "ok") return [off[p.gh] ?? `⚠ Pull requests could not be read${masked ? "" : ` (${p.gh})`}.`];
   return [
-    note?.githubError ? "⚠ GitHub could not be read again. What is shown of it is from before." : note?.github ? "" : "Checks and merges are not read yet.",
+    note?.githubError ? "⚠ GitHub could not be read again. What is shown of it is from before." : note?.github ? (note.github.whole ? "" : "⚠ Not all checks and merges were read.") : "Checks and merges are not read yet.",
     p.prs.length >= MOST_PULLS ? `Only the ${MOST_PULLS} newest open pull requests are read.` : "",
   ].filter(Boolean);
 }
