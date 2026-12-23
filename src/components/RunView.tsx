@@ -139,6 +139,13 @@ function tokenLimit(v: string): number | null {
   return typeof n === "number" && n > 0 ? n : null;
 }
 
+/** The "share my dollar limits" tick. It is a choice for this visit: leaving the view or losing the permission clears it. */
+export function useMoneyShare(allowed: boolean, active: boolean) {
+  const [ticked, setTicked] = useState(false);
+  if (ticked && !(allowed && active)) setTicked(false);
+  return [ticked, setTicked] as const;
+}
+
 export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Project; onRefresh: () => void; masked: boolean; active?: boolean }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in Hand to agent while it is shown, and only on the desktop.
   const [snap, setSnap] = useState<QueueData | null>(null);
@@ -164,7 +171,6 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   // the approval stands even when it could not be added to the permanent record
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [shareMoney, setShareMoney] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
@@ -177,6 +183,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const chosen = items.filter((i) => included.has(i.id)).length;
   const moneySet = numOrNull(lim.perItemUsd) !== null || numOrNull(lim.runUsd) !== null;
   const mayShareMoney = !!loadConsent(localStorage)?.allow.handoff;
+  const [shareMoney, setShareMoney] = useMoneyShare(mayShareMoney, active);
   // dollar limits go to the session only when the owner allowed that path in the cost notice and ticked the box here
   const sendMoney = shareMoney && mayShareMoney && moneySet;
   const limits = (): Limits => ({ perItemMinutes: numOrNull(lim.perItemMinutes), perItemUsd: numOrNull(lim.perItemUsd), runMinutes: numOrNull(lim.runMinutes), runUsd: numOrNull(lim.runUsd), perItemTokens: tokenLimit(lim.perItemTokens), runTokens: tokenLimit(lim.runTokens) });

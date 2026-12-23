@@ -375,17 +375,18 @@ export function ExportPanel({ projectPath, ledgerPath, full, masked, useGh }: { 
 /** Token budget for the project. Tokens are usage, not money, so this shows with cost tracking off. A request with a soft alert: nothing is enforced. */
 export function TokenBudgetLine({ projectPath, ledger, rec, combined }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[] }) {
   const A = useAmounts();
-  const [budget, setB] = useState<number | null>(() => getTokenBudget(localStorage, projectPath));
+  // read on each draw: "delete every cost record" removes it while this stays mounted
+  const budget = getTokenBudget(localStorage, projectPath);
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null); }, [projectPath]);
+  useEffect(() => { setEdit(false); setErr(null); }, [projectPath]);
   const sum = tokenSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual, combined);
   const warn = tokenAlert(budget, sum.spent, getAlertShare(localStorage));
   const save = () => {
     const v = parseTokenInput(text);
     if (v === "bad" || !setTokenBudget(localStorage, projectPath, v)) { setErr(TOKEN_LIMIT_ERROR.replace("limit", "budget")); return; }
-    setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null);
+    setEdit(false); setErr(null);
   };
   if (budget === null && sum.spent === null && !edit) {
     return <p className="small">Token budget: <b>not set</b>{!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(true); setText(""); }}>Set token budget</button></>}</p>;

@@ -9,7 +9,7 @@ import { BudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, Toke
 export function CostView({ path, data, useGh, masked, active = true, onHand }: {
   path: string; data: RunData; useGh: boolean; masked: boolean; active?: boolean; onHand: () => void;
 }) {
-  const { rec, setRec, ledger, runnerErr, err, costOn, costChanged, combined, warn, load } = data;
+  const { rec, setRec, ledger, runner, runnerErr, err, costOn, costChanged, combined, warn, load } = data;
   useEffect(() => { if (active) load(); }, [active, load]);
   const hand = <button type="button" className="linkbtn" onClick={onHand}>Plan, then Hand to agent</button>;
   return (
@@ -20,7 +20,7 @@ export function CostView({ path, data, useGh, masked, active = true, onHand }: {
         spend, a forecast and the planned and actual cost of the latest run. The figures come from the run log an AI session keeps and from the latest run you approved.
       </p>
       {!costOn && <p className="small">Cost tracking is off, so no dollar amounts are shown. To see them, use <b>Turn on cost tracking</b> below: it first lists what could leave this computer.</p>}
-      {!rec && !ledger && data.loaded && <p className="small">No approved run and no run log were found, so there is nothing to total yet. Approve a queue under {hand}, and keep a run log in the project.</p>}
+      {!rec && !ledger && !runner?.rows.length && data.loaded && <p className="small">No approved run and no run log were found, so there is nothing to total yet. Approve a queue under {hand}, and keep a run log in the project.</p>}
       {(rec || ledger) && (
         <p className="muted small">
           {ledger ? (masked ? <>🔒 Run log file hidden. {UNLOCK} to read its name.</> : <>Run log: <code>{ledger.path}</code>.</>) : "No run log was read."}

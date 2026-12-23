@@ -18,7 +18,9 @@ export function useRunData(p: Project, useGh: boolean) {
   const [runnerErr, setRunnerErr] = useState<string | null>(null);
   const [price, setPrice] = useState<PriceTable | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [path, setPathState] = useState<string>(() => localStorage.getItem(LEDGER_KEY + p.path) ?? p.ledgers[0] ?? "");
+  // only what was saved or typed is state: until then the path follows the scan, so a run log that appears later is picked up
+  const [typed, setTyped] = useState<string | null>(() => localStorage.getItem(LEDGER_KEY + p.path));
+  const path = typed ?? p.ledgers[0] ?? "";
   const [busy, setBusy] = useState(false);
   // true once a reading has finished, so "nothing found" is not said before anything was looked at
   const [loaded, setLoaded] = useState(false);
@@ -55,7 +57,7 @@ export function useRunData(p: Project, useGh: boolean) {
     }
   }, [p.path, path, useGh]);
 
-  const setPath = (v: string) => { setPathState(v); localStorage.setItem(LEDGER_KEY + p.path, v); };
+  const setPath = (v: string) => { setTyped(v); localStorage.setItem(LEDGER_KEY + p.path, v); };
   /** After a cost switch or "delete every cost record": draw again, and read the run record again. */
   const costChanged = () => { setCostTick((n) => n + 1); load(); };
   // the runner's usage joins the ledger's in the budgets and forecast; it is priced only with cost tracking on

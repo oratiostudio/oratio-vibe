@@ -27,7 +27,7 @@ spec adds that, for any person or team, with no rule specific to one organisatio
 
 ## 3. What exists today
 
-- Scan of a folder, per-project cards, Board, Flow (one project), Run, Worktrees.
+- Scan of a folder, per-project cards, Board, Flow (one project), Hand to agent, Worktrees.
 - Tracker files are found by name only (`ROADMAP`, `BACKLOG`, `TODO`, `TASKS`, `PLAN`, `STATE`, `IN_FLIGHT`, `PROGRESS`,
   `CHECKLIST`), plus specs and plans folders and GitHub issues. A file such as `OWNER_ACTIONS.md` or `DECISION_LOG.md` is not read.
 - Checklists that are procedures (a release checklist) count as roadmap work and swamp "Next".
@@ -122,7 +122,7 @@ unchanged; a new **Hide private** toggle masks item text from private repositori
 
 Off by default, opt-in per org, behind "GitHub PRs" being on. When on, for repositories in the org that the person can already
 read, the app uses `gh` query commands to fetch only the manifest and the tracker files it names or finds by name. Such a
-repository is marked **remote, not checked out**: items and links are shown, git state, worktrees, code TODOs and Run are not.
+repository is marked **remote, not checked out**: items and links are shown, git state, worktrees, code TODOs and Hand to agent are not.
 Limits: a cap on repositories and file size per scan, the existing 12 s timeout per call, results cached. With the option
 off, a repository named in a link but not on disk is a placeholder box with no items.
 
@@ -184,7 +184,7 @@ and the label and the hand-off reason are cut to one plain line. One call also s
 
 ### 9.1 Evidence, for display
 
-Move the pin to the worktree-explorer release that has the evidence checks. The Worktrees tab, the org view's In flight band
+Move the pin to the worktree-explorer release that has the evidence checks. The Worktrees view, the org view's In flight band
 and `get_cleanup_candidates` show the verdict and its reasons (for example "content identical on the default branch"). Evidence
 is advice: it never widens what cleanup offers. Candidate rules stay as in `docs/specs/worktree-integration.md` section 6.2.
 

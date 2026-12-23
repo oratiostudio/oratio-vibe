@@ -87,8 +87,9 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
   );
 }
 
-/** Everything recorded, newest first, a page at a time. It needs no network. `read` changes after each reading. */
-export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unknown; branch: string | null; masked: boolean }) {
+/** Everything recorded, newest first, a page at a time. It needs no network. `read` changes after each reading, and
+ *  `approved` after each run approval. */
+export function SavedRecord({ p, read, approved, branch, masked }: { p: Project; read: unknown; approved?: number; branch: string | null; masked: boolean }) {
   const [page, setPage] = useState<RecordPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -114,7 +115,7 @@ export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unk
   useEffect(() => {
     run(readRecord(fetchPage, page));
     return () => { reading.current++; };
-  }, [p.path, read]);
+  }, [p.path, read, approved]);
 
   return (
     <>

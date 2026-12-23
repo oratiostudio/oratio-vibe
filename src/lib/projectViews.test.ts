@@ -1,14 +1,17 @@
-import { createElement, type FunctionComponent } from "react";
+import { createElement, useState, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CostView } from "../components/CostView";
+import { TokenBudgetLine } from "../components/CostPanel";
 import { Home } from "../components/Home";
 import { ProjectView } from "../components/ProjectView";
+import { useMoneyShare } from "../components/RunView";
 import { TimelineView } from "../components/TimelineView";
-import { confirmConsent, setProjectCost } from "./cost";
+import { confirmConsent, forgetCostData, setProjectCost } from "./cost";
 import { FILTERS } from "./homeFilter";
+import { setTokenBudget } from "./tokenBudget";
 import type { Project } from "./types";
-import type { RunData } from "./useRunData";
+import { useRunData, type RunData } from "./useRunData";
 
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -23,6 +26,49 @@ const project = {
 } as unknown as Project;
 
 const render = <P extends object>(c: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(c, props));
+
+/** Draws `step` again for each pass with the same hook state, as a later render of a mounted view would. */
+function redraws<T>(passes: number, step: (pass: number) => T): T[] {
+  const seen: T[] = [];
+  render(function Harness() {
+    const [pass, setPass] = useState(0);
+    seen[pass] = step(pass);
+    if (pass < passes - 1) setPass(pass + 1);
+    return null;
+  }, {});
+  return seen;
+}
+
+describe("state held while a view stays mounted", () => {
+  it("picks up a run log that a later scan finds, but keeps what was saved or typed", () => {
+    const later = { ...project, ledgers: ["build-log/X_RUN.md"] };
+    expect(redraws(2, (n) => useRunData(n ? later : project, false).path)).toEqual(["", "build-log/X_RUN.md"]);
+    store.set("pe.run.ledger./r/a", "mine.md");
+    expect(redraws(2, (n) => useRunData(n ? later : project, false).path)).toEqual(["mine.md", "mine.md"]);
+    store.clear();
+  });
+  it("forgets a token budget deleted with the cost records", () => {
+    setTokenBudget(localStorage, "/r/a", 5_000_000);
+    const [before, after] = redraws(2, (n) => {
+      if (n) forgetCostData(localStorage);
+      return TokenBudgetLine({ projectPath: "/r/a", ledger: null, rec: null, combined: [] });
+    });
+    expect(renderToStaticMarkup(before)).not.toContain("not set");
+    expect(renderToStaticMarkup(after)).toContain("not set");
+    store.clear();
+  });
+  it("clears the dollar-limit share tick on leaving the view or losing the permission", () => {
+    for (const [allowed, active] of [[true, false], [false, true]]) {
+      const seen = redraws(4, (n) => {
+        const [ticked, setTicked] = useMoneyShare(n === 2 ? allowed : true, n === 2 ? active : true);
+        if (n === 0) setTicked(true);
+        return ticked;
+      });
+      // ticked before; pass 2 withdraws it; still clear once allowed and shown again
+      expect([seen[1], seen[3]]).toEqual([true, false]);
+    }
+  });
+});
 
 describe("project page tabs", () => {
   const html = render(ProjectView, { p: project, themeTick: 0, onBack: () => {}, onRefresh: () => {}, loading: false, useGh: false });
@@ -49,6 +95,8 @@ describe("Cost view", () => {
     const html = view(data);
     for (const t of ["What this project", "Cost tracking is off", "Turn on cost tracking…", "nothing to total yet", "Hand to agent", "Token budget", "needs a run log", "its own permission"]) expect(html).toContain(t);
     expect(view({ ...data, loaded: false })).not.toContain("nothing to total yet");
+    const jobs = { parsed: true, rows: [{}] } as unknown as RunData["runner"];
+    expect(view({ ...data, runner: jobs })).not.toContain("nothing to total yet");
   });
   it("carries the cost marker once cost tracking is on", () => {
     confirmConsent(localStorage);

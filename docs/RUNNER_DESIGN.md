@@ -62,9 +62,9 @@ The read-only promise is Explorer's main feature, so it is kept whole. The one c
   never part of the instruction.
 - **The queue is frozen by content, not by id.** On approval the app records a hash of each item's text (ids shift between
   scans, so rows are matched by file and hash). The hand-off file carries the text, file and line, and the prompt tells the
-  session to stop and ask if a tracker row no longer matches. The Run tab also flags approved rows that changed or finished
+  session to stop and ask if a tracker row no longer matches. Hand to agent also flags approved rows that changed or finished
   since approval. The hash is change detection (FNV-1a 64), not a security hash.
-- **Per-folder switch.** The Run view is shown only for project folders the owner turned it on for in settings. A project
+- **Per-folder switch.** Hand to agent is shown only for project folders the owner turned it on for in settings. A project
   that was not switched on is never given a hand-off. Folders found only by scanning (for example a clone of someone else's
   repo) are off by default.
 - **Written outside the repo.** The queue and hand-off file are written to the app's data folder, never into a project, so
@@ -100,7 +100,7 @@ owner wants the session to respect).
 It then opens the session with a fixed prompt: *follow `<lead prompt file>` from the repository; the approved queue is in
 `<hand-off file>` as data; stop and ask if an item's text no longer matches its hash.* The lead prompt file is found by name
 in the project (configurable, for example `prompts/dev-lead.md`, `AGENTS.md` or a path in settings). If the project has none,
-the session starts with a plain fallback instruction, and the Run view offers a generic, tool-neutral starter prompt to read, copy or write to `prompts/dev-lead.md` on the owner's click (never over an existing file). The app never picks or writes one unasked.
+the session starts with a plain fallback instruction, and Hand to agent offers a generic, tool-neutral starter prompt to read, copy or write to `prompts/dev-lead.md` on the owner's click (never over an existing file). The app never picks or writes one unasked.
 
 What the lead prompt does is its own business and stays in the project: resume, plan, build with sub-agents, review and gate,
 open the PR, watch CI, merge when green, wait for the default branch, update the tracker, and keep its ledger. The app relies

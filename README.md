@@ -42,8 +42,8 @@ same details dialog.
 **Hand to agent** (under Plan): turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
 written to the project until you click the button.
 
-![Run, light](docs/screenshots/run.png)
-![Run, dark](docs/screenshots/run-dark.png)
+![Hand to agent, light](docs/screenshots/run.png)
+![Hand to agent, dark](docs/screenshots/run-dark.png)
 
 ## Features
 
@@ -105,7 +105,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Advanced | Branches & PRs, Code TODOs | Plain lists. |
 | Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
 
-Each view is read only when you first open it. What you were composing under Hand to agent, typed under Cost, or loaded under Landed
+A view is read when it is shown, not before; Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost, or loaded under Landed
 stays while the project page is open (turning "GitHub PRs" on or off reads Landed again). The board's search text stays too. The
 Worktrees cleanup ticks, the Toolchain selection and Timeline are started afresh on return. Above the tabs, the header links to what is
 ready to hand over and to any worktree with conflicts the app has read.
@@ -510,7 +510,7 @@ stays unknown. When GitHub cannot confirm, the manifest alone decides. Privacy b
 The question is about `origin`, both where it fetches from and where it pushes to: each address must be confirmed public. Other remotes
 are not asked, so a private copy of a public repository needs `visibility = "private"` in its manifest.
 
-For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
+For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository under Plan, then Hand to agent, to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
 
 Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org, are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 

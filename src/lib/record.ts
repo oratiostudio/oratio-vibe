@@ -56,6 +56,13 @@ export function savedText(s: RecordStatus): string {
   return `${lead} ${s.truncated ? "At least " : ""}${count(s.changes, "change")} and ${count(s.approvals, "run approval")} so far${since}.`;
 }
 
+/** The counts after a run approval, on the status from the last reading of Landed. That reading's own warnings stay,
+ *  and a record that could not be read now changes nothing. */
+export function withApprovals(shown: RecordStatus, now: RecordStatus): RecordStatus {
+  if (now.warning && !now.approvals) return shown;
+  return { ...shown, approvals: now.approvals, since: shown.since ?? now.since };
+}
+
 /** What could not be read in the record, in words. */
 export function problemTexts(s: RecordStatus): string[] {
   const listed = s.damagedLines.join(", ");
