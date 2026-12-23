@@ -597,11 +597,13 @@ fn a_wait_holds_every_repository_but_not_the_owner() {
 fn turning_the_switch_off_stops_a_question_that_is_under_way() {
     let (_t, root) = folder(&["a"]);
     let stopped = Arc::new(AtomicUsize::new(0));
-    let seen = stopped.clone();
+    let begun = Arc::new(AtomicUsize::new(0));
+    let (seen, asked) = (stopped.clone(), begun.clone());
     let w = Watcher::start_with(
         None,
         |_| {},
         Box::new(move |q| {
+            asked.fetch_add(1, Ordering::SeqCst);
             until("the stop", || !(q.go)());
             seen.fetch_add(1, Ordering::SeqCst);
             Answer::default()
@@ -610,7 +612,7 @@ fn turning_the_switch_off_stops_a_question_that_is_under_way() {
     )
     .unwrap();
     w.watch(settings(&root, true));
-    until("the question", || w.0.lock().questions == 1);
+    until("the question", || begun.load(Ordering::SeqCst) == 1);
     w.watch(settings(&root, false));
     until("the end", || stopped.load(Ordering::SeqCst) == 1);
 }
