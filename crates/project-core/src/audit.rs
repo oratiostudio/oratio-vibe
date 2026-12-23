@@ -15,6 +15,8 @@ use crate::share::WITHHELD;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Said in every export.
@@ -117,16 +119,49 @@ struct Report<'a> {
     generated: String,
     range: String,
     changes: Vec<Change>,
+    /// Commits later seen as part of one of the changes: not changes of their own, but their corrections are listed.
+    grouped: Vec<Change>,
     approvals: Vec<Approval>,
     gaps: Vec<String>,
     unchecked: Vec<(String, String)>,
     log: &'a Log,
-    redacted: bool,
+    /// Why titles are left out.
+    withheld: Option<&'static str>,
+}
+
+const NOT_OPEN: &str =
+    "Titles are withheld: the repository is not confirmed public and sharing private items is off.";
+const NESTED: &str = "Titles are withheld: this folder is part of a larger repository, whose history these are, and sharing private items is off.";
+const OTHER_REPO: &str = "Titles are withheld: the record holds reads of a different repository address than this folder has now.";
+
+/// Why titles must be left out although the caller's check of the project may say they are open.
+fn withheld(
+    data_dir: &Path,
+    project: &Project,
+    log: &Log,
+    text_open: bool,
+) -> Option<&'static str> {
+    if !text_open {
+        return Some(NOT_OPEN);
+    }
+    let root = Path::new(&project.path);
+    if record::inside_another_repo(project) && !crate::exposure::share_enabled(Some(data_dir), root)
+    {
+        return Some(NESTED);
+    }
+    // the record is named by the folder, where another repository can be put later
+    let now = crate::landed::slug_of(project);
+    log.events
+        .iter()
+        .filter(|e| e.kind == "read")
+        .filter_map(|e| e.data["repo"].as_str())
+        .any(|r| !now.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(r)))
+        .then_some(OTHER_REPO)
 }
 
 /// The parts of the range that no read covered.
 fn gaps(log: &Log, range: &Range, now: i64) -> Vec<String> {
-    let spans = record::coverage(log, false);
+    let spans = record::coverage(log, false, now);
     let end = range.to_secs.map_or(now, |t| t.min(now));
     let start = range.from_secs.unwrap_or(i64::MIN);
     let mut out = Vec::new();
@@ -378,13 +413,6 @@ fn when_of(c: &Change) -> String {
         .unwrap_or_else(|| format!("not known (recorded {})", c.recorded_at))
 }
 
-fn title_of(c: &Change) -> String {
-    match &c.facts.part_of {
-        Some(sha) => format!("{} (later seen as part of {sha})", c.facts.title),
-        None => c.facts.title.clone(),
-    }
-}
-
 fn approval_words(a: &Approval) -> (String, String) {
     let items: Vec<String> = a
         .items
@@ -459,8 +487,8 @@ fn markdown(r: &Report) -> String {
         r.generated,
         r.version
     );
-    if r.redacted {
-        o.push_str("- Titles are withheld: the repository is not public and sharing private items is off.\n");
+    if let Some(why) = r.withheld {
+        o.push_str(&format!("- {why}\n"));
     }
     let list = |o: &mut String, title: &str, lines: &[String], none: &str| {
         o.push_str(&format!("\n## {title}\n\n"));
@@ -488,7 +516,7 @@ fn markdown(r: &Report) -> String {
             when_of(c),
             c.facts.sha.chars().take(12).collect(),
             how_of(c),
-            title_of(c),
+            c.facts.title.clone(),
             checks_of(c),
             review_words(&c.facts.review_people).to_string(),
             review_words(&c.facts.review_bots).to_string(),
@@ -503,13 +531,14 @@ fn markdown(r: &Report) -> String {
     let corrections: Vec<String> = r
         .changes
         .iter()
+        .chain(&r.grouped)
         .flat_map(|c| {
             c.corrections.iter().map(move |x| {
                 format!(
                     "{} commit {}: {}",
                     x.at,
                     c.facts.sha.chars().take(12).collect::<String>(),
-                    corrections_of(x, r.redacted)
+                    corrections_of(x, r.withheld.is_some())
                 )
             })
         })
@@ -581,14 +610,8 @@ fn csv(r: &Report) -> String {
         "",
         &format!("App version: {}", r.version),
     );
-    if r.redacted {
-        note(
-            &mut line,
-            "about",
-            "",
-            "",
-            "Titles are withheld: the repository is not public and sharing private items is off.",
-        );
+    if let Some(why) = r.withheld {
+        note(&mut line, "about", "", "", why);
     }
     for g in &r.gaps {
         note(&mut line, "gap", "", "", g);
@@ -599,7 +622,7 @@ fn csv(r: &Report) -> String {
             &when_of(c),
             &c.facts.sha,
             &how_of(c),
-            &title_of(c),
+            &c.facts.title,
             &checks_of(c),
             review_words(&c.facts.review_people),
             review_words(&c.facts.review_bots),
@@ -610,14 +633,14 @@ fn csv(r: &Report) -> String {
             &format!("first recorded {}", c.recorded_at),
         ]);
     }
-    for c in &r.changes {
+    for c in r.changes.iter().chain(&r.grouped) {
         for x in &c.corrections {
             note(
                 &mut line,
                 "correction",
                 &x.at,
                 &c.facts.sha,
-                &corrections_of(x, r.redacted),
+                &corrections_of(x, r.withheld.is_some()),
             );
         }
     }
@@ -669,11 +692,14 @@ pub fn export(
     let (mut changes, mut approvals) = record::entries(&log);
     changes.retain(|c| range.holds(c.time()));
     changes.sort_by_key(|c| std::cmp::Reverse(c.time()));
-    if !text_open {
+    let withheld = withheld(data_dir, project, &log, text_open);
+    if withheld.is_some() {
         for c in &mut changes {
             c.facts.title = WITHHELD.to_string();
         }
     }
+    let (grouped, changes): (Vec<Change>, Vec<Change>) =
+        changes.into_iter().partition(|c| c.facts.part_of.is_some());
     approvals.retain(|a| range.holds(parse_iso(&a.approved_at).unwrap_or(0)));
     approvals.sort_by(|a, b| b.approved_at.cmp(&a.approved_at));
     let mut gaps = gaps(&log, range, now);
@@ -685,7 +711,6 @@ pub fn export(
     }
     let unchecked = changes
         .iter()
-        .filter(|c| c.facts.part_of.is_none())
         .filter_map(|c| {
             let what = not_checked(c);
             (!what.is_empty()).then(|| {
@@ -702,11 +727,12 @@ pub fn export(
         generated: iso_utc(now),
         range: range.words(),
         changes,
+        grouped,
         approvals,
         gaps,
         unchecked,
         log: &log,
-        redacted: !text_open,
+        withheld,
     };
     let body = match format {
         Format::Markdown => markdown(&report),
@@ -721,7 +747,12 @@ pub fn export(
         })
         .find(|name| !dir.join(name).exists())
         .ok_or("too many exports at once")?;
-    let path = export::write_new(&dir, &name, &body)?;
+    // as the record is kept: the owner's alone, and no link followed
+    record::make_dir(&dir)?;
+    let path = dir.join(name);
+    record::open(&path, OpenOptions::new().write(true).create_new(true))?
+        .write_all(body.as_bytes())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let path = path.to_string_lossy();
     Ok(Exported {
         path: path.strip_prefix(r"\\?\").unwrap_or(&path).to_string(),
@@ -729,6 +760,6 @@ pub fn export(
         approvals: report.approvals.len() as u32,
         gaps: report.gaps.len() as u32,
         damaged: log.damaged.len() as u32,
-        redacted: report.redacted,
+        redacted: report.withheld.is_some(),
     })
 }

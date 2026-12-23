@@ -4,26 +4,29 @@ import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { ATTENTION, BOT_NAMES, BOTS, checksOf, howText, MERGED, PEOPLE } from "../lib/landed";
 import { FLAGS } from "../lib/live";
 import { HIDDEN_TEXT } from "../lib/org";
-import { addRecordPage, auditRange, correctionLines, itemsText, limitsText, localDay, presetDays, PRESETS, problemTexts, savedText, type RangePreset, type RecordEntry } from "../lib/record";
+import { addRecordPage, auditRange, correctionLines, daysOf, itemsText, limitsText, localDay, presetDays, PRESETS, problemTexts, rangeText, readRecord, savedText, type RangeChoice, type RecordEntry } from "../lib/record";
 import type { AgentConfidence, AuditExport, Project, PullFlagKind, RecordPage, RecordStatus } from "../lib/types";
 import { Said } from "./LandedView";
 
 /** What is saved, where, and what could not be read. */
-export function RecordLine({ status }: { status: RecordStatus }) {
+export function RecordLine({ status, masked }: { status: RecordStatus; masked: boolean }) {
   return (
     <div className="ld-record small">
       <p>{savedText(status)}</p>
-      {problemTexts(status).map((t) => <p key={t} role="status">⚠ {t}</p>)}
+      {/* a warning can name a folder on this computer, which carries the repository's name */}
+      {problemTexts(masked && status.warning ? { ...status, warning: HIDDEN_WARNING } : status).map((t) => <p key={t} role="status">⚠ {t}</p>)}
       <details>
         <summary>About the saved record</summary>
-        {status.file && <p>The file: <code>{status.file}</code></p>}
+        {status.file && (masked ? <p>The file is in the record folder of the app's data folder. Its path is hidden.</p> : <p>The file: <code>{status.file}</code></p>)}
         <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs and run approvals. It keeps no descriptions, file contents, money or account names.</p>
         <p>It is one computer's copy and is not tamper-proof: anyone who can use this computer account can edit it.</p>
-        <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Exported audit records are separate files in the audit-exports folder.</p>
+        <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Run approvals are copied into a new record from the run records in the runs folder, so delete those too if they should not come back. Exported audit records are separate files in the audit-exports folder.</p>
       </details>
     </div>
   );
 }
+
+export const HIDDEN_WARNING = "Something could not be saved or read. The reason is hidden.";
 
 const day = (when: string) => localDay(new Date(when));
 
@@ -91,16 +94,25 @@ export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unk
   const [busy, setBusy] = useState(false);
   // Answers for an earlier reading are dropped.
   const reading = useRef(0);
-  const load = (offset: number) => {
+  const count = useRef<HTMLParagraphElement>(null);
+  const olderButton = useRef<HTMLButtonElement>(null);
+  const run = (answer: Promise<RecordPage>) => {
     const mine = reading.current;
     setBusy(true); setError(null);
-    api.landedRecord(p, offset).then(
-      (next) => { if (mine !== reading.current) return; setPage((s) => (offset && s ? addRecordPage(s, next) : next)); setBusy(false); },
+    answer.then(
+      (next) => {
+        if (mine !== reading.current) return;
+        // the last page takes its button away: keep the keyboard's place on the count above the list
+        if (next.next === null && document.activeElement === olderButton.current) count.current?.focus();
+        setPage(next); setBusy(false);
+      },
       (e) => { if (mine !== reading.current) return; setError(String(e?.message ?? e)); setBusy(false); },
     );
   };
+  const fetchPage = (offset: number) => api.landedRecord(p, offset);
+  const older = (shown: RecordPage) => run(fetchPage(shown.next!).then((next) => addRecordPage(shown, next)));
   useEffect(() => {
-    load(0);
+    run(readRecord(fetchPage, page));
     return () => { reading.current++; };
   }, [p.path, read]);
 
@@ -108,16 +120,16 @@ export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unk
     <>
       {error && <p role="alert">⚠ {masked ? "The saved record could not be read." : error}</p>}
       {!page && busy && <p className="muted" role="status">Reading the saved record…</p>}
-      {page && <RecordLine status={page.status} />}
+      {page && <RecordLine status={page.status} masked={masked} />}
       {page && page.entries.length > 0 && (
         <>
-          <p className="muted small" role="status">Showing {page.entries.length} of {page.total}, newest first. Older changes stay here after GitHub's list has moved on.</p>
+          <p ref={count} tabIndex={-1} className="muted small" role="status">Showing {page.entries.length} of {page.total}, newest first. Older changes stay here after GitHub's list has moved on.</p>
           <ul className="ld-rows panel">
             {page.entries.map((e) => <SavedEntry key={e.kind === "change" ? e.sha : `${e.runId} ${e.approvedAt}`} e={e} branch={branch} masked={masked} />)}
           </ul>
         </>
       )}
-      {page?.next != null && <button type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) load(page.next!); }}>Show older entries</button>}
+      {page?.next != null && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) older(page); }}>Show older entries</button>}
     </>
   );
 }
@@ -125,18 +137,19 @@ export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unk
 /** "Export audit record": a range of local days, as Markdown or CSV. */
 export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean; masked: boolean }) {
   const [open, setOpen] = useState(false);
-  const [days, setDays] = useState(() => presetDays("month"));
-  const [done, setDone] = useState<AuditExport | null>(null);
+  const [choice, setChoice] = useState<RangeChoice>("month");
+  const days = daysOf(choice);
+  const [done, setDone] = useState<(AuditExport & { range: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const backwards = !!days.from && !!days.to && days.from > days.to;
-  const set = (next: { from: string; to: string }) => { setDays(next); setDone(null); setError(null); };
-  const preset = (r: RangePreset) => set(presetDays(r));
+  const set = (next: RangeChoice) => { setChoice(next); setDone(null); setError(null); };
   const go = (format: "csv" | "markdown") => {
     if (busy || backwards) return;
     setBusy(true); setDone(null); setError(null);
-    api.exportAudit(p, format, auditRange(days.from || null, days.to || null), useGh).then(
-      (r) => { setDone(r); setBusy(false); },
+    const asked = daysOf(choice);
+    api.exportAudit(p, format, auditRange(asked.from || null, asked.to || null), useGh).then(
+      (r) => { setDone({ ...r, range: rangeText(asked) }); setBusy(false); },
       (e) => { setError(String(e?.message ?? e)); setBusy(false); },
     );
   };
@@ -149,7 +162,7 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
           <div className="ld-range" role="group" aria-label="Range">
             {PRESETS.map(([r, label]) => {
               const d = presetDays(r);
-              return <button key={r} type="button" className="act" aria-pressed={d.from === days.from && d.to === days.to} onClick={() => preset(r)}>{label}</button>;
+              return <button key={r} type="button" className="act" aria-pressed={d.from === days.from && d.to === days.to} onClick={() => set(r)}>{label}</button>;
             })}
             <label>From <input type="date" value={days.from} onChange={(e) => set({ ...days, from: e.target.value })} /></label>
             <label>To <input type="date" value={days.to} onChange={(e) => set({ ...days, to: e.target.value })} /></label>
@@ -162,8 +175,8 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
           </div>
           <div role="status">
             {done && <>
-              <p>Saved: <code>{done.path}</code></p>
-              <p>{done.changes} changes, {done.approvals} run approvals, {done.gaps} noted gaps{done.damaged > 0 && `, ${done.damaged} damaged lines`}.{done.redacted && " Titles were left out."}</p>
+              <p>{masked ? "Saved in the audit-exports folder of the app's data folder. The path is hidden." : <>Saved: <code>{done.path}</code></>}</p>
+              <p>Range: {done.range}. {done.changes} changes, {done.approvals} run approvals, {done.gaps} noted gaps{done.damaged > 0 && `, ${done.damaged} damaged lines`}.{done.redacted && " Titles were left out."}</p>
             </>}
           </div>
           {error && <p role="alert">⚠ {masked ? "The record could not be exported." : error}</p>}

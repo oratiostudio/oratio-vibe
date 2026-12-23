@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordLine, SavedEntry } from "../components/LandedRecord";
-import { addRecordPage, auditRange, correctionLines, presetDays, problemTexts, savedText } from "./record";
+import { addRecordPage, auditRange, correctionLines, daysOf, presetDays, problemTexts, rangeText, readRecord, savedText } from "./record";
 import type { RecordApproval, RecordChange, RecordPage, RecordStatus } from "./types";
 
 const local = (y: number, m: number, d: number) => new Date(y, m - 1, d).getTime() / 1000;
@@ -37,7 +37,7 @@ describe("what is said about the record", () => {
     expect(savedText(empty)).toContain("Nothing is saved yet.");
     expect(savedText({ ...empty, warning: "Not saved to the record: no room" })).not.toContain("Nothing");
     expect(problemTexts({ ...status, damaged: 1, damagedLines: [4] })).toEqual(["1 line of the record is damaged and was not read (line 4). It is left in the file."]);
-    const out = renderToStaticMarkup(createElement(RecordLine, { status }));
+    const out = renderToStaticMarkup(createElement(RecordLine, { status, masked: false }));
     for (const t of ["/data/record/demo.jsonl", "not tamper-proof", "never deletes it", "by hand"]) expect(out).toContain(t);
   });
 });
@@ -74,5 +74,34 @@ describe("saved entries", () => {
     const page: RecordPage = { status, entries: [change], total: 2, next: 1 };
     expect(addRecordPage(page, { ...page, entries: [change, approval], next: null }).entries).toEqual([change, approval]);
     expect(correctionLines(change.corrections[0], null, false)).toContain("Title: llama one → llama two");
+  });
+});
+
+describe("the saved record and the export form", () => {
+  const second: RecordChange = { ...change, sha: "b".repeat(40) };
+  const first: RecordPage = { status, entries: [change], total: 2, next: 1 };
+  const last: RecordPage = { status, entries: [second], total: 2, next: null };
+  const broken: RecordPage = { status: { ...status, warning: "The record could not be read: busy" }, entries: [], total: 0, next: null };
+
+  it("keeps what is shown, and the way to older entries, when a page cannot be read", async () => {
+    const kept = addRecordPage(first, broken);
+    expect([kept.entries, kept.total, kept.next, kept.status.warning]).toEqual([[change], 2, 1, broken.status.warning]);
+    expect((await readRecord(async () => broken, first)).entries).toEqual([change]);
+    expect((await readRecord(async (o) => (o ? broken : first), { ...first, entries: [change, second] })).next).toBe(1);
+  });
+  it("reads again as far as was shown", async () => {
+    const pages = async (o: number) => (o ? last : first);
+    expect((await readRecord(pages, null)).entries).toEqual([change]);
+    expect((await readRecord(pages, { ...first, entries: [change, second] })).entries).toEqual([change, second]);
+  });
+  it("works a preset out when it is used and names the range of a saved file", () => {
+    expect(daysOf("month", new Date(2026, 2, 6)).to).toBe("2026-03-06");
+    expect(rangeText({ from: "2026-01-01", to: "" })).toBe("2026-01-01 to now");
+    expect(rangeText({ from: "", to: "" })).toBe("everything recorded");
+  });
+  it("shows no path or reason of this computer when private things are hidden", () => {
+    const line = renderToStaticMarkup(createElement(RecordLine, { status: { ...status, file: "/home/llama/x.jsonl", warning: "/home/llama: no room" }, masked: true }));
+    expect(line).not.toContain("llama");
+    expect(line).toContain("The reason is hidden");
   });
 });

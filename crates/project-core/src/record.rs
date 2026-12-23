@@ -14,7 +14,7 @@
 use crate::activity::parse_iso;
 use crate::git;
 use crate::handoff::{iso_utc, RunRecord};
-use crate::landed::{Files, Landed, Row};
+use crate::landed::{slug_of, Files, Landed, Row, NO_DEFAULT};
 use crate::model::Project;
 use crate::parse::row_id;
 use crate::pull_view::shown;
@@ -241,13 +241,27 @@ fn plain(path: &Path) -> String {
     s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
-/// The same folder for every worktree of a repository: the main checkout, or the bare repository itself.
+fn common_dir(dir: &Path) -> Option<PathBuf> {
+    let out = git::run(dir, &["rev-parse", "--git-common-dir"]).ok()?;
+    fs::canonicalize(dir.join(out.trim())).ok()
+}
+
+/// Whether `dir` is a folder within a larger repository, not the root of a checkout or a bare repository. What git
+/// lists there is the larger repository's history.
+fn nested(dir: &Path, common: &Path) -> bool {
+    !dir.join(".git").exists() && fs::canonicalize(dir).map_or(true, |d| d != common)
+}
+
+pub(crate) fn inside_another_repo(project: &Project) -> bool {
+    let dir = Path::new(&project.path);
+    !project.remote_only && common_dir(dir).is_some_and(|c| nested(dir, &c))
+}
+
+/// The same folder for every worktree of a repository: the main checkout, or the bare repository itself. A folder within
+/// a larger repository is its own.
 fn main_root(dir: &Path) -> String {
     let here = || plain(&fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()));
-    let Ok(out) = git::run(dir, &["rev-parse", "--git-common-dir"]) else {
-        return here();
-    };
-    let Ok(common) = fs::canonicalize(dir.join(out.trim())) else {
+    let Some(common) = common_dir(dir).filter(|c| !nested(dir, c)) else {
         return here();
     };
     match (common.file_name(), common.parent()) {
@@ -302,7 +316,7 @@ fn refuse_link(path: &Path) -> Result<(), String> {
 }
 
 /// Open a file of the record without following a link, readable by the owner alone on Unix.
-fn open(path: &Path, options: &mut OpenOptions) -> Result<File, String> {
+pub(crate) fn open(path: &Path, options: &mut OpenOptions) -> Result<File, String> {
     refuse_link(path)?;
     #[cfg(unix)]
     {
@@ -332,7 +346,7 @@ fn open(path: &Path, options: &mut OpenOptions) -> Result<File, String> {
     Ok(file)
 }
 
-fn make_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
     refuse_link(dir)?;
     let mut b = fs::DirBuilder::new();
     b.recursive(true);
@@ -487,7 +501,10 @@ fn files_fact(files: &Files) -> Option<FilesFact> {
 
 /// A row of the Landed view as the record keeps it.
 fn facts_of(row: &Row) -> Facts {
-    let after = row.how.kind == "pull" && row.after_known;
+    // nothing is told while the merged commit's checks are running or there are none
+    let after = row.how.kind == "pull"
+        && row.after_known
+        && !matches!(row.merged_checks, "pending" | "none");
     Facts {
         sha: row.sha.clone(),
         also: row
@@ -558,6 +575,10 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
             to.clone_from(from);
         }
     };
+    // a failure or a cancellation stands until something finished says otherwise: a re-run still in progress, or a rollup
+    // that is gone, shows nothing
+    let open_again = matches!(new.checks.as_str(), "pending" | "none")
+        && matches!(old.checks.as_str(), "failed" | "cancelled");
     next.how = new.how.clone();
     if !new.title.is_empty() {
         next.title.clone_from(&new.title);
@@ -584,7 +605,7 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
     }
     next.bot = new.bot.clone().or_else(|| old.bot.clone());
     say(&mut next.merged_by, &new.merged_by);
-    if !(unconfirmed && old.checks == "cancelled" && new.checks == "failed") {
+    if !(open_again || unconfirmed && old.checks == "cancelled" && new.checks == "failed") {
         say(&mut next.checks, &new.checks);
     }
     say(&mut next.review_people, &new.review_people);
@@ -745,12 +766,36 @@ fn read_span(data: &Value, at: i64, earlier: &[Value]) -> Option<Span> {
 }
 
 /// What the reads covered, merged. With `ok_only`, only reads GitHub answered.
-pub fn coverage(log: &Log, ok_only: bool) -> Vec<Span> {
+///
+/// A read stamped later than `now`, or than a line written after it, was made while the clock was ahead: its own time is
+/// not believed, and it reaches only its newest commit. Otherwise it would hide for good what was never read.
+pub fn coverage(log: &Log, ok_only: bool, now: i64) -> Vec<Span> {
+    // small corrections of the clock are not a clock that was wrong
+    const SLACK: i64 = 300;
+    let mut limit = now;
+    let mut times: Vec<i64> = log
+        .events
+        .iter()
+        .rev()
+        .map(|e| {
+            let at = parse_iso(&e.at).unwrap_or(0);
+            if at > limit.saturating_add(SLACK) {
+                return 0;
+            }
+            if at > 0 {
+                limit = limit.min(at);
+            }
+            at
+        })
+        .collect();
+    times.reverse();
     let mut earlier: Vec<Value> = Vec::new();
     let mut spans = Vec::new();
-    for e in log.events.iter().filter(|e| e.kind == "read") {
+    for (e, at) in log.events.iter().zip(times) {
+        if e.kind != "read" {
+            continue;
+        }
         if !ok_only || e.data["github"] == "ok" {
-            let at = parse_iso(&e.at).unwrap_or(0);
             spans.extend(read_span(&e.data, at, &earlier));
         }
         earlier.push(e.data.clone());
@@ -766,21 +811,43 @@ pub fn coverage(log: &Log, ok_only: bool) -> Vec<Span> {
     merged
 }
 
+/// How far down the branch a page reached, as a time: everything that landed since then is on it. A commit's own date
+/// can be far older than the day it landed, so the smallest date is not used. A pull request's merge time is when it
+/// landed, so the lowest one in the lower half of the page is taken; without one, the middle date of the page, which
+/// claims less than was read rather than more.
+fn reach(rows: &[Row]) -> Option<i64> {
+    let lower = &rows[rows.len() / 2..];
+    let merged = lower.iter().rev().find(|r| r.how.kind == "pull");
+    merged.and_then(|r| r.when).or_else(|| {
+        let mut times: Vec<i64> = rows.iter().filter_map(|r| r.when).collect();
+        times.sort_unstable();
+        times.get(times.len() / 2).copied()
+    })
+}
+
 /// The line to add about how far this read reached, when it reached somewhere new: an older commit, a newer one, a
 /// later day, or the same span with GitHub's answers for the first time.
-fn read_line(log: &Log, landed: &Landed, from: Option<&str>, now: i64) -> Option<Value> {
+fn read_line(
+    log: &Log,
+    landed: &Landed,
+    from: Option<&str>,
+    repo: Option<&str>,
+    now: i64,
+) -> Option<Value> {
     let timed: Vec<(&str, i64)> = landed
         .rows
         .iter()
         .filter_map(|r| Some((r.sha.as_str(), r.when?)))
         .collect();
     let newest = timed.iter().max_by_key(|(_, t)| *t)?;
-    let oldest = timed.iter().min_by_key(|(_, t)| *t)?;
+    let oldest_at = reach(&landed.rows)?;
+    let oldest = landed.rows.last().map(|r| r.sha.as_str());
     let complete =
         landed.older.is_none() && !landed.notes.iter().any(|n| HISTORY_NOTES.contains(n));
     let data = json!({
-        "from": from, "next": landed.older, "newest": newest.0, "newestAt": newest.1, "oldest": oldest.0,
-        "oldestAt": oldest.1, "github": landed.github, "branch": landed.default_branch, "complete": complete,
+        "from": from, "next": landed.older, "newest": newest.0, "newestAt": newest.1, "oldest": oldest,
+        "oldestAt": oldest_at, "github": landed.github, "branch": landed.default_branch, "complete": complete,
+        "repo": repo,
     });
     let reads: Vec<Value> = log
         .events
@@ -791,7 +858,7 @@ fn read_line(log: &Log, landed: &Landed, from: Option<&str>, now: i64) -> Option
     let span = read_span(&data, now, &reads)?;
     let ok = landed.github == "ok";
     let day = |t: i64| t.div_euclid(86_400);
-    let covered = coverage(log, ok)
+    let covered = coverage(log, ok, now)
         .iter()
         .any(|s| s.from <= span.from && day(s.to) >= day(span.to));
     let new_head = from.is_none()
@@ -886,6 +953,7 @@ fn page_lines(
     log: &Log,
     landed: &Landed,
     from: Option<&str>,
+    repo: Option<&str>,
     now: i64,
 ) -> Vec<(&'static str, Value)> {
     let known = entries(log).0;
@@ -933,7 +1001,7 @@ fn page_lines(
             }
         }
     }
-    lines.extend(read_line(log, landed, from, now).map(|d| ("read", d)));
+    lines.extend(read_line(log, landed, from, repo, now).map(|d| ("read", d)));
     lines
 }
 
@@ -956,13 +1024,25 @@ pub fn record_page(
 ) -> Status {
     let key = key_of(project);
     let path = record_dir(data_dir).join(record_name(&key));
+    let repo = slug_of(project);
+    // commits that may never have landed are not saved: a line can never be taken back
+    let unsure = landed.notes.contains(&NO_DEFAULT);
     locked(&path, || {
         let log = load(&path, MAX_BYTES)?;
-        let mut lines = page_lines(&log, landed, from, now);
+        let mut lines = if unsure {
+            vec![]
+        } else {
+            page_lines(&log, landed, from, repo.as_deref(), now)
+        };
         lines.extend(unrecorded_runs(data_dir, &key, &log));
         let failed = append(&path, &log, &lines, now)
             .err()
-            .map(|e| format!("Not saved to the record: {e}"));
+            .map(|e| format!("Not saved to the record: {e}"))
+            .or_else(|| {
+                unsure.then(|| {
+                    "These commits were not saved to the record: the default branch could not be told, so they may not have landed".to_string()
+                })
+            });
         let log = load(&path, MAX_BYTES)?;
         Ok(status_of(&path, &log, failed))
     })

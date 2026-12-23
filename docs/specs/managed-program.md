@@ -171,11 +171,18 @@ written, a kind and its data. The kinds:
   correction. A fact that was known and cannot be read now (offline, rate limited, lookups off) is not.
 - `approved`: a run approval: run id, time, item ids and hashes, how many were held back, and limits other than money.
   Earlier run records are copied in once and marked imported.
-- `read`: how far a read reached, written only when it adds coverage.
+- `read`: how far a read reached, written only when it adds coverage, with the repository's `owner/name` when it has one.
+  A commit's own date can be older than the day it landed, so a page counts back only to the merge time of a pull request
+  in its lower half, or else to its middle date. A read stamped later than a line after it, or than now, reaches only its
+  newest commit.
 
 Spot check verdicts and launch records can be added as new kinds. A kind this version does not know is kept and reported.
 
 It is recorded every time the Landed tab loads, including "Load older changes" and files read when a row is opened.
+Nothing is recorded when the default branch cannot be told, since the commits listed may never have landed. A failed or
+cancelled check is not corrected by checks that are running or gone. A folder within a larger repository has its own
+record.
+
 Changes are matched by commit id. It holds titles, numbers, commit ids, states, item ids and agent names: no bodies,
 diffs, file names or contents, money or account names. Flags are stored as kinds and counts.
 
@@ -195,8 +202,13 @@ The code is `record.rs` and `audit.rs` in `project-core`.
 
 **Rules and privacy.** No repository writes. App window only: no MCP or command line. The record is local and may hold
 private titles. Exports leave titles out for private, internal and unknown repositories unless the project's share switch
-is on, judged when exporting; branch names and item ids stay, as in other shared output. With Hide private on, the saved
-list masks titles and branch names.
+is on, judged when exporting (a repository read by address is asked about then). They are also left out, whatever its
+visibility, when the record holds reads of another repository address than the folder has now, and, without the switch,
+for a folder within a larger repository. Commits grouped into one change are not counted as changes of their own. Export
+files are owner-only on Unix and links are refused. Branch names and item ids stay, as in other shared output. With Hide private on, the saved
+list masks titles and branch names, and the paths and failure reasons of this computer are hidden. Not detected: another
+repository without a GitHub address put at the same folder. Deleting a record file does not delete the run records that
+approvals are copied from.
 
 **Cannot promise.** It is not tamper-proof: anyone with this computer account can edit it. It knows only what was read
 while the app was open, plus what GitHub still has when it next reads. It is one computer's copy. Rewritten history is

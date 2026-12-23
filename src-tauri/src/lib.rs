@@ -1122,10 +1122,7 @@ async fn export_audit_cmd(
     blocking(move || {
         let open = match &dir {
             Some(root) => project_core::share::root_text_open(root, Some(&data), use_gh),
-            // read remotely: there is no folder to share, so only a public one is open
-            None => {
-                use_gh && project.remote_visibility == project_core::manifest::Visibility::Public
-            }
+            None => project_core::share::remote_text_open(&project, use_gh),
         };
         project_core::audit::export(&data, &project, fmt, &range, open, &version, now_secs())
     })

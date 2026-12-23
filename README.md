@@ -117,11 +117,12 @@ approvals, and works offline.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was open.
 - The app never deletes it. To delete it, close the app and delete the file (and the `.lock` file beside it) by hand; the tab
-  shows where it is.
+  shows where it is. Run approvals are copied into a new record from the `runs` folder of the data folder, so delete those run
+  records too if they should not come back.
 - **Export audit record** writes Markdown or CSV for a range of days into the `audit-exports` folder, not encrypted. The file
   lists its gaps: history older than the record, periods never read, damaged lines and facts not checked. Titles of private,
   internal and unknown-visibility repositories are left out unless item sharing is on for the project; branch names and item ids
-  stay.
+  stay. Titles are also left out when the record holds reads of a different repository address than the folder has now.
 
 **What is checked**
 

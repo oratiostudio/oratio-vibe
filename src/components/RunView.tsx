@@ -318,7 +318,7 @@ export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh
         <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
-      {unsaved && <Flash variant="warning" className="topflash">The approval stands. {unsaved}</Flash>}
+      {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
       {p.queue.onHold.length > 0 && (
         <>

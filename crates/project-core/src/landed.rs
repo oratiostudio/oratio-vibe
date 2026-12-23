@@ -270,7 +270,7 @@ pub fn read(project: &Project, use_gh: bool, from: Option<&str>) -> Result<Lande
 }
 
 /// `owner/name` on github.com: from the checkout's `origin`, or the address of a repository read remotely.
-fn slug_of(project: &Project) -> Option<String> {
+pub(crate) fn slug_of(project: &Project) -> Option<String> {
     let url = if project.remote_only {
         project.remote.clone()?
     } else {
@@ -1124,6 +1124,10 @@ pub fn read_files(
 
 // ---- git alone ----
 
+/// Said when the rows are the checked-out commit's history, which may never have landed.
+pub(crate) const NO_DEFAULT: &str =
+    "The default branch could not be told; this is the checked-out commit";
+
 /// The ref that stands for the default branch here, and its name when it can be told.
 fn local_default(root: &Path) -> (String, Option<String>) {
     let ask = |args: &[&str]| {
@@ -1162,7 +1166,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
     let mut notes = vec![reason(why)];
     let (mut tip, default) = local_default(root);
     if default.is_none() {
-        notes.push("The default branch could not be told; this is the checked-out commit");
+        notes.push(NO_DEFAULT);
     }
     if let Some(f) = from {
         tip = f.to_string();

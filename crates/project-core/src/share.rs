@@ -57,6 +57,24 @@ pub fn root_text_open(root: &Path, data_dir: Option<&Path>, use_gh: bool) -> boo
     visibility::combined(&manifest::read(root), github) == Visibility::Public
 }
 
+/// As [`root_text_open`] for a repository read remotely, which has no folder to share: only one that GitHub confirms is
+/// public now is open. What was read at the last scan is not used.
+pub fn remote_text_open(project: &Project, use_gh: bool) -> bool {
+    use_gh && remote_public(project, visibility::github_visibility)
+}
+
+fn remote_public(project: &Project, ask: impl Fn(&str) -> Visibility) -> bool {
+    let Some(slug) = project
+        .path
+        .strip_prefix(crate::remote::PATH_PREFIX)
+        .filter(|s| crate::remote::split_repo(s).is_some())
+    else {
+        return false;
+    };
+    let github = ask(&format!("https://github.com/{slug}"));
+    visibility::combined(&project.manifest, github) == Visibility::Public
+}
+
 /// A hold reason that does not quote a row. Claims name a pull request or a branch, which are not item text; every other reason
 /// can carry a snippet of a row, so it is replaced.
 pub fn safe_reason(reason: &str) -> String {
@@ -126,6 +144,29 @@ pub fn redact_ledger(l: &mut Ledger) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_repository_is_open_only_while_github_says_public() {
+        let mut p = Project {
+            path: format!("{}example/app", crate::remote::PATH_PREFIX),
+            remote_only: true,
+            remote_visibility: Visibility::Public,
+            ..Project::default()
+        };
+        let said = |v: Visibility| {
+            move |url: &str| {
+                assert_eq!(url, "https://github.com/example/app");
+                v
+            }
+        };
+        assert!(remote_public(&p, said(Visibility::Public)));
+        // made private since the scan, or not confirmed
+        assert!(!remote_public(&p, said(Visibility::Private)));
+        assert!(!remote_public(&p, said(Visibility::Unknown)));
+        assert!(!remote_text_open(&p, false));
+        p.path = "/not/remote".into();
+        assert!(!remote_public(&p, |_| Visibility::Public));
+    }
 
     #[test]
     fn a_reason_that_quotes_a_row_is_replaced() {

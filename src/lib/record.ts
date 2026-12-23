@@ -37,6 +37,15 @@ export function presetDays(preset: RangePreset, today = new Date()): { from: str
   return { from: localDay(from), to: localDay(today) };
 }
 
+/** What the export form has chosen: a preset, worked out each time it is used so it does not go stale over midnight, or
+ *  the two dates as typed. */
+export type RangeChoice = RangePreset | { from: string; to: string };
+export const daysOf = (c: RangeChoice, today = new Date()) => (typeof c === "string" ? presetDays(c, today) : c);
+
+/** The range a saved file was made for, so it is not taken for the one now chosen. */
+export const rangeText = ({ from, to }: { from: string; to: string }) =>
+  from || to ? `${from || "the beginning of the record"} to ${to || "now"}` : "everything recorded";
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The line that says what is saved. It never says "nothing" about a record it could not read. */
@@ -59,11 +68,34 @@ export function problemTexts(s: RecordStatus): string[] {
 
 const entryKey = (e: RecordEntry) => (e.kind === "change" ? e.sha : `${e.runId}@${e.approvedAt}`);
 
+/** An answer that says the record could not be read: it has nothing in it, which is not an empty record. */
+const failed = (p: RecordPage) => !!p.status.warning && p.total === 0 && p.entries.length === 0;
+
 /** An older page of the saved record added under the newer ones. What was added meanwhile can shift the pages, so
- *  nothing is listed twice. */
+ *  nothing is listed twice. A page that could not be read only adds its warning, so it can be asked for again. */
 export function addRecordPage(shown: RecordPage, next: RecordPage): RecordPage {
+  if (failed(next)) return keepShown(shown, next);
   const have = new Set(shown.entries.map(entryKey));
   return { ...next, entries: [...shown.entries, ...next.entries.filter((e) => !have.has(entryKey(e)))] };
+}
+
+/** What was shown, with the warning of an answer that could not be read. */
+function keepShown(shown: RecordPage, next: RecordPage): RecordPage {
+  return { ...shown, status: { ...shown.status, warning: next.status.warning } };
+}
+
+/** The record from the newest entry until at least `want` are read, so that reading it again keeps the older entries
+ *  that were on screen. `shown` is kept when nothing can be read. */
+export async function readRecord(page: (offset: number) => Promise<RecordPage>, shown: RecordPage | null): Promise<RecordPage> {
+  const want = shown?.entries.length ?? 0;
+  let all = await page(0);
+  if (shown && failed(all)) return keepShown(shown, all);
+  while (all.next !== null && all.entries.length < want) {
+    const had = all.entries.length;
+    all = addRecordPage(all, await page(all.next));
+    if (all.entries.length === had) break;
+  }
+  return all;
 }
 
 /** Linked item ids; a row without one is kept as `#` and a hash, which says nothing to a reader. */

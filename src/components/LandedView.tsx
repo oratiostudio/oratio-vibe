@@ -3,10 +3,10 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, type LandedFilter } from "../lib/landed";
+import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
-import { AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE } from "../lib/landed";
-import { ExportRecord, RecordLine, SavedRecord } from "./LandedRecord";
+import { itemsText } from "../lib/record";
+import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedRecord } from "./LandedRecord";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 
@@ -83,11 +83,11 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
         <button type="button" className="act" aria-pressed={view === "saved"} onClick={() => setView("saved")}>Saved record</button>
       </div>
       {error && <p role="alert">⚠ {masked ? "What landed could not be read." : error}</p>}
-      {unsaved && <p role="alert">⚠ {unsaved}</p>}
+      {unsaved && <p role="alert">⚠ {masked ? HIDDEN_WARNING : unsaved}</p>}
       <p className="muted" role="status">{busy ? (landed ? "Reading…" : "Reading what landed…") : ""}</p>
-      {view === "listed" && landed?.record && <RecordLine status={landed.record} />}
+      {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
       <ExportRecord key={p.path} p={p} useGh={useGh} masked={masked} />
-      {view === "saved" ? <SavedRecord p={p} read={landed?.record} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
+      {view === "saved" ? <SavedRecord key={p.path} p={p} read={landed?.record} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
         {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}
@@ -155,9 +155,8 @@ export function LandedList({ landed, masked, filter, onFilter, open, checking, o
 function Row({ r, landed, masked, open, checking, onToggle, onItem, itemIds }: { r: LandedRow; landed: Landed; masked: boolean; open: boolean; checking: boolean; onToggle: (r: LandedRow) => void } & Pick<ListProps, "onItem" | "itemIds">) {
   const title = masked ? HIDDEN_TEXT : r.title || "(no title)";
   const agents = [...new Set(r.agents.map((a) => AGENT_NAMES[a.agent]))].join(", ");
-  const named = r.items.flatMap((i) => (i.rowId ? [i.rowId] : []));
-  const unnamed = r.items.length - named.length;
-  const ids = [...named, ...(unnamed ? [`${unnamed} linked ${unnamed === 1 ? "item" : "items"} without an id`] : [])].join(", ");
+  // "#" stands for a row without an id, as in the saved record
+  const ids = itemsText(r.items.map((i) => i.rowId ?? "#"));
   const panel = `ld-${r.sha}`;
   return (
     <li>

@@ -47,6 +47,7 @@ describe("Landed edge cases", () => {
   });
   it("counts a failure on the merged commit with the failed checks", () => {
     expect(inFilter(row({ failedAfterMerge: true }), "checks", true)).toBe(true);
+    expect(inFilter(row({ checks: "cancelled" }), "checks", true)).toBe(true);
   });
   it("forgets what a failed older page said once it is read", () => {
     const failed = addPage(page(), page({ github: "rateLimited", notes: ["Not checked: rate"], rows: [], older: null }));

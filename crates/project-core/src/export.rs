@@ -278,14 +278,9 @@ pub fn write_report(
     content: &str,
     secs: i64,
 ) -> Result<PathBuf, String> {
-    let name = format!("{}-cost-{secs}.{}", slug(project), format.ext());
-    write_new(&exports_dir(data_dir), &name, content)
-}
-
-/// Write a new file into `dir`, creating the folder. An existing file is never overwritten.
-pub(crate) fn write_new(dir: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
-    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(name);
+    let dir = exports_dir(data_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(format!("{}-cost-{secs}.{}", slug(project), format.ext()));
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

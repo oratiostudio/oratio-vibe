@@ -2,7 +2,7 @@ use super::*;
 use crate::audit::{self, Range, WHAT_IT_IS};
 use crate::export::Format;
 use crate::handoff::{ApprovedItem, HeldItem, Limits};
-use crate::landed::{How, Review};
+use crate::landed::{How, Review, NO_DEFAULT};
 use crate::manifest::Visibility;
 use crate::pull_view::Flag;
 use std::process::Command;
@@ -619,7 +619,7 @@ fn coverage_is_written_only_when_it_adds_and_a_read_of_older_pages_joins_on() {
     );
     record_page(&f.data, &f.project, &older, Some(&oid(8)), NOW + DAY);
     assert_eq!(
-        coverage(&f.log(), false),
+        coverage(&f.log(), false, i64::MAX),
         [Span {
             from: i64::MIN,
             to: NOW + DAY
@@ -811,4 +811,166 @@ fn no_data_folder_is_a_warning_and_nothing_saved() {
         Some("Not saved to the record: no data folder")
     );
     assert_eq!((s.changes, s.approvals, s.file.as_str()), (0, 0, ""));
+}
+
+fn git_in(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "{args:?}");
+}
+
+#[test]
+fn an_old_commit_date_does_not_stretch_what_was_read() {
+    let f = fix();
+    // committed two months before it was pushed straight to the branch, at the bottom of the page
+    let mut old = row(1, NOW - 60 * DAY);
+    old.how = How {
+        kind: "direct",
+        number: None,
+        base: None,
+    };
+    let rows = vec![
+        row(4, NOW - DAY),
+        row(3, NOW - 2 * DAY),
+        row(2, NOW - 3 * DAY),
+        old,
+    ];
+    f.save(&landed(rows, "ok", Some(oid(9))), NOW);
+    assert_eq!(coverage(&f.log(), false, NOW)[0].from, NOW - 3 * DAY);
+    // without any pull request, the middle date
+    let f = fix();
+    let mut rows = vec![
+        row(3, NOW - DAY),
+        row(2, NOW - 2 * DAY),
+        row(1, NOW - 60 * DAY),
+    ];
+    rows.iter_mut().for_each(|r| r.how.kind = "direct");
+    f.save(&landed(rows, "ok", Some(oid(9))), NOW);
+    assert_eq!(coverage(&f.log(), false, NOW)[0].from, NOW - 2 * DAY);
+}
+
+#[test]
+fn a_clock_that_was_ahead_does_not_hide_unread_periods() {
+    let f = fix();
+    let page = |n: u32, t: i64| landed(vec![row(n, t)], "ok", Some(oid(99)));
+    f.save(&page(1, NOW - DAY), NOW + 30 * DAY);
+    assert_eq!(coverage(&f.log(), false, NOW)[0].to, NOW - DAY);
+    // the clock is put right; much later a page no longer reaches back
+    f.save(&page(2, NOW + 2 * DAY), NOW + 2 * DAY);
+    f.save(&page(3, NOW + 40 * DAY), NOW + 40 * DAY);
+    let spans = coverage(&f.log(), false, NOW + 40 * DAY);
+    assert_eq!(spans.len(), 3, "{spans:?}");
+}
+
+#[test]
+fn a_finished_failure_is_not_undone_by_a_run_in_progress() {
+    let f = fix();
+    let mut r = row(1, NOW - DAY);
+    r.checks = "failed";
+    r.after_known = false;
+    let mut after = row(2, NOW - DAY);
+    after.failed_after_merge = true;
+    after.merged_checks = "failed";
+    f.save(&ok(vec![r.clone(), after.clone()]), NOW);
+    let before = f.text();
+    for state in ["pending", "none"] {
+        r.checks = state;
+        after.failed_after_merge = false;
+        after.merged_checks = state;
+        f.save(&ok(vec![r.clone(), after.clone()]), NOW + 1);
+    }
+    assert_eq!(f.text(), before);
+    r.checks = "passed";
+    after.merged_checks = "passed";
+    f.save(&ok(vec![r, after]), NOW + 2);
+    let c = f.changes();
+    assert!(c
+        .iter()
+        .any(|c| c.facts.checks == "passed" && c.facts.sha == oid(1)));
+    assert!(c.iter().all(|c| c.facts.failed_after_merge != Some(true)));
+}
+
+#[test]
+fn commits_of_an_untold_default_branch_are_not_saved() {
+    let f = fix();
+    let mut page = landed(vec![local_row(1, NOW - DAY)], "off", None);
+    page.notes = vec![NO_DEFAULT];
+    let s = f.save(&page, NOW);
+    assert!(s.warning.unwrap().contains("not saved"));
+    assert!(f.log().events.is_empty());
+}
+
+#[test]
+fn a_grouped_commit_is_not_exported_as_a_change_of_its_own() {
+    let f = fix();
+    let alone = landed(
+        vec![local_row(2, NOW - DAY), local_row(1, NOW - DAY)],
+        "off",
+        None,
+    );
+    f.save(&alone, NOW);
+    let mut group = row(2, NOW - DAY);
+    group.shas = vec![oid(2), oid(1)];
+    f.save(&ok(vec![group]), NOW + 1);
+    let (md, e) = f.export(Format::Markdown, &everything(), true, NOW + 2);
+    assert_eq!(e.changes, 1);
+    assert!(md.contains("## Landed changes (1)"), "{md}");
+    assert!(md.contains("part of: not known ->"), "{md}");
+}
+
+#[test]
+fn a_folder_within_a_repository_has_its_own_record_and_keeps_titles_closed() {
+    let f = fix();
+    let outer = PathBuf::from(&f.project.path);
+    git_in(&outer, &["init", "-q"]);
+    let (a, b) = (outer.join("a"), outer.join("b"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    let (a, b) = (project(&a), project(&b));
+    assert_ne!(record_file(&f.data, &a), record_file(&f.data, &b));
+    assert_ne!(record_file(&f.data, &a), f.file());
+    record_page(&f.data, &a, &ok(vec![row(1, NOW - DAY)]), None, NOW);
+    let e = audit::export(&f.data, &a, Format::Csv, &everything(), true, "9", NOW).unwrap();
+    let text = fs::read_to_string(&e.path).unwrap();
+    assert!(e.redacted && !text.contains("Secret title"), "{text}");
+}
+
+#[test]
+fn another_repository_at_the_same_folder_does_not_get_the_old_titles() {
+    let f = fix();
+    let dir = PathBuf::from(&f.project.path);
+    git_in(&dir, &["init", "-q"]);
+    let url = "https://github.com/example/old.git";
+    git_in(&dir, &["remote", "add", "origin", url]);
+    f.save(&ok(vec![row(1, NOW - DAY)]), NOW);
+    let (text, e) = f.export(Format::Csv, &everything(), true, NOW + 1);
+    assert!(!e.redacted && text.contains("Secret title 1"), "{text}");
+    let url = "https://github.com/example/new.git";
+    git_in(&dir, &["remote", "set-url", "origin", url]);
+    let (text, e) = f.export(Format::Csv, &everything(), true, NOW + 2);
+    assert!(e.redacted && !text.contains("Secret title"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_is_for_the_owner_alone_and_follows_no_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fix();
+    f.save(&ok(vec![row(1, NOW - DAY)]), NOW);
+    let (_, e) = f.export(Format::Csv, &everything(), true, NOW);
+    let mode = fs::metadata(&e.path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+    let dir = audit::audit_dir(&f.data);
+    fs::remove_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(f.data.parent().unwrap(), &dir).unwrap();
+    let all = everything();
+    let r = audit::export(&f.data, &f.project, Format::Csv, &all, true, "9", NOW);
+    assert!(r.unwrap_err().contains("symlink"));
 }
