@@ -43,6 +43,7 @@ describe("org grouping", () => {
     expect(seen("public", "internal")).toBe("internal");
     expect(seen("public", "unknown")).toBe("public");
     expect(seen("private", "public")).toBe("private");
+    expect(visibilityOf({ ...proj("a", { vis: "public" }), gh: "unread" })).toBe("unknown");
     expect(visibilityOf({ ...proj("a"), manifest: { state: "invalid", value: "x" }, githubVisibility: "public" })).toBe("unknown");
     expect(isPrivate({ ...proj("a"), githubVisibility: "internal" })).toBe(true);
     expect((["public", "private", "internal", "unknown"] as const).map(privacyLabel)).toEqual([null, "private", "internal", "visibility unknown"]);

@@ -123,14 +123,14 @@ While the app is open it looks at every project in the folder by itself, and sca
 |---|---|---|
 | Its page is open, it has an open pull request, or it changed in the last 10 minutes | every 5 seconds | every minute |
 | Any other | every 30 seconds | every 5 minutes |
-| No change for 14 days | every 5 minutes | every 30 minutes |
+| No commit for 14 days, and no change seen since the app started | every 5 minutes | every 30 minutes |
 
 Commits, branches and worktrees are noticed within about 5 seconds in every project, from the times of git's own files. New
 and removed projects are looked for every minute. Your repositories are only read: nothing is fetched. A scan started by a
 change on your computer asks GitHub nothing and keeps the last pull requests and issues; when a look at GitHub fails, those
 stay too, and the project's page says how old they are. After failures GitHub is asked less often. A project that cannot be
 read keeps what was known and says so on its card and its page. An update leaves the item you have open, and the order and ticks
-of a queue you are putting together, as they were: a row that is new is added at the end without a tick.
+of a queue you are putting together, as they were: a row that is new is added without a tick.
 
 The folder and the "GitHub PRs" switch are kept in `settings.json` in the app's data folder. If that file is damaged or gone,
 GitHub PRs is off until you turn it on again.
@@ -157,7 +157,7 @@ e-mail addresses or tokens. A damaged file is ignored and written again. **Delet
 the saved record" in Landed, removes them; the record is not touched.
 
 Approving a run, the hand-off, cleanup, exports, the command line and MCP never use any of this: they read at the moment
-you ask. Approving reads the task files again, and refuses if a row you approve was edited, finished, put on hold or removed since it was shown. Older Landed changes you loaded stay when the newest page is refreshed in the background, unless more landed
+you ask. Approving reads the task files again, and refuses if a row you approve was edited, finished, put on hold, moved to another section or removed since it was shown. With "GitHub PRs" on, you can approve only once the pull requests have been read. Older Landed changes you loaded stay when the newest page is refreshed in the background, unless more landed
 than one page holds. While Landed is read the first time, the saved record is shown, labelled as saved earlier.
 
 ## Landed: what reached the default branch

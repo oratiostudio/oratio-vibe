@@ -75,7 +75,7 @@ The app runs it on its own thread.
   new local facts. If the address of `origin` changed they are dropped, and the visibility is unknown until it is read again.
   GitHub is read at its own pace: AO2 keeps today's questions about pull requests, issues and visibility and asks them on the
   GitHub interval below, and AO3 adds checks and the default branch.
-- Updates are sent in order, and only when something differs. Each carries a number that rises when the folder or the switch
+- Updates are sent in order, and a project goes with one only when something in it differs. Each carries a number that rises when the folder or the switch
   changes, so an answer about the old ones is dropped.
 - Every 5 seconds the times of git's own files (HEAD, branches, worktrees) are looked at in every project. That starts no
   program. A difference starts the cheap check at once, so a commit in a quiet project does not wait for its interval.
@@ -156,7 +156,7 @@ First settings, to be tuned in use.
 |---|---|---|
 | In motion: an open pull request, a session, a runner job, its page on screen, or a change in the last 10 minutes | 5 seconds | 60 seconds |
 | Quiet | 30 seconds | 5 minutes |
-| No change for 14 days | 5 minutes | 30 minutes |
+| No commit for 14 days, and no change seen since the app started | 5 minutes | 30 minutes |
 
 The times are for the cheap check and for GitHub; sessions and runner jobs count from AO4 on. A project that changes moves up at once. If one round takes longer than its interval, the next waits for it to end, and
 the projects that were not reached go first.

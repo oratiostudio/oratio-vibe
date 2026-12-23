@@ -39,6 +39,9 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
   const panel = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
+  // counts what the owner opens: the details start afresh for that, and not when an update gives the item another id
+  const [opened, setOpened] = useState(0);
+  const select = useCallback((s: Sel | null) => { setSel(s); setOpened((n) => n + 1); }, []);
   // an update can give the open item another id: stay with the item, not with the id
   const [seen, setSeen] = useState(p);
   if (seen !== p) {
@@ -66,7 +69,7 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
 
   // No selection mark in the diagram: the details cover it, and redrawing would drop the box focus returns to.
   const build = useCallback((pal: Palette) => flowCode(p, pal, null, masked), [p, masked]);
-  const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
+  const onNode = useCallback((id: string) => select(selFromNode(id, p)), [p, select]);
 
   const counts: Partial<Record<ViewId, number>> = {
     run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
@@ -133,10 +136,10 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
         )}
 
         <div ref={panel} className="viewpanel" role="region" aria-label={VIEW_LABELS[tab]} tabIndex={-1}>
-          {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
+          {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
-          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => setSel({ t: "item", id })} /></div>}
-          {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} onItem={(id) => setSel({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => select({ t: "item", id })} /></div>}
+          {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "flow" && (
@@ -147,12 +150,12 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
             </div>
           )}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
-          {tab === "git" && <Git p={p} sel={sel} onSel={setSel} masked={masked} />}
-          {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
-          {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} masked={masked} />}
+          {tab === "git" && <Git p={p} sel={sel} onSel={select} masked={masked} />}
+          {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
+          {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
         </div>
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} masked={masked} column={column} returnTo={cardOf} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} />}
     </div>
   );
 }

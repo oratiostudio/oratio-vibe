@@ -5,6 +5,7 @@ use crate::model::{Branch, Item, Kind, Project, State, WorktreeInfo};
 use crate::parse::{any, has, norm};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -472,19 +473,35 @@ const SKIP_DIRS: &[&str] = &[
     "Pods",
 ];
 
-/// The approved rows that are no longer unfinished rows with the same text in the same file. Their line may differ.
+/// The approved rows that are no longer unfinished rows with the same text under the same heading of the same file. Their line
+/// may differ, except where several rows are equal: then only the line says which one was approved.
 pub fn changed_rows<'a>(
     now: &[Item],
     approved: &'a [crate::handoff::ApprovedItem],
 ) -> Vec<&'a crate::handoff::ApprovedItem> {
-    let open: std::collections::HashSet<(&str, &str, &str)> = now
-        .iter()
-        .filter(|i| matches!(i.state, State::Todo | State::Partial))
-        .map(|i| (i.file.as_str(), i.hash.as_str(), i.text.as_str()))
-        .collect();
+    let mut rows: HashMap<(&str, &str, &str, &str), Vec<&Item>> = HashMap::new();
+    for i in now {
+        rows.entry((&i.file, &i.section, &i.hash, &i.text))
+            .or_default()
+            .push(i);
+    }
+    let mut times: HashMap<(&str, &str, &str, &str), usize> = HashMap::new();
+    for a in approved {
+        *times
+            .entry((&a.file, &a.section, &a.hash, &a.text))
+            .or_default() += 1;
+    }
+    let unfinished = |i: &Item| matches!(i.state, State::Todo | State::Partial);
     approved
         .iter()
-        .filter(|a| !open.contains(&(a.file.as_str(), a.hash.as_str(), a.text.as_str())))
+        .filter(|a| {
+            let key = (&*a.file, &*a.section, &*a.hash, &*a.text);
+            match rows.get(&key).map(Vec::as_slice) {
+                Some([only]) => !(unfinished(only) && times[&key] == 1),
+                Some(equal) => !equal.iter().any(|i| i.line == a.line && unfinished(i)),
+                None => true,
+            }
+        })
         .collect()
 }
 

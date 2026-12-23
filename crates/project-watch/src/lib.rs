@@ -546,14 +546,16 @@ impl Shared {
                 st.looks -= 1;
                 return;
             };
+            let full = e.look_due <= Instant::now();
             (
                 e.print.clone(),
                 e.peek.clone(),
                 e.facts.clone(),
                 use_gh,
                 e.look_wanted,
-                std::mem::take(&mut e.scan),
-                e.look_due <= Instant::now(),
+                // a look at git's files alone may end without a scan: one that is owed stays owed
+                full && std::mem::take(&mut e.scan),
+                full,
             )
         };
         let root = Path::new(path);
@@ -600,7 +602,8 @@ impl Shared {
                 e.print = Some(print);
                 let content = content_of(&project);
                 if e.project.is_none() || content != e.content {
-                    if e.project.is_some() {
+                    // that GitHub answers now, or no longer does, is no change of the project
+                    if e.project.as_ref().is_some_and(|p| p.gh == project.gh) {
                         e.changed_at = Some(now);
                     }
                     e.content = content;
@@ -628,7 +631,9 @@ impl Shared {
         e.peek_due = now + self.times.peek;
         if full {
             let every = self.times.local.at(pace_of(e, screen, now));
-            e.look_due = if e.look_wanted.open() {
+            // GitHub may have answered during this look
+            let owed = e.look_wanted.open() || (e.scan && e.error.is_none());
+            e.look_due = if owed {
                 now
             } else if e.error.is_some() {
                 // it may have taken until the time limit

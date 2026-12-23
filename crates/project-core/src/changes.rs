@@ -180,7 +180,11 @@ pub fn fingerprint(root: &Path, data_dir: Option<&Path>, secs: u64) -> Result<St
         let address = origin
             .lines()
             .find_map(|l| l.strip_prefix("remote.origin.url "));
-        let mut jobs = scan::runner_job_branches(address, data_dir);
+        // a shorthand of git's (`url.*.insteadOf`) is resolved as the scan does
+        let resolved = address
+            .filter(|a| crate::links::remote_slug(a).is_none())
+            .and_then(|_| ask(&["remote", "get-url", "origin"]).ok());
+        let mut jobs = scan::runner_job_branches(resolved.as_deref().or(address), data_dir);
         jobs.sort();
         parts.extend(jobs);
         parts.push(origin);

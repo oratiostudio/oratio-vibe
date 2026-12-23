@@ -53,13 +53,17 @@ export function useProjects() {
   useEffect(() => {
     let live = true;
     let stop: (() => void) | undefined;
+    // Until the snapshot is taken in, events wait: one that came first must not be replaced by the older state in it.
+    let held: Action[] | null = isDesktop ? [] : null;
     const take = (a: Action) => { if (live) send(a); };
+    const heard = (a: Action) => { if (held) held.push(a); else take(a); };
+    const release = () => { const all = held ?? []; held = null; all.forEach(take); };
     (async () => {
       const home = await api.homeDir();
       const before = { root: localStorage.getItem(ROOT_KEY), gh: localStorage.getItem(GH_KEY), handed: localStorage.getItem(HANDED_KEY) !== null };
       if (!isDesktop) { const f = firstSettings("missing", before, home); await readSample(f.root, f.useGh, take, 0); return; }
       // listen first, then ask what is known: nothing sent in between is missed
-      stop = await api.onWatch(take);
+      stop = await api.onWatch(heard);
       if (!live) { stop(); return; }
       const saved = await api.settings();
       if (!live) return;
@@ -71,7 +75,8 @@ export function useProjects() {
       const known = await api.watchSnapshot();
       if (known.list) take({ kind: "list", ...known.list });
       known.projects.forEach((u) => take({ kind: "project", ...u }));
-    })().catch((e) => take({ kind: "failed", error: said(e) }));
+      release();
+    })().catch((e) => { take({ kind: "failed", error: said(e) }); release(); });
     return () => { live = false; stop?.(); };
   }, [watch]);
 

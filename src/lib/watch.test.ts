@@ -84,6 +84,12 @@ describe("how a project's last looks went", () => {
     expect(draw({ error: "/secret/path" }, true)).not.toContain("secret");
     expect(draw({ githubError: "no access to secret" }, true)).not.toContain("secret");
   });
+  it("announces the failure without its age", () => {
+    const said = /role="status">([^<]*)</.exec(draw({ error: "x", readAt: 60_000 }))![1];
+    expect(said).toContain("could not be read again");
+    expect(said).not.toContain("updated");
+    expect(draw({ error: "x", readAt: 60_000 })).toContain("from before, updated");
+  });
   it("gives a card the failure without the error", () => {
     expect(watchProblem({ ...note, githubError: "secret" }, 120_000)).toBe("GitHub could not be read for this project. What is shown of it is from before, updated 1 min ago.");
     expect(watchProblem({ ...note, error: "secret", readAt: null }, 0)).not.toContain("secret");

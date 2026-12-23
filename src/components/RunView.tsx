@@ -182,8 +182,10 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const setOrder = (o: string[]) => change({ order: o });
   const setIncluded = (s: Set<string>) => change({ included: s });
   /** The owner went over the whole list. */
-  const setAllIncluded = (s: Set<string>) => change({ included: s, added: 0, dropped: 0 });
+  const setAllIncluded = (s: Set<string>) => change({ included: s, added: [], dropped: 0 });
   const news = composedNote(current);
+  // until GitHub answered, a row that an open pull request already covers looks free
+  const unread = p.gh === "unread";
   const keys = useMemo(() => rowKeys(p.items), [p.items]);
   const [topInput, setTopInput] = useState("5");
   const [all, setAll] = useState(false);
@@ -347,9 +349,10 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
       </details>
 
       <div className="actions">
-        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
-        <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
+        <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
+        <Button leadingVisual={CopyIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
+      <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
@@ -365,6 +368,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
 
 /** Held items. A hold's reason names a branch or another project's row, so a masked list gives only the state. */
 export function HoldList({ p, included, onTake, masked }: { p: Project; included: Set<string>; onTake: (id: string, on: boolean) => void; masked: boolean }) {
+  const keys = useMemo(() => rowKeys(p.items), [p.items]);
   const meta = (i: Item, h: OnHold) => (masked ? null : <span className="imeta">{h.reason} · <code>{i.file}:{i.line}</code></span>);
   return (
     <ul className="holdlist">
@@ -375,14 +379,14 @@ export function HoldList({ p, included, onTake, masked }: { p: Project; included
         const row = <span className="ltext"><span className="itext">{text}</span>{meta(i, h)}</span>;
         if (h.stale) {
           return (
-            <li key={h.id}>
+            <li key={keys.get(h.id)}>
               <Tag lane="next">○ Old claim</Tag>
               {row}
               <Checkbox aria-label={`Take back into the queue: ${masked ? `held item ${n + 1}, ` : ""}${text}`} checked={included.has(h.id)} onChange={(e) => onTake(h.id, e.target.checked)} />
             </li>
           );
         }
-        return <li key={h.id}><Tag lane="blocked">■ On hold</Tag>{row}</li>;
+        return <li key={keys.get(h.id)}><Tag lane="blocked">■ On hold</Tag>{row}</li>;
       })}
     </ul>
   );

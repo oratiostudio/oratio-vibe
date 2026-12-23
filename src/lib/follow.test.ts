@@ -46,13 +46,20 @@ describe("a queue being put together", () => {
     const c = recompose(mine, next, queue(next), true);
     expect(names(next, c.order)).toEqual(["three", "one", "two", "new"]);
     expect(names(next, c.included)).toEqual(["three", "two"]);
-    expect([c.added, c.dropped]).toEqual([1, 0]);
+    expect([names(next, c.added), c.dropped]).toEqual([["new"], 0]);
   });
   it("takes off a ticked row that changed, and does not tick what replaced it", () => {
     const next = rows("one", "two", "three, and more");
     const c = recompose(mine, next, queue(next), true);
     expect(names(next, c.included)).toEqual(["two"]);
-    expect(composedNote(c)).toBe("1 row came since this list was shown: at the end, not ticked. 1 row you had ticked changed or can no longer start, and was taken off.");
+    expect(composedNote(c)).toBe("1 row came since this list was shown, not ticked. 1 row you had ticked changed or can no longer start, and was taken off.");
+  });
+  it("counts only the new rows that are still there", () => {
+    const [a, b] = [rows("one", "two", "three", "four"), rows("one", "two", "three", "four, reworded")];
+    const once = recompose(mine, a, queue(a), true);
+    const twice = recompose(once, b, queue(b), true);
+    expect(names(b, twice.added)).toEqual(["four, reworded"]);
+    expect(composedNote(recompose(twice, first, queue(first), true))).toBe("");
   });
   it("does not tick a new row in a list that is on screen, touched or not", () => {
     const next = rows("one", "two", "three", "four");

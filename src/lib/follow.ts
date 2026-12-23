@@ -44,13 +44,13 @@ export interface Composed {
   items: Item[]; queue: Queue; order: string[]; included: Set<string>;
   /** The owner changed the order or the ticks. */
   touched: boolean;
-  /** Rows that came since it was shown, not ticked; and ticked ones that are gone. */
-  added: number; dropped: number;
+  /** The rows that came since it was shown, not ticked; and how many ticked ones are gone. */
+  added: string[]; dropped: number;
 }
 
 export const compose = (items: Item[], queue: Queue): Composed => {
   const ready = queue.ready.map((e) => e.id);
-  return { items, queue, order: ready, included: new Set(ready), touched: false, added: 0, dropped: 0 };
+  return { items, queue, order: ready, included: new Set(ready), touched: false, added: [], dropped: 0 };
 };
 
 const staleReasons = (q: Queue) => new Map(q.onHold.filter((h) => h.stale).map((h) => [h.id, h.reason]));
@@ -72,10 +72,11 @@ export function recompose(c: Composed, items: Item[], queue: Queue, shown: boole
   const have = new Set(kept.map(([, now]) => now));
   const fresh = ready.filter((id) => !have.has(id));
   const included = new Set(kept.filter(([old]) => c.included.has(old)).map(([, now]) => now));
+  const came = c.added.flatMap((old) => { const now = to.get(old); return now !== undefined && have.has(now) && !included.has(now) ? [now] : []; });
   const ticked = c.order.filter((id) => c.included.has(id) && (wasReady.has(id) || oldClaims.has(id))).length;
   return {
     items, queue, included, touched: c.touched, order: [...kept.map(([, now]) => now), ...fresh],
-    added: c.added + fresh.length, dropped: c.dropped + ticked - included.size,
+    added: [...came, ...fresh], dropped: c.dropped + ticked - included.size,
   };
 }
 
@@ -93,7 +94,7 @@ export function carryClaims(scan: Pick<Project, "items" | "queue">, snap: Pick<P
 export function composedNote(c: Pick<Composed, "added" | "dropped">): string {
   const rows = (n: number) => `${n} row${n === 1 ? "" : "s"}`;
   return [
-    c.added && `${rows(c.added)} came since this list was shown: at the end, not ticked.`,
+    c.added.length > 0 && `${rows(c.added.length)} came since this list was shown, not ticked.`,
     c.dropped && `${rows(c.dropped)} you had ticked changed or can no longer start, and ${c.dropped === 1 ? "was" : "were"} taken off.`,
   ].filter(Boolean).join(" ");
 }

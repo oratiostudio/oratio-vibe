@@ -84,6 +84,12 @@ describe("Hand to agent view", () => {
     expect(html).toContain('aria-label="Include: item 1, PX-03 — Private item"');
     expect(html).toContain("Approving still sends the real item text");
   });
+  it("cannot approve before the pull requests were read", () => {
+    const approve = (gh: string) => /<button[^>]*>(?:(?!<\/button>).)*Approve and copy prompt/.exec(render(Queue, { p: project({ gh }), onRefresh: () => {}, masked: false }))![0];
+    const last = (html: string) => html.slice(html.lastIndexOf("<button"));
+    expect(last(approve("unread"))).toContain("disabled");
+    expect(last(approve("ok"))).not.toContain("disabled");
+  });
   it("masks held items and drops the reason", () => {
     const p = project({ queue: { ready: [], onHold: [{ id: "i1", reason: "claimed by branch claude/llama" }, { id: "i1", reason: "llama", stale: true }] } });
     masks((masked) => render(HoldList, { p, included: new Set<string>(), onTake: () => {}, masked }));

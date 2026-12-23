@@ -17,11 +17,11 @@ const prLabel = (x: { number: number; title: string }, masked: boolean) => `#${x
 const itemTitle = (i: Item, masked: boolean) => itemView(i, masked).full;
 
 /** The details of whatever is selected, in a modal. `column` is the list an item was opened from, for Previous and Next. */
-export function Detail({ p, wts, sel, onSelect, onClose, masked = false, column, returnTo }: {
-  p: Project; wts: WorktreeInfo[]; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null;
+export function Detail({ p, wts, sel, opened, onSelect, onClose, masked = false, column, returnTo }: {
+  p: Project; wts: WorktreeInfo[]; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null;
 }) {
   const near = sel.t === "item" && column ? neighbours(column, sel.id) : null;
-  const key = JSON.stringify(sel);
+  const key = opened === undefined ? JSON.stringify(sel) : String(opened);
   const common = { p, onSelect, masked };
   const it = sel.t === "item" ? p.items.find((i) => i.id === sel.id) ?? p.codeTodos.find((i) => i.id === sel.id) : undefined;
   const stepping = near && near.at >= 0 ? near : null;

@@ -14,7 +14,8 @@ export function visibilityOf(p: Project): Visibility {
   if (said.includes("private")) return "private";
   if (said.includes("internal")) return "internal";
   if (p.manifest?.state === "invalid") return "unknown";
-  return said.includes("public") ? "public" : "unknown";
+  // while GitHub was not heard yet, "public" is only what the repository says of itself
+  return said.includes("public") && p.gh !== "unread" ? "public" : "unknown";
 }
 /** The words of a privacy badge; a public repository has none. */
 export const privacyLabel = (v: Visibility): string | null => (v === "public" ? null : v === "unknown" ? "visibility unknown" : v);

@@ -1542,6 +1542,44 @@ mod tests {
         assert!(refuse_changed(t.path(), &shown).is_err());
     }
 
+    #[test]
+    fn an_equal_row_does_not_stand_in_for_the_approved_one() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("ROADMAP.md");
+        let approve = |text: &str, line: u32| -> Vec<ApprovedItem> {
+            std::fs::write(&file, text).unwrap();
+            project_core::scan::task_rows(t.path())
+                .into_iter()
+                .filter(|i| i.line == line)
+                .map(|i| ApprovedItem {
+                    id: i.id,
+                    text: i.text,
+                    hash: i.hash,
+                    file: i.file,
+                    line: i.line,
+                    section: i.section,
+                })
+                .collect()
+        };
+        let two_phases = "## Phase 1\n\n- [ ] Add tests\n\n## Phase 2\n\n- [ ] Add tests\n";
+        let first = approve(two_phases, 3);
+        assert_eq!(first.len(), 1);
+        refuse_changed(t.path(), &first).unwrap();
+        std::fs::write(&file, two_phases.replacen("[ ]", "[x]", 1)).unwrap();
+        assert!(refuse_changed(t.path(), &first).is_err());
+
+        let one_list = "- [ ] Add tests\n- [ ] Add tests\n";
+        let second = approve(one_list, 2);
+        refuse_changed(t.path(), &second).unwrap();
+        std::fs::write(&file, "- [ ] Add tests\n- [x] Add tests\n").unwrap();
+        assert!(refuse_changed(t.path(), &second).is_err());
+
+        let both = [approve(one_list, 1), approve(one_list, 2)].concat();
+        refuse_changed(t.path(), &both).unwrap();
+        std::fs::write(&file, "- [ ] Add tests\n").unwrap();
+        assert!(refuse_changed(t.path(), &both).is_err());
+    }
+
     /// The names installed copies depend on: the identifier keys the data folder, and the upgrade code lets the MSI
     /// replace an install made before the app was renamed.
     #[test]

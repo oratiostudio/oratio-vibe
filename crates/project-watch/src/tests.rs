@@ -219,6 +219,81 @@ fn a_local_change_asks_github_nothing_and_keeps_what_it_said() {
     assert_eq!(x.asked.load(Ordering::SeqCst), asked);
 }
 
+const HOUR: Every = Every {
+    motion: Duration::from_secs(3600),
+    quiet: Duration::from_secs(3600),
+    still: Duration::from_secs(3600),
+};
+
+#[test]
+fn a_scan_that_is_owed_waits_for_the_next_full_look() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(
+        &root,
+        true,
+        Times {
+            local: HOUR,
+            ..fast()
+        },
+    );
+    x.settle();
+    let path = Path::new(&root).join("a").to_string_lossy().into_owned();
+    // as after a scan that failed with new answers in hand
+    {
+        let mut st = x.w.0.lock();
+        let e = st.entries.get_mut(&path).unwrap();
+        e.scan = true;
+        e.look_due = Instant::now() + Duration::from_millis(400);
+    }
+    let scans = x.w.scans();
+    until("the scan", || x.w.scans() > scans);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_answer_that_comes_during_a_look_is_shown() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_t, root) = folder(&["a"]);
+    let a = Path::new(&root).join("a");
+    let hook = Path::new(&root).join("slow.sh");
+    fs::write(&hook, "#!/bin/sh\nsleep 1\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    git(&a, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
+    let x = watched(
+        &root,
+        true,
+        Times {
+            local: HOUR,
+            ..fast()
+        },
+    );
+    x.settle();
+    let path = a.to_string_lossy().into_owned();
+    x.w.on_screen(Some(path.clone()));
+    until("a look under way", || x.w.0.lock().entries[&path].looking);
+    x.answer.lock().unwrap().prs = vec![pr(9)];
+    until("the pull request", || x.project("a").prs.len() == 1);
+}
+
+#[test]
+fn the_first_answer_of_github_is_no_change_of_the_project() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    until("the answer", || {
+        x.known("a")
+            .and_then(|u| u.project)
+            .is_some_and(|p| p.gh == "ok")
+    });
+    let changed = |x: &Watched| {
+        let st = x.w.0.lock();
+        st.entries.values().any(|e| e.changed_at.is_some())
+    };
+    assert!(!changed(&x));
+    x.answer.lock().unwrap().prs = vec![pr(9)];
+    until("the pull request", || x.project("a").prs.len() == 1);
+    assert!(changed(&x));
+}
+
 #[test]
 fn another_origin_drops_what_github_said_until_it_is_asked_again() {
     let (_t, root) = folder(&["a"]);
