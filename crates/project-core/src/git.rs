@@ -36,14 +36,7 @@ fn git_bin() -> PathBuf {
 
 /// Run a read-only git query in `dir`.
 pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(git_bin())
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        // a partial clone would otherwise fetch a missing object and write it into the repository (git 2.45+)
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_TERMINAL_PROMPT", "0")
+    let out = query_command(dir, args)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("git: {e}"))?;
@@ -52,6 +45,29 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
+}
+
+/// As [`run`], with a time limit and keeping at most `max_bytes` of standard output, for queries whose answer is as
+/// large as what people wrote into the repository.
+pub(crate) fn run_limited(
+    dir: &Path,
+    args: &[&str],
+    secs: u64,
+    max_bytes: u64,
+) -> Result<Captured, String> {
+    capture(query_command(dir, args), secs, max_bytes)
+}
+
+fn query_command(dir: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(git_bin());
+    c.arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // a partial clone would otherwise fetch a missing object and write it into the repository (git 2.45+)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    c
 }
 
 /// What a time-limited run printed, whether or not it succeeded.
@@ -87,10 +103,16 @@ pub(crate) fn run_capture(
     secs: u64,
     max_bytes: u64,
 ) -> Result<Captured, String> {
-    let mut child = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .current_dir(dir)
         .args(args)
-        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_PROMPT_DISABLED", "1");
+    capture(command, secs, max_bytes)
+}
+
+fn capture(mut command: Command, secs: u64, max_bytes: u64) -> Result<Captured, String> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

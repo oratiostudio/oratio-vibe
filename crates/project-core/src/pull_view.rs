@@ -52,7 +52,7 @@ pub struct PullView {
     pub files_note: Option<String>,
 }
 
-fn shown(s: &str) -> String {
+pub(crate) fn shown(s: &str) -> String {
     s.chars()
         .take(200)
         .map(|c| {

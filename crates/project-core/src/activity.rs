@@ -155,7 +155,7 @@ struct RawPull {
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` (the form GitHub gives) as seconds since the Unix epoch.
-fn parse_iso(s: &str) -> Option<i64> {
+pub(crate) fn parse_iso(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() != 20 || b[19] != b'Z' || b[10] != b'T' {
         return None;
@@ -200,7 +200,7 @@ fn trailers(message: &str) -> Vec<Trailer> {
 }
 
 /// Set the flags read from free text. The text itself is not kept.
-fn text_flags(s: &mut Signals, text: &str) {
+pub(crate) fn text_flags(s: &mut Signals, text: &str) {
     // only a line of its own: a sentence that mentions the footer is not the footer
     s.has_generated_footer = text.lines().any(|l| {
         let l = l.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());

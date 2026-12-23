@@ -513,3 +513,28 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .tc-detail dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .tc-detail .actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 10px; }
 .tc-detail .actions button { min-height: var(--target); }
+
+/* Landed tab: summary counts that filter, then one compact row per change. State is always a glyph and a word. */
+.ld { display: flex; flex-direction: column; gap: 12px; }
+.ld p, .ld h2 { margin: 0; }
+/* an empty status line stays in the page to be announced into, without taking a gap */
+.ld > p:empty { position: absolute; }
+.ld-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.ld-head h2 { font-size: var(--font-row); }
+.ld-strip { display: flex; flex-wrap: wrap; gap: 10px; }
+.ld-strip button { flex: 1 1 130px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.ld-strip button[aria-pressed="true"] { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 2px var(--borderColor-accent-emphasis); }
+.ld-rows { list-style: none; margin: 0; padding: 0; }
+.ld-rows > li + li { border-top: 1px solid var(--borderColor-default); }
+.ld-row { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: var(--target); padding: 10px 16px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ld-row:hover { background: var(--bgColor-muted); }
+.ld-row:focus-visible { outline-offset: -2px; }
+.ld-title { font-weight: 600; }
+.ld-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--font-sub); color: var(--fgColor-muted); }
+.ld [data-tone="ok"] { color: var(--fgColor-success); }
+.ld [data-tone="warn"] { color: var(--fgColor-attention); }
+.ld [data-tone="bad"] { color: var(--fgColor-danger); }
+.ld-more { padding: 4px 16px 14px 34px; font-size: var(--font-sub); overflow-wrap: anywhere; }
+.ld-more ul { margin: 0; padding-left: 18px; }
+.ld-more .linkbtn { min-height: 32px; }
+.ld > .act { align-self: flex-start; }
