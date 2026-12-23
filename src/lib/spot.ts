@@ -69,13 +69,48 @@ export const canGoBack = (r: SpotReview, now = Date.now()): boolean => {
   return r.on && start !== null && start > now / 1000 - (BACK_DAYS - 1) * 86_400;
 };
 
-/** Why the list is empty. Said only when everything that landed was read. */
-export function emptyText(r: SpotReview, now = Date.now()): string {
+export interface FilesRun<T> { read: Map<string, T>; failed: number; /** Why the first one that failed did. */ why: string; error: string | null; stopped: boolean }
+
+/** Read the files of several changes, one after the other, so GitHub is not asked for everything at once. One that cannot be
+ *  read is passed over, or it would block the rest each time; three in a row is taken for a cause they all share. */
+export async function readFiles<T extends { state: string; note?: string | null; recordWarning?: string | null }>(
+  picks: SpotPick[], ask: (pick: SpotPick) => Promise<T>, step: (n: number) => boolean,
+): Promise<FilesRun<T>> {
+  const run: FilesRun<T> = { read: new Map(), failed: 0, why: "", error: null, stopped: false };
+  let row = 0;
+  for (const [i, pick] of picks.entries()) {
+    if (row === 3 || !step(i + 1)) return { ...run, stopped: true };
+    try {
+      const got = await ask(pick);
+      if (got.recordWarning) return { ...run, error: got.recordWarning, stopped: true };
+      if (got.state === "notChecked") {
+        run.failed++; row++;
+        run.why ||= got.note || "The changed files could not be read.";
+      } else {
+        run.read.set(pick.change.sha, got);
+        row = 0;
+      }
+    } catch (e) {
+      return { ...run, error: String((e as Error)?.message ?? e), stopped: true };
+    }
+  }
+  return run;
+}
+
+export const filesRunText = (r: FilesRun<unknown>, total: number): string => [
+  `Files checked for ${r.read.size} of ${total}.`,
+  r.failed ? `${r.failed} could not be checked: ${r.why.replace(/\.$/, "")}.` : "",
+  r.stopped ? "Stopped before the end." : "",
+].filter(Boolean).join(" ");
+
+/** Why the list is empty. Said only when everything that landed was read; `localOnly` when GitHub was not asked. */
+export function emptyText(r: SpotReview, localOnly = false, now = Date.now()): string {
   if (!r.on || r.queue.length) return "";
   const day = (t: number) => localDay(new Date(t * 1000));
-  if (r.passed + r.failed + r.notPicked) return "Of what landed since then, nothing is left to look at.";
   const since = r.from !== null ? `since ${day(r.from)}` : r.since ? `since you switched this on (${day(Date.parse(r.since) / 1000) === localDay(new Date(now)) ? "today" : localDay(new Date(r.since))})` : "yet";
-  return `Nothing has landed ${since}.${r.lastLanded === null ? "" : ` The last change landed on ${day(r.lastLanded)}.`} The next change that is flagged or picked will show here.`;
+  const unasked = localOnly ? " GitHub was not asked, so this covers only the copy on this computer." : "";
+  if (r.passed + r.failed + r.notPicked) return `Of what landed${since === "yet" ? "" : ` ${since}`}, nothing is left to look at.${unasked}`;
+  return `${localOnly ? "No landed change was found" : "Nothing has landed"} ${since}.${unasked}${r.lastLanded === null ? "" : ` The last change landed on ${day(r.lastLanded)}.`} The next change that is flagged or picked will show here.`;
 }
 
 export function unreadText(r: SpotReview): string {

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SavedEntry } from "../components/LandedRecord";
 import { SpotList } from "../components/SpotChecks";
-import { againText, canGoBack, emptyText, flagText, groups, itemOf, noteTooLong, rateText, ratesWith, spotHeadline, spotSummary, unreadText } from "./spot";
+import { againText, canGoBack, emptyText, filesRunText, flagText, groups, itemOf, noteTooLong, rateText, ratesWith, readFiles, spotHeadline, spotSummary, unreadText } from "./spot";
 import type { Item, RecordStatus, SpotPick, SpotReview, SpotVerdict } from "./types";
 
 // Primer imports CSS, which the node test environment cannot load
@@ -45,10 +45,15 @@ describe("what is said about spot checks", () => {
     const noon = (d: number) => new Date(2026, 2, d, 12);
     const secs = (d: number) => noon(d).getTime() / 1000;
     const r = review({ since: noon(20).toISOString(), lastLanded: secs(16) });
-    expect(emptyText(r, noon(20).getTime())).toBe("Nothing has landed since you switched this on (today). The last change landed on 2026-03-16. The next change that is flagged or picked will show here.");
-    expect(emptyText(r, noon(22).getTime())).toContain("since you switched this on (2026-03-20).");
-    expect(emptyText({ ...r, from: secs(1), lastLanded: null }, noon(20).getTime())).toMatch(/^Nothing has landed since 2026-03-01\. The next/);
-    expect(emptyText({ ...r, notPicked: 2 })).not.toContain("Nothing has landed");
+    expect(emptyText(r, false, noon(20).getTime())).toBe("Nothing has landed since you switched this on (today). The last change landed on 2026-03-16. The next change that is flagged or picked will show here.");
+    expect(emptyText(r, false, noon(22).getTime())).toContain("since you switched this on (2026-03-20).");
+    expect(emptyText({ ...r, from: secs(1), lastLanded: null }, false, noon(20).getTime())).toMatch(/^Nothing has landed since 2026-03-01\. The next/);
+    expect(emptyText({ ...r, notPicked: 2 }, false, noon(22).getTime())).toBe("Of what landed since you switched this on (2026-03-20), nothing is left to look at.");
+    // without GitHub only this computer's copy is known
+    for (const o of [{}, { notPicked: 2 }]) {
+      expect(emptyText({ ...r, ...o }, true)).toContain("GitHub was not asked");
+      expect(emptyText({ ...r, ...o }, true)).not.toContain("Nothing has landed");
+    }
     for (const o of [{ on: false }, { queue: [pick("a")] }]) expect(emptyText({ ...r, ...o })).toBe("");
     // never beside a list that may have holes
     expect(show(r)).toContain("Nothing has landed");
@@ -98,6 +103,22 @@ describe("the list", () => {
     const two = ["b", "c"].map((n) => pick(n, { why: "unclear", flags: [] }));
     expect(show(review({ queue: two }))).toContain("Check the files of these 2");
     expect(show(review({ queue: two.slice(1) }))).not.toContain("Check the files of these");
+  });
+  it("passes over a change whose files cannot be read, and stops when something is wrong for all", async () => {
+    const picks = ["a", "b", "c", "d", "e"].map((n) => pick(n));
+    const run = (bad: string, got: () => { state: string; note?: string; recordWarning?: string }, step = () => true) =>
+      readFiles(picks, async ({ change }) => (bad.includes(change.sha[0]) ? got() : { state: "ok" }), step);
+    const no = () => ({ state: "notChecked", note: "Too large." });
+    const one = await run("a", no);
+    expect([...one.read.keys()].map((k) => k[0]).join("")).toBe("bcde");
+    expect(filesRunText(one, 5)).toBe("Files checked for 4 of 5. 1 could not be checked: Too large.");
+    expect(filesRunText(await run("abde", no), 5)).toBe("Files checked for 1 of 5. 4 could not be checked: Too large.");
+    const three = await run("bcd", no);
+    expect([three.read.size, three.failed, three.stopped]).toEqual([1, 3, true]);
+    expect(filesRunText(three, 5)).toMatch(/Stopped before the end\.$/);
+    expect(await run("b", () => ({ state: "ok", recordWarning: "not saved" }))).toMatchObject({ error: "not saved", stopped: true });
+    expect(await run("b", () => { throw new Error("gone"); })).toMatchObject({ error: "gone", stopped: true });
+    expect((await run("", no, () => false)).read.size).toBe(0);
   });
   it("says that a checked change was flagged again, and keeps what was said before", () => {
     const sha = "b".repeat(40);

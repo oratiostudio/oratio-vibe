@@ -7,7 +7,7 @@ import { ago } from "../lib/format";
 import { checksOf, howText, landedMasked, withFiles } from "../lib/landed";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { localDay, problemTexts } from "../lib/record";
-import { againText, BACK_DAYS, canGoBack, emptyText, flagText, groups, itemOf, MAX_NOTE, noteTooLong, ratesWith, rateText, SPOT_WORD, spotHeadline, spotSummary, unknownText, unreadText } from "../lib/spot";
+import { againText, BACK_DAYS, canGoBack, emptyText, filesRunText, flagText, groups, itemOf, MAX_NOTE, noteTooLong, ratesWith, readFiles, rateText, SPOT_WORD, spotHeadline, spotSummary, unknownText, unreadText } from "../lib/spot";
 import type { Item, Landed, Project, SpotPick, SpotReview } from "../lib/types";
 import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
@@ -99,34 +99,23 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       (e) => { setSaid(""); setError(String(e?.message ?? e)); },
     ).finally(() => setBusy(false));
   };
-  /** One after the other, so GitHub is not asked for everything at once. Stops at the first that cannot be read. */
   const checkAll = async (picks: SpotPick[]) => {
     setBusy(true); setError(null);
-    let done = 0;
-    let why = "";
-    const read = new Map<string, Awaited<ReturnType<typeof api.landedFiles>>>();
-    try {
-      for (const { change: { sha, how } } of picks) {
-        if (!here.current) return;
-        setSaid(`Checking files: ${done + 1} of ${picks.length}…`);
-        const got = await api.landedFiles(p, useGh, sha, how.kind === "pull" ? how.number : null);
-        if (got.recordWarning) { setError(got.recordWarning); break; }
-        if (got.state === "notChecked") { why = got.note ?? "the files could not be read"; break; }
-        read.set(sha, got);
-        done++;
-      }
-    } catch (e) {
-      setError(String((e as Error)?.message ?? e));
-    }
+    const run = await readFiles(picks, ({ change: { sha, how } }) => api.landedFiles(p, useGh, sha, how.kind === "pull" ? how.number : null), (n) => {
+      if (here.current) setSaid(`Checking files: ${n} of ${picks.length}…`);
+      return here.current;
+    });
     if (!here.current) return;
     pages.update<Landed>(key, (l) => ({ ...l, rows: l.rows.map((r) => {
-      const got = read.get(r.sha);
+      const got = run.read.get(r.sha);
       if (!got) return r;
       const { recordWarning: _, ...files } = got;
       return withFiles(r, files);
     }) }));
-    setSaid(`Files checked for ${done} of ${picks.length}.${why ? ` Stopped: ${why}.` : ""}`);
-    if (done) place.current = -1;
+    setSaid(filesRunText(run, picks.length));
+    // an error takes the keyboard itself
+    if (run.error) setError(run.error);
+    else if (run.read.size) place.current = -1;
     setSaves((n) => n + 1);
     setBusy(false);
   };
@@ -139,14 +128,14 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       {review?.on && <Freshness entry={entry} onRefresh={refresh} />}
       {review?.on && entry.error && <p role="alert">⚠ {masked ? "What landed could not be read." : entry.error}</p>}
       {warning && <p role="alert">⚠ {masked ? HIDDEN_WARNING : warning}</p>}
-      {review && <SpotList incomplete={review.on && (!landed || !!warning || !!entry.error || !!entry.problem)} review={review} items={p.items} branch={landed?.defaultBranch ?? null} masked={masked} busy={busy} notes={notes} head={head}
+      {review && <SpotList localOnly={landed?.github === "off" || landed?.github === "noGh"} incomplete={review.on && (!landed || !!warning || !!entry.error || !!entry.problem)} review={review} items={p.items} branch={landed?.defaultBranch ?? null} masked={masked} busy={busy} notes={notes} head={head}
         onNote={(sha, note) => setNotes((n) => ({ ...n, [sha]: note }))} onSet={set} onDecide={decide} onItem={onItem} onLanded={onLanded} onFiles={useGh ? checkFiles : undefined} onAllFiles={useGh ? (picks) => void checkAll(picks) : undefined} />}
     </div>
   );
 }
 
 interface ListProps {
-  review: SpotReview; /** What landed was not read, or not saved. */ incomplete?: boolean; items: Item[]; branch: string | null; masked: boolean; busy: boolean; notes: Record<string, string>;
+  review: SpotReview; /** What landed was not read, or not saved. */ incomplete?: boolean; /** GitHub was not asked. */ localOnly?: boolean; items: Item[]; branch: string | null; masked: boolean; busy: boolean; notes: Record<string, string>;
   head?: React.Ref<HTMLHeadingElement>; onNote: (sha: string, note: string) => void; onSet: (on: boolean, rate: number, days?: number | null) => void; onDecide: Decide;
   onItem: (id: string) => void; onLanded: () => void; onFiles?: (pick: SpotPick) => void; onAllFiles?: (picks: SpotPick[]) => void;
 }
@@ -161,7 +150,7 @@ export function SpotList(props: ListProps) {
   const missing = unreadText(review);
   const headline = spotHeadline(review, props.incomplete);
   // a reason is given only when the list is known to be whole
-  const empty = missing || headline !== spotHeadline({ ...review, status: { ...status, warning: null, truncated: false, damaged: 0, unknownKinds: 0 } }) ? "" : emptyText(review);
+  const empty = missing || headline !== spotHeadline({ ...review, status: { ...status, warning: null, truncated: false, damaged: 0, unknownKinds: 0 } }) ? "" : emptyText(review, props.localOnly);
   const choose = (
     <label className="sc-rate">Check <Select value={String(rate)} onChange={(e) => setDraft(Number(e.target.value))}>
       {ratesWith(review.rate).map((r) => <Select.Option key={r} value={String(r)}>{rateText(r).toLowerCase()}</Select.Option>)}
