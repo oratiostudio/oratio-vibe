@@ -1,0 +1,284 @@
+# Spec: pages that update themselves, and a live graph of the work
+
+Status: in progress. AO1 to AO8 were approved by the owner on 2026-12-23, and AO1 is this spec. AO9 to AO16 are ideas that are not
+approved. AO5 also waits for the owner's word on a second package (section 5).
+
+## 1. Goal
+
+Today a page shows what was true when it was last read. A project is scanned again when the window gets the focus, at most
+every 30 seconds, and every project is scanned whether or not it changed. No project is scanned
+while the window is hidden, though the Live view goes on reading.
+
+This spec makes the pages follow the work by themselves, and adds one view that shows where each piece of work is: waiting
+for approval, being built, in checks, in review, or merged and not yet green. No AI runs in AO1 to AO8.
+
+## 2. Non-goals
+
+- No write to a repository, and nothing posted to GitHub.
+- No new way to approve, launch, push or merge.
+- No separate background program. When the app quits, watching stops.
+- No runner features. Runner jobs are shown as the runner reports them today.
+- No notifications, and no live sessions of tools other than Claude Code, which the app has no way to list.
+- Flow, Toolchain and the organization map stay as they are.
+
+## 3. What exists today
+
+Checked against main at commit 0ae5c88.
+
+- The window drives the scan (`src/lib/useProjects.ts`). The folder to scan and the "GitHub PRs" switch are in the window's
+  own storage, which the Rust side cannot read. Nothing in the app sends events to the window.
+- One scan runs the git queries and, with "GitHub PRs" on, asks for pull requests, issues and visibility, each with a 12
+  second limit. The git queries have no time limit.
+- `events.rs` polls one repository with saved answer tags. Only the runner uses it, and its state is not kept between runs.
+  It works out each open pull request's checks but has no function that returns them.
+- `sessions.rs` lists Claude Code sessions with their folder, state and what they wait for. Only Hand to agent asks, every
+  10 seconds while it is shown. A session in a worktree outside the project folder is not matched to the project.
+- The runner answers on a local socket. No command starts its merge loop, so today its jobs stay queued.
+- "Needs you" on Home is worked out in the window from the scan (`src/lib/needs.ts`).
+- Cleanup scans again before it lists and before it removes. Approving a run does not: it saves the rows the window sends.
+- An item is tied to work when its row cites an open pull request, or when a branch name matches its words (`queue.rs`,
+  `worktrees.rs`). Item numbers such as `i12` are given anew by every scan.
+
+## 4. Rules for every step
+
+- **Read-only.** The watcher reads repositories through the same `git` and `gh` queries as a scan. It writes only its own
+  settings and state, in the app's data folder. It never fetches, and never refreshes a repository's index.
+- **The switch counts.** With "GitHub PRs" off, nothing is asked of GitHub. Until the app knows how the switch is set, it
+  counts as off. A settings file that is missing or damaged never turns it on.
+- **Unknown stays unknown.** A failed, skipped or partial read never becomes "passed", "none" or an empty list. What was
+  known stays on screen with its age and a word that it could not be read again.
+- **Actions read fresh.** Nothing the watcher holds is used to approve, launch or remove. Cleanup keeps its own scan. AO2 adds
+  a check to approving: a row that changed in its file since it was shown is refused, with a request to look again.
+- **The owner's work is not disturbed.** An update does not move the keyboard, close what is open, or change the order and
+  ticks of a run being put together.
+- **Hide private** covers every new text, label and tooltip: item text, branch and worktree names, pull request titles,
+  session names, what a session waits for, and error texts. Unknown visibility counts as private.
+- **Documents change with the code.** A step that makes a sentence in the README, SECURITY.md, CONTRIBUTING.md or another
+  spec untrue corrects it in the same pull request. Section 8 lists the ones known now.
+
+## 5. The watcher
+
+### AO2: local changes show by themselves
+
+**Sees.** A commit, a new branch, a new worktree or an edited task file shows without a click while the app is open. Each
+project says when it could not be read.
+
+**How.** A new crate, `crates/project-watch`, holds the rules for when to look and when to scan, with no window code in it.
+The app runs it on its own thread.
+
+- The scan folder and the "GitHub PRs" switch move to a settings file in the app's data folder. The window hands over the
+  old values once, and the watcher waits for that. Worktree cleanup, which reads the folder from the window's storage, uses
+  the same setting.
+- The cheap check compares, per project: HEAD, branches, worktrees, the address of `origin`, the uncommitted state of tracked files, and the size
+  and time of the task, ledger, manifest and prompt files. Only a difference starts a scan.
+- A scan started by a local change asks GitHub nothing. The last pull requests, issues and visibility are kept beside the
+  new local facts. If the address of `origin` changed they are dropped, and the visibility is unknown until it is read again.
+  GitHub is read at its own pace: AO2 keeps today's questions about pull requests, issues and visibility and asks them on the
+  GitHub interval below, and AO3 adds checks and the default branch.
+- An update carries a number, so an older answer cannot replace a newer one, and it is sent only when something differs.
+- The folder is searched for new and removed projects less often than projects are checked.
+- The rescan of everything on focus goes away. Scan and Refresh stay.
+
+**Done when.** A commit made in a terminal shows within 10 seconds with no click. An idle app starts no scans; it still
+makes the cheap check. A git command that hangs does not stop the other projects from being checked.
+
+### AO3: GitHub changes show by themselves
+
+**Sees.** New, merged and closed pull requests, their checks, and whether the default branch is green.
+
+**How.** The app uses `events::poll`, the function the runner uses, with its own saved state. That state holds numbers,
+commit ids and answer tags, no titles.
+
+- A new function returns each open pull request with its commit id and check result. It returns "not known" for a pull
+  request that this look did not read, that is beyond the 20 most recently updated, or whose list could not be read.
+- When GitHub asks the watcher to slow down, it waits for all repositories, not only the one that was refused. A page the
+  owner opens still asks, as today, and the runner keeps its own wait.
+- `events::poll` reports a merge once. The watcher keeps each merged pull request, with its number and merge commit, until
+  the default branch has a result that includes it, so that the graph can show it.
+- Each look also reads the visibility again. A "public" that could not be confirmed counts as unknown, so Hide private masks
+  the project.
+- Turning "GitHub PRs" off stops a look that is under way before its next question.
+
+**Cost.** One look at a repository is at least 5 requests and the visibility, plus 2 for each open pull request it checks, and more when a list
+runs over a page. GitHub's documentation says an unchanged answer does not count against the hourly limit when it is asked
+with its tag. The checks of a commit that run over a page are asked without a tag, so they count every time.
+
+**Done when.** A merge shows within 90 seconds for a project in motion, unless GitHub has asked for a wait. With the switch
+off, no `gh` command runs. A failure after a "passed" shows "not known".
+
+### AO4: sessions and runner jobs
+
+**Sees.** On Home and on project cards: sessions working now, and sessions waiting for you.
+
+**How.** The watcher runs `claude agents --json`, the one fixed command the app already runs, once for all projects, and
+asks the runner's socket for its status when the runner is on. Hand to agent shows the same list instead of asking again.
+
+- A session belongs to the project and branch of the innermost worktree folder that contains it, including worktrees
+  outside the project folder. A session in no known project is counted without its name or folder.
+- Home already has a "Running now" panel for draft pull requests and part-done items. Sessions get their own words, and a
+  session waiting for the owner counts in "Needs you".
+- A state the app does not know is shown as "state unknown", not as working or waiting.
+- A runner job that needs a decision is a job, not a session, and says so.
+
+**Done when.** A session that starts waiting shows on Home within 30 seconds. Without Claude Code or a runner there is no
+warning, only a quiet line where the sessions would be.
+
+### AO5: stays on after the window closes
+
+**Sees.** An icon in the menu bar (the tray on Windows and Linux) with the number of things that need you, a pause switch,
+and a switch to open at login.
+
+**How.** Closing the window hides it. The first time, the app asks whether to keep running; without an answer, it quits.
+Quit always quits.
+
+- Pause is kept when the app is closed and opened again.
+- Pause stops the watcher and every timer that reads by itself, the Live view's included. Something the owner clicks still reads.
+- Opening at login is off until switched on, and opens the app hidden.
+- The number is the one on Home for all projects, and says so when not everything was read. Windows has no room for a number
+  beside the icon, so it is in the icon's menu there. On Linux the menu holds everything, because some desktops do not pass
+  on clicks.
+- A second start shows the window that is already there. Without that, opening at login and then by hand would run two
+  watchers. The plan named one new package, for opening at login. This needs a second one, so AO5 starts only once the owner
+  has agreed to it ("Decide whether AO5 may add a second package" in `ROADMAP.md`).
+
+**Done when.** The number matches Home. Pausing stops every read the app makes by itself. Checked by hand on a Mac after
+sleep and with the window hidden for an hour. Windows and Linux are built and tested in CI, and the pull request says that
+nobody has looked at them there.
+
+### How often it looks
+
+First settings, to be tuned in use.
+
+| Project | This computer | GitHub |
+|---|---|---|
+| In motion: an open pull request, a session, a runner job, or on screen | 5 seconds | 60 seconds |
+| Quiet | 30 seconds | 5 minutes |
+| No change for 14 days | 5 minutes | 30 minutes |
+
+A project that changes moves up at once. If one round takes longer than its interval, the next waits for it to end, and
+the projects that were not reached go first.
+
+## 6. The graph
+
+### AO6: the graph for a project
+
+**Sees.** A "Graph" view beside Board in the Plan tab: five steps in a row, with the work in motion on them. The steps stay
+where they are and the work moves. It is drawn with ordinary page elements, so an update does not redraw it.
+
+**How.** One function in `project-core` that reads nothing itself. It is given the scan, the pull request results, the
+sessions and the runner's jobs, and says where each piece of work is and how that is known.
+
+| Step | From the project, sessions and GitHub | From runner jobs |
+|---|---|---|
+| Approve | An unfinished item that is ready or waits for another | queued |
+| Build | A branch, worktree or session tied to the item, or a draft pull request | launching, building |
+| Checks | An open pull request with checks still running or failed | PR open, checks running |
+| Review | An open pull request whose checks all passed | in review |
+| Merge | Merged, and the default branch is not green yet | merged |
+
+- An open pull request whose checks were not read is shown as "Pull request open, checks not known", between Build and
+  Checks, not on a step. One with no checks, or whose checks were all skipped, says so and stands on Review.
+- A draft pull request stays on Build whatever its checks say, and shows their result.
+- "Review" means that the checks passed and it is still open. The app does not read whether someone approved it.
+- Work leaves Merge when the default branch is green after it. A default branch with no checks, or only skipped ones, has
+  nothing to wait for, so the work leaves then too. If the branch's result is not known, the work stays and says so.
+- The runner's states blocked, parked, needs decision and failed do not say at which step the job stopped. Such a job is
+  marked with that word and "step not known". A finished job is not shown.
+- Two sources can disagree. The one further along wins, and the piece names both.
+- Work that cannot be tied to an item goes in a "Not linked" row with its pull request number or branch.
+- A source that is off, missing or failed is named above the graph, so that an empty step is not read as "nothing there".
+- Pieces are followed by row id, or by file and text when a row has none, never by the scan's item number.
+- Runner jobs are tied to items by pull request number only. The runner numbers items in its own way, and joining on that
+  number would put a job on the wrong item. A job with no pull request yet stands on its own step, marked
+  "Runner job, item not known". It is counted as a job and not as an item, since its item may also stand on Approve.
+
+**More links, with tests.** Today's rules tie little work to its item until the pull request is merged. AO6 adds two: a
+branch name or pull request title that holds the row's id as a whole word, and a session through its worktree's branch.
+
+**Done when.** Tests cover every runner state, every pull request state, two sources that disagree, and nothing known. The
+graph works by keyboard and has a word beside every color.
+
+### AO7: the step panel
+
+**Sees.** A panel for the chosen step or piece of work: what repeats there and what stops it, which tool does the work, and
+with which model.
+
+| Part | A runner job | A session you started |
+|---|---|---|
+| Loop | The runner's fixed limits on attempts and turns, as documented | "Set by the dev-lead prompt", with a link to it |
+| Tool | "Not known": the runner does not report it yet | Claude Code |
+| Model | The name its agent reported, if there is a report | "Not known": the app does not read it |
+
+A job's own attempts and limits, a stopped job's step, and model names from usage logs need AO12 and AO13, which are not
+approved. The tool chosen for launching is a preference, not a record of what ran, so it is not shown as a fact. Tokens
+follow Hide amounts, and dollars stay behind the cost switches.
+
+**Done when.** Every step opens a panel, and a fact the app does not have reads "not known".
+
+### AO8: the graph on Program
+
+**Sees.** On each project group, one line per project with the number of pieces on each step, and which projects wait for
+another project in the group.
+
+**How.** The counts come from the function of AO6. A group has no links of its own, so the waits are the "depends on" links
+between its repositories, and each says whether it was declared or worked out from citations. Pieces that stand on no step
+are counted as "not known". When a source is off or failed, the line says so and the counts it feeds read "not known",
+not 0.
+
+**Done when.** The counts match each project's graph, and Hide private masks the names.
+
+## 7. Not approved: AO9 to AO16
+
+They are rows in `ROADMAP.md` so that nothing is lost, and each is held by the row "Decide whether to build AO9 to AO16".
+No wording for them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
+
+The order among them is written in the rows as "after", which the app does not read, so it has to be set when they are
+approved.
+
+| Step | In a few words | What has to be decided |
+|---|---|---|
+| AO9 | Landed changes saved while you are away | Whether the record may be written when no page was opened |
+| AO10 | A briefing without AI: what moved, what is stuck, what needs you | Whether it is wanted after using the graph |
+| AO11, AO12 | A comparison of tools; the runner keeps tool, model and step | Whether runner work waits for MP4 |
+| AO13, AO14 | Model names from usage logs, and results by model | Whether a name may leave a reader that gives only numbers |
+| AO15, AO16 | A program lead: an AI that writes a note from the briefing's facts | Whether it may run by itself, what it may read, its model and daily limit |
+
+## 8. Sentences that become untrue
+
+| Where | What it says today | Step |
+|---|---|---|
+| README, "Privacy and cost data" and "Project layout"; SECURITY.md; CONTRIBUTING.md; `docs/PROGRAMME_COST_DESIGN.md`; `lead-runner.md` section 3 | Sessions are listed only for, or only while showing, Hand to agent | AO4 |
+| README, "Privacy and cost data"; CONTRIBUTING.md, release check | When GitHub is asked | AO3 |
+| README, the Home row | "Needs you" comes from what the scan already read | AO4 |
+| README, on what is kept and when it is read again | A return to the window reads again | AO2 |
+| `managed-program.md`, section 4 | Scans and Home cost nothing more | AO3 |
+| `lead-runner.md`, "As built (D2)" | The runner is asked only while Live is open | AO4 |
+| README, on starting and closing the app | Nothing about running with the window closed | AO5 |
+
+The app itself still opens no connection: GitHub is asked through `gh`. The release check has to include an idle hour with
+the window hidden once AO5 is built.
+
+## 9. Privacy and risks
+
+- `claude agents --json` runs all the time instead of only while one view is shown. The app gives it no project or cost data.
+  Any request that program makes is its own. Pause (AO5) stops it.
+- GitHub's hourly limit is shared by the watcher, the pages, the runner and everything else that uses the same sign-in.
+  Many projects in motion can use a large part of it, so the watcher keeps a share free for the owner's own clicks.
+- The settings and state files hold a folder path, a switch, repository names, numbers and commit ids. No titles.
+- A quiet watcher can look like a quiet project. That is why each project shows its age and its failures.
+- A placement on the graph is worked out, not reported. Each piece says how it is known.
+
+## 10. Phasing
+
+The order of work and the state of each step are the rows AO1 to AO16 in `ROADMAP.md`, under "Always-on graph". They are not
+listed again here, so that the app counts each step once. Each step is one pull request. AO5 waits for AO3 as well as for
+the decision on its package. The app reads one dependency per row, so that decision is ticked only once AO3 is done, and AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be built side by side.
+
+## 11. Choices made in this spec
+
+- Only AO1 to AO8 are built now (decided by the owner on 2026-12-23).
+- The graph sits in each project's Plan tab and as a strip on Program, with no new entry in the sidebar (decided by the owner
+  on 2026-12-23).
+- The watcher runs inside the app (decided by the owner on 2026-12-23).
+- This work goes ahead of the guardrails card, MP4 (decided by the owner on 2026-12-23).
+- GitHub's event stream (`gh event listen`) is not used: it covers pull requests only and does not repeat what was missed.
