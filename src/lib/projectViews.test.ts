@@ -75,7 +75,9 @@ describe("project page tabs", () => {
   it("has four labelled tabs, no counts on them, and the Plan views beneath with Board pressed", () => {
     const nav = /<nav[^>]*aria-label="Project tabs".*?<\/nav>/s.exec(html)![0];
     for (const t of ["Plan", "Activity", "Cost", "Advanced"]) expect(nav).toContain(t);
-    for (const t of ["Safety", "Board", "("]) expect(nav.replace(/<[^>]*>/g, "")).not.toContain(t);
+    const shown = [...nav.matchAll(/>([^<]+)/g)].map((m) => m[1]).join(" ");
+    expect(shown).toContain("Plan");
+    for (const t of ["Safety", "Board", "("]) expect(shown).not.toContain(t);
     expect(html).toContain('role="group" aria-label="Plan views"');
     expect(html).toContain('aria-pressed="true">Board</button>');
     expect(html).toContain('aria-pressed="false">Hand to agent (2)</button>');
