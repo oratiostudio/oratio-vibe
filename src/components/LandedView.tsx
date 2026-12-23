@@ -116,6 +116,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
       {unsaved && <p role="alert">⚠ {masked ? HIDDEN_WARNING : unsaved}</p>}
       <p className="muted" role="status">{entry.busy && !landed ? "Reading what landed…" : older.busy ? "Reading…" : ""}</p>
       <Freshness entry={entry} />
+      {landed?.olderKept && <p className="muted small">The older changes you loaded are as they were when loaded; only the newest page is refreshed.</p>}
       {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
       <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
       {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
