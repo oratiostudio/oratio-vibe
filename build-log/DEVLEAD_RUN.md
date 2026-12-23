@@ -47,7 +47,13 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | C9 Generic ACP adapter | merged | #97 | branch queue/acp-adapter; fake agent only, so no real ACP agent is verified; the merge loop refuses it (no tool allowlist) |
 | D3 Runner start, pause and stop controls and audit log | merged | #95 | branch queue/runner-controls; starts no agent; approve-queue not built (follow-up); not clicked through in the desktop app |
 | E1 Docs for the GitHub Actions mode | merged | #96 | branch queue/actions-docs; docs and an example workflow under docs/; shell steps tried locally with a fake gh; never run on GitHub |
-| E2 README, SECURITY.md and CONTRIBUTING.md for the runner | in review | #99 | branch queue/runner-docs; docs and ledger only |
+| E2 README, SECURITY.md and CONTRIBUTING.md for the runner | merged | #99 | branch queue/runner-docs; docs and ledger only |
+| U1 Home leads with Needs you across all projects | merged | #101 | branch queue/home-needs-you; one review, its fixes not reviewed again; not checked on screen |
+| U7 Plain-words pass over user-facing UI text | merged | #102 | branch queue/plain-words; one review, its follow-up commit not reviewed again; not checked on screen |
+| R1 Approve a runner job from the app and the command line | merged | #103 | branch queue/runner-approve; one review, its fixes not reviewed again; not run against real GitHub or looked at in a running app |
+| Rename to Oratio Vibe and command centre layout | merged | #104 | branch queue/command-centre; reviews by commit, their fixes mostly not reviewed again; desktop app not checked on screen |
+| Use the new repository name in the verify commands | merged | #105 | branch queue/repo-name; docs only, read over by hand; no separate review |
+| Managed program spec and MP roadmap rows | in review | #107 | branch queue/managed-program-spec; docs only, docs/specs/managed-program.md; one review by an AI agent, its fixes not reviewed again |
 
 ## Decisions asked
 
