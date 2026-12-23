@@ -91,10 +91,11 @@ export function carryClaims(scan: Pick<Project, "items" | "queue">, snap: Pick<P
 }
 
 /** What an update did to the queue, for the owner to read before approving. */
-export function composedNote(c: Pick<Composed, "added" | "dropped">): string {
+export function composedNote(c: Pick<Composed, "added" | "dropped" | "included">): string {
+  const unticked = c.added.filter((id) => !c.included.has(id)).length;
   const rows = (n: number) => `${n} row${n === 1 ? "" : "s"}`;
   return [
-    c.added.length > 0 && `${rows(c.added.length)} came since this list was shown, not ticked.`,
+    unticked > 0 && `${rows(unticked)} came since this list was shown, not ticked.`,
     c.dropped && `${rows(c.dropped)} you had ticked changed or can no longer start, and ${c.dropped === 1 ? "was" : "were"} taken off.`,
   ].filter(Boolean).join(" ");
 }

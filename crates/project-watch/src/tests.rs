@@ -256,7 +256,7 @@ fn an_answer_that_comes_during_a_look_is_shown() {
     let (_t, root) = folder(&["a"]);
     let a = Path::new(&root).join("a");
     let hook = Path::new(&root).join("slow.sh");
-    fs::write(&hook, "#!/bin/sh\nsleep 1\nexit 1\n").unwrap();
+    fs::write(&hook, "#!/bin/sh\nsleep 0.2\nexit 1\n").unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     git(&a, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
     let x = watched(

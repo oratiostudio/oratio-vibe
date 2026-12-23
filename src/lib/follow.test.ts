@@ -47,6 +47,8 @@ describe("a queue being put together", () => {
     expect(names(next, c.order)).toEqual(["three", "one", "two", "new"]);
     expect(names(next, c.included)).toEqual(["three", "two"]);
     expect([names(next, c.added), c.dropped]).toEqual([["new"], 0]);
+    expect(composedNote(c)).toContain("1 row came");
+    expect(composedNote({ ...c, included: new Set([...c.included, ...c.added]) })).toBe("");
   });
   it("takes off a ticked row that changed, and does not tick what replaced it", () => {
     const next = rows("one", "two", "three, and more");
