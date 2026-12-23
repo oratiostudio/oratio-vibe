@@ -142,6 +142,21 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] E1 Docs and an example workflow for the GitHub Actions mode on private repositories (docs/github-actions-mode.md; not run on GitHub) (PR #96)
 - [x] E2 README, SECURITY.md and CONTRIBUTING.md for the project runner (PR #99)
 
+## Managed program (docs/specs/managed-program.md)
+
+- [~] MP1 Landed view: what reached the default branch, with checks, reviews, linked items and attention flags (spec 4)
+- [ ] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view
+- [ ] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate
+- [ ] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3)
+- [ ] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record
+- [ ] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record
+- [ ] MP7 Goals tracker kind with progress per goal (spec 6.1), depends on MP1 Landed view
+- [ ] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2)
+- [ ] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks
+- [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
+- [ ] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception
+- [ ] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7), depends on MP4 Guardrails card
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
@@ -161,3 +176,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide whether any hard spending cap is in scope, which needs a supervised-session design (design 9.4), decided by the owner on 2026-12-15: out of scope; limits stay a request and soft alerts stay
 - [x] Decide encryption at rest for cost data and who holds the key (design 9.5), decided by the owner on 2026-12-15: the app does not encrypt; it only reports token and cost figures and never writes them into a repository, and protecting the files it produces is up to the user
 - [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration
+- [ ] Decide the spot check sampling rate (managed program spec 11); recommendation: 10%
+- [ ] Decide whether an audit export may include private text (managed program spec 11); recommendation: only with the share switch
+- [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
+- [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
