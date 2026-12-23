@@ -231,10 +231,14 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
 }
 
-/// Whether `it` is called `want` (normalised). What it says about its own dependency does not count: rows that wait for the
-/// same item would name each other.
+/// Whether `it` is called `want` (normalised). A name found only in what the row says about its own dependency does not
+/// count: rows that wait for the same item would name each other. A title may itself hold the words "depends on".
 fn names(it: &Item, want: &str) -> bool {
-    norm(&depends_on().replace_all(&it.text, " ")).contains(want)
+    norm(&it.text).contains(want)
+        && (norm(&depends_on().replace_all(&it.text, " ")).contains(want)
+            || !depends_on()
+                .captures_iter(&it.text)
+                .any(|c| norm(&c[1]).contains(want)))
 }
 
 /// The unfinished item that `it` says it depends on ("depends on X"), if any.
@@ -743,6 +747,25 @@ pub(crate) mod tests {
         assert_eq!(ids(&build_queue(&p)), ["i0", "i1"]);
         assert!(unfinished_dependency(&p.items, &p.items[0]).is_none());
         assert!(unfinished_dependency(&p.items, &p.items[1]).is_none());
+    }
+
+    #[test]
+    fn a_title_that_says_depends_on_can_still_be_named() {
+        let p = project(vec![
+            item(
+                0,
+                "Ship v2, depends on Remove code that depends on the old API",
+                State::Todo,
+                vec![],
+            ),
+            item(
+                1,
+                "Remove code that depends on the old API",
+                State::Todo,
+                vec![],
+            ),
+        ]);
+        assert_eq!(ids(&build_queue(&p)), ["i1", "i0"]);
     }
 
     #[test]

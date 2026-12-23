@@ -164,9 +164,9 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] AO1 Always-on spec and roadmap rows
 - [ ] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec
 - [ ] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes
-- [ ] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO2 Local changes
-- [ ] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on AO3 GitHub changes
-- [ ] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO3 GitHub changes, and after AO4
+- [ ] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes
+- [ ] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3
+- [ ] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO4 Sessions and runner jobs
 - [ ] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph
 - [ ] AO8 Graph strip on Program (spec 6), depends on AO6 Live graph
 - [ ] AO9 Landed changes saved while the page is closed (spec 7), depends on Decide whether to build AO9 to AO16, and after AO5
@@ -201,4 +201,5 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
+- [ ] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5); recommendation: yes
 - [ ] Decide whether to build AO9 to AO16 (always-on spec 7); recommendation: after using the graph of AO1 to AO8

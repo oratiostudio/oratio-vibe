@@ -1,12 +1,13 @@
 # Spec: pages that update themselves, and a live graph of the work
 
 Status: in progress. AO1 to AO8 were approved by the owner on 2026-12-23, and AO1 is this spec. AO9 to AO16 are ideas that are not
-approved.
+approved. AO5 also waits for the owner's word on a second package (section 5).
 
 ## 1. Goal
 
 Today a page shows what was true when it was last read. A project is scanned again when the window gets the focus, at most
-every 30 seconds, and every project is scanned whether or not it changed. Nothing is read while the window is hidden.
+every 30 seconds, and every project is scanned whether or not it changed. No project is scanned
+while the window is hidden, though the Live view goes on reading.
 
 This spec makes the pages follow the work by themselves, and adds one view that shows where each piece of work is: waiting
 for approval, being built, in checks, in review, or merged and not yet green. No AI runs in AO1 to AO8.
@@ -90,11 +91,13 @@ commit ids and answer tags, no titles.
   request that this look did not read, that is beyond the 20 most recently updated, or whose list could not be read.
 - When GitHub asks the watcher to slow down, it waits for all repositories, not only the one that was refused. A page the
   owner opens still asks, as today, and the runner keeps its own wait.
+- `events::poll` reports a merge once. The watcher keeps each merged pull request, with its number and merge commit, until
+  the default branch has a result that includes it, so that the graph can show it.
 - Turning "GitHub PRs" off stops a look that is under way before its next question.
 
 **Cost.** One look at a repository is at least 5 requests, plus 2 for each open pull request it checks, and more when a list
 runs over a page. GitHub's documentation says an unchanged answer does not count against the hourly limit when it is asked
-with its tag. A list that runs over a page has no tag, so it counts every time.
+with its tag. The checks of a commit that run over a page are asked without a tag, so they count every time.
 
 **Done when.** A merge shows within 90 seconds for a project in motion, unless GitHub has asked for a wait. With the switch
 off, no `gh` command runs. A failure after a "passed" shows "not known".
@@ -124,14 +127,14 @@ and a switch to open at login.
 **How.** Closing the window hides it. The first time, the app asks whether to keep running; without an answer, it quits.
 Quit always quits.
 
-- Pause stops the watcher and every timer that reads by itself. Something the owner clicks still reads.
+- Pause stops the watcher and every timer that reads by itself, the Live view's included. Something the owner clicks still reads.
 - Opening at login is off until switched on, and opens the app hidden.
 - The number is the one on Home for all projects, and says so when not everything was read. Windows has no room for a number
   beside the icon, so it is in the icon's menu there. On Linux the menu holds everything, because some desktops do not pass
   on clicks.
 - A second start shows the window that is already there. Without that, opening at login and then by hand would run two
   watchers. The plan named one new package, for opening at login. This needs a second one, so AO5 starts only once the owner
-  has agreed to it.
+  has agreed to it ("Decide whether AO5 may add a second package" in `ROADMAP.md`).
 
 **Done when.** The number matches Home. Pausing stops every read the app makes by itself. Checked by hand on a Mac after
 sleep and with the window hidden for an hour. Windows and Linux are built and tested in CI, and the pull request says that
@@ -169,9 +172,11 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
 | Merge | Merged, and the default branch is not green yet | merged |
 
 - An open pull request whose checks were not read is shown as "Pull request open, checks not known", between Build and
-  Checks, not on a step. One with no checks says "no checks" and stands on Review.
+  Checks, not on a step. One with no checks, or whose checks were all skipped, says so and stands on Review.
+- A draft pull request stays on Build whatever its checks say, and shows their result.
 - "Review" means that the checks passed and it is still open. The app does not read whether someone approved it.
-- Work leaves Merge when the default branch is green after it.
+- Work leaves Merge when the default branch is green after it. A default branch with no checks, or only skipped ones, has
+  nothing to wait for, so the work leaves then too. If the branch's result is not known, the work stays and says so.
 - The runner's states blocked, parked, needs decision and failed do not say at which step the job stopped. Such a job is
   marked with that word and "step not known". A finished job is not shown.
 - Two sources can disagree. The one further along wins, and the piece names both.
@@ -179,7 +184,8 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
 - A source that is off, missing or failed is named above the graph, so that an empty step is not read as "nothing there".
 - Pieces are followed by row id, or by file and text when a row has none, never by the scan's item number.
 - Runner jobs are tied to items by pull request number only. The runner numbers items in its own way, and joining on that
-  number would put a job on the wrong item.
+  number would put a job on the wrong item. A job with no pull request yet is listed on its own line, "Runner jobs, item
+  not known", with its state, and is not counted on a step, because its item already stands on one.
 
 **More links, with tests.** Today's rules tie little work to its item until the pull request is merged. AO6 adds two: a
 branch name or pull request title that holds the row's id as a whole word, and a session through its worktree's branch.
@@ -210,7 +216,9 @@ follow Hide amounts, and dollars stay behind the cost switches.
 another project in the group.
 
 **How.** The counts come from the function of AO6. A group has no links of its own, so the waits are the "depends on" links
-between its repositories, and each says whether it was declared or worked out from citations.
+between its repositories, and each says whether it was declared or worked out from citations. Pieces that stand on no step
+are counted as "not known". When a source is off or failed, the line says so and the counts it feeds read "not known",
+not 0.
 
 **Done when.** The counts match each project's graph, and Hide private masks the names.
 
@@ -218,6 +226,9 @@ between its repositories, and each says whether it was declared or worked out fr
 
 They are rows in `ROADMAP.md` so that nothing is lost, and each is held by the row "Decide whether to build AO9 to AO16".
 No wording for them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
+
+The order among them is written in the rows as "after", which the app does not read, so it has to be set when they are
+approved.
 
 | Step | In a few words | What has to be decided |
 |---|---|---|
@@ -231,8 +242,9 @@ No wording for them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before 
 
 | Where | What it says today | Step |
 |---|---|---|
-| README, "Privacy and cost data"; SECURITY.md; CONTRIBUTING.md; `docs/PROGRAMME_COST_DESIGN.md`; `lead-runner.md` section 1 | Sessions are listed only for, or only while showing, Hand to agent | AO4 |
+| README, "Privacy and cost data" and "Project layout"; SECURITY.md; CONTRIBUTING.md; `docs/PROGRAMME_COST_DESIGN.md`; `lead-runner.md` section 3 | Sessions are listed only for, or only while showing, Hand to agent | AO4 |
 | README, "Privacy and cost data"; CONTRIBUTING.md, release check | When GitHub is asked | AO3 |
+| README, the Home row | "Needs you" comes from what the scan already read | AO4 |
 | README, on what is kept and when it is read again | A return to the window reads again | AO2 |
 | `managed-program.md`, section 4 | Scans and Home cost nothing more | AO3 |
 | `lead-runner.md`, "As built (D2)" | The runner is asked only while Live is open | AO4 |
@@ -254,8 +266,8 @@ the window hidden once AO5 is built.
 ## 10. Phasing
 
 The order of work and the state of each step are the rows AO1 to AO16 in `ROADMAP.md`, under "Always-on graph". They are not
-listed again here, so that the app counts each step once. Each step is one pull request. AO4 can be built beside AO3, and
-AO8 beside AO7.
+listed again here, so that the app counts each step once. Each step is one pull request. The app reads one dependency per
+row, so AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be built side by side.
 
 ## 11. Choices made in this spec
 
