@@ -99,14 +99,16 @@ commit ids and answer tags, no titles.
 - `events::poll` reports a merge once. The saved state keeps each pull request merged into the default branch, with its
   number and merge commit, until the branch is green with it, or has no checks or only skipped ones, so that the graph can
   show it. It is also let go when the 30 newest commits of the branch do not have it twice in a row.
-- The watcher also waits when less than a fifth of the hourly limit is left, so that the owner's own clicks still work.
+- The watcher also waits when less than a fifth of either hourly limit is left (GitHub counts `gh api` and `gh pr list` apart),
+  so that the owner's own clicks still work. In a wait, only Refresh on a project asks.
 - The checks go to the window beside the scan, not in it, so a new result starts no scan.
 - Each look also reads the visibility again (an answer is reused for five minutes). A "public" that could not be confirmed counts as unknown, so Hide private masks
   the project.
 - Turning "GitHub PRs" off stops a look that is under way before its next question.
 
-**Cost.** One look at a repository is at least 5 requests and the visibility, plus 2 for each open pull request it checks, and more when a list
-runs over a page. GitHub's documentation says an unchanged answer does not count against the hourly limit when it is asked
+**Cost.** One look at a repository is at least 5 `gh api` requests, plus 2 for each open pull request it checks, and more when a list
+runs over a page. Beside those it runs `gh pr list`, `gh issue list` and, every five minutes, `gh repo view`, which count against the other
+hourly limit every time, and reads what is left of that limit, which is free. GitHub's documentation says an unchanged answer does not count against the hourly limit when it is asked
 with its tag. The checks of a commit that run over a page are asked without a tag, so they count every time.
 
 **Done when.** A merge shows within 90 seconds for a project in motion, unless GitHub has asked for a wait. With the switch

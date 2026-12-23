@@ -108,7 +108,7 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
               {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
             </p>
             <WatchNote note={note} useGh={useGh} masked={masked} />
-            {note?.github && <BranchChecks look={note.github} branch={p.defaultBranch} />}
+            {note?.github && <BranchChecks look={note.github} />}
             {(p.queue.ready.length > 0 || conflicted > 0) && (
               <p className="small pv-waiting">
                 {p.queue.ready.length > 0 && <button type="button" className="linkbtn" onClick={() => open("run")}>{p.queue.ready.length} ready to hand to an agent</button>}

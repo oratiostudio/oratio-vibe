@@ -17,7 +17,6 @@ fn question<'a>(data_dir: Option<&'a Path>, feed: Option<FeedState>) -> Ask<'a> 
     Ask {
         root: Path::new("/nowhere"),
         feed,
-        checks: true,
         data_dir,
         now: 1_000_000,
         go: &|| true,
@@ -46,13 +45,49 @@ fn a_look_has_the_branch_and_each_pull_request() {
 }
 
 #[test]
-fn nothing_is_asked_in_a_wait_without_github_or_after_a_refusal() {
+fn nothing_is_asked_about_a_project_that_is_not_on_github() {
     let f = Fake::standard();
-    let mut in_a_wait = question(None, None);
-    in_a_wait.checks = false;
-    assert!(checks(in_a_wait, REPO, &f.opts()).look.is_none());
     assert!(checks(question(None, None), None, &f.opts()).look.is_none());
     assert!(f.calls().is_empty());
+
+    let t = tempfile::tempdir().unwrap();
+    crate::git::run(t.path(), &["init", "-q"]).unwrap();
+    crate::git::run(t.path(), &["remote", "add", "origin", "x"]).unwrap();
+    let repo = |url: &str| {
+        crate::git::run(t.path(), &["remote", "set-url", "origin", url]).unwrap();
+        origin_repo(t.path())
+    };
+    assert_eq!(repo("https://github.com/acme/api.git").as_deref(), REPO);
+    assert_eq!(repo("git@github.com:acme/api.git").as_deref(), REPO);
+    assert_eq!(repo("https://corp-github.com/acme/api.git"), None);
+    assert_eq!(repo("/srv/mirror/github.com/acme/api.git"), None);
+}
+
+#[test]
+fn little_left_of_the_other_limit_is_a_wait_too() {
+    let f = Fake::standard();
+    let left = |n: u32| {
+        let graphql = json!({"limit": 5000, "remaining": n, "reset": 1_002_000});
+        f.ok("rate_limit", json!({"resources": {"graphql": graphql}}));
+        let a = checks(question(None, None), REPO, &f.opts());
+        assert_eq!(a.look.unwrap().branch, CheckState::Passed);
+        a.wait_until
+    };
+    assert_eq!(left(1000), None);
+    assert_eq!(left(999), Some(1_002_000));
+}
+
+#[test]
+fn a_question_that_fails_is_told_apart_from_a_limit_of_this_app() {
+    let f = Fake::standard();
+    assert!(!checks(question(None, None), REPO, &f.opts()).failed);
+    let few = Options {
+        max_checked_prs: 0,
+        ..f.opts()
+    };
+    assert!(!checks(question(None, None), REPO, &few).failed);
+    f.fail(&runs_ep(1), "404 Not Found", "", "{}");
+    assert!(checks(question(None, None), REPO, &f.opts()).failed);
 }
 
 #[test]
@@ -103,7 +138,9 @@ fn a_merge_made_while_the_app_was_closed_is_noticed_and_no_text_is_saved() {
     fs::write(&path, &first).unwrap();
     let written = fs::metadata(&path).unwrap().modified().unwrap();
     checks(question(Some(&data), None), REPO, &f.opts());
-    assert!(f.calls()[n..].iter().all(|c| c.contains("If-None-Match")));
+    assert!(f.calls()[n..]
+        .iter()
+        .all(|c| c.contains("If-None-Match") || c.ends_with(" rate_limit")));
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), written);
 
     let mut row = closed(1, 1, "2026-01-04T00:00:00Z", true);

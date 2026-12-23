@@ -36,10 +36,10 @@ describe("a project's card", () => {
 });
 
 describe("the default branch", () => {
-  const draw = (l: GithubLook) => renderToStaticMarkup(createElement(BranchChecks, { look: l, branch: "main" })).replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
+  const draw = (l: GithubLook) => renderToStaticMarkup(createElement(BranchChecks, { look: l })).replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
   const merged = [{ number: 7, mergeCommit: "d", seen: 0 }];
   it("says what merged pull requests wait for", () => {
-    expect(draw(look())).toBe("main on GitHub: ✓ checks passed");
+    expect(draw(look())).toBe("Default branch on GitHub: ✓ checks passed");
     expect(draw(look({ branch: "pending", merged }))).toContain("Merged #7: waiting for the branch's checks");
     expect(draw(look({ branch: "failed", merged }))).toContain("Merged #7: the branch is not green");
     expect(draw(look({ branch: "unknown" }))).toContain("checks not known");

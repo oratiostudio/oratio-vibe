@@ -35,7 +35,8 @@ const PER_PAGE_COMMITS: usize = 30;
 const PER_PAGE_CHECKS: usize = 100;
 const MAX_OPEN_TRACKED: usize = 200;
 const MAX_CLOSED_REMEMBERED: usize = 500;
-const MAX_MERGED_KEPT: usize = 20;
+/// Above the number of commits that are looked through, so that in practice only [`settle_merged`] lets one go.
+const MAX_MERGED_KEPT: usize = 100;
 const MAX_ETAG_LEN: usize = 200;
 
 #[derive(Clone, Debug)]
@@ -146,6 +147,8 @@ pub struct Poll {
     pub status: PollStatus,
     /// False when anything could not be read or a cap was reached; `problems` says what.
     pub complete: bool,
+    /// A question failed for another reason than the limit.
+    pub failed: bool,
     /// Fixed wording only; nothing `gh` or GitHub printed.
     pub problems: Vec<String>,
     /// Seconds since 1970.
@@ -364,11 +367,28 @@ struct Client<'a> {
     limited: bool,
     /// Little of the limit is left until then. This poll goes on; the next one waits.
     low_until: Option<u64>,
+    failed: bool,
     go: &'a dyn Fn() -> bool,
     problems: Vec<String>,
 }
 
-impl Client<'_> {
+impl<'a> Client<'a> {
+    /// `None` when there is no `gh`.
+    fn new(opts: &'a Options, now: u64, go: &'a dyn Fn() -> bool) -> Option<Self> {
+        Some(Client {
+            bin: opts.gh.clone().or_else(|| find_bin("gh"))?,
+            opts,
+            now,
+            started: Instant::now(),
+            wait_until: None,
+            limited: false,
+            low_until: None,
+            failed: false,
+            go,
+            problems: vec![],
+        })
+    }
+
     fn problem(&mut self, what: &str, why: &str) {
         let p = format!("{what}: {why}");
         if !self.problems.contains(&p) {
@@ -387,6 +407,12 @@ impl Client<'_> {
     }
 
     fn call(&mut self, endpoint: &str, etag: Option<&str>) -> Result<Answer, &'static str> {
+        let answer = self.call_once(endpoint, etag);
+        self.failed |= matches!(answer, Err(why) if why != "rate limited" && why != "stopped");
+        answer
+    }
+
+    fn call_once(&mut self, endpoint: &str, etag: Option<&str>) -> Result<Answer, &'static str> {
         if self.wait_until.is_some() {
             return Err("rate limited");
         }
@@ -435,6 +461,13 @@ impl Client<'_> {
         }
     }
 
+    /// Until when to wait because little of a limit is left.
+    fn low(&self, left: u64, all: u64, reset: u64) -> Option<u64> {
+        let low = left.saturating_mul(100) < all.saturating_mul(self.opts.keep_free_percent);
+        low.then(|| reset.min(self.now.saturating_add(MAX_WAIT_SECS)))
+            .filter(|until| *until > self.now)
+    }
+
     fn note_limits(&mut self, r: &Response) {
         let number = |k: &str| r.headers.get(k).and_then(|v| v.parse::<u64>().ok());
         let retry = number("retry-after").map(|s| self.now.saturating_add(s));
@@ -449,10 +482,7 @@ impl Client<'_> {
             number("x-ratelimit-limit"),
             number("x-ratelimit-reset"),
         ) {
-            let low = left.saturating_mul(100) < all.saturating_mul(self.opts.keep_free_percent);
-            self.low_until = low
-                .then(|| reset.min(self.now.saturating_add(MAX_WAIT_SECS)))
-                .filter(|until| *until > self.now);
+            self.low_until = self.low(left, all, reset);
         }
         let reset = number("x-ratelimit-reset").filter(|_| spent);
         if refused {
@@ -1011,23 +1041,12 @@ pub fn poll_while(
     }
     let interval = opts.interval_secs.max(MIN_INTERVAL_SECS);
     state.next_poll_at = now.saturating_add(interval);
-    let Some(bin) = opts.gh.clone().or_else(|| find_bin("gh")) else {
+    let Some(mut c) = Client::new(opts, now, go) else {
         state.branch.current = CheckState::Unknown;
         state.pulls.listed = false;
         res.problems.push("gh: not found".into());
         res.next_poll_at = state.next_poll_at;
         return Ok(res);
-    };
-    let mut c = Client {
-        bin,
-        opts,
-        now,
-        started: Instant::now(),
-        wait_until: None,
-        limited: false,
-        low_until: None,
-        go,
-        problems: vec![],
     };
     // branch first: it is the cheapest and matters most when the limit or the budget runs short
     poll_branch(&mut c, repo, &mut state.branch, &mut res.events);
@@ -1054,10 +1073,26 @@ pub fn poll_while(
             res.status = PollStatus::RateLimited;
         }
     }
+    res.failed = c.failed;
     res.complete = c.problems.is_empty();
     res.problems = c.problems;
     res.next_poll_at = state.next_poll_at;
     Ok(res)
+}
+
+/// Until when to wait because little is left of the other hourly limit, the one `gh pr list`, `gh issue list` and `gh repo view`
+/// use. The question counts against neither. `None` when enough is left, or it could not be read.
+pub(crate) fn graphql_low(opts: &Options, now: u64, go: &dyn Fn() -> bool) -> Option<u64> {
+    let mut c = Client::new(opts, now, go)?;
+    let Ok(Answer::Fresh { body, .. }) = c.call("rate_limit", None) else {
+        return None;
+    };
+    let of = &body["resources"]["graphql"];
+    c.low(
+        of["remaining"].as_u64()?,
+        of["limit"].as_u64()?,
+        of["reset"].as_u64()?,
+    )
 }
 
 #[cfg(all(test, unix))]

@@ -21,19 +21,23 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
+fn repository(root: impl AsRef<Path>, n: &str) {
+    let dir = root.as_ref().join(n);
+    fs::create_dir(&dir).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    fs::write(dir.join("ROADMAP.md"), "- [ ] One\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-qm", "first"]);
+    let url = format!("https://github.com/o/{n}.git");
+    git(&dir, &["remote", "add", "origin", &url]);
+}
+
 /// A folder with these repositories, each with one open row and an `origin` on GitHub.
 fn folder(names: &[&str]) -> (tempfile::TempDir, String) {
     let t = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(t.path()).unwrap();
     for n in names {
-        let dir = root.join(n);
-        fs::create_dir(&dir).unwrap();
-        git(&dir, &["init", "-q", "-b", "main"]);
-        fs::write(dir.join("ROADMAP.md"), "- [ ] One\n").unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-qm", "first"]);
-        let url = format!("https://github.com/o/{n}.git");
-        git(&dir, &["remote", "add", "origin", &url]);
+        repository(&root, n);
     }
     let path = root.to_string_lossy().into_owned();
     (t, path)
@@ -90,9 +94,10 @@ fn watched(root: &str, use_gh: bool, times: Times) -> Watched {
                     origin: project_core::scan::origin_config(q.root),
                     ..give.lock().unwrap().clone()
                 },
-                look: look.filter(|_| q.checks),
+                look,
                 feed: None,
                 wait_until,
+                failed: false,
             }
         }),
         times,
@@ -555,20 +560,32 @@ fn a_wait_holds_every_repository_but_not_the_owner() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(x.asked.load(Ordering::SeqCst), asked);
 
+    // what the owner refreshes is asked, its checks too: an old "passed" does not stay
     x.answer.lock().unwrap().prs = vec![pr(9)];
+    x.rest.lock().unwrap().0 = look(CheckState::Unknown);
     let a = Path::new(&root).join("a").to_string_lossy().into_owned();
     x.w.refresh(&a).unwrap();
     assert_eq!(x.asked.load(Ordering::SeqCst), asked + 1);
     assert_eq!(x.project("a").prs.len(), 1);
-    // its checks were not asked for, so the last ones stay
-    assert_eq!(
-        x.known("a").unwrap().github.unwrap().branch,
-        CheckState::Passed
-    );
+    let branch = |name| x.known(name).unwrap().github.unwrap().branch;
+    assert_eq!(branch("a"), CheckState::Unknown);
+    assert_eq!(branch("b"), CheckState::Passed);
+
+    // neither a scan of everything nor a new project asks, and nothing is left waiting
+    x.w.watch(settings(&root, true));
+    repository(&root, "c");
+    x.w.0.lock().discover_due = Some(Instant::now());
+    x.w.0.wake.notify_all();
+    until("the new project", || {
+        x.known("c").is_some_and(|c| c.project.is_some())
+            && x.w.snapshot().projects.iter().all(|p| !p.waiting)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(x.asked.load(Ordering::SeqCst), asked + 1);
 
     // over: everything is asked again
     x.rest.lock().unwrap().1 = None;
-    x.w.0.lock().github_wait = Some((Instant::now(), 0));
+    x.w.0.lock().github_wait = Some((Instant::now() + REFRESH, millis()));
     x.w.0.wake.notify_all();
     until("the end of the wait", || {
         x.w.snapshot().list.unwrap().github_wait.is_none()
@@ -596,4 +613,62 @@ fn turning_the_switch_off_stops_a_question_that_is_under_way() {
     until("the question", || w.0.lock().questions == 1);
     w.watch(settings(&root, false));
     until("the end", || stopped.load(Ordering::SeqCst) == 1);
+}
+
+#[test]
+fn an_answer_about_the_origin_before_is_dropped() {
+    let (_t, root) = folder(&["a"]);
+    // 0: answer, 1: hold the answer back, 2: one is held back
+    let gate = Arc::new(AtomicUsize::new(0));
+    let hold = gate.clone();
+    let w = Watcher::start_with(
+        None,
+        |_| {},
+        Box::new(move |q| {
+            let origin = project_core::scan::origin_config(q.root);
+            let first = origin.contains("o/a");
+            if first && hold.load(Ordering::SeqCst) == 1 {
+                hold.store(2, Ordering::SeqCst);
+                until("the gate", || hold.load(Ordering::SeqCst) == 3);
+            }
+            Answer {
+                facts: GithubFacts {
+                    origin,
+                    gh: "ok".into(),
+                    issues: Some(vec![]),
+                    ..Default::default()
+                },
+                look: look(if first {
+                    CheckState::Failed
+                } else {
+                    CheckState::Passed
+                }),
+                ..Default::default()
+            }
+        }),
+        fast(),
+    )
+    .unwrap();
+    w.watch(settings(&root, true));
+    let shown = || w.snapshot().projects.first().and_then(|p| p.github.clone());
+    let gh = || {
+        let p = w
+            .snapshot()
+            .projects
+            .first()
+            .and_then(|p| p.project.clone());
+        p.map(|p| p.gh).unwrap_or_default()
+    };
+    until("the first answer", || shown().is_some() && gh() == "ok");
+    gate.store(1, Ordering::SeqCst);
+    until("a question", || gate.load(Ordering::SeqCst) == 2);
+    let dir = Path::new(&root).join("a");
+    git(
+        &dir,
+        &["remote", "set-url", "origin", "https://github.com/o/b.git"],
+    );
+    until("the change", || shown().is_none());
+    gate.store(3, Ordering::SeqCst);
+    until("an answer", || shown().is_some());
+    assert_eq!(shown().unwrap().branch, CheckState::Passed);
 }

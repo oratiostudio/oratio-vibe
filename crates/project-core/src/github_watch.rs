@@ -5,7 +5,9 @@
 //! answer stays free and a merge made while the app was closed is noticed. It holds the repository's name, numbers, times,
 //! commit ids and answer tags: no titles, branch names or people.
 
-use crate::events::{poll_while, CheckState, FeedState, MergedPull, Options, PollStatus};
+use crate::events::{
+    graphql_low, poll_while, CheckState, FeedState, MergedPull, Options, PollStatus,
+};
 use crate::scan::{origin_repo, read_github_while, GithubFacts};
 use crate::{record, settings};
 use serde::{Deserialize, Serialize};
@@ -70,11 +72,13 @@ impl Look {
 #[derive(Default)]
 pub struct Answer {
     pub facts: GithubFacts,
-    /// `None` when it was not asked for, or `origin` is not on GitHub.
+    /// `None` when `origin` is not on GitHub.
     pub look: Option<Look>,
     pub feed: Option<FeedState>,
     /// GitHub asked to wait, or little of the hourly limit is left: seconds since 1970.
     pub wait_until: Option<u64>,
+    /// Checks or the default branch could not be read, for another reason than that.
+    pub failed: bool,
 }
 
 /// One question.
@@ -82,8 +86,6 @@ pub struct Ask<'a> {
     pub root: &'a Path,
     /// What the last answer gave back.
     pub feed: Option<FeedState>,
-    /// False while GitHub asked to wait: then only the facts are read, for an owner who asks.
-    pub checks: bool,
     pub data_dir: Option<&'a Path>,
     /// Seconds since 1970.
     pub now: u64,
@@ -129,7 +131,7 @@ fn checks(q: Ask, repo: Option<&str>, opts: &Options) -> Answer {
         feed: q.feed,
         ..Default::default()
     };
-    let Some(repo) = repo.filter(|_| q.checks) else {
+    let Some(repo) = repo else {
         return answer;
     };
     let mut feed = answer
@@ -149,9 +151,11 @@ fn checks(q: Ask, repo: Option<&str>, opts: &Options) -> Answer {
     let Ok(poll) = poll_while(repo, &mut feed, q.now, &opts, q.go) else {
         return answer;
     };
-    if poll.status == PollStatus::RateLimited {
-        answer.wait_until = Some(poll.next_poll_at);
-    }
+    answer.failed = poll.failed;
+    answer.wait_until = match poll.status {
+        PollStatus::RateLimited => Some(poll.next_poll_at),
+        _ => graphql_low(&opts, q.now, q.go),
+    };
     answer.look = Some(Look::of(&feed));
     if let Some(data) = q.data_dir.filter(|_| (q.go)()) {
         if before != kept(&feed) {

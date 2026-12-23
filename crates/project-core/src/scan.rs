@@ -662,9 +662,9 @@ fn origin_url(root: &Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// `owner/name` when `origin` is on GitHub.
+/// `owner/name` when the host of `origin` is exactly github.com: another server's names are not sent there.
 pub(crate) fn origin_repo(root: &Path) -> Option<String> {
-    crate::links::remote_slug(&origin_url(root)?)
+    crate::visibility::github_repo(&origin_url(root)?)
 }
 
 /// Ask GitHub, through `gh`, for the visibility, the open pull requests and the issues of a project.
@@ -677,8 +677,8 @@ pub(crate) fn read_github_while(root: &Path, go: &dyn Fn() -> bool) -> GithubFac
     let origin = origin_config(root);
     let remote = origin_url(root);
     let visibility = match &remote {
-        Some(_) if go() => crate::visibility::origin_visibility(root),
-        _ => Default::default(),
+        Some(_) => crate::visibility::origin_visibility_while(root, go),
+        None => Default::default(),
     };
     let (gh, prs) = if go() {
         read_prs(root, remote.as_deref())
@@ -690,7 +690,7 @@ pub(crate) fn read_github_while(root: &Path, go: &dyn Fn() -> bool) -> GithubFac
         .flatten();
     GithubFacts {
         origin,
-        repo: remote.as_deref().and_then(crate::links::remote_slug),
+        repo: remote.as_deref().and_then(crate::visibility::github_repo),
         visibility,
         gh,
         prs,

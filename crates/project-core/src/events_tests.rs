@@ -863,3 +863,27 @@ fn a_poll_stops_before_its_next_call_and_leaves_a_share_of_the_limit() {
     let mut s = FeedState::default();
     assert_eq!(f.poll(&mut s).status, PollStatus::Polled);
 }
+
+#[test]
+fn every_merge_that_a_red_branch_has_is_kept() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    f.poll(&mut s);
+    let rows: Vec<Value> = (1..=25)
+        .rev()
+        .map(|n| {
+            let at = format!("2026-01-04T00:00:{n:02}Z");
+            let mut row = into_main(closed(n, n as u8, &at, true));
+            row["merge_commit_sha"] = json!(sha(100 + n as u8));
+            row
+        })
+        .collect();
+    f.ok(OPEN, json!([]));
+    f.ok(CLOSED, json!(rows));
+    f.poll(&mut s);
+    f.commits(&(101..=125).rev().collect::<Vec<u8>>());
+    f.checks(125, &[("completed", "failure")], None);
+    f.poll(&mut s);
+    f.poll(&mut s);
+    assert_eq!(s.merged().len(), 25);
+}

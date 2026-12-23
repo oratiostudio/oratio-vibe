@@ -156,7 +156,15 @@ fn across_origin(root: &Path, ask: impl Fn(&str) -> Visibility) -> Visibility {
 
 /// What GitHub says about the checkout at `root`, going by its `origin`. Uses the network, as [`github_visibility`] does.
 pub fn origin_visibility(root: &Path) -> Visibility {
-    across_origin(root, github_visibility)
+    origin_visibility_while(root, &|| true)
+}
+
+/// The same, asking nothing more once `go` says no.
+pub(crate) fn origin_visibility_while(root: &Path, go: &dyn Fn() -> bool) -> Visibility {
+    across_origin(root, |url| match go() {
+        true => github_visibility(url),
+        false => Visibility::Unknown,
+    })
 }
 
 /// `private` | `internal` | `public` | `unknown` | `none` (no remote: nothing is pushed anywhere).
@@ -181,6 +189,31 @@ pub fn remote_visibility(root: &Path, use_gh: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_asked_once_told_to_stop() {
+        let t = tempfile::tempdir().unwrap();
+        for args in [
+            &["init", "-q"] as &[&str],
+            &["remote", "add", "origin", "https://github.com/a/b.git"],
+            &[
+                "remote",
+                "set-url",
+                "--push",
+                "origin",
+                "https://github.com/a/c.git",
+            ],
+        ] {
+            run(t.path(), args).unwrap();
+        }
+        let asked = std::cell::Cell::new(0);
+        let go = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        assert_eq!(origin_visibility_while(t.path(), &go), Visibility::Unknown);
+        assert_eq!(asked.get(), 2, "before each address");
+    }
 
     fn says(v: Visibility) -> ManifestState {
         ManifestState::Valid(crate::manifest::Manifest {

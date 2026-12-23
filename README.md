@@ -135,8 +135,8 @@ A look at GitHub reads each project's open pull requests with their checks, its 
 with its checks. A project page shows whether the default branch is green, and which pull requests were merged and still wait for
 that; its card says when checks failed. The checks are those of the 20 most recently updated pull requests. A result that could not be
 read says "checks not known", even where it had passed before. When GitHub asks to slow down, or less than a fifth of
-the account's hourly limit is left, the app stops asking by itself, for all projects, and says until when. What you open or refresh is
-still asked.
+one of the account's hourly limits is left, the app stops asking by itself, for all projects, and says until when. **Refresh** on a
+project, and pages that ask when you open them, such as Landed, still ask.
 
 An update leaves the item you have open, and the order and ticks
 of a queue you are putting together, as they were: a row that is new is added without a tick.
