@@ -9,6 +9,7 @@ import { warningsFor } from "../lib/useLinks";
 import { useNow } from "../lib/useNow";
 import type { Note } from "../lib/watch";
 import { watchProblem } from "./WatchNote";
+import { githubTrouble } from "../lib/checks";
 
 /** Every project in the scan, one card each; or one group's, when opened from Program. */
 export function ProjectList({ slots, notes = {}, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen }: {
@@ -71,7 +72,7 @@ export function ProjectList({ slots, notes = {}, groups, group = null, scanning,
       {scope && !scanning && missing > 0 && here.length > 0 && <p className="muted small">{missing} {missing === 1 ? "repository" : "repositories"} of {scope.name} {missing === 1 ? "is" : "are"} not checked out in this scan.</p>}
 
       <div className="grid projects">
-        {shown.map((p) => <Card key={p.path} p={p} warnings={[watchProblem(notes[p.path], now) ?? [], links ? warningsFor(links, p).map((w) => w.message) : []].flat()} onOpen={() => onOpen(p.path)} />)}
+        {shown.map((p) => <Card key={p.path} p={p} trouble={githubTrouble(p, notes[p.path]?.github)} warnings={[watchProblem(notes[p.path], now) ?? [], links ? warningsFor(links, p).map((w) => w.message) : []].flat()} onOpen={() => onOpen(p.path)} />)}
         {unloaded.map(([path, s]) => (
           <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
         ))}
@@ -81,7 +82,7 @@ export function ProjectList({ slots, notes = {}, groups, group = null, scanning,
 }
 
 /** A project card. Clicking anywhere on it opens the project: the hit area of "Open" covers the card (see `.opens` in styles.css). */
-export function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; onOpen: () => void }) {
+export function Card({ p, trouble = [], warnings, onOpen }: { p: Project; /** Failed checks on GitHub, in words. */ trouble?: string[]; warnings: string[]; onOpen: () => void }) {
   const none = !hasRoadmap(p);
   const ends = looseEnds(p);
   // the count row below already says how many are blocked, so that is repeated here only when it is the sole reason
@@ -96,10 +97,11 @@ export function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; 
       </div>
       {/* Four parts in every card, empty or not: the grid lines each one up with its neighbours (see `.projects` in styles.css). */}
       <div className="card-status">
-        {(p.agentic || !none || loose.length > 0) && (
+        {(p.agentic || !none || trouble.length > 0 || loose.length > 0) && (
           <ul className="statuses" aria-label={`Status of ${p.name}`}>
             {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
             {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+            {trouble.length > 0 && <li className="loose"><Label variant="danger"><span aria-hidden="true">✕&nbsp;</span>Checks failed</Label> <span className="muted small">{trouble.join(", ")}</span></li>}
             {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
           </ul>
         )}

@@ -6,30 +6,31 @@ use std::os::unix::fs::PermissionsExt;
 
 /// A fake `gh` that answers each endpoint from a file holding a whole `--include` response, answers 304 when the sent
 /// ETag matches the file's, and logs every call. A missing file is a 404.
-struct Fake {
+pub(crate) struct Fake {
     dir: tempfile::TempDir,
     bin: PathBuf,
     now: Cell<u64>,
     version: Cell<u32>,
 }
 
-const OPEN: &str = "repos/acme/api/pulls?state=open&sort=updated&direction=desc&per_page=50&page=1";
-const CLOSED: &str =
+pub(crate) const OPEN: &str =
+    "repos/acme/api/pulls?state=open&sort=updated&direction=desc&per_page=50&page=1";
+pub(crate) const CLOSED: &str =
     "repos/acme/api/pulls?state=closed&sort=updated&direction=desc&per_page=50&page=1";
-const COMMITS: &str = "repos/acme/api/commits?per_page=30";
+pub(crate) const COMMITS: &str = "repos/acme/api/commits?per_page=30";
 
-fn sha(n: u8) -> String {
+pub(crate) fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(20)
 }
 
-fn runs_ep(n: u8) -> String {
+pub(crate) fn runs_ep(n: u8) -> String {
     format!(
         "repos/acme/api/commits/{}/check-runs?per_page=100&page=1",
         sha(n)
     )
 }
 
-fn status_ep(n: u8) -> String {
+pub(crate) fn status_ep(n: u8) -> String {
     format!(
         "repos/acme/api/commits/{}/status?per_page=100&page=1",
         sha(n)
@@ -42,12 +43,12 @@ fn key(ep: &str) -> String {
         .collect()
 }
 
-fn pr(number: u64, head: u8, at: &str) -> Value {
+pub(crate) fn pr(number: u64, head: u8, at: &str) -> Value {
     json!({"number": number, "head": {"sha": sha(head)}, "updated_at": at, "closed_at": null, "merged_at": null,
            "merge_commit_sha": sha(99), "title": "secret title"})
 }
 
-fn closed(number: u64, head: u8, at: &str, merged: bool) -> Value {
+pub(crate) fn closed(number: u64, head: u8, at: &str, merged: bool) -> Value {
     let mut v = pr(number, head, at);
     v["closed_at"] = json!(at);
     if merged {
@@ -57,14 +58,14 @@ fn closed(number: u64, head: u8, at: &str, merged: bool) -> Value {
 }
 
 impl Fake {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path().display();
         let script = format!(
             r#"#!/bin/sh
 echo "$*" >> "{d}/calls.log"
-[ "$1" = api ] && [ "$2" = --method ] && [ "$3" = GET ] && [ "$4" = --include ] || {{ echo "bad argv" >&2; exit 2; }}
-shift 4
+[ "$1" = api ] && [ "$2" = --method ] && [ "$3" = GET ] && [ "$4" = --include ] && [ "$5 $6" = "--hostname github.com" ] || {{ echo "bad argv" >&2; exit 2; }}
+shift 6
 inm=""
 if [ "$1" = -H ]; then inm="${{2#If-None-Match: }}"; shift 2; fi
 f="{d}/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"
@@ -94,7 +95,7 @@ exit 0
     }
 
     /// A 200 with a new ETag.
-    fn ok(&self, ep: &str, body: Value) {
+    pub(crate) fn ok(&self, ep: &str, body: Value) {
         self.ok_with(ep, &body.to_string(), "");
     }
 
@@ -110,7 +111,7 @@ exit 0
         let _ = fs::remove_file(self.path(ep, ".fail"));
     }
 
-    fn fail(&self, ep: &str, status: &str, headers: &str, body: &str) {
+    pub(crate) fn fail(&self, ep: &str, status: &str, headers: &str, body: &str) {
         let _ = fs::remove_file(self.path(ep, ".etag"));
         fs::write(
             self.path(ep, ""),
@@ -121,7 +122,7 @@ exit 0
     }
 
     /// `runs` are (status, conclusion) pairs; `statuses` is the combined state, if there is any commit status.
-    fn checks(&self, head: u8, runs: &[(&str, &str)], status: Option<&str>) {
+    pub(crate) fn checks(&self, head: u8, runs: &[(&str, &str)], status: Option<&str>) {
         let list: Vec<Value> = runs
             .iter()
             .map(|(s, c)| json!({"status": s, "conclusion": if c.is_empty() { Value::Null } else { json!(c) }}))
@@ -137,17 +138,17 @@ exit 0
         );
     }
 
-    fn passed(&self, head: u8) {
+    pub(crate) fn passed(&self, head: u8) {
         self.checks(head, &[("completed", "success")], None);
     }
 
-    fn commits(&self, heads: &[u8]) {
+    pub(crate) fn commits(&self, heads: &[u8]) {
         let list: Vec<Value> = heads.iter().map(|h| json!({"sha": sha(*h)})).collect();
         self.ok(COMMITS, Value::Array(list));
     }
 
     /// One open PR (#1) with running checks, one old merged PR, a green default branch.
-    fn standard() -> Self {
+    pub(crate) fn standard() -> Self {
         let f = Self::new();
         f.commits(&[10]);
         f.passed(10);
@@ -157,7 +158,7 @@ exit 0
         f
     }
 
-    fn opts(&self) -> Options {
+    pub(crate) fn opts(&self) -> Options {
         Options {
             gh: Some(self.bin.clone()),
             timeout_secs: 5,
@@ -175,7 +176,7 @@ exit 0
         self.poll_with(s, &self.opts())
     }
 
-    fn calls(&self) -> Vec<String> {
+    pub(crate) fn calls(&self) -> Vec<String> {
         fs::read_to_string(self.dir.path().join("calls.log"))
             .unwrap_or_default()
             .lines()
@@ -200,9 +201,9 @@ fn baseline_emits_nothing_and_unchanged_polls_send_the_etag_and_emit_nothing() {
     let calls = f.calls()[n..].to_vec();
     assert_eq!(calls.len(), n);
     assert!(
-        calls
-            .iter()
-            .all(|c| c.starts_with("api --method GET --include -H If-None-Match: W/\"v")),
+        calls.iter().all(|c| c.starts_with(
+            "api --method GET --include --hostname github.com -H If-None-Match: W/\"v"
+        )),
         "{calls:?}"
     );
     // a 304 keeps what was known
@@ -714,4 +715,175 @@ fn a_bad_name_or_saved_etag_never_reaches_gh() {
     let r = f.poll_with(&mut s, &none);
     assert!(!r.complete && r.events.is_empty());
     assert_eq!(s.branch().checks, CheckState::Unknown);
+}
+
+fn into_main(mut row: Value) -> Value {
+    row["base"] = json!({"ref": "main", "repo": {"default_branch": "main"}});
+    row
+}
+
+#[test]
+fn each_open_pull_request_has_its_checks_and_a_failure_to_read_them_is_unknown() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    assert!(s.pulls().is_empty());
+    f.poll(&mut s);
+    assert_eq!(s.pulls(), vec![(1, sha(1), CheckState::Pending)]);
+    f.passed(1);
+    f.poll(&mut s);
+    assert_eq!(s.pulls()[0].2, CheckState::Passed);
+    // unchanged answers keep it
+    f.poll(&mut s);
+    assert_eq!(s.pulls()[0].2, CheckState::Passed);
+
+    f.fail(&runs_ep(1), "500 Error", "", "{}");
+    f.poll(&mut s);
+    assert_eq!(s.pulls()[0].2, CheckState::Unknown);
+    f.passed(1);
+    f.poll(&mut s);
+    assert_eq!(s.pulls()[0].2, CheckState::Passed);
+    f.fail(CLOSED, "500 Error", "", "{}");
+    f.poll(&mut s);
+    assert_eq!(s.pulls(), vec![(1, sha(1), CheckState::Unknown)]);
+}
+
+#[test]
+fn a_pull_request_past_the_limit_is_unknown() {
+    let f = Fake::standard();
+    f.ok(
+        OPEN,
+        json!([
+            pr(2, 2, "2026-01-03T00:00:00Z"),
+            pr(1, 1, "2026-01-02T00:00:00Z")
+        ]),
+    );
+    f.passed(1);
+    f.passed(2);
+    let mut s = FeedState::default();
+    let one = Options {
+        max_checked_prs: 1,
+        ..f.opts()
+    };
+    f.poll_with(&mut s, &one);
+    let states: Vec<CheckState> = s.pulls().iter().map(|p| p.2).collect();
+    assert_eq!(states, [CheckState::Unknown, CheckState::Passed]);
+}
+
+#[test]
+fn a_merge_is_kept_until_the_default_branch_is_green_with_it() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    f.poll(&mut s);
+    f.ok(OPEN, json!([]));
+    f.ok(
+        CLOSED,
+        json!([into_main(closed(1, 1, "2026-01-04T00:00:00Z", true))]),
+    );
+    let numbers = |s: &FeedState| s.merged().iter().map(|m| m.number).collect::<Vec<_>>();
+    f.poll(&mut s);
+    assert_eq!(numbers(&s), [1]);
+    assert_eq!(s.merged()[0].merge_commit, sha(99));
+
+    f.commits(&[99, 10]);
+    f.checks(99, &[("in_progress", "")], None);
+    f.poll(&mut s);
+    assert_eq!(numbers(&s), [1], "still running");
+    f.checks(99, &[("completed", "failure")], None);
+    f.poll(&mut s);
+    assert_eq!(numbers(&s), [1], "red");
+    f.fail(&runs_ep(99), "500 Error", "", "{}");
+    f.poll(&mut s);
+    assert_eq!(numbers(&s), [1], "not known");
+    // it survives a restart, and a later commit that includes it is enough
+    let mut s: FeedState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    f.commits(&[98, 99, 10]);
+    f.passed(98);
+    f.poll(&mut s);
+    assert!(numbers(&s).is_empty());
+}
+
+#[test]
+fn a_merge_elsewhere_is_not_kept_and_one_the_branch_does_not_have_is_let_go() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    f.poll(&mut s);
+    let mut other = into_main(closed(2, 2, "2026-01-04T00:00:00Z", true));
+    other["base"]["ref"] = json!("release");
+    f.ok(
+        CLOSED,
+        json!([other, into_main(closed(1, 1, "2026-01-04T00:00:00Z", true))]),
+    );
+    f.poll(&mut s);
+    assert_eq!(s.merged().len(), 1);
+    f.poll(&mut s);
+    assert_eq!(s.merged().len(), 1, "the list may lag");
+    f.poll(&mut s);
+    assert!(s.merged().is_empty());
+}
+
+#[test]
+fn a_poll_stops_before_its_next_call_and_leaves_a_share_of_the_limit() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    let left = Cell::new(2);
+    let go = || {
+        left.set(left.get() - 1);
+        left.get() >= 0
+    };
+    let p = poll_while("acme/api", &mut s, 1_000_000, &f.opts(), &go).unwrap();
+    assert_eq!(f.calls().len(), 2);
+    assert!(!p.complete);
+    assert_eq!(s.branch().checks, CheckState::Unknown);
+
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    let sparing = Options {
+        keep_free_percent: 20,
+        ..f.opts()
+    };
+    let headers = |left: u32| {
+        let list = json!([{"sha": sha(10)}]).to_string();
+        let limit = format!(
+            "X-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: {left}\r\nX-Ratelimit-Reset: 1002000\r\n"
+        );
+        f.ok_with(COMMITS, &list, &limit);
+    };
+    headers(1001);
+    assert_eq!(f.poll_with(&mut s, &sparing).status, PollStatus::Polled);
+    headers(999);
+    let p = f.poll_with(&mut s, &sparing);
+    assert_eq!(
+        (p.status, p.next_poll_at),
+        (PollStatus::RateLimited, 1_002_000)
+    );
+    // what was begun is finished
+    assert!(p.complete);
+    assert_eq!(s.pulls()[0].2, CheckState::Pending);
+    // the runner does not hold back
+    let mut s = FeedState::default();
+    assert_eq!(f.poll(&mut s).status, PollStatus::Polled);
+}
+
+#[test]
+fn every_merge_that_a_red_branch_has_is_kept() {
+    let f = Fake::standard();
+    let mut s = FeedState::default();
+    f.poll(&mut s);
+    let rows: Vec<Value> = (1..=25)
+        .rev()
+        .map(|n| {
+            let at = format!("2026-01-04T00:00:{n:02}Z");
+            let mut row = into_main(closed(n, n as u8, &at, true));
+            row["merge_commit_sha"] = json!(sha(100 + n as u8));
+            row
+        })
+        .collect();
+    f.ok(OPEN, json!([]));
+    f.ok(CLOSED, json!(rows));
+    f.poll(&mut s);
+    f.commits(&(101..=125).rev().collect::<Vec<u8>>());
+    f.checks(125, &[("completed", "failure")], None);
+    f.poll(&mut s);
+    f.poll(&mut s);
+    assert_eq!(s.merged().len(), 25);
 }

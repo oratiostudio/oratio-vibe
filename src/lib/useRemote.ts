@@ -52,7 +52,7 @@ export function withRemote(slots: Record<string, Slot>, remote: Project[]): Reco
  * Repositories that are not checked out. Nothing is asked until an org is opted in and "GitHub PRs" is on, and not while a
  * scan is running. Results are cached by the app, so re-reading after a scan is cheap.
  */
-export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning: boolean): Remote {
+export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning: boolean, /** GitHub is not asked by itself now. */ held: boolean): Remote {
   const [known, setOrgs] = useState<string[] | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const orgs = known ?? NO_ORGS;
@@ -66,10 +66,10 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
   latest.current = local;
   const [round, setRound] = useState(0);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || held) return;
     const t = setInterval(() => setRound((n) => n + 1), AGAIN_MS);
     return () => clearInterval(t);
-  }, [enabled]);
+  }, [enabled, held]);
   useEffect(() => {
     let live = true;
     const local = latest.current;

@@ -581,6 +581,8 @@ pub const UNREAD: &str = "unread";
 pub struct GithubFacts {
     /// Every address `origin` had when this was read (see [`origin_config`]).
     pub origin: String,
+    /// `owner/name` when `origin` is on GitHub.
+    pub repo: Option<String>,
     pub visibility: crate::manifest::Visibility,
     /// As `Project::gh`.
     pub gh: String,
@@ -653,21 +655,42 @@ pub(crate) fn origin_config_within(root: &Path, secs: u64) -> Result<String, Str
     }
 }
 
-/// Ask GitHub, through `gh`, for the visibility, the open pull requests and the issues of a project.
-pub fn read_github(root: &Path) -> GithubFacts {
-    let origin = origin_config(root);
-    let remote = git::run(root, &["remote", "get-url", "origin"])
+fn origin_url(root: &Path) -> Option<String> {
+    git::run(root, &["remote", "get-url", "origin"])
         .ok()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+}
+
+/// `owner/name` when the host of `origin` is exactly github.com: another server's names are not sent there.
+pub(crate) fn origin_repo(root: &Path) -> Option<String> {
+    crate::visibility::github_repo(&origin_url(root)?)
+}
+
+/// Ask GitHub, through `gh`, for the visibility, the open pull requests and the issues of a project.
+pub fn read_github(root: &Path) -> GithubFacts {
+    read_github_while(root, &|| true)
+}
+
+/// The same, asking nothing more once `go` says no. What was not asked reads as an error, never as "none".
+pub(crate) fn read_github_while(root: &Path, go: &dyn Fn() -> bool) -> GithubFacts {
+    let origin = origin_config(root);
+    let remote = origin_url(root);
     let visibility = match &remote {
-        Some(_) => crate::visibility::origin_visibility(root),
+        Some(_) => crate::visibility::origin_visibility_while(root, go),
         None => Default::default(),
     };
-    let (gh, prs) = read_prs(root, remote.as_deref());
-    let issues = read_issues(root, remote.as_deref(), &prs);
+    let (gh, prs) = if go() {
+        read_prs(root, remote.as_deref())
+    } else {
+        ("error: stopped".into(), vec![])
+    };
+    let issues = go()
+        .then(|| read_issues(root, remote.as_deref(), &prs))
+        .flatten();
     GithubFacts {
         origin,
+        repo: remote.as_deref().and_then(crate::visibility::github_repo),
         visibility,
         gh,
         prs,

@@ -1,9 +1,10 @@
 // What the watcher in the app sends (crates/project-watch), and how the window takes it in.
+import type { GithubLook } from "./checks";
 import type { Found, Project } from "./types";
 
 export interface Slot { data?: Project; loading: boolean; error?: string }
 
-export interface WatchList { generation: number; root: string; useGh: boolean; found: Found[] | null; error: string | null }
+export interface WatchList { generation: number; root: string; useGh: boolean; found: Found[] | null; error: string | null; /** GitHub is not asked by itself until then. */ githubWait: number | null }
 export interface WatchUpdate {
   generation: number; path: string;
   /** Absent when it is as in the update before. */
@@ -13,12 +14,13 @@ export interface WatchUpdate {
   readAt: number | null;
   waiting: boolean;
   githubAt: number | null; githubError: string | null;
+  github: GithubLook | null;
 }
 export type WatchEvent = ({ kind: "list" } & WatchList) | ({ kind: "project" } & WatchUpdate);
 export interface Snapshot { list: WatchList | null; projects: WatchUpdate[] }
 
 /** How a project's last looks went. Apart from the slots, so that a new age does not redraw what is made from the projects. */
-export interface Note { error: string | null; readAt: number | null; githubAt: number | null; githubError: string | null }
+export interface Note { error: string | null; readAt: number | null; githubAt: number | null; githubError: string | null; github: GithubLook | null }
 
 export interface Watched {
   generation: number;
@@ -30,9 +32,10 @@ export interface Watched {
   /** A read of the whole folder is under way: at the start, and after Scan or a change of the folder or the switch. */
   scanning: boolean;
   error: string | null;
+  githubWait: number | null;
 }
 
-export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null };
+export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null, githubWait: null };
 
 export type Action = WatchEvent | { kind: "scan"; root: string } | { kind: "failed"; error: string };
 
@@ -41,7 +44,7 @@ const settled = (s: Watched): Watched => (s.scanning && !Object.values(s.slots).
 function takeList(s: Watched, l: WatchList): Watched {
   if (l.generation < s.generation) return s;
   const kept = l.root === s.root ? s : { ...s, slots: {}, notes: {}, found: [] };
-  const next = { ...kept, generation: l.generation, root: l.root, useGh: l.useGh, error: l.error };
+  const next = { ...kept, generation: l.generation, root: l.root, useGh: l.useGh, error: l.error, githubWait: l.githubWait };
   // not searched yet, or the search failed: what is there stays
   if (!l.found) return l.error ? { ...next, scanning: false } : { ...next, scanning: true };
   const paths = l.found.map((f) => f.path);
@@ -56,7 +59,7 @@ function takeProject(s: Watched, u: WatchUpdate): Watched {
   const data = u.project ?? old.data;
   const slot: Slot = { data, loading: u.waiting, error: data ? undefined : u.error ?? undefined };
   const sameSlot = slot.data === old.data && slot.loading === old.loading && slot.error === old.error;
-  const note: Note = { error: u.error, readAt: u.readAt, githubAt: u.githubAt, githubError: u.githubError };
+  const note: Note = { error: u.error, readAt: u.readAt, githubAt: u.githubAt, githubError: u.githubError, github: u.github };
   return settled({ ...s, slots: sameSlot ? s.slots : { ...s.slots, [u.path]: slot }, notes: { ...s.notes, [u.path]: note } });
 }
 

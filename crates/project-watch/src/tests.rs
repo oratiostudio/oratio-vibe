@@ -1,5 +1,6 @@
 use super::*;
 use crate::pace::Every;
+use project_core::events::CheckState;
 use project_core::manifest::Visibility;
 use project_core::Pr;
 use std::fs;
@@ -20,19 +21,23 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
+fn repository(root: impl AsRef<Path>, n: &str) {
+    let dir = root.as_ref().join(n);
+    fs::create_dir(&dir).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    fs::write(dir.join("ROADMAP.md"), "- [ ] One\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-qm", "first"]);
+    let url = format!("https://github.com/o/{n}.git");
+    git(&dir, &["remote", "add", "origin", &url]);
+}
+
 /// A folder with these repositories, each with one open row and an `origin` on GitHub.
 fn folder(names: &[&str]) -> (tempfile::TempDir, String) {
     let t = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(t.path()).unwrap();
     for n in names {
-        let dir = root.join(n);
-        fs::create_dir(&dir).unwrap();
-        git(&dir, &["init", "-q", "-b", "main"]);
-        fs::write(dir.join("ROADMAP.md"), "- [ ] One\n").unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-qm", "first"]);
-        let url = format!("https://github.com/o/{n}.git");
-        git(&dir, &["remote", "add", "origin", &url]);
+        repository(&root, n);
     }
     let path = root.to_string_lossy().into_owned();
     (t, path)
@@ -54,34 +59,45 @@ fn fast() -> Times {
     }
 }
 
-type Answer = Arc<Mutex<GithubFacts>>;
+type Facts = Arc<Mutex<GithubFacts>>;
+/// What the stand-in says of the checks, and until when it asks to wait.
+type Rest = Arc<Mutex<(Option<Look>, Option<u64>)>>;
 
 struct Watched {
     w: Watcher,
     events: Arc<Mutex<Vec<Event>>>,
     asked: Arc<AtomicUsize>,
-    answer: Answer,
+    answer: Facts,
+    rest: Rest,
 }
 
 /// A watcher with a stand-in for GitHub, which answers for whatever `origin` the project has.
 fn watched(root: &str, use_gh: bool, times: Times) -> Watched {
     let events = Arc::new(Mutex::new(Vec::new()));
     let asked = Arc::new(AtomicUsize::new(0));
-    let answer: Answer = Arc::new(Mutex::new(GithubFacts {
+    let answer: Facts = Arc::new(Mutex::new(GithubFacts {
         gh: "ok".into(),
         visibility: Visibility::Public,
         issues: Some(vec![]),
         ..Default::default()
     }));
-    let (sink, count, give) = (events.clone(), asked.clone(), answer.clone());
+    let rest: Rest = Arc::default();
+    let (sink, count, give, more) = (events.clone(), asked.clone(), answer.clone(), rest.clone());
     let w = Watcher::start_with(
         None,
         move |e| sink.lock().unwrap().push(e),
-        Box::new(move |path| {
+        Box::new(move |q| {
             count.fetch_add(1, Ordering::SeqCst);
-            GithubFacts {
-                origin: project_core::scan::origin_config(path),
-                ..give.lock().unwrap().clone()
+            let (look, wait_until) = more.lock().unwrap().clone();
+            Answer {
+                facts: GithubFacts {
+                    origin: project_core::scan::origin_config(q.root),
+                    ..give.lock().unwrap().clone()
+                },
+                look,
+                feed: None,
+                wait_until,
+                failed: false,
             }
         }),
         times,
@@ -93,6 +109,7 @@ fn watched(root: &str, use_gh: bool, times: Times) -> Watched {
         events,
         asked,
         answer,
+        rest,
     }
 }
 
@@ -491,4 +508,177 @@ fn a_git_that_hangs_stops_only_its_own_project() {
                 .is_some_and(|e| e.contains("timed out"))
         })
     });
+}
+
+fn look(branch: CheckState) -> Option<Look> {
+    Some(Look {
+        branch,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn checks_are_sent_without_a_scan_and_go_when_they_are_not_read() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    x.settle();
+    x.rest.lock().unwrap().0 = look(CheckState::Pending);
+    until("the look", || x.known("a").unwrap().github.is_some());
+    // the scan for the first answer
+    until("the scan", || x.project("a").gh == "ok");
+    let scans = x.w.scans();
+    x.rest.lock().unwrap().0 = look(CheckState::Passed);
+    let branch = |x: &Watched| x.known("a").unwrap().github.map(|g| g.branch);
+    until("the new result", || branch(&x) == Some(CheckState::Passed));
+    assert_eq!(x.w.scans(), scans);
+    x.rest.lock().unwrap().0 = None;
+    until("not known", || branch(&x).is_none());
+
+    x.rest.lock().unwrap().0 = look(CheckState::Passed);
+    until("the look again", || branch(&x).is_some());
+    x.w.watch(settings(&root, false));
+    assert!(branch(&x).is_none(), "the switch is off");
+}
+
+#[test]
+fn a_wait_holds_every_repository_but_not_the_owner() {
+    let (_t, root) = folder(&["a", "b"]);
+    let x = watched(&root, true, fast());
+    x.rest.lock().unwrap().0 = look(CheckState::Passed);
+    x.settle();
+    until("both looks", || {
+        x.w.snapshot().projects.iter().all(|u| u.github.is_some())
+    });
+    let until_when = millis() as u64 / 1000 + 3600;
+    x.rest.lock().unwrap().1 = Some(until_when);
+    until("the wait", || {
+        x.w.snapshot().list.unwrap().github_wait == Some(until_when as i64 * 1000)
+    });
+    // questions that were under way
+    std::thread::sleep(Duration::from_millis(200));
+    let asked = x.asked.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(x.asked.load(Ordering::SeqCst), asked);
+
+    // what the owner refreshes is asked, its checks too: an old "passed" does not stay
+    x.answer.lock().unwrap().prs = vec![pr(9)];
+    x.rest.lock().unwrap().0 = look(CheckState::Unknown);
+    let a = Path::new(&root).join("a").to_string_lossy().into_owned();
+    x.w.refresh(&a).unwrap();
+    assert_eq!(x.asked.load(Ordering::SeqCst), asked + 1);
+    assert_eq!(x.project("a").prs.len(), 1);
+    let branch = |name| x.known(name).unwrap().github.unwrap().branch;
+    assert_eq!(branch("a"), CheckState::Unknown);
+    assert_eq!(branch("b"), CheckState::Passed);
+
+    // neither a scan of everything nor a new project asks, and nothing is left waiting
+    x.w.watch(settings(&root, true));
+    repository(&root, "c");
+    x.w.0.lock().discover_due = Some(Instant::now());
+    x.w.0.wake.notify_all();
+    until("the new project", || {
+        x.known("c").is_some_and(|c| c.project.is_some())
+            && x.w.snapshot().projects.iter().all(|p| !p.waiting)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(x.asked.load(Ordering::SeqCst), asked + 1);
+
+    // over: everything is asked again
+    x.rest.lock().unwrap().1 = None;
+    x.w.0.lock().github_wait = Some((Instant::now() + REFRESH, millis()));
+    x.w.0.wake.notify_all();
+    until("the end of the wait", || {
+        x.w.snapshot().list.unwrap().github_wait.is_none()
+            && x.asked.load(Ordering::SeqCst) > asked + 2
+    });
+}
+
+#[test]
+fn turning_the_switch_off_stops_a_question_that_is_under_way() {
+    let (_t, root) = folder(&["a"]);
+    let stopped = Arc::new(AtomicUsize::new(0));
+    let begun = Arc::new(AtomicUsize::new(0));
+    let (seen, asked) = (stopped.clone(), begun.clone());
+    let w = Watcher::start_with(
+        None,
+        |_| {},
+        Box::new(move |q| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            until("the stop", || !(q.go)());
+            seen.fetch_add(1, Ordering::SeqCst);
+            Answer::default()
+        }),
+        fast(),
+    )
+    .unwrap();
+    w.watch(settings(&root, true));
+    until("the question", || begun.load(Ordering::SeqCst) == 1);
+    w.watch(settings(&root, false));
+    until("the end", || stopped.load(Ordering::SeqCst) == 1);
+}
+
+#[test]
+fn an_answer_about_the_origin_before_is_dropped() {
+    let (_t, root) = folder(&["a"]);
+    // 0: answer, 1: hold the answer back, 2: one is held back
+    let gate = Arc::new(AtomicUsize::new(0));
+    let hold = gate.clone();
+    let w = Watcher::start_with(
+        None,
+        |_| {},
+        Box::new(move |q| {
+            let origin = project_core::scan::origin_config(q.root);
+            let first = origin.contains("o/a");
+            let none = !origin.contains("o/");
+            if (first || none) && hold.load(Ordering::SeqCst) == 1 {
+                hold.store(2, Ordering::SeqCst);
+                until("the gate", || hold.load(Ordering::SeqCst) == 3 || !(q.go)());
+            }
+            Answer {
+                facts: GithubFacts {
+                    origin,
+                    repo: Some("o/r".into()),
+                    gh: "ok".into(),
+                    issues: Some(vec![]),
+                    ..Default::default()
+                },
+                look: look(if first {
+                    CheckState::Failed
+                } else {
+                    CheckState::Passed
+                }),
+                ..Default::default()
+            }
+        }),
+        fast(),
+    )
+    .unwrap();
+    w.watch(settings(&root, true));
+    let shown = || w.snapshot().projects.first().and_then(|p| p.github.clone());
+    let gh = || {
+        let p = w
+            .snapshot()
+            .projects
+            .first()
+            .and_then(|p| p.project.clone());
+        p.map(|p| p.gh).unwrap_or_default()
+    };
+    until("the first answer", || shown().is_some() && gh() == "ok");
+    gate.store(1, Ordering::SeqCst);
+    until("a question", || gate.load(Ordering::SeqCst) == 2);
+    let dir = Path::new(&root).join("a");
+    git(
+        &dir,
+        &["remote", "set-url", "origin", "https://github.com/o/b.git"],
+    );
+    until("the change", || shown().is_none());
+    gate.store(3, Ordering::SeqCst);
+    until("an answer", || shown().is_some());
+    assert_eq!(shown().unwrap().branch, CheckState::Passed);
+
+    // and with no origin at all, what was known goes before anything is asked
+    until("the facts", || gh() == "ok");
+    gate.store(1, Ordering::SeqCst);
+    git(&dir, &["remote", "remove", "origin"]);
+    until("the checks go", || shown().is_none());
 }

@@ -35,6 +35,8 @@ const PER_PAGE_COMMITS: usize = 30;
 const PER_PAGE_CHECKS: usize = 100;
 const MAX_OPEN_TRACKED: usize = 200;
 const MAX_CLOSED_REMEMBERED: usize = 500;
+/// Above the number of commits that are looked through, so that in practice only [`settle_merged`] lets one go.
+const MAX_MERGED_KEPT: usize = 100;
 const MAX_ETAG_LEN: usize = 200;
 
 #[derive(Clone, Debug)]
@@ -52,6 +54,8 @@ pub struct Options {
     /// Open PRs whose checks are read, most recently updated first.
     pub max_checked_prs: usize,
     pub max_response_bytes: u64,
+    /// With less than this much of the hourly limit left, the next poll waits for the limit to start again.
+    pub keep_free_percent: u64,
 }
 
 impl Default for Options {
@@ -64,6 +68,7 @@ impl Default for Options {
             max_pages: 2,
             max_checked_prs: 20,
             max_response_bytes: 4 * 1024 * 1024,
+            keep_free_percent: 0,
         }
     }
 }
@@ -131,7 +136,7 @@ pub enum PollStatus {
     Polled,
     /// Asked before `next_poll_at`; `gh` was not started.
     NotDue,
-    /// GitHub asked to wait; see `next_poll_at`.
+    /// GitHub asked to wait, or little of the limit is left; see `next_poll_at`.
     RateLimited,
 }
 
@@ -142,6 +147,8 @@ pub struct Poll {
     pub status: PollStatus,
     /// False when anything could not be read or a cap was reached; `problems` says what.
     pub complete: bool,
+    /// A question failed for another reason than the limit.
+    pub failed: bool,
     /// Fixed wording only; nothing `gh` or GitHub printed.
     pub problems: Vec<String>,
     /// Seconds since 1970.
@@ -153,6 +160,23 @@ pub struct Poll {
 pub struct BranchStatus {
     pub head: Option<String>,
     pub checks: CheckState,
+}
+
+/// A pull request merged into the default branch.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MergedPull {
+    pub number: u64,
+    pub merge_commit: String,
+    /// When a poll first saw the merge, in seconds since 1970.
+    pub seen: u64,
+    /// Polls in a row whose commit list did not have the merge commit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    missed: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -186,6 +210,9 @@ struct OpenPr {
     /// The first finished result is remembered without an event (it predates the watch).
     silent: bool,
     reported: Option<CheckState>,
+    /// As of the last poll.
+    #[serde(skip)]
+    current: CheckState,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -202,6 +229,11 @@ struct Pulls {
     watermark: String,
     /// Highest number in the open list (and, at the baseline, the closed one); a higher one is new.
     max_number: u64,
+    /// Kept until the default branch is green with them, or has nothing to wait for.
+    merged: Vec<MergedPull>,
+    /// Both lists were read by the last poll.
+    #[serde(skip)]
+    listed: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -212,6 +244,11 @@ struct Branch {
     baselined: bool,
     /// Last decided colour: `true` is green.
     green: Option<bool>,
+    /// The newest commits, as of `etag`.
+    recent: Vec<String>,
+    /// The commit list was read by the last poll.
+    #[serde(skip)]
+    listed: bool,
     #[serde(skip)]
     current: CheckState,
 }
@@ -234,6 +271,35 @@ impl FeedState {
             head: self.branch.head.clone(),
             checks: self.branch.current,
         }
+    }
+
+    /// Number, head commit and checks of each open pull request that is watched. The checks are `Unknown` when the last poll
+    /// did not read them, or could not read the list. One that is missing here is past a limit: nothing is known of it.
+    pub fn pulls(&self) -> Vec<(u64, String, CheckState)> {
+        let state = |pr: &OpenPr| match self.pulls.listed {
+            true => pr.current,
+            false => CheckState::Unknown,
+        };
+        self.pulls
+            .open
+            .iter()
+            .map(|(n, pr)| (*n, pr.head.clone(), state(pr)))
+            .collect()
+    }
+
+    /// Merged into the default branch, which was not seen green with them yet.
+    pub fn merged(&self) -> &[MergedPull] {
+        &self.pulls.merged
+    }
+
+    pub fn repo(&self) -> &str {
+        &self.repo
+    }
+
+    /// Let the next poll ask at once. For a caller that keeps its own times and holds back all repositories when one is told
+    /// to wait.
+    pub fn due_now(&mut self) {
+        self.next_poll_at = 0;
     }
 }
 
@@ -299,10 +365,30 @@ struct Client<'a> {
     /// Set once GitHub asks to wait; no further call is made.
     wait_until: Option<u64>,
     limited: bool,
+    /// Little of the limit is left until then. This poll goes on; the next one waits.
+    low_until: Option<u64>,
+    failed: bool,
+    go: &'a dyn Fn() -> bool,
     problems: Vec<String>,
 }
 
-impl Client<'_> {
+impl<'a> Client<'a> {
+    /// `None` when there is no `gh`.
+    fn new(opts: &'a Options, now: u64, go: &'a dyn Fn() -> bool) -> Option<Self> {
+        Some(Client {
+            bin: opts.gh.clone().or_else(|| find_bin("gh"))?,
+            opts,
+            now,
+            started: Instant::now(),
+            wait_until: None,
+            limited: false,
+            low_until: None,
+            failed: false,
+            go,
+            problems: vec![],
+        })
+    }
+
     fn problem(&mut self, what: &str, why: &str) {
         let p = format!("{what}: {why}");
         if !self.problems.contains(&p) {
@@ -321,8 +407,17 @@ impl Client<'_> {
     }
 
     fn call(&mut self, endpoint: &str, etag: Option<&str>) -> Result<Answer, &'static str> {
+        let answer = self.call_once(endpoint, etag);
+        self.failed |= matches!(answer, Err(why) if why != "rate limited" && why != "stopped");
+        answer
+    }
+
+    fn call_once(&mut self, endpoint: &str, etag: Option<&str>) -> Result<Answer, &'static str> {
         if self.wait_until.is_some() {
             return Err("rate limited");
+        }
+        if !(self.go)() {
+            return Err("stopped");
         }
         if self.started.elapsed() >= Duration::from_secs(self.opts.budget_secs) {
             return Err("out of time");
@@ -330,7 +425,9 @@ impl Client<'_> {
         let header = etag
             .filter(|e| valid_etag(e))
             .map(|e| format!("If-None-Match: {e}"));
+        // the repository was read from a github.com address, and `gh` may be signed in elsewhere
         let mut args = vec!["api", "--method", "GET", "--include"];
+        args.extend(["--hostname", "github.com"]);
         if let Some(h) = &header {
             args.extend(["-H", h.as_str()]);
         }
@@ -366,6 +463,13 @@ impl Client<'_> {
         }
     }
 
+    /// Until when to wait because little of a limit is left.
+    fn low(&self, left: u64, all: u64, reset: u64) -> Option<u64> {
+        let low = left.saturating_mul(100) < all.saturating_mul(self.opts.keep_free_percent);
+        low.then(|| reset.min(self.now.saturating_add(MAX_WAIT_SECS)))
+            .filter(|until| *until > self.now)
+    }
+
     fn note_limits(&mut self, r: &Response) {
         let number = |k: &str| r.headers.get(k).and_then(|v| v.parse::<u64>().ok());
         let retry = number("retry-after").map(|s| self.now.saturating_add(s));
@@ -375,6 +479,13 @@ impl Client<'_> {
                 || retry.is_some()
                 || spent
                 || r.body.to_ascii_lowercase().contains("rate limit"));
+        if let (Some(left), Some(all), Some(reset)) = (
+            number("x-ratelimit-remaining"),
+            number("x-ratelimit-limit"),
+            number("x-ratelimit-reset"),
+        ) {
+            self.low_until = self.low(left, all, reset);
+        }
         let reset = number("x-ratelimit-reset").filter(|_| spent);
         if refused {
             self.limited = true;
@@ -400,6 +511,8 @@ struct PrRow {
     closed_at: Option<String>,
     merged: bool,
     merge_commit: Option<String>,
+    /// It goes into the default branch.
+    main: bool,
 }
 
 fn pr_rows(body: &Value) -> Option<Vec<PrRow>> {
@@ -419,6 +532,9 @@ fn pr_rows(body: &Value) -> Option<Vec<PrRow>> {
                     .as_str()
                     .filter(|s| merged && valid_sha(s))
                     .map(String::from),
+                main: v["base"]["ref"]
+                    .as_str()
+                    .is_some_and(|b| v["base"]["repo"]["default_branch"].as_str() == Some(b)),
             })
         })
         .collect()
@@ -472,6 +588,10 @@ fn pr_list(
 
 /// Both lists or neither: a failure changes nothing, so the next poll sees the same events.
 fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>) {
+    p.listed = false;
+    for pr in p.open.values_mut() {
+        pr.current = CheckState::Unknown;
+    }
     let baselined = p.baselined;
     let open_etag = p.open_etag.clone();
     let Some(open) = pr_list(c, slug, "open", open_etag.as_deref(), |_| true) else {
@@ -563,6 +683,14 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
                     head: r.head.clone(),
                 });
             }
+            if let Some(merge_commit) = r.merge_commit.clone().filter(|_| r.main) {
+                p.merged.push(MergedPull {
+                    number: r.number,
+                    merge_commit,
+                    seen: c.now,
+                    missed: 0,
+                });
+            }
             events.push(if r.merged {
                 Event::PrMerged {
                     number: r.number,
@@ -581,6 +709,9 @@ fn poll_pulls(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Event>
 
     p.max_number = highest;
     p.baselined = true;
+    p.listed = true;
+    let extra = p.merged.len().saturating_sub(MAX_MERGED_KEPT);
+    p.merged.drain(..extra);
     while p.closed.len() > MAX_CLOSED_REMEMBERED {
         p.closed.pop_first();
     }
@@ -769,6 +900,7 @@ fn poll_pr_checks(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Ev
             continue;
         };
         let checked = commit_checks(c, slug, &pr.head, &mut pr.checks);
+        pr.current = checked.state;
         // a run seen still going starts over, even if the other source could not be read
         if checked.pending || checked.state == CheckState::NoChecks {
             pr.silent = false;
@@ -792,6 +924,7 @@ fn poll_pr_checks(c: &mut Client, slug: &str, p: &mut Pulls, events: &mut Vec<Ev
 
 fn poll_branch(c: &mut Client, slug: &str, b: &mut Branch, events: &mut Vec<Event>) {
     b.current = CheckState::Unknown;
+    b.listed = false;
     // with no `sha` parameter GitHub lists the default branch, so no branch name has to go into the address
     let ep = format!("repos/{slug}/commits?per_page={PER_PAGE_COMMITS}");
     let etag = b.head.as_ref().and(b.etag.clone());
@@ -821,9 +954,11 @@ fn poll_branch(c: &mut Client, slug: &str, b: &mut Branch, events: &mut Vec<Even
                 b.head = Some(head.to_string());
                 b.checks = CommitChecks::default();
             }
+            b.recent = shas.iter().map(|s| s.to_string()).collect();
             b.etag = etag;
         }
     }
+    b.listed = true;
     let Some(head) = b.head.clone() else {
         return;
     };
@@ -853,11 +988,43 @@ fn poll_branch(c: &mut Client, slug: &str, b: &mut Branch, events: &mut Vec<Even
     b.baselined = true;
 }
 
+/// Let go of merges that wait for nothing any more. Called with the branch just read and before new merges are added, since
+/// the branch is read first: a merge seen in this poll may be newer than it.
+fn settle_merged(merged: &mut Vec<MergedPull>, b: &Branch) {
+    if !b.listed {
+        return;
+    }
+    let done = matches!(
+        b.current,
+        CheckState::Passed | CheckState::Skipped | CheckState::NoChecks
+    );
+    merged.retain_mut(|m| {
+        if b.recent.contains(&m.merge_commit) {
+            m.missed = 0;
+            return !done;
+        }
+        // too far back to tell, or taken out again
+        m.missed += 1;
+        m.missed < 2
+    });
+}
+
 // ---- the poll ----
 
 /// Ask GitHub what changed in `repo` (`owner/name`) since the last poll held in `state`. `now` is seconds since 1970.
 /// The only error is a name that is not a valid `owner/name`; everything else is reported in the [`Poll`].
 pub fn poll(repo: &str, state: &mut FeedState, now: u64, opts: &Options) -> Result<Poll, String> {
+    poll_while(repo, state, now, opts, &|| true)
+}
+
+/// [`poll`], but nothing more is asked once `go` says no. It is asked before every call.
+pub fn poll_while(
+    repo: &str,
+    state: &mut FeedState,
+    now: u64,
+    opts: &Options,
+    go: &dyn Fn() -> bool,
+) -> Result<Poll, String> {
     if split_repo(repo).is_none() {
         return Err("that is not an owner/name repository".into());
     }
@@ -876,23 +1043,16 @@ pub fn poll(repo: &str, state: &mut FeedState, now: u64, opts: &Options) -> Resu
     }
     let interval = opts.interval_secs.max(MIN_INTERVAL_SECS);
     state.next_poll_at = now.saturating_add(interval);
-    let Some(bin) = opts.gh.clone().or_else(|| find_bin("gh")) else {
+    let Some(mut c) = Client::new(opts, now, go) else {
         state.branch.current = CheckState::Unknown;
+        state.pulls.listed = false;
         res.problems.push("gh: not found".into());
         res.next_poll_at = state.next_poll_at;
         return Ok(res);
     };
-    let mut c = Client {
-        bin,
-        opts,
-        now,
-        started: Instant::now(),
-        wait_until: None,
-        limited: false,
-        problems: vec![],
-    };
     // branch first: it is the cheapest and matters most when the limit or the budget runs short
     poll_branch(&mut c, repo, &mut state.branch, &mut res.events);
+    settle_merged(&mut state.pulls.merged, &state.branch);
     poll_pulls(&mut c, repo, &mut state.pulls, &mut res.events);
     poll_pr_checks(&mut c, repo, &mut state.pulls, &mut res.events);
 
@@ -910,13 +1070,33 @@ pub fn poll(repo: &str, state: &mut FeedState, now: u64, opts: &Options) -> Resu
         res.status = PollStatus::RateLimited;
     } else {
         state.strikes = 0;
+        if let Some(until) = c.low_until {
+            state.next_poll_at = state.next_poll_at.max(until);
+            res.status = PollStatus::RateLimited;
+        }
     }
+    res.failed = c.failed;
     res.complete = c.problems.is_empty();
     res.problems = c.problems;
     res.next_poll_at = state.next_poll_at;
     Ok(res)
 }
 
+/// Until when to wait because little is left of the other hourly limit, the one `gh pr list`, `gh issue list` and `gh repo view`
+/// use. The question counts against neither. `None` when enough is left, or it could not be read.
+pub(crate) fn graphql_low(opts: &Options, now: u64, go: &dyn Fn() -> bool) -> Option<u64> {
+    let mut c = Client::new(opts, now, go)?;
+    let Ok(Answer::Fresh { body, .. }) = c.call("rate_limit", None) else {
+        return None;
+    };
+    let of = &body["resources"]["graphql"];
+    c.low(
+        of["remaining"].as_u64()?,
+        of["limit"].as_u64()?,
+        of["reset"].as_u64()?,
+    )
+}
+
 #[cfg(all(test, unix))]
 #[path = "events_tests.rs"]
-mod tests;
+pub(crate) mod tests;

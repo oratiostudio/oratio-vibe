@@ -35,7 +35,7 @@ pub fn combined(manifest: &ManifestState, github: Visibility) -> Visibility {
     }
 }
 
-/// `owner/name` of a remote whose host is exactly github.com. An SSH alias, a local path or a look-alike host is `None`.
+/// `owner/name` of a remote whose host is exactly github.com, or ssh.github.com, its address for SSH over the HTTPS port. An SSH alias, a local path or a look-alike host is `None`.
 pub(crate) fn github_repo(remote: &str) -> Option<String> {
     let r = remote.trim();
     let path = match r.split_once("://") {
@@ -45,7 +45,8 @@ pub(crate) fn github_repo(remote: &str) -> Option<String> {
             }
             let (authority, path) = rest.split_once('/')?;
             let host = authority.rsplit('@').next()?.split(':').next()?;
-            host.eq_ignore_ascii_case("github.com").then_some(path)?
+            let over_https = scheme == "ssh" && host.eq_ignore_ascii_case("ssh.github.com");
+            (over_https || host.eq_ignore_ascii_case("github.com")).then_some(path)?
         }
         None => {
             let (authority, path) = r.split_once(':')?;
@@ -156,7 +157,15 @@ fn across_origin(root: &Path, ask: impl Fn(&str) -> Visibility) -> Visibility {
 
 /// What GitHub says about the checkout at `root`, going by its `origin`. Uses the network, as [`github_visibility`] does.
 pub fn origin_visibility(root: &Path) -> Visibility {
-    across_origin(root, github_visibility)
+    origin_visibility_while(root, &|| true)
+}
+
+/// The same, asking nothing more once `go` says no.
+pub(crate) fn origin_visibility_while(root: &Path, go: &dyn Fn() -> bool) -> Visibility {
+    across_origin(root, |url| match go() {
+        true => github_visibility(url),
+        false => Visibility::Unknown,
+    })
 }
 
 /// `private` | `internal` | `public` | `unknown` | `none` (no remote: nothing is pushed anywhere).
@@ -181,6 +190,40 @@ pub fn remote_visibility(root: &Path, use_gh: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ssh_over_the_https_port_is_github_too() {
+        let repo = |url| github_repo(url).as_deref() == Some("a/b");
+        assert!(repo("ssh://git@ssh.github.com:443/a/b.git"));
+        assert!(!repo("https://ssh.github.com/a/b.git"));
+        assert!(!repo("ssh://git@ssh.github.com.evil.example/a/b.git"));
+        assert!(!repo("ssh://git@my-ssh.github.com/a/b.git"));
+    }
+
+    #[test]
+    fn nothing_is_asked_once_told_to_stop() {
+        let t = tempfile::tempdir().unwrap();
+        for args in [
+            &["init", "-q"] as &[&str],
+            &["remote", "add", "origin", "https://github.com/a/b.git"],
+            &[
+                "remote",
+                "set-url",
+                "--push",
+                "origin",
+                "https://github.com/a/c.git",
+            ],
+        ] {
+            run(t.path(), args).unwrap();
+        }
+        let asked = std::cell::Cell::new(0);
+        let go = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        assert_eq!(origin_visibility_while(t.path(), &go), Visibility::Unknown);
+        assert_eq!(asked.get(), 2, "before each address");
+    }
 
     fn says(v: Visibility) -> ManifestState {
         ManifestState::Valid(crate::manifest::Manifest {
