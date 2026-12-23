@@ -106,15 +106,34 @@ coding agent, and the work items it cites. Open a row for the rest: whether the 
 
 The counts at the top filter the list: changes, straight to the default branch, failed or missing checks, no review, and no linked item.
 
+### The saved record and the audit export
+
+Each time the tab is read, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
+tab says how many changes are saved and since when. **Saved record** lists all of them with later corrections and your run
+approvals, and works offline.
+
+- One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
+  commit ids, checks, reviews, linked item ids, agent signs and approvals: no descriptions, file contents, money or account names.
+- **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
+  was read while the app was open.
+- The app never deletes it. To delete it, close the app and delete the file (and the `.lock` file beside it) by hand; the tab
+  shows where it is. Run approvals are copied into a new record from the `runs` folder of the data folder, so delete those run
+  records too if they should not come back.
+- **Export audit record** writes Markdown or CSV for a range of days into the `audit-exports` folder, not encrypted. The file
+  lists its gaps: history older than the record, periods never read, damaged lines and facts not checked. Titles of private,
+  internal and unknown-visibility repositories are left out unless item sharing is on for the project; branch names and item ids
+  stay. Titles are also left out when the record holds reads of a different repository address than the folder has now.
+
 **What is checked**
 
 - **Needs a look**: reached the default branch without a pull request into it, checks failed, a check failed on the merged commit,
-  no checks ran, or a changed file that edits a build or check
+  checks were cancelled, no checks ran, or a changed file that edits a build or check
   file, removes tests or skips them.
 - **Stated, not flagged**: no review and no linked item. Someone working alone has no second reviewer. Reviews by people and by
   bots are kept apart, and a bot's approval is not a person's. Pull requests from Dependabot and Renovate are listed and labelled.
 - **Checks** are those of the pull request's last commit, so they ran before the merge; a failure on the commit that reached the
   default branch is reported beside them. Without a pull request they are the commit's own.
+- **Cancelled** runs are said as cancelled, never as passed. If the app cannot read every conclusion, it says failed.
 - **Reviews** given after the merge do not count.
 - **Work items** are matched by an item's id in the title, description or commit messages, or by an item that cites the pull request.
   Descriptions are read for that and for agent signs, then dropped. For Dependabot and Renovate only titles are matched, because
@@ -128,7 +147,7 @@ the first-parent commits of the default branch as your clone last fetched them.
 **Limits**
 
 - It lists the most recent changes and says how many and how far back; **Load older changes** reads further. It is not an audit of
-  the whole history, and it keeps no record of its own.
+  the whole history, and the saved record holds only what was read.
 - Checks are as GitHub reports them now, not as they were at merge time.
 - File checks are read for the newest 12 rows, and for others when you open them, so risky files are flagged only on rows checked.
   Only the first 100 files of a change are read. The file rules are broad and can flag a harmless edit.
@@ -137,7 +156,7 @@ the first-parent commits of the default branch as your clone last fetched them.
 
 **Privacy**: with **Hide private** on, titles, branch names, item text and file names are masked for private, internal and
 unknown-visibility repositories, and the GitHub link is withheld. Item ids and pull request numbers stay. The view is in the app
-window only: it is not part of MCP, the command line or exports. It reads with `git`, one `gh api graphql` query per page and a
+window only: it is not part of MCP or the command line, and its only export is the audit record. It reads with `git`, one `gh api graphql` query per page and a
 bounded number of `gh api --method GET` calls; it fetches and writes nothing.
 
 ## Run: hand a queue to a coding session
@@ -460,6 +479,7 @@ this computer, and what the app does about each:
 | **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Run tab). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, numbers only. See [SECURITY.md](SECURITY.md). |
+| **Audit record export** (Landed tab) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
 | **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
 
 Cost and usage data are not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and

@@ -155,6 +155,8 @@ export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh
   const [held, setHeld] = useState(false);
   const [lim, setLim] = useState({ perItemMinutes: "", perItemUsd: "", runMinutes: "", runUsd: "", perItemTokens: "", runTokens: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // the approval stands even when it could not be added to the permanent record
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [shareMoney, setShareMoney] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -177,9 +179,10 @@ export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh
   const approve = async (start: boolean) => {
     const { items: a, onHold } = buildApproval(p, order, included);
     if (tokenBad) { setMsg({ ok: false, text: TOKEN_LIMIT_ERROR }); return; }
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setUnsaved(null);
     try {
       const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path));
+      setUnsaved(r.recordWarning ?? null);
       if (start) {
         if (r.pastePrompt) { await navigator.clipboard.writeText(r.prompt); setMsg({ ok: true, text: `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.` }); }
         else if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
@@ -315,6 +318,7 @@ export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh
         <Button leadingVisual={CopyIcon} disabled={busy || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
+      {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
       {p.queue.onHold.length > 0 && (
         <>

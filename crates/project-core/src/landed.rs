@@ -10,7 +10,8 @@
 //!
 //! **Unknown is its own answer.** Anything that could not be read is `unknown` or `notChecked`, never a pass and never
 //! a fault. Titles, branch names, item text and file paths are repository text: the window masks them for a repository
-//! that is not public. Nothing here goes into MCP, command-line or export output.
+//! that is not public. Nothing here goes into MCP or command-line output. The window saves what was seen in the app's own
+//! record ([`crate::record`]), whose export is the one file it can leave in.
 
 use crate::activity::{commit_signals, parse_iso, text_flags};
 use crate::agents::{classify, roll_up, Account, Attribution, Kind as Record, Signals};
@@ -49,8 +50,13 @@ const MAX_LINKS: usize = 8;
 const MAX_TEXT_BYTES: usize = 16 * 1024;
 const MAX_CACHED: usize = 1000;
 const LOG_SECS: u64 = 20;
+/// Failed commits whose conclusions are read, per page.
+const MAX_CONFIRMS: usize = 20;
+/// Checks read for one of them. With more, it stays failed.
+const MAX_CONTEXTS_BYTES: u64 = 1024 * 1024;
 
 const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first: Int!) {
+  rateLimit { resetAt }
   repository(owner: $owner, name: $name) {
     nameWithOwner
     visibility
@@ -95,6 +101,22 @@ const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first
   }
 }";
 
+/// The conclusions behind one commit's failed rollup.
+const CHECKS_QUERY: &str = "query($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        statusCheckRollup {
+          contexts(first: 100) {
+            totalCount
+            nodes { __typename ... on CheckRun { status conclusion } ... on StatusContext { state } }
+          }
+        }
+      }
+    }
+  }
+}";
+
 /// How the change reached the default branch.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -128,6 +150,9 @@ pub struct Linked {
     pub state: State,
     /// `id` (the change names the item's id) or `pull` (the item cites the pull request).
     pub by: &'static str,
+    /// The hash of the row's text, for the record.
+    #[serde(skip)]
+    pub hash: String,
 }
 
 /// The risk flags of a change's files.
@@ -159,16 +184,33 @@ pub struct Row {
     pub bot: Option<&'static str>,
     /// Who merged against who opened: `same`, `another`, `unknown`, or `notApplicable` without a pull request.
     pub merged_by: &'static str,
-    /// `passed`, `failed`, `pending`, `none` (no check ran) or `unknown`. For a pull request, at the head that was
-    /// merged.
+    /// `passed`, `failed`, `cancelled` (nothing failed, but a check was cancelled or went stale: never a pass),
+    /// `pending`, `none` (no check ran) or `unknown`. For a pull request, at the head that was merged.
     pub checks: &'static str,
     /// A check failed on the commit a pull request put on the default branch, though not on the pull request.
     pub failed_after_merge: bool,
+    /// Checks on that commit were only cancelled or stale. A fact, not a fault: the pull request's checks speak for it.
+    pub cancelled_after_merge: bool,
     pub review: Review,
     pub items: Vec<Linked>,
     pub files: Files,
-    /// What to look at: `straight`, `checksFailed`, `failedAfterMerge`, `noChecks`, `riskyFiles`.
+    /// What to look at: `straight`, `checksFailed`, `checksCancelled`, `failedAfterMerge`, `noChecks`, `riskyFiles`.
     pub attention: Vec<&'static str>,
+    /// Every commit of the change.
+    #[serde(skip)]
+    pub(crate) shas: Vec<String>,
+    /// The commit `checks` was read at.
+    #[serde(skip)]
+    pub(crate) checked_at: String,
+    /// The checks of the commit a pull request put on the default branch.
+    #[serde(skip)]
+    pub(crate) merged_checks: &'static str,
+    /// Whether `failed_after_merge` could be told.
+    #[serde(skip)]
+    pub(crate) after_known: bool,
+    /// A failure whose conclusions were not all read, so it may only have been cancelled.
+    #[serde(skip)]
+    pub(crate) unconfirmed: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -187,6 +229,12 @@ pub struct Landed {
     pub older: Option<String>,
     /// There are work items to match against. When false, no row is "without a linked item".
     pub items_checked: bool,
+    /// A time GitHub's answer cannot be later than: the end of its rate limit window. The record does not take this
+    /// computer's clock beyond it.
+    #[serde(skip)]
+    pub(crate) answered_by: Option<i64>,
+    /// Set by the window after saving the page to the record.
+    pub record: Option<crate::record::Status>,
 }
 
 /// What one `gh` run printed.
@@ -227,7 +275,7 @@ pub fn read(project: &Project, use_gh: bool, from: Option<&str>) -> Result<Lande
 }
 
 /// `owner/name` on github.com: from the checkout's `origin`, or the address of a repository read remotely.
-fn slug_of(project: &Project) -> Option<String> {
+pub(crate) fn slug_of(project: &Project) -> Option<String> {
     let url = if project.remote_only {
         project.remote.clone()?
     } else {
@@ -254,7 +302,9 @@ fn read_with(
         (Some(slug), true, Some(gh)) => match query(gh, &slug, from) {
             Ok(data) => {
                 let mut page = assemble(&data, &slug, &items);
-                add_files(&mut page.rows, gh, current_name(&data, &slug), started);
+                let name = current_name(&data, &slug);
+                add_files(&mut page.rows, gh, name, started);
+                confirm_failures(&mut page.rows, gh, name, started);
                 page.rows.iter_mut().for_each(flag_attention);
                 return Ok(page);
             }
@@ -270,6 +320,8 @@ fn read_with(
             rows: vec![],
             older: None,
             items_checked: !items.is_empty(),
+            answered_by: None,
+            record: None,
         });
     }
     Ok(local(Path::new(&project.path), why, from, &items))
@@ -513,6 +565,8 @@ fn assemble(body: &Value, origin: &str, items: &[&Item]) -> Landed {
             .collect(),
         older: older.map(str::to_string),
         items_checked: !items.is_empty(),
+        answered_by: parse_iso(str_of(&body["data"]["rateLimit"]["resetAt"])),
+        record: None,
     }
 }
 
@@ -692,6 +746,7 @@ fn links(items: &[&Item], texts: &[&str], number: Option<u32>, own: &[&str]) -> 
                 text: i.text.clone(),
                 state: i.state,
                 by,
+                hash: i.hash.clone(),
             });
         }
         if out.len() >= MAX_LINKS {
@@ -804,8 +859,13 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
         None => "unknown",
     };
     let number = g.how.number;
-    let failed_after_merge =
-        pull.is_some() && checks != "failed" && check_state(top, whole) == "failed";
+    let merged_checks = pull.map_or("unknown", |_| check_state(top, whole));
+    let failed_after_merge = checks != "failed" && merged_checks == "failed";
+    let checked_at = match pull {
+        Some(p) => str_of(&p["headRefOid"]),
+        None => &sha,
+    }
+    .to_string();
     Row {
         url: match (g.how.kind, number) {
             ("pull", Some(n)) => Some(format!("https://github.com/{slug}/pull/{n}")),
@@ -821,10 +881,20 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
         merged_by,
         checks,
         failed_after_merge,
+        cancelled_after_merge: false,
         review,
         items: links(items, &texts, pull.and(number), &names),
         files: not_checked("Open the row to check its files"),
         attention: vec![],
+        shas: g
+            .commits
+            .iter()
+            .map(|c| str_of(&c["oid"]).to_string())
+            .collect(),
+        checked_at,
+        merged_checks,
+        after_known: merged_checks != "unknown" && checks != "failed",
+        unconfirmed: false,
         sha,
     }
 }
@@ -837,6 +907,8 @@ fn flag_attention(row: &mut Row) {
     }
     match row.checks {
         "failed" => a.push("checksFailed"),
+        // nothing vouches for the change, so it counts with missing checks
+        "cancelled" => a.push("checksCancelled"),
         "none" => a.push("noChecks"),
         _ => {}
     }
@@ -847,6 +919,99 @@ fn flag_attention(row: &mut Row) {
         a.push("riskyFiles");
     }
     row.attention = a;
+}
+
+// ---- cancelled checks ----
+
+/// Whether everything that is not green in a commit's checks was only cancelled or went stale. `None` when not every
+/// check could be read.
+fn only_cancelled(gh: &Gh, slug: &str, oid: &str) -> Option<bool> {
+    let (owner, name) = split_repo(slug)?;
+    if !valid_oid(oid) {
+        return None;
+    }
+    let query = format!("query={CHECKS_QUERY}");
+    let owner = format!("owner={owner}");
+    let name = format!("name={name}");
+    let oid = format!("oid={oid}");
+    let args = [
+        "api",
+        "graphql",
+        "--hostname",
+        "github.com",
+        "-f",
+        &query,
+        "-f",
+        &owner,
+        "-f",
+        &name,
+        "-f",
+        &oid,
+    ];
+    let answer = gh(&args, FILES_SECS, MAX_CONTEXTS_BYTES).filter(|a| a.success && !a.truncated)?;
+    let body: Value = serde_json::from_str(&answer.stdout).ok()?;
+    if body["errors"].as_array().is_some_and(|e| !e.is_empty()) {
+        return None;
+    }
+    let contexts = &body["data"]["repository"]["object"]["statusCheckRollup"]["contexts"];
+    let all = contexts["nodes"].as_array()?;
+    if contexts["totalCount"].as_u64()? != all.len() as u64 {
+        return None;
+    }
+    let mut cancelled = false;
+    for c in all {
+        let result = match c["__typename"].as_str() {
+            Some("CheckRun") if c["status"] == "COMPLETED" => str_of(&c["conclusion"]),
+            Some("StatusContext") => str_of(&c["state"]),
+            _ => "PENDING",
+        };
+        match result {
+            "CANCELLED" | "STALE" => cancelled = true,
+            "SUCCESS" | "NEUTRAL" | "SKIPPED" => {}
+            _ => return Some(false),
+        }
+    }
+    Some(cancelled)
+}
+
+/// GitHub's rollup calls a cancelled check a failure. Read the conclusions of the failed commits, a bounded number of
+/// them; what cannot be read in full stays failed.
+fn confirm_failures(rows: &mut [Row], gh: &Gh, slug: &str, started: Instant) {
+    let mut asked: HashMap<String, Option<bool>> = HashMap::new();
+    let mut ask = |oid: &str| {
+        if let Some(known) = asked.get(oid) {
+            return *known;
+        }
+        let answer = (asked.len() < MAX_CONFIRMS && started.elapsed() < BUDGET)
+            .then(|| only_cancelled(gh, slug, oid))
+            .flatten();
+        asked.insert(oid.to_string(), answer);
+        answer
+    };
+    for row in rows {
+        if row.checks == "failed" {
+            match ask(&row.checked_at) {
+                Some(true) => row.checks = "cancelled",
+                Some(false) => {}
+                None => row.unconfirmed = true,
+            }
+        }
+        if row.how.kind != "pull" {
+            continue;
+        }
+        row.after_known = row.merged_checks != "unknown" && row.checks != "failed";
+        row.failed_after_merge = row.checks != "failed" && row.merged_checks == "failed";
+        if row.failed_after_merge {
+            match ask(&row.sha) {
+                Some(true) => {
+                    row.failed_after_merge = false;
+                    row.cancelled_after_merge = true;
+                }
+                Some(false) => {}
+                None => row.unconfirmed = true,
+            }
+        }
+    }
 }
 
 // ---- changed files ----
@@ -966,6 +1131,10 @@ pub fn read_files(
 
 // ---- git alone ----
 
+/// Said when the rows are the checked-out commit's history, which may never have landed.
+pub(crate) const NO_DEFAULT: &str =
+    "The default branch could not be told; this is the checked-out commit";
+
 /// The ref that stands for the default branch here, and its name when it can be told.
 fn local_default(root: &Path) -> (String, Option<String>) {
     let ask = |args: &[&str]| {
@@ -1004,7 +1173,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
     let mut notes = vec![reason(why)];
     let (mut tip, default) = local_default(root);
     if default.is_none() {
-        notes.push("The default branch could not be told; this is the checked-out commit");
+        notes.push(NO_DEFAULT);
     }
     if let Some(f) = from {
         tip = f.to_string();
@@ -1048,6 +1217,12 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
             s.author_email = Some(author.to_string());
             s.committer_email = Some(committer.to_string());
             Some(Row {
+                shas: vec![sha.to_string()],
+                checked_at: sha.to_string(),
+                merged_checks: "unknown",
+                after_known: false,
+                unconfirmed: false,
+                cancelled_after_merge: false,
                 sha: sha.to_string(),
                 url: None,
                 title: shown(subject(message)),
@@ -1102,6 +1277,8 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
         rows,
         older,
         items_checked: !items.is_empty(),
+        answered_by: None,
+        record: None,
     }
 }
 

@@ -4,7 +4,7 @@ import type { Landed, LandedRow } from "./types";
 
 const row = (o: Partial<LandedRow> = {}): LandedRow => ({
   sha: "a", url: null, title: "t", when: 0, commits: 1, how: { kind: "pull", number: 1, base: null }, agents: [], bot: null,
-  mergedBy: "same", checks: "passed", failedAfterMerge: false, review: { people: "approved", bots: "none" }, items: [], attention: [],
+  mergedBy: "same", checks: "passed", failedAfterMerge: false, cancelledAfterMerge: false, review: { people: "approved", bots: "none" }, items: [], attention: [],
   files: { state: "checked", flags: [], note: null }, ...o,
 });
 const unknown = row({ how: { kind: "unknown", number: null, base: null }, checks: "unknown", review: { people: "unknown", bots: "unknown" } });
@@ -47,6 +47,7 @@ describe("Landed edge cases", () => {
   });
   it("counts a failure on the merged commit with the failed checks", () => {
     expect(inFilter(row({ failedAfterMerge: true }), "checks", true)).toBe(true);
+    expect(inFilter(row({ checks: "cancelled" }), "checks", true)).toBe(true);
   });
   it("forgets what a failed older page said once it is read", () => {
     const failed = addPage(page(), page({ github: "rateLimited", notes: ["Not checked: rate"], rows: [], older: null }));

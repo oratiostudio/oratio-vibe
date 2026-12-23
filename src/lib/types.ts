@@ -75,7 +75,7 @@ export interface RunRecord {
   id: string; project: string; projectName: string; created: string; items: ApprovedItem[]; onHold: HeldItem[];
   limits: Limits; leadPrompt: string | null; handoffFile: string; planned?: CostFigure | null; actual?: CostFigure | null; priceTable?: PriceTable | null;
 }
-export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
+export interface Approved { id: string; handoffFile: string; prompt: string; launched: boolean; command: string; terminal: string | null; pastePrompt: boolean; /** Why the approval was not added to the permanent record. */ recordWarning?: string | null }
 export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "parked" | "blocked" | "needsDecision" | "unknown";
 export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string; cost?: number | null; tokens?: number | null; minutes?: number | null }
 export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean; modified?: number }
@@ -197,14 +197,16 @@ export interface LandedReview { people: LandedReviewState; bots: LandedReviewSta
 export interface LandedItem { itemId: string; rowId: string | null; /** Repository text. */ text: string; state: State; by: "id" | "pull" }
 /** `flags[].path` is repository text. Only `checked` with no flags means nothing risky was seen. */
 export interface LandedFiles { state: "checked" | "partial" | "notChecked"; flags: { kind: PullFlagKind; path: string }[]; note: string | null }
-export type LandedAttention = "straight" | "checksFailed" | "failedAfterMerge" | "noChecks" | "riskyFiles";
+export type LandedAttention = "straight" | "checksFailed" | "checksCancelled" | "failedAfterMerge" | "noChecks" | "riskyFiles";
+export type LandedChecks = "passed" | "failed" | "cancelled" | "pending" | "none" | "unknown";
 export interface LandedRow {
   sha: string; url: string | null; /** Repository text. */ title: string; /** Seconds since the Unix epoch. */ when: number | null;
   commits: number; how: LandedHow; /** Empty means unknown, never "a person". */ agents: Attribution[];
   bot: "dependabot" | "renovate" | "other" | null;
   mergedBy: "same" | "another" | "unknown" | "notApplicable";
-  /** For a pull request, at the head that was merged. */ checks: "passed" | "failed" | "pending" | "none" | "unknown";
+  /** For a pull request, at the head that was merged. `cancelled`: nothing failed, but not passed either. */ checks: LandedChecks;
   /** A check failed on the commit that reached the default branch, though not on the pull request. */ failedAfterMerge: boolean;
+  /** Checks on that commit were only cancelled. A fact, not a fault. */ cancelledAfterMerge: boolean;
   review: LandedReview; items: LandedItem[]; files: LandedFiles; attention: LandedAttention[];
 }
 export interface Landed {
@@ -212,4 +214,39 @@ export interface Landed {
   visibility: Visibility; rows: LandedRow[]; /** Pass as `from` for the next, older page; null when there is none. */ older: string | null;
   /** Set in the window only: why the last "Load older changes" added nothing. */ olderNotes?: string[];
   /** False when the project has no work items to match, so no row counts as "without a linked item". */ itemsChecked: boolean;
+  /** How saving this page to the permanent record went. Desktop app and mock data only. */ record?: RecordStatus | null;
 }
+/** The row's files, and why they were not added to the record. */
+export interface LandedRowFiles extends LandedFiles { recordWarning?: string | null }
+
+/** The permanent record on this computer: append-only, one file per project, not tamper-proof. The app never deletes it. */
+export interface RecordStatus {
+  /** Where it is kept. */ file: string; changes: number; approvals: number;
+  /** When the first line was written, ISO 8601 UTC. */ since: string | null;
+  damaged: number; /** The first 20 damaged line numbers. */ damagedLines: number[];
+  unknownKinds: number; truncated: boolean; /** Why something was not saved or read. */ warning: string | null;
+}
+/** Where `id` is a row id (`Q54`) or `#` and the hash of the row's text. */
+export interface RecordItem { id: string; by: "id" | "pull" }
+export interface RecordCorrection { at: string; /** By field name of RecordChange. Titles in it are repository text. */ changes: Record<string, { old: unknown; new: unknown }> }
+export interface RecordChange {
+  kind: "change"; recordedAt: string; sha: string; also: string[];
+  /** Repository text. */ title: string; /** Seconds since the Unix epoch. */ when: number | null; commits: number;
+  how: LandedHow; agents: { agent: AgentName; role: string; confidence: string }[]; bot: LandedRow["bot"];
+  mergedBy: LandedRow["mergedBy"]; checks: LandedChecks;
+  /** null: could not be told. */ failedAfterMerge: boolean | null; cancelledAfterMerge: boolean | null;
+  reviewPeople: LandedReviewState; reviewBots: LandedReviewState; items: RecordItem[];
+  /** Flag kinds and how many files have each; no file names. null: not checked. */
+  files: { state: "checked" | "partial"; flags: Partial<Record<PullFlagKind, number>> } | null;
+  /** Later seen as part of the change with this commit id. */ partOf: string | null;
+  attention: LandedAttention[]; corrections: RecordCorrection[];
+}
+export interface RecordApproval {
+  kind: "approval"; runId: string; approvedAt: string; items: { id: string; hash: string }[]; held: number;
+  limits: { perItemMinutes: number | null; runMinutes: number | null; perItemTokens: number | null; runTokens: number | null };
+  imported: boolean;
+}
+export interface RecordPage { status: RecordStatus; /** Newest first. */ entries: (RecordChange | RecordApproval)[]; total: number; /** Offset of the next, older page. */ next: number | null }
+/** The days of an audit export in the owner's time zone; make it with `auditRange`. */
+export interface AuditRange { fromDay: string | null; toDay: string | null; fromSecs: number | null; toSecs: number | null; timeZone: string }
+export interface AuditExport { path: string; changes: number; approvals: number; gaps: number; damaged: number; /** Titles were left out. */ redacted: boolean }

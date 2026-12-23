@@ -1,4 +1,4 @@
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedFiles } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -151,10 +151,21 @@ export const api = {
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, Landed>>) : Promise.reject(new Error("no mock landed data: run `npm run mock`"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The Landed view needs the desktop app (npm run tauri dev)"))),
   /** The risk flags of a row whose files are `notChecked`, for when it is opened. `number` is `how.number` only when `how.kind` is "pull". */
-  landedFiles: (project: Project, useGh: boolean, sha: string, number: number | null): Promise<LandedFiles> =>
+  landedFiles: (project: Project, useGh: boolean, sha: string, number: number | null): Promise<LandedRowFiles> =>
     isDesktop
-      ? invoke<LandedFiles>("landed_files_cmd", { project, useGh, sha, number })
+      ? invoke<LandedRowFiles>("landed_files_cmd", { project, useGh, sha, number })
       : Promise.resolve({ state: "notChecked", flags: [], note: "Checking files needs the desktop app" }),
+  /** Everything in the permanent record, newest first; pass the last page's `next` as `offset`. Works offline. A plain
+   *  browser reads /mock/record.json, keyed by project path (one page). */
+  landedRecord: (project: Project, offset = 0): Promise<RecordPage> =>
+    isDesktop
+      ? invoke<RecordPage>("landed_record_cmd", { project, offset })
+      : fetch("/mock/record.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, RecordPage>>) : Promise.reject(new Error("no mock record: run `npm run mock`"))))
+          .then((m) => m[project.path] ?? Promise.reject(new Error("The saved record needs the desktop app"))),
+  /** Write the audit record for a range of days into the app's `audit-exports` folder. The file is not encrypted. */
+  exportAudit: (project: Project, format: "csv" | "markdown", range: AuditRange, useGh: boolean): Promise<AuditExport> =>
+    isDesktop ? invoke<AuditExport>("export_audit_cmd", { project, format, range, useGh }) : needsDesktop("Exporting the audit record"),
   /** Delete planned and actual cost, the price history and programme budgets. */
   clearCostRecords: (): Promise<ClearedCosts> =>
     isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),

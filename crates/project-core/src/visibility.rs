@@ -120,7 +120,7 @@ fn ask(gh: &Path, remote: &str, seen: &Seen, ttl: Duration) -> Visibility {
 
 /// What GitHub says about the repository behind `remote`; `Unknown` when it cannot confirm. Uses the network, so call
 /// it only when the owner has GitHub lookups on.
-fn github_visibility(remote: &str) -> Visibility {
+pub(crate) fn github_visibility(remote: &str) -> Visibility {
     static SEEN: OnceLock<Seen> = OnceLock::new();
     match find_bin("gh") {
         Some(gh) => ask(&gh, remote, SEEN.get_or_init(Default::default), TTL),

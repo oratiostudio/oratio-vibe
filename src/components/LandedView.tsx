@@ -3,55 +3,14 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, type LandedFilter } from "../lib/landed";
+import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
+import { itemsText } from "../lib/record";
+import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedRecord } from "./LandedRecord";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
-import type { Landed, LandedAttention, LandedFiles, LandedRow, Project } from "../lib/types";
+import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 
-const CHECKS: Record<LandedRow["checks"], Mark> = {
-  passed: { glyph: "✓", word: "Checks passed", tone: "ok" },
-  failed: { glyph: "✕", word: "Checks failed", tone: "bad" },
-  pending: { glyph: "…", word: "Checks not finished", tone: "warn" },
-  none: { glyph: "⚠", word: "No checks ran", tone: "warn" },
-  unknown: { glyph: "?", word: "Checks not checked", tone: "idle" },
-};
-
-// A missing review is a plain fact, not a fault: someone working alone has no second reviewer.
-const PEOPLE: Record<LandedRow["review"]["people"], Mark> = {
-  approved: { glyph: "✓", word: "Approved by someone else", tone: "ok" },
-  changesRequested: { glyph: "⚠", word: "Changes were requested", tone: "warn" },
-  commented: { glyph: "○", word: "Commented on, not approved", tone: "idle" },
-  none: { glyph: "○", word: "No review", tone: "idle" },
-  unknown: { glyph: "?", word: "Review not checked", tone: "idle" },
-};
-const BOTS: Record<LandedRow["review"]["bots"], string> = {
-  approved: "A bot approved", changesRequested: "A bot requested changes", commented: "A bot commented",
-  none: "No bot review", unknown: "Bot reviews not checked",
-};
-
-const ATTENTION: Record<LandedAttention, string> = {
-  straight: "No pull request into the default branch", checksFailed: "Checks failed", failedAfterMerge: "A check failed on the merged commit",
-  noChecks: "No checks ran", riskyFiles: "Risky files or weakened tests",
-};
-const BOT_NAMES = { dependabot: "Dependabot", renovate: "Renovate", other: "a bot" };
-const MERGED = { same: "Merged by the same account that opened it", another: "Merged by another account", unknown: "Who merged it was not checked", notApplicable: "" };
-
-/** The default branch by name, unless the name is hidden or unknown. */
-const branchName = (l: Landed, masked: boolean) => (!masked && l.defaultBranch) || "the default branch";
-
-function howText(r: LandedRow, l: Landed, masked: boolean): string {
-  const { kind, number, base } = r.how;
-  if (kind === "pull") return `Pull request #${number}`;
-  if (kind === "direct") return `Straight to ${branchName(l, masked)}`;
-  if (kind === "otherBranch") return `Pull request #${number} into ${(!masked && base) || "another branch"}, then on to ${branchName(l, masked)} without one`;
-  return "How it landed: not checked";
-}
-
-/** A pull request's checks ran before the merge, on its own last commit. */
-const checksOf = (r: LandedRow): Mark => (r.how.kind === "pull" && r.checks === "passed" ? { ...CHECKS.passed, word: "Checks passed before merge" } : CHECKS[r.checks]);
-const AFTER: Mark = { glyph: "✕", word: "A check failed on the merged commit", tone: "bad" };
-
-const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
+export const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
 
 /** Loaded only while the tab is open. Read-only. */
 export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void }) {
@@ -60,6 +19,9 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<LandedFilter>("changes");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [view, setView] = useState<"listed" | "saved">("listed");
+  // why the changed files of an opened row were not added to the record
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
   // Answers for an earlier reading are dropped.
   const reading = useRef(0);
@@ -70,7 +32,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
 
   const read = (from: string | null) => {
     const mine = reading.current;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setUnsaved(null);
     api.landed(p, useGh, from).then(
       (next) => {
         if (mine !== reading.current) return;
@@ -103,8 +65,9 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
     const mine = reading.current;
     asked.current.add(r.sha);
     setChecking(new Set(asked.current));
-    const done = (files: LandedFiles) => {
+    const done = ({ recordWarning, ...files }: LandedRowFiles) => {
       if (mine !== reading.current) return;
+      if (recordWarning) setUnsaved(recordWarning);
       asked.current.delete(r.sha);
       setChecking(new Set(asked.current));
       setLanded((l) => l && { ...l, rows: l.rows.map((x) => (x.sha === r.sha ? withFiles(x, files) : x)) });
@@ -115,12 +78,22 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
   const masked = landedMasked(hidePrivate, isPrivate(p), landed?.visibility);
   return (
     <div className="ld">
+      <div className="ld-views" role="group" aria-label="Which list">
+        <button type="button" className="act" aria-pressed={view === "listed"} onClick={() => setView("listed")}>What landed</button>
+        <button type="button" className="act" aria-pressed={view === "saved"} onClick={() => setView("saved")}>Saved record</button>
+      </div>
       {error && <p role="alert">⚠ {masked ? "What landed could not be read." : error}</p>}
+      {unsaved && <p role="alert">⚠ {masked ? HIDDEN_WARNING : unsaved}</p>}
       <p className="muted" role="status">{busy ? (landed ? "Reading…" : "Reading what landed…") : ""}</p>
-      {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
-      {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
-      {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}
-      {(landed || error) && <button ref={againButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) restart(false); }}>Read again</button>}
+      {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
+      <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
+      {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
+      {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
+        {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
+        {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
+        {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}
+        {(landed || error) && <button ref={againButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) restart(false); }}>Read again</button>}
+      </>}
     </div>
   );
 }
@@ -141,7 +114,7 @@ export function LandedList({ landed, masked, filter, onFilter, open, checking, o
   const files = filesNote(landed);
   const tiles: [LandedFilter, string, string, number | null][] = [
     ["changes", "≡", rows.length === 1 ? "change" : "changes", n.changes],
-    ["straight", "↓", `straight to ${branchName(landed, masked)}`, n.straight],
+    ["straight", "↓", `straight to ${branchName(landed.defaultBranch, masked)}`, n.straight],
     ["checks", "✕", "failed or missing checks", n.checks],
     ["noReview", "○", "no review", n.noReview],
     ["noItem", "∅", "no linked item", n.noItem],
@@ -183,9 +156,8 @@ export function LandedList({ landed, masked, filter, onFilter, open, checking, o
 function Row({ r, landed, masked, open, checking, onToggle, onItem, itemIds }: { r: LandedRow; landed: Landed; masked: boolean; open: boolean; checking: boolean; onToggle: (r: LandedRow) => void } & Pick<ListProps, "onItem" | "itemIds">) {
   const title = masked ? HIDDEN_TEXT : r.title || "(no title)";
   const agents = [...new Set(r.agents.map((a) => AGENT_NAMES[a.agent]))].join(", ");
-  const named = r.items.flatMap((i) => (i.rowId ? [i.rowId] : []));
-  const unnamed = r.items.length - named.length;
-  const ids = [...named, ...(unnamed ? [`${unnamed} linked ${unnamed === 1 ? "item" : "items"} without an id`] : [])].join(", ");
+  // "#" stands for a row without an id, as in the saved record
+  const ids = itemsText(r.items.map((i) => i.rowId ?? "#"));
   const panel = `ld-${r.sha}`;
   return (
     <li>
@@ -194,8 +166,8 @@ function Row({ r, landed, masked, open, checking, onToggle, onItem, itemIds }: {
         <span className="ld-meta">
           {r.attention.length > 0 && <b data-tone={r.attention.includes("checksFailed") || r.failedAfterMerge ? "bad" : "warn"}><span aria-hidden="true">⚠</span> Needs a look: {r.attention.map((a) => ATTENTION[a].toLowerCase()).join(", ")}</b>}
           <span>{r.when === null ? "date unknown" : ago(r.when)}</span>
-          <span>{howText(r, landed, masked)}</span>
-          <Said m={checksOf(r)} />
+          <span>{howText(r.how, landed.defaultBranch, masked)}</span>
+          <Said m={checksOf(r.how.kind, r.checks)} />
           <Said m={PEOPLE[r.review.people]} />
           {agents && <span><span aria-hidden="true">🤖</span> {agents}</span>}
           {r.bot && <span>Opened by {BOT_NAMES[r.bot]}</span>}
@@ -214,10 +186,10 @@ function Details({ id, checking, r, landed, masked, onItem, itemIds }: { id: str
     <div className="ld-more" id={id}>
       <dl className="facts">
         <dt>How it landed</dt>
-        <dd>{howText(r, landed, masked)} · {r.commits} {r.commits === 1 ? "commit" : "commits"} · <code>{r.sha.slice(0, 7)}</code></dd>
+        <dd>{howText(r.how, landed.defaultBranch, masked)} · {r.commits} {r.commits === 1 ? "commit" : "commits"} · <code>{r.sha.slice(0, 7)}</code></dd>
         {r.mergedBy !== "notApplicable" && <><dt>Merge</dt><dd>{MERGED[r.mergedBy]}</dd></>}
         <dt>Checks</dt>
-        <dd><Said m={checksOf(r)} />{r.failedAfterMerge && <> · <Said m={AFTER} /></>}</dd>
+        <dd><Said m={checksOf(r.how.kind, r.checks)} />{r.failedAfterMerge && <> · <Said m={AFTER} /></>}{r.cancelledAfterMerge && " · Checks on the merged commit were cancelled"}</dd>
         <dt>Review</dt>
         <dd><Said m={PEOPLE[r.review.people]} /> · {BOTS[r.review.bots]}</dd>
         <dt>Agent signs</dt>

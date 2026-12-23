@@ -1,6 +1,50 @@
 // Pure rules of the Landed view: the counts in its summary strip, what each count filters to, and a row after its files
 // were read. Unknown is never counted as good or bad.
-import type { Landed, LandedFiles, LandedRow, Visibility } from "./types";
+import type { Mark } from "./live";
+import type { Landed, LandedAttention, LandedFiles, LandedHow, LandedRow, Visibility } from "./types";
+
+export const CHECKS: Record<LandedRow["checks"], Mark> = {
+  passed: { glyph: "✓", word: "Checks passed", tone: "ok" },
+  failed: { glyph: "✕", word: "Checks failed", tone: "bad" },
+  pending: { glyph: "…", word: "Checks not finished", tone: "warn" },
+  cancelled: { glyph: "⚠", word: "Checks were cancelled", tone: "warn" },
+  none: { glyph: "⚠", word: "No checks ran", tone: "warn" },
+  unknown: { glyph: "?", word: "Checks not checked", tone: "idle" },
+};
+
+// A missing review is a plain fact, not a fault: someone working alone has no second reviewer.
+export const PEOPLE: Record<LandedRow["review"]["people"], Mark> = {
+  approved: { glyph: "✓", word: "Approved by someone else", tone: "ok" },
+  changesRequested: { glyph: "⚠", word: "Changes were requested", tone: "warn" },
+  commented: { glyph: "○", word: "Commented on, not approved", tone: "idle" },
+  none: { glyph: "○", word: "No review", tone: "idle" },
+  unknown: { glyph: "?", word: "Review not checked", tone: "idle" },
+};
+export const BOTS: Record<LandedRow["review"]["bots"], string> = {
+  approved: "A bot approved", changesRequested: "A bot requested changes", commented: "A bot commented",
+  none: "No bot review", unknown: "Bot reviews not checked",
+};
+
+export const ATTENTION: Record<LandedAttention, string> = {
+  straight: "No pull request into the default branch", checksFailed: "Checks failed", checksCancelled: "Checks were cancelled", failedAfterMerge: "A check failed on the merged commit",
+  noChecks: "No checks ran", riskyFiles: "Risky files or weakened tests",
+};
+export const BOT_NAMES = { dependabot: "Dependabot", renovate: "Renovate", other: "a bot" };
+export const MERGED = { same: "Merged by the same account that opened it", another: "Merged by another account", unknown: "Who merged it was not checked", notApplicable: "" };
+
+/** The default branch by name, unless the name is hidden or unknown. */
+export const branchName = (name: string | null | undefined, masked: boolean) => (!masked && name) || "the default branch";
+
+export function howText({ kind, number, base }: LandedHow, defaultBranch: string | null | undefined, masked: boolean): string {
+  if (kind === "pull") return `Pull request #${number}`;
+  if (kind === "direct") return `Straight to ${branchName(defaultBranch, masked)}`;
+  if (kind === "otherBranch") return `Pull request #${number} into ${(!masked && base) || "another branch"}, then on to ${branchName(defaultBranch, masked)} without one`;
+  return "How it landed: not checked";
+}
+
+/** A pull request's checks ran before the merge, on its own last commit. */
+export const checksOf = (kind: LandedHow["kind"], checks: LandedRow["checks"]): Mark => (kind === "pull" && checks === "passed" ? { ...CHECKS.passed, word: "Checks passed before merge" } : (CHECKS[checks] ?? CHECKS.unknown));
+export const AFTER: Mark = { glyph: "✕", word: "A check failed on the merged commit", tone: "bad" };
 
 export type LandedFilter = "changes" | "straight" | "checks" | "noReview" | "noItem";
 
@@ -14,7 +58,8 @@ export function inFilter(row: LandedRow, filter: LandedFilter, itemsChecked: boo
     case "changes": return true;
     // both reached the default branch without a pull request into it
     case "straight": return row.how.kind === "direct" || row.how.kind === "otherBranch";
-    case "checks": return row.checks === "failed" || row.checks === "none" || row.failedAfterMerge;
+    // cancelled checks vouch for nothing, so they count with missing ones
+    case "checks": return row.checks === "failed" || row.checks === "cancelled" || row.checks === "none" || row.failedAfterMerge;
     case "noReview": return row.review.people === "none";
     case "noItem": return itemsChecked && itemsRead(row) && row.items.length === 0;
   }

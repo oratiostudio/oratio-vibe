@@ -144,9 +144,9 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Managed program (docs/specs/managed-program.md)
 
-- [~] MP1 Landed view: what reached the default branch, with checks, reviews, linked items and attention flags (spec 4)
+- [x] MP1 Landed view: what reached the default branch, with checks, reviews, linked items and attention flags (spec 4) (PR #106)
 - [ ] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view
-- [ ] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view
+- [x] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view (PR #108)
 - [ ] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate
 - [ ] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3)
 - [ ] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record
@@ -178,6 +178,6 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide encryption at rest for cost data and who holds the key (design 9.5), decided by the owner on 2026-12-15: the app does not encrypt; it only reports token and cost figures and never writes them into a repository, and protecting the files it produces is up to the user
 - [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration
 - [ ] Decide the spot check sampling rate (managed program spec 11); recommendation: 10%
-- [ ] Decide whether an audit export may include private text (managed program spec 11); recommendation: only with the share switch
+- [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only

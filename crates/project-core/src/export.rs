@@ -74,7 +74,7 @@ pub fn render_csv(l: &Ledger, include_cost: bool) -> String {
     o
 }
 
-fn md_cell(s: &str) -> String {
+pub(crate) fn md_cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
 
@@ -243,7 +243,7 @@ pub fn render(
 }
 
 /// File-name safe: letters, digits and dashes only.
-fn slug(s: &str) -> String {
+pub(crate) fn slug(s: &str) -> String {
     let t: String = s
         .chars()
         .map(|c| {

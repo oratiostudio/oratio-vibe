@@ -691,3 +691,101 @@ fn only_commit_ids_and_numbers_are_passed_on() {
         "notChecked"
     );
 }
+
+/// Rows of one pull request whose rollups say `head` and `merged`, after the conclusions were read as `contexts`
+/// (per commit id: the head is `oid(1007)`, the merged commit `oid(2)`; `None` means the read failed).
+fn confirmed(head: &str, merged: &str, contexts: impl Fn(&str) -> Option<Value> + Sync) -> Row {
+    let mut c = commit(2, Some(1), vec![pull(7, 2)]);
+    pr(&mut c)["tip"]["nodes"][0]["commit"]["statusCheckRollup"] = json!({ "state": head });
+    c["statusCheckRollup"] = json!({ "state": merged });
+    let mut rows = assemble(&answer(2, vec![c]), SLUG, &[]).rows;
+    let gh = |args: &[&str], _: u64, _: u64| {
+        let commit = args.last().unwrap().strip_prefix("oid=").unwrap();
+        contexts(commit).map(|c| Answer {
+            success: true,
+            stdout: json!({ "data": { "repository": { "object": { "statusCheckRollup": { "contexts": c } } } } })
+                .to_string(),
+            stderr: String::new(),
+            truncated: false,
+        })
+    };
+    confirm_failures(&mut rows, &gh, SLUG, Instant::now());
+    rows.iter_mut().for_each(flag_attention);
+    rows.remove(0)
+}
+
+fn contexts(conclusions: &[&str]) -> Value {
+    let nodes: Vec<Value> = conclusions
+        .iter()
+        .map(|c| json!({ "__typename": "CheckRun", "status": "COMPLETED", "conclusion": c }))
+        .collect();
+    json!({ "totalCount": nodes.len(), "nodes": nodes })
+}
+
+#[test]
+fn a_cancelled_check_is_not_a_failure_and_never_a_pass() {
+    let head = |found: Value| confirmed("FAILURE", "SUCCESS", |_| Some(found.clone()));
+    for only in [&["CANCELLED"][..], &["SUCCESS", "STALE", "SKIPPED"]] {
+        let r = head(contexts(only));
+        assert_eq!(
+            (r.checks, r.attention),
+            ("cancelled", vec!["checksCancelled"])
+        );
+        assert!(!r.unconfirmed);
+    }
+    // a real failure, a run still going, or nothing cancelled at all stays failed
+    let status = json!({ "totalCount": 2, "nodes": [
+        { "__typename": "CheckRun", "status": "COMPLETED", "conclusion": "CANCELLED" },
+        { "__typename": "StatusContext", "state": "FAILURE" }] });
+    let running = json!({ "totalCount": 2, "nodes": [
+        { "__typename": "CheckRun", "status": "COMPLETED", "conclusion": "CANCELLED" },
+        { "__typename": "CheckRun", "status": "IN_PROGRESS", "conclusion": null }] });
+    for found in [
+        contexts(&["CANCELLED", "FAILURE"]),
+        contexts(&["TIMED_OUT"]),
+        contexts(&["SUCCESS"]),
+        status,
+        running,
+    ] {
+        let r = head(found.clone());
+        assert_eq!((r.checks, r.unconfirmed), ("failed", false), "{found}");
+    }
+    // not all read
+    let mut cut = contexts(&["CANCELLED"]);
+    cut["totalCount"] = json!(101);
+    for found in [Some(cut), None] {
+        let r = confirmed("FAILURE", "SUCCESS", |_| found.clone());
+        assert_eq!((r.checks, r.unconfirmed), ("failed", true));
+        assert_eq!(r.attention, ["checksFailed"]);
+    }
+}
+
+#[test]
+fn a_cancelled_check_on_the_merged_commit_is_a_plain_fact() {
+    let r = confirmed("SUCCESS", "FAILURE", |oid_asked| {
+        assert_eq!(oid_asked, oid(2));
+        Some(contexts(&["CANCELLED"]))
+    });
+    assert_eq!(r.checks, "passed");
+    assert!(r.cancelled_after_merge && !r.failed_after_merge);
+    assert!(r.attention.is_empty());
+    // cancelled at the head, really failed after the merge
+    let r = confirmed("FAILURE", "FAILURE", |c| {
+        Some(contexts(if c == oid(2) {
+            &["FAILURE"]
+        } else {
+            &["CANCELLED"]
+        }))
+    });
+    assert_eq!((r.checks, r.failed_after_merge), ("cancelled", true));
+    assert_eq!(r.attention, ["checksCancelled", "failedAfterMerge"]);
+}
+
+#[test]
+fn the_end_of_the_rate_limit_window_bounds_when_github_answered() {
+    let mut body = answer(2, vec![]);
+    assert_eq!(built(&body).answered_by, None);
+    body["data"]["rateLimit"] = json!({ "resetAt": "1970-01-02T00:00:00Z" });
+    assert_eq!(built(&body).answered_by, Some(86_400));
+    assert!(QUERY.contains("rateLimit { resetAt }"));
+}
