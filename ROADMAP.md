@@ -161,7 +161,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Always-on graph (docs/specs/always-on.md)
 
-- [x] AO1 Always-on spec and roadmap rows
+- [x] AO1 Always-on spec and roadmap rows (PR #112)
 - [ ] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec
 - [ ] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes
 - [ ] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes

@@ -59,7 +59,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | MP12 (part) project page tabs grouped | merged | #109 | branch queue/project-tabs, cut from queue/permanent-record; brought forward by the owner; Safety tab, sidebar and hiding Live remain; not looked at in the running app; two AI reviews, fixes not reviewed again; #108 merged, so the PR is against main; also carries, at the owner's request, Home's filter buttons replaced by a Show menu and status pills on the cards, and an Organization page of totals and repositories, and separate Program and Projects pages in the sidebar (looked at in the browser with sample data; one AI review of the pages, its fixes not reviewed again) |
 | Read cache (asked for by the owner) | merged | #110 | branch queue/read-cache, cut from queue/project-tabs (PR #109); not looked at in the running app, speed not measured again; reviewed by two AI reviewers, the fixes not reviewed again |
 | MP3 Spot checks | merged | #111 | branch queue/spot-checks; 10% sample, decided by the owner on 2026-12-23; seen in a browser with made-up data; the owner switched the first version on in the app for one project, but no verdict was given on real data; Windows not compiled here; four rounds of AI review, the last found nothing |
-| AO1 Always-on spec and roadmap rows | built | - | branch queue/always-on-spec; docs only; AO1 to AO8 approved by the owner on 2026-12-23, AO9 to AO16 not |
+| AO1 Always-on spec and roadmap rows | open | #112 | branch queue/always-on-spec; docs, and a fix to how dependencies are read; AO1 to AO8 approved by the owner on 2026-12-23, AO9 to AO16 not |
 
 ## Decisions asked
 
