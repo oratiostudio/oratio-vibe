@@ -197,17 +197,19 @@ export interface LandedReview { people: LandedReviewState; bots: LandedReviewSta
 export interface LandedItem { itemId: string; rowId: string | null; /** Repository text. */ text: string; state: State; by: "id" | "pull" }
 /** `flags[].path` is repository text. Only `checked` with no flags means nothing risky was seen. */
 export interface LandedFiles { state: "checked" | "partial" | "notChecked"; flags: { kind: PullFlagKind; path: string }[]; note: string | null }
-export type LandedAttention = "straight" | "checksFailed" | "noChecks" | "riskyFiles";
+export type LandedAttention = "straight" | "checksFailed" | "failedAfterMerge" | "noChecks" | "riskyFiles";
 export interface LandedRow {
   sha: string; url: string | null; /** Repository text. */ title: string; /** Seconds since the Unix epoch. */ when: number | null;
   commits: number; how: LandedHow; /** Empty means unknown, never "a person". */ agents: Attribution[];
   bot: "dependabot" | "renovate" | "other" | null;
   mergedBy: "same" | "another" | "unknown" | "notApplicable";
-  checks: "passed" | "failed" | "pending" | "none" | "unknown";
+  /** For a pull request, at the head that was merged. */ checks: "passed" | "failed" | "pending" | "none" | "unknown";
+  /** A check failed on the commit that reached the default branch, though not on the pull request. */ failedAfterMerge: boolean;
   review: LandedReview; items: LandedItem[]; files: LandedFiles; attention: LandedAttention[];
 }
 export interface Landed {
   github: LandedGithub; /** Fixed words from the app, safe to show. */ notes: string[]; /** Repository text. */ defaultBranch: string | null;
   visibility: Visibility; rows: LandedRow[]; /** Pass as `from` for the next, older page; null when there is none. */ older: string | null;
+  /** Set in the window only: why the last "Load older changes" added nothing. */ olderNotes?: string[];
   /** False when the project has no work items to match, so no row counts as "without a linked item". */ itemsChecked: boolean;
 }

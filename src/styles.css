@@ -517,6 +517,8 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 /* Landed tab: summary counts that filter, then one compact row per change. State is always a glyph and a word. */
 .ld { display: flex; flex-direction: column; gap: 12px; }
 .ld p, .ld h2 { margin: 0; }
+/* an empty status line stays in the page to be announced into, without taking a gap */
+.ld > p:empty { position: absolute; }
 .ld-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .ld-head h2 { font-size: var(--font-row); }
 .ld-strip { display: flex; flex-wrap: wrap; gap: 10px; }

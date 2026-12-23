@@ -108,13 +108,17 @@ The counts at the top filter the list: changes, straight to the default branch, 
 
 **What is checked**
 
-- **Needs a look**: straight to the default branch, checks failed, no checks ran, or a changed file that edits a build or check
+- **Needs a look**: reached the default branch without a pull request into it, checks failed, a check failed on the merged commit,
+  no checks ran, or a changed file that edits a build or check
   file, removes tests or skips them.
 - **Stated, not flagged**: no review and no linked item. Someone working alone has no second reviewer. Reviews by people and by
   bots are kept apart, and a bot's approval is not a person's. Pull requests from Dependabot and Renovate are listed and labelled.
-- **Checks** are those of the pull request's last commit, or of the commit itself when there was no pull request.
+- **Checks** are those of the pull request's last commit, so they ran before the merge; a failure on the commit that reached the
+  default branch is reported beside them. Without a pull request they are the commit's own.
+- **Reviews** given after the merge do not count.
 - **Work items** are matched by an item's id in the title, description or commit messages, or by an item that cites the pull request.
-  Descriptions are read for that and for agent signs, then dropped.
+  Descriptions are read for that and for agent signs, then dropped. For Dependabot and Renovate only titles are matched, because
+  their descriptions repeat other projects' release notes.
 
 **What "Not checked" means**: the app could not read it, so it says neither good nor bad. GitHub lookups are off, there is no
 github.com remote, `gh` is missing or not signed in, GitHub's rate limit was reached, an answer was cut short, or the files of that
@@ -129,7 +133,7 @@ the first-parent commits of the default branch as your clone last fetched them.
 - File checks are read for the newest 12 rows, and for others when you open them, so risky files are flagged only on rows checked.
   Only the first 100 files of a change are read. The file rules are broad and can flag a harmless edit.
 - "Straight to the default branch" relies on GitHub linking commits to pull requests; a late link reads the same way.
-- A citation such as "#12" in an item can match the wrong thing if it meant another repository.
+- A bare citation such as "#12" in an item can match the wrong thing if it meant another repository; "owner/name#12" does not.
 
 **Privacy**: with **Hide private** on, titles, branch names, item text and file names are masked for private, internal and
 unknown-visibility repositories, and the GitHub link is withheld. Item ids and pull request numbers stay. The view is in the app

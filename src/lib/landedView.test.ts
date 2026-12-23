@@ -7,7 +7,7 @@ import type { Landed, LandedRow } from "./types";
 // Every piece of repository text in this made-up fixture says "llama", so one match is one leak.
 const row: LandedRow = {
   sha: "a".repeat(40), url: "https://github.com/llama/llama/pull/7", title: "Feed the llama", when: 0, commits: 1,
-  how: { kind: "otherBranch", number: 7, base: "llama-branch" }, agents: [], bot: null, mergedBy: "unknown", checks: "failed",
+  how: { kind: "otherBranch", number: 7, base: "llama-branch" }, agents: [], bot: null, mergedBy: "unknown", checks: "failed", failedAfterMerge: false,
   review: { people: "none", bots: "approved" }, attention: ["checksFailed", "riskyFiles"],
   items: [{ itemId: "i1", rowId: "PX-03", text: "PX-03 — Feed the llama", state: "todo", by: "id" }],
   files: { state: "checked", flags: [{ kind: "skipped-test", path: "src/llama.test.ts" }], note: null },
@@ -31,6 +31,15 @@ describe("Landed list", () => {
     });
     for (const t of ["Not checked: no GitHub remote", "Checks not checked", "Review not checked", "The last change is not fully checked", "1 not checked", "<b>?</b>"]) expect(out).toContain(t);
     expect(out).not.toMatch(/Checks passed|No risky files|all clear/i);
+  });
+
+  it("says a check is running, what was not matched and what ran before the merge", () => {
+    const pulled = { ...row, how: { kind: "pull" as const, number: 7, base: null }, checks: "passed" as const, attention: [], items: [] };
+    expect(html(false, { rows: [pulled] })).toContain("Checks passed before merge");
+    expect(html(false, { rows: [{ ...row, items: [] }] })).toContain("Linked items not checked");
+    expect(html(false, { rows: [{ ...pulled, items: [{ itemId: "i2", rowId: null, text: "x", state: "todo", by: "pull" }] }] })).toContain("1 linked item without an id");
+    const out = renderToStaticMarkup(createElement(LandedList, { landed: page, masked: false, filter: "changes", onFilter: () => {}, open: new Set([row.sha]), checking: new Set([row.sha]), onToggle: () => {} }));
+    expect(out).toContain("Checking files…");
   });
 
   it("keeps rows closed until asked, as buttons that say so", () => {

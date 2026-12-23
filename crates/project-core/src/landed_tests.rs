@@ -170,7 +170,7 @@ fn only_a_merge_into_the_default_branch_is_a_merged_pull_request() {
     assert_eq!(r.how.base.as_deref(), Some("develop"));
     assert_eq!(r.title, "commit 2");
     assert_eq!(r.review.people, "unknown");
-    assert!(r.attention.is_empty(), "{:?}", r.attention);
+    assert_eq!(r.attention, ["straight"]);
     // an open one, or one into another repository, is not how it landed
     assert_eq!(one(|c| pr(c)["merged"] = json!(false)).how.kind, "direct");
     let r = one(|c| pr(c)["baseRepository"]["nameWithOwner"] = json!("other/repo"));
@@ -217,7 +217,9 @@ fn reviews_separate_people_from_bots_and_never_count_the_opener() {
     let with = |list: Vec<(&str, &str, &str)>, total: usize| {
         let nodes: Vec<Value> = list
             .into_iter()
-            .map(|(who, kind, state)| json!({ "state": state, "author": actor_json(who, kind) }))
+            .map(|(who, kind, state)| {
+                json!({ "state": state, "submittedAt": "2026-01-01T12:00:00Z", "author": actor_json(who, kind) })
+            })
             .collect();
         one(|c| pr(c)["reviews"] = json!({ "totalCount": total.max(nodes.len()), "nodes": nodes }))
             .review
@@ -365,6 +367,13 @@ fn a_query_that_fails_says_why() {
         "rateLimited"
     );
     assert_eq!(fail("", "HTTP 403: API rate limit exceeded"), "rateLimited");
+    // a repository's name in GitHub's message is not a rate limit
+    let named = "Could not resolve to a Repository with the name 'acme/rate_limit'.";
+    let body = json!({ "data": { "repository": null }, "errors": [{ "type": "NOT_FOUND", "message": named }] });
+    assert_eq!(
+        fail(&body.to_string(), &format!("gh: {named}")),
+        "unreadable"
+    );
     assert_eq!(
         fail(r#"{"data":{"repository":null}}"#, "gh: not found"),
         "unreadable"
@@ -408,6 +417,116 @@ fn file_flags_are_read_for_pull_requests_and_commits_and_failures_are_marked() {
     assert!(f.note.is_some());
     let f = change_files(&gh, "files/test", &oid(3), Some(2));
     assert_eq!(f.state, "notChecked");
+}
+
+#[test]
+fn a_renamed_repository_keeps_its_pull_requests() {
+    let mut p = pull(7, 2);
+    p["baseRepository"]["nameWithOwner"] = json!("new/name");
+    let mut body = answer(2, vec![commit(2, Some(1), vec![p])]);
+    body["data"]["repository"]["nameWithOwner"] = json!("new/name");
+    let l = built(&body);
+    assert_eq!(l.rows[0].how.kind, "pull");
+    assert_eq!(
+        l.rows[0].url.as_deref(),
+        Some("https://github.com/new/name/pull/7")
+    );
+    assert!(QUERY.contains("nameWithOwner\n    visibility"));
+}
+
+#[test]
+fn a_pull_request_that_was_not_answered_is_not_a_direct_push() {
+    let r = one(|c| c["associatedPullRequests"] = json!({ "totalCount": 1, "nodes": [null] }));
+    assert_eq!((r.how.kind, r.review.people), ("unknown", "unknown"));
+    assert!(!r.attention.contains(&"straight"));
+    let r = one(|c| pr(c)["baseRepository"] = Value::Null);
+    assert_eq!(r.how.kind, "unknown");
+
+    let mut body = answer(2, vec![commit(2, Some(1), vec![])]);
+    body["errors"] = json!([{ "type": "FORBIDDEN" }]);
+    assert_eq!(built(&body).rows[0].how.kind, "unknown");
+    // and an unanswered repository is not an empty one
+    let l =
+        built(&json!({ "errors": [{}], "data": { "repository": { "defaultBranchRef": null } } }));
+    assert!(!l.notes.contains(&"No commits yet"), "{:?}", l.notes);
+}
+
+#[test]
+fn a_failure_on_the_merged_commit_is_reported_beside_the_pull_request_checks() {
+    let r = one(|c| c["statusCheckRollup"] = json!({ "state": "FAILURE" }));
+    assert_eq!((r.checks, r.failed_after_merge), ("passed", true));
+    assert_eq!(r.attention, ["failedAfterMerge"]);
+    assert!(!one(|_| {}).failed_after_merge);
+}
+
+#[test]
+fn only_reviews_given_before_the_merge_count() {
+    let at = |when: Value| {
+        one(|c| {
+            pr(c)["reviews"] = json!({ "totalCount": 1, "nodes": [{
+                "state": "APPROVED", "submittedAt": when, "author": actor_json("ann", "User") }] })
+        })
+        .review
+        .people
+    };
+    assert_eq!(at(json!("2026-01-01T00:00:00Z")), "approved");
+    assert_eq!(at(json!("2026-01-03T00:00:00Z")), "none");
+    assert_eq!(at(Value::Null), "unknown");
+}
+
+#[test]
+fn dependency_release_notes_and_other_repositories_do_not_link_items() {
+    let items = [
+        item("i0", Some("C4"), vec![]),
+        Item {
+            text: "blocked on other/lib#12".into(),
+            ..item("i1", None, vec![12])
+        },
+        Item {
+            text: "see example/repo#12".into(),
+            ..item("i2", None, vec![12])
+        },
+        Item {
+            text: "other/lib#12, then PR #12".into(),
+            ..item("i3", None, vec![12])
+        },
+    ];
+    let refs: Vec<&Item> = items.iter().collect();
+    let linked = |edit: &dyn Fn(&mut Value)| {
+        let mut c = commit(2, Some(1), vec![pull(12, 2)]);
+        edit(&mut c);
+        let l = assemble(&answer(2, vec![c]), SLUG, &refs);
+        let ids: Vec<String> = l.rows[0].items.iter().map(|i| i.item_id.clone()).collect();
+        ids
+    };
+    let notes = |c: &mut Value| {
+        pr(c)["body"] = json!("feat: C4 diagrams");
+        c["message"] = json!("Bump mermaid\n\n- C4 diagrams");
+    };
+    assert_eq!(linked(&notes), ["i0", "i2", "i3"]);
+    let bot = |c: &mut Value| {
+        notes(c);
+        pr(c)["author"] = actor_json("dependabot", "Bot");
+        c["author"]["email"] = json!("1+dependabot[bot]@users.noreply.github.com");
+    };
+    assert_eq!(linked(&bot), ["i2", "i3"]);
+}
+
+#[test]
+fn a_very_large_history_is_cut_and_read_on_in_the_next_page() {
+    let (t, p) = repo("main");
+    let message = t.path().join("message");
+    for n in 0..3 {
+        std::fs::write(&message, format!("c{n}\n\n{}", "x".repeat(3 * 1024 * 1024))).unwrap();
+        git(
+            t.path(),
+            &["commit", "-q", "--allow-empty", "-F", "message"],
+        );
+    }
+    let first = read_with(&p, false, None, None).unwrap();
+    assert_eq!(first.rows.len(), 2);
+    let next = read_with(&p, false, first.older.as_deref(), None).unwrap();
+    assert_eq!((next.rows[0].title.as_str(), next.older), ("c0", None));
 }
 
 fn git(dir: &Path, args: &[&str]) {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { addPage, boundText, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles } from "./landed";
+import { addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles } from "./landed";
 import type { Landed, LandedRow } from "./types";
 
 const row = (o: Partial<LandedRow> = {}): LandedRow => ({
   sha: "a", url: null, title: "t", when: 0, commits: 1, how: { kind: "pull", number: 1, base: null }, agents: [], bot: null,
-  mergedBy: "same", checks: "passed", review: { people: "approved", bots: "none" }, items: [], attention: [],
+  mergedBy: "same", checks: "passed", failedAfterMerge: false, review: { people: "approved", bots: "none" }, items: [], attention: [],
   files: { state: "checked", flags: [], note: null }, ...o,
 });
 const unknown = row({ how: { kind: "unknown", number: null, base: null }, checks: "unknown", review: { people: "unknown", bots: "unknown" } });
@@ -12,7 +12,7 @@ const direct = row({ sha: "b", how: { kind: "direct", number: null, base: null }
 
 describe("Landed summary", () => {
   it("counts what was read and never counts unknown as good or bad", () => {
-    expect(landedCounts([row(), direct, unknown], true)).toEqual({ changes: 3, straight: 1, checks: 1, noReview: 1, noItem: 3, notRead: 1 });
+    expect(landedCounts([row(), direct, unknown], true)).toEqual({ changes: 3, straight: 1, checks: 1, noReview: 1, noItem: 2, notRead: 1 });
     for (const f of ["straight", "checks", "noReview"] as const) expect(inFilter(unknown, f, true)).toBe(false);
   });
   it("counts no unlinked rows when there are no work items", () => {
@@ -37,6 +37,37 @@ describe("Landed summary", () => {
   });
 });
 
+describe("Landed edge cases", () => {
+  const page = (o: Partial<Landed> = {}): Landed => ({ github: "ok", notes: [], defaultBranch: "main", visibility: "public", rows: [row()], older: "x", itemsChecked: true, ...o });
+  const side = row({ sha: "s", how: { kind: "otherBranch", number: 2, base: "develop" } });
+  const notChecked = { state: "notChecked" as const, flags: [], note: null };
+
+  it("counts a change that reached the default branch from another branch as straight, with its items unread", () => {
+    expect([inFilter(side, "straight", true), inFilter(side, "noItem", true), unreadFor([side], "noItem")]).toEqual([true, false, 1]);
+  });
+  it("counts a failure on the merged commit with the failed checks", () => {
+    expect(inFilter(row({ failedAfterMerge: true }), "checks", true)).toBe(true);
+  });
+  it("forgets what a failed older page said once it is read", () => {
+    const failed = addPage(page(), page({ github: "rateLimited", notes: ["Not checked: rate"], rows: [], older: null }));
+    expect([failed.older, failed.notes, failed.olderNotes, failed.github]).toEqual(["x", [], ["Not checked: rate"], "ok"]);
+    const read = addPage(failed, page({ rows: [direct], older: null }));
+    expect([read.notes, read.olderNotes, boundText(read)]).toEqual([[], undefined, "All 2 changes, back to 1970-01-01."]);
+  });
+  it("offers to open rows only when that can read their files", () => {
+    const rows = [row({ files: notChecked }), row({ files: { state: "partial", flags: [], note: "n" } })];
+    expect(filesNote(page({ rows }))).toBe("Files are not checked for 1 of 2. Open a row to check them. Files are checked only in part for 1 of 2.");
+    expect(filesNote(page({ rows, github: "off" }))).not.toContain("Open a row");
+    expect(filesNote(page())).toBe("");
+  });
+  it("reads files by number only for a pull request into the default branch", () => {
+    expect([filesNumber(row()), filesNumber(side), filesNumber(direct)]).toEqual([1, null, null]);
+  });
+  it("calls an empty repository empty with lookups off too", () => {
+    expect(headline(page({ rows: [], github: "noRemote", notes: ["Not checked: no GitHub remote", "No commits yet"] }))).toBe("Nothing has landed yet");
+  });
+});
+
 describe("Landed wording", () => {
   const page = (o: Partial<Landed> = {}): Landed => ({ github: "ok", notes: [], defaultBranch: "main", visibility: "public", rows: [row()], older: null, itemsChecked: true, ...o });
   it("claims all changes only when nothing is older or missing", () => {
@@ -57,7 +88,7 @@ describe("Landed wording", () => {
     expect(headline(page({ rows: [], github: "unreadable" }))).toBe("Nothing could be listed");
   });
   it("counts what a summary number cannot tell", () => {
-    expect(["changes", "straight", "checks", "noReview", "noItem"].map((f) => unreadFor([row(), unknown], f as never))).toEqual([0, 1, 1, 1, 0]);
+    expect(["changes", "straight", "checks", "noReview", "noItem"].map((f) => unreadFor([row(), unknown], f as never))).toEqual([0, 1, 1, 1, 1]);
   });
   it("masks on the scan's answer or on GitHub's", () => {
     expect([landedMasked(true, true, "public"), landedMasked(true, false, "private"), landedMasked(true, false, "internal")]).toEqual([true, true, true]);

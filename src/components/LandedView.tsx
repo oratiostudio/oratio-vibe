@@ -3,13 +3,10 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, boundText, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles, type LandedFilter } from "../lib/landed";
-import { FLAGS } from "../lib/live";
+import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, type LandedFilter } from "../lib/landed";
+import { FLAGS, type Mark } from "../lib/live";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
-import type { Landed, LandedAttention, LandedRow, Project } from "../lib/types";
-
-type Tone = "ok" | "warn" | "bad" | "idle";
-type Mark = { glyph: string; word: string; tone: Tone };
+import type { Landed, LandedAttention, LandedFiles, LandedRow, Project } from "../lib/types";
 
 const CHECKS: Record<LandedRow["checks"], Mark> = {
   passed: { glyph: "✓", word: "Checks passed", tone: "ok" },
@@ -33,7 +30,8 @@ const BOTS: Record<LandedRow["review"]["bots"], string> = {
 };
 
 const ATTENTION: Record<LandedAttention, string> = {
-  straight: "No pull request", checksFailed: "Checks failed", noChecks: "No checks ran", riskyFiles: "Risky files or weakened tests",
+  straight: "No pull request into the default branch", checksFailed: "Checks failed", failedAfterMerge: "A check failed on the merged commit",
+  noChecks: "No checks ran", riskyFiles: "Risky files or weakened tests",
 };
 const BOT_NAMES = { dependabot: "Dependabot", renovate: "Renovate", other: "a bot" };
 const MERGED = { same: "Merged by the same account that opened it", another: "Merged by another account", unknown: "Who merged it was not checked", notApplicable: "" };
@@ -49,6 +47,10 @@ function howText(r: LandedRow, l: Landed, masked: boolean): string {
   return "How it landed: not checked";
 }
 
+/** A pull request's checks ran before the merge, on its own last commit. */
+const checksOf = (r: LandedRow): Mark => (r.how.kind === "pull" && r.checks === "passed" ? { ...CHECKS.passed, word: "Checks passed before merge" } : CHECKS[r.checks]);
+const AFTER: Mark = { glyph: "✕", word: "A check failed on the merged commit", tone: "bad" };
+
 const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
 
 /** Loaded only while the tab is open. Read-only. */
@@ -58,68 +60,85 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<LandedFilter>("changes");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [round, setRound] = useState(0);
+  const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
   // Answers for an earlier reading are dropped.
   const reading = useRef(0);
-  const checking = useRef(new Set<string>());
+  // The same as `checking`, kept current between renders so one row is not asked for twice.
+  const asked = useRef(new Set<string>());
+  const olderButton = useRef<HTMLButtonElement>(null);
+  const againButton = useRef<HTMLButtonElement>(null);
 
   const read = (from: string | null) => {
     const mine = reading.current;
     setBusy(true); setError(null);
     api.landed(p, useGh, from).then(
-      (next) => { if (mine !== reading.current) return; setLanded((l) => (from && l ? addPage(l, next) : next)); setBusy(false); },
+      (next) => {
+        if (mine !== reading.current) return;
+        // the last page takes its button away: keep the keyboard's place on the one beside it
+        if (from && next.rows.length && !next.older && document.activeElement === olderButton.current) againButton.current?.focus();
+        setLanded((l) => (from && l ? addPage(l, next) : next)); setBusy(false);
+      },
       (e) => { if (mine !== reading.current) return; setError(String(e?.message ?? e)); setBusy(false); },
     );
   };
+  /** Forget what is in flight, and read the newest page. The list shown stays until the answer, unless it is cleared. */
+  const restart = (clear: boolean) => {
+    reading.current++;
+    asked.current = new Set();
+    setChecking(new Set()); setOpen(new Set());
+    if (clear) setLanded(null);
+    read(null);
+  };
   // Not on every rescan of the project: a reading asks GitHub, so it is repeated only when asked for.
   useEffect(() => {
-    reading.current++;
-    checking.current = new Set();
-    setLanded(null); setOpen(new Set());
-    read(null);
+    restart(true);
     return () => { reading.current++; };
-  }, [p.path, useGh, round]);
+  }, [p.path, useGh]);
 
   const toggle = (r: LandedRow) => {
     const next = new Set(open);
     if (!next.delete(r.sha)) next.add(r.sha);
     setOpen(next);
-    if (!next.has(r.sha) || r.files.state !== "notChecked" || checking.current.has(r.sha)) return;
+    if (!next.has(r.sha) || r.files.state !== "notChecked" || asked.current.has(r.sha)) return;
     const mine = reading.current;
-    checking.current.add(r.sha);
-    const done = () => { if (mine === reading.current) checking.current.delete(r.sha); };
-    api.landedFiles(p, useGh, r.sha, r.how.kind === "pull" ? r.how.number : null).then(
-      (files) => { done(); if (mine === reading.current) setLanded((l) => l && { ...l, rows: l.rows.map((x) => (x.sha === r.sha ? withFiles(x, files) : x)) }); },
-      () => { done(); if (mine === reading.current) setLanded((l) => l && { ...l, rows: l.rows.map((x) => (x.sha === r.sha ? withFiles(x, { state: "notChecked", flags: [], note: "The changed files could not be read" }) : x)) }); },
-    );
+    asked.current.add(r.sha);
+    setChecking(new Set(asked.current));
+    const done = (files: LandedFiles) => {
+      if (mine !== reading.current) return;
+      asked.current.delete(r.sha);
+      setChecking(new Set(asked.current));
+      setLanded((l) => l && { ...l, rows: l.rows.map((x) => (x.sha === r.sha ? withFiles(x, files) : x)) });
+    };
+    api.landedFiles(p, useGh, r.sha, filesNumber(r)).then(done, () => done({ state: "notChecked", flags: [], note: "The changed files could not be read" }));
   };
 
   const masked = landedMasked(hidePrivate, isPrivate(p), landed?.visibility);
   return (
     <div className="ld">
       {error && <p role="alert">⚠ {masked ? "What landed could not be read." : error}</p>}
-      {!landed && !error && <p className="muted" role="status">Reading what landed…</p>}
-      {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
-      {landed?.older && <button type="button" className="act" disabled={busy} onClick={() => read(landed.older)}>{busy ? "Reading…" : "Load older changes"}</button>}
-      {(landed || error) && <button type="button" className="act" disabled={busy} onClick={() => setRound((n) => n + 1)}>Read again</button>}
+      <p className="muted" role="status">{busy ? (landed ? "Reading…" : "Reading what landed…") : ""}</p>
+      {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
+      {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
+      {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}
+      {(landed || error) && <button ref={againButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) restart(false); }}>Read again</button>}
     </div>
   );
 }
 
 interface ListProps {
   landed: Landed; masked: boolean; filter: LandedFilter; onFilter: (f: LandedFilter) => void;
-  open: ReadonlySet<string>; onToggle: (r: LandedRow) => void;
+  open: ReadonlySet<string>; checking?: ReadonlySet<string>; onToggle: (r: LandedRow) => void;
   onItem?: (id: string) => void; itemIds?: ReadonlySet<string>;
 }
 
 /** Plain elements only, so it renders in a test. */
-export function LandedList({ landed, masked, filter, onFilter, open, onToggle, onItem, itemIds }: ListProps) {
+export function LandedList({ landed, masked, filter, onFilter, open, checking, onToggle, onItem, itemIds }: ListProps) {
   const { rows, itemsChecked, notes } = landed;
   const n = landedCounts(rows, itemsChecked);
   // the chosen count can stop existing, as when a later reading has no work items
   const chosen = filter === "noItem" && !itemsChecked ? "changes" : filter;
   const shown = rows.filter((r) => inFilter(r, chosen, itemsChecked));
-  const unchecked = rows.filter((r) => r.files.state !== "checked").length;
+  const files = filesNote(landed);
   const tiles: [LandedFilter, string, string, number | null][] = [
     ["changes", "≡", rows.length === 1 ? "change" : "changes", n.changes],
     ["straight", "↓", `straight to ${branchName(landed, masked)}`, n.straight],
@@ -149,43 +168,46 @@ export function LandedList({ landed, masked, filter, onFilter, open, onToggle, o
         </div>
       )}
       {!itemsChecked && rows.length > 0 && <p className="muted small">This project has no work items to match, so linked items are not counted.</p>}
-      {unchecked > 0 && <p className="muted small">Files are not fully checked for {unchecked} of {rows.length}. Open a row to check them.</p>}
+      {files && <p className="muted small">{files}</p>}
+      {landed.olderNotes?.map((t) => <p key={t} className="muted small" role="status">⚠ Older changes: {t}</p>)}
       {rows.length > 0 && shown.length === 0 && <p className="muted">None found among the changes listed{unreadFor(rows, chosen) > 0 ? ", but some could not be checked" : ""}.</p>}
       {shown.length > 0 && (
         <ul className="ld-rows panel">
-          {shown.map((r) => <Row key={r.sha} r={r} landed={landed} masked={masked} open={open.has(r.sha)} onToggle={onToggle} onItem={onItem} itemIds={itemIds} />)}
+          {shown.map((r) => <Row key={r.sha} r={r} landed={landed} masked={masked} open={open.has(r.sha)} checking={!!checking?.has(r.sha)} onToggle={onToggle} onItem={onItem} itemIds={itemIds} />)}
         </ul>
       )}
     </>
   );
 }
 
-function Row({ r, landed, masked, open, onToggle, onItem, itemIds }: { r: LandedRow; landed: Landed; masked: boolean; open: boolean; onToggle: (r: LandedRow) => void } & Pick<ListProps, "onItem" | "itemIds">) {
+function Row({ r, landed, masked, open, checking, onToggle, onItem, itemIds }: { r: LandedRow; landed: Landed; masked: boolean; open: boolean; checking: boolean; onToggle: (r: LandedRow) => void } & Pick<ListProps, "onItem" | "itemIds">) {
   const title = masked ? HIDDEN_TEXT : r.title || "(no title)";
   const agents = [...new Set(r.agents.map((a) => AGENT_NAMES[a.agent]))].join(", ");
-  const ids = r.items.flatMap((i) => (i.rowId ? [i.rowId] : [])).join(", ");
+  const named = r.items.flatMap((i) => (i.rowId ? [i.rowId] : []));
+  const unnamed = r.items.length - named.length;
+  const ids = [...named, ...(unnamed ? [`${unnamed} linked ${unnamed === 1 ? "item" : "items"} without an id`] : [])].join(", ");
   const panel = `ld-${r.sha}`;
   return (
     <li>
       <button type="button" className="ld-row" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => onToggle(r)}>
         <span className="ld-title"><span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}</span>
         <span className="ld-meta">
-          {r.attention.length > 0 && <b data-tone={r.attention.includes("checksFailed") ? "bad" : "warn"}><span aria-hidden="true">⚠</span> Needs a look: {r.attention.map((a) => ATTENTION[a].toLowerCase()).join(", ")}</b>}
+          {r.attention.length > 0 && <b data-tone={r.attention.includes("checksFailed") || r.failedAfterMerge ? "bad" : "warn"}><span aria-hidden="true">⚠</span> Needs a look: {r.attention.map((a) => ATTENTION[a].toLowerCase()).join(", ")}</b>}
           <span>{r.when === null ? "date unknown" : ago(r.when)}</span>
           <span>{howText(r, landed, masked)}</span>
-          <Said m={CHECKS[r.checks]} />
+          <Said m={checksOf(r)} />
           <Said m={PEOPLE[r.review.people]} />
           {agents && <span><span aria-hidden="true">🤖</span> {agents}</span>}
           {r.bot && <span>Opened by {BOT_NAMES[r.bot]}</span>}
-          {ids ? <span>{ids}</span> : landed.itemsChecked && r.items.length === 0 && <span>No linked item</span>}
+          {ids ? <span>{ids}</span> : landed.itemsChecked && <span>{itemsUnread(r) ? "Linked items not checked" : "No linked item"}</span>}
         </span>
       </button>
-      {open && <Details id={panel} r={r} landed={landed} masked={masked} onItem={onItem} itemIds={itemIds} />}
+      {open && <Details id={panel} checking={checking} r={r} landed={landed} masked={masked} onItem={onItem} itemIds={itemIds} />}
     </li>
   );
 }
 
-function Details({ id, r, landed, masked, onItem, itemIds }: { id: string; r: LandedRow; landed: Landed; masked: boolean } & Pick<ListProps, "onItem" | "itemIds">) {
+function Details({ id, checking, r, landed, masked, onItem, itemIds }: { id: string; checking: boolean; r: LandedRow; landed: Landed; masked: boolean } & Pick<ListProps, "onItem" | "itemIds">) {
   const { state, flags, note } = r.files;
   const url = r.url;
   return (
@@ -195,14 +217,14 @@ function Details({ id, r, landed, masked, onItem, itemIds }: { id: string; r: La
         <dd>{howText(r, landed, masked)} · {r.commits} {r.commits === 1 ? "commit" : "commits"} · <code>{r.sha.slice(0, 7)}</code></dd>
         {r.mergedBy !== "notApplicable" && <><dt>Merge</dt><dd>{MERGED[r.mergedBy]}</dd></>}
         <dt>Checks</dt>
-        <dd><Said m={CHECKS[r.checks]} /></dd>
+        <dd><Said m={checksOf(r)} />{r.failedAfterMerge && <> · <Said m={AFTER} /></>}</dd>
         <dt>Review</dt>
         <dd><Said m={PEOPLE[r.review.people]} /> · {BOTS[r.review.bots]}</dd>
         <dt>Agent signs</dt>
         <dd>{r.agents.length ? r.agents.map((a) => `${AGENT_NAMES[a.agent]} (${a.role}, ${CONFIDENCE[a.confidence].word.toLowerCase()})`).join("; ") : "None seen. This does not show that a person wrote it."}</dd>
         <dt>Work items</dt>
         <dd>
-          {!landed.itemsChecked ? "No work items to match" : r.items.length === 0 ? "No linked item" : (
+          {!landed.itemsChecked ? "No work items to match" : r.items.length === 0 ? (itemsUnread(r) ? "Not checked" : "No linked item") : (
             <ul>
               {r.items.map((i) => {
                 const text = masked ? (i.rowId ? `${i.rowId} — ${HIDDEN_TEXT}` : HIDDEN_TEXT) : i.text;
@@ -217,7 +239,8 @@ function Details({ id, r, landed, masked, onItem, itemIds }: { id: string; r: La
           )}
         </dd>
         <dt>Files</dt>
-        <dd>
+        <dd><div role="status">
+          {checking ? "Checking files…" : <>
           {state === "checked" && flags.length === 0 && <Said m={{ glyph: "✓", word: "No risky files or weakened tests seen", tone: "ok" }} />}
           {state !== "checked" && <Said m={{ glyph: "?", word: `${state === "partial" ? "Partly checked" : "Not checked"}${note ? `: ${note}` : ""}`, tone: "idle" }} />}
           {flags.length > 0 && (
@@ -225,7 +248,8 @@ function Details({ id, r, landed, masked, onItem, itemIds }: { id: string; r: La
               {flags.map((f, i) => <li key={i}><span data-tone="warn"><span aria-hidden="true">⚠</span> {FLAGS[f.kind]}</span>{!masked && <> <code>{f.path}</code></>}</li>)}
             </ul>
           )}
-        </dd>
+          </>}
+        </div></dd>
       </dl>
       {url && (masked
         ? <p className="muted">🔒 {UNLOCK} to open it on GitHub.</p>

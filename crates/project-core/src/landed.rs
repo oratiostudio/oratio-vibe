@@ -17,9 +17,11 @@ use crate::agents::{classify, roll_up, Account, Attribution, Kind as Record, Sig
 use crate::git::{self, find_bin, run_capture};
 use crate::manifest::Visibility;
 use crate::model::{Item, Kind, Project, State};
+use crate::parse::pr_refs;
 use crate::pull_view::{file_flags, shown, Flag};
 use crate::remote::split_repo;
 use crate::visibility::{github_repo, parse_visibility};
+use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -46,9 +48,11 @@ const MAX_FLAGS: usize = 20;
 const MAX_LINKS: usize = 8;
 const MAX_TEXT_BYTES: usize = 16 * 1024;
 const MAX_CACHED: usize = 1000;
+const LOG_SECS: u64 = 20;
 
 const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first: Int!) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner
     visibility
     defaultBranchRef { name }
     object(expression: $at) {
@@ -81,7 +85,7 @@ const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first
                 mergedBy { login }
                 tip: commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
                 recent: commits(last: 10) { totalCount nodes { commit { message author { email } committer { email } } } }
-                reviews(last: 30) { totalCount nodes { state author { __typename login } } }
+                reviews(last: 30) { totalCount nodes { state submittedAt author { __typename login } } }
               }
             }
           }
@@ -155,12 +159,15 @@ pub struct Row {
     pub bot: Option<&'static str>,
     /// Who merged against who opened: `same`, `another`, `unknown`, or `notApplicable` without a pull request.
     pub merged_by: &'static str,
-    /// `passed`, `failed`, `pending`, `none` (no check ran) or `unknown`.
+    /// `passed`, `failed`, `pending`, `none` (no check ran) or `unknown`. For a pull request, at the head that was
+    /// merged.
     pub checks: &'static str,
+    /// A check failed on the commit a pull request put on the default branch, though not on the pull request.
+    pub failed_after_merge: bool,
     pub review: Review,
     pub items: Vec<Linked>,
     pub files: Files,
-    /// What to look at: `straight`, `checksFailed`, `noChecks`, `riskyFiles`.
+    /// What to look at: `straight`, `checksFailed`, `failedAfterMerge`, `noChecks`, `riskyFiles`.
     pub attention: Vec<&'static str>,
 }
 
@@ -247,7 +254,7 @@ fn read_with(
         (Some(slug), true, Some(gh)) => match query(gh, &slug, from) {
             Ok(data) => {
                 let mut page = assemble(&data, &slug, &items);
-                add_files(&mut page.rows, gh, &slug, started);
+                add_files(&mut page.rows, gh, current_name(&data, &slug), started);
                 page.rows.iter_mut().for_each(flag_attention);
                 return Ok(page);
             }
@@ -312,18 +319,37 @@ fn query(gh: &Gh, slug: &str, from: Option<&str>) -> Result<Value, &'static str>
     if body["data"]["repository"].is_object() {
         return Ok(body);
     }
-    // only gh's own words and GitHub's error list are searched, never repository data
-    let said = format!("{} {}", answer.stderr, body["errors"]).to_ascii_lowercase();
-    let signed_out = ["gh auth login", "http 401", "bad credentials"];
-    Err(
-        if said.contains("rate limit") || said.contains("rate_limit") {
+    Err(why_failed(&answer, &body))
+}
+
+/// GitHub's error messages, and gh's copy of them, can name the repository, so a list of errors is told apart by its
+/// `type` alone. Without one, only gh's own words are searched.
+fn why_failed(answer: &Answer, body: &Value) -> &'static str {
+    if let Some(errors) = body["errors"].as_array().filter(|e| !e.is_empty()) {
+        return if errors.iter().any(|e| e["type"] == "RATE_LIMITED") {
             "rateLimited"
-        } else if !answer.success && signed_out.iter().any(|s| said.contains(s)) {
-            "notSignedIn"
         } else {
             "unreadable"
-        },
-    )
+        };
+    }
+    let said = answer.stderr.to_ascii_lowercase();
+    let signed_out = ["gh auth login", "http 401", "bad credentials"];
+    if said.contains("rate limit") {
+        "rateLimited"
+    } else if !answer.success && signed_out.iter().any(|s| said.contains(s)) {
+        "notSignedIn"
+    } else {
+        "unreadable"
+    }
+}
+
+/// The repository's name now. GitHub follows a rename or transfer for the old name in `origin`, and answers with the
+/// new one everywhere else.
+fn current_name<'a>(body: &'a Value, slug: &'a str) -> &'a str {
+    body["data"]["repository"]["nameWithOwner"]
+        .as_str()
+        .filter(|n| split_repo(n).is_some())
+        .unwrap_or(slug)
 }
 
 fn str_of(v: &Value) -> &str {
@@ -343,7 +369,12 @@ fn capped(s: &str) -> &str {
 }
 
 /// The merged pull request a commit landed through, or how it landed without one.
-fn landed_by<'a>(commit: &'a Value, slug: &str, default: &str) -> (How, Option<&'a Value>) {
+fn landed_by<'a>(
+    commit: &'a Value,
+    slug: &str,
+    default: &str,
+    whole: bool,
+) -> (How, Option<&'a Value>) {
     let how = |kind, number, base| How { kind, number, base };
     let unknown = (how("unknown", None, None), None);
     let list = &commit["associatedPullRequests"];
@@ -374,8 +405,11 @@ fn landed_by<'a>(commit: &'a Value, slug: &str, default: &str) -> (How, Option<&
             None => unknown,
         };
     }
-    // the list was cut: the one into the default branch may be among those left out
-    if list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64 {
+    // the one into the default branch may be among those left out, refused, or not answered
+    let gap = all
+        .iter()
+        .any(|p| !p.is_object() || (p["merged"] == true && !p["baseRepository"].is_object()));
+    if !whole || gap || list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64 {
         return unknown;
     }
     match merged.first() {
@@ -417,7 +451,8 @@ impl Group<'_> {
     }
 }
 
-fn assemble(body: &Value, slug: &str, items: &[&Item]) -> Landed {
+fn assemble(body: &Value, origin: &str, items: &[&Item]) -> Landed {
+    let slug = current_name(body, origin);
     let repo = &body["data"]["repository"];
     let default = str_of(&repo["defaultBranchRef"]["name"]);
     // with errors in the answer, a missing value may be one that was refused, not one that is not there
@@ -433,11 +468,14 @@ fn assemble(body: &Value, slug: &str, items: &[&Item]) -> Landed {
         .and_then(|o| by_oid.get(o).copied())
     {
         at = commit["parents"]["nodes"][0]["oid"].as_str();
-        let (how, pull) = landed_by(commit, slug, default);
+        let (how, pull) = landed_by(commit, slug, default, whole);
+        // no pull request named at all: said to have none, or not said in a partial answer
+        let bare = how.kind == "direct"
+            || commit["associatedPullRequests"]["nodes"]
+                .as_array()
+                .is_some_and(Vec::is_empty);
         if let Some(last) = groups.last_mut() {
-            if (how.kind == "pull" && last.how == how)
-                || (how.kind == "direct" && last.rebased_with(commit))
-            {
+            if (how.kind == "pull" && last.how == how) || (bare && last.rebased_with(commit)) {
                 last.commits.push(commit);
                 continue;
             }
@@ -459,7 +497,7 @@ fn assemble(body: &Value, slug: &str, items: &[&Item]) -> Landed {
     if !whole {
         notes.push("GitHub could not answer everything; what is missing is marked unknown");
     }
-    if default.is_empty() {
+    if default.is_empty() && whole {
         notes.push("No commits yet");
     } else if history.is_empty() {
         notes.push("The history could not be read");
@@ -469,7 +507,10 @@ fn assemble(body: &Value, slug: &str, items: &[&Item]) -> Landed {
         notes,
         default_branch: Some(shown(default)).filter(|d| !d.is_empty()),
         visibility: parse_visibility(str_of(&repo["visibility"])),
-        rows: groups.iter().map(|g| row(g, slug, items, whole)).collect(),
+        rows: groups
+            .iter()
+            .map(|g| row(g, [slug, origin], items, whole))
+            .collect(),
         older: older.map(str::to_string),
         items_checked: !items.is_empty(),
     }
@@ -535,6 +576,8 @@ fn reviews(pull: &Value, whole: bool) -> Review {
         return UNKNOWN_REVIEW;
     };
     let author = str_of(&pull["author"]["login"]);
+    let merged_at = parse_iso(str_of(&pull["mergedAt"]));
+    let mut untimed = false;
     // each reviewer's standing answer: a later comment does not take back an approval or a request for changes
     let mut latest: HashMap<(bool, &str), &'static str> = HashMap::new();
     for r in all {
@@ -553,12 +596,21 @@ fn reviews(pull: &Value, whole: bool) -> Review {
             "COMMENTED" | "DISMISSED" => "commented",
             _ => continue,
         };
+        // a review given after the merge did not let the change in
+        match (parse_iso(str_of(&r["submittedAt"])), merged_at) {
+            (Some(at), Some(merged)) if at <= merged => {}
+            (Some(_), Some(_)) => continue,
+            _ => {
+                untimed = true;
+                continue;
+            }
+        }
         let held = latest.entry((bot, login)).or_insert(answer);
         if state != "COMMENTED" {
             *held = answer;
         }
     }
-    let cut = !whole || list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64;
+    let cut = untimed || !whole || list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64;
     let of = |bot: bool| {
         let has = |a: &str| latest.iter().any(|((b, _), v)| *b == bot && *v == a);
         if has("changesRequested") {
@@ -599,7 +651,26 @@ fn names(text: &str, id: &str) -> bool {
         })
 }
 
-fn links(items: &[&Item], texts: &[&str], number: Option<u32>) -> Vec<Linked> {
+/// The item cites `number` only as part of another repository, as in `other/repo#12`.
+fn cites_elsewhere(item: &Item, own: &[&str], number: u32) -> bool {
+    static QUALIFIED: OnceLock<Regex> = OnceLock::new();
+    let qualified = QUALIFIED.get_or_init(|| {
+        Regex::new(r"([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#(\d{1,6})\b")
+            .expect("fixed pattern")
+    });
+    let text = item.full_text.as_deref().unwrap_or(&item.text);
+    let mut elsewhere = false;
+    let rest = qualified.replace_all(text, |c: &regex::Captures| {
+        if own.iter().any(|o| o.eq_ignore_ascii_case(&c[1])) {
+            return c[0].to_string();
+        }
+        elsewhere |= c[2].parse() == Ok(number);
+        String::new()
+    });
+    elsewhere && !pr_refs(&rest).contains(&number)
+}
+
+fn links(items: &[&Item], texts: &[&str], number: Option<u32>, own: &[&str]) -> Vec<Linked> {
     let mut taken = HashSet::new();
     let mut out = Vec::new();
     for i in items {
@@ -609,7 +680,7 @@ fn links(items: &[&Item], texts: &[&str], number: Option<u32>) -> Vec<Linked> {
             .is_some_and(|id| texts.iter().any(|t| names(t, id)))
         {
             "id"
-        } else if number.is_some_and(|n| i.refs.contains(&n)) {
+        } else if number.is_some_and(|n| i.refs.contains(&n) && !cites_elsewhere(i, own, n)) {
             "pull"
         } else {
             continue;
@@ -638,7 +709,19 @@ fn not_checked(note: &str) -> Files {
     }
 }
 
-fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
+/// A dependency bot's descriptions and commit bodies repeat other projects' release notes, where an id such as `C4`
+/// means something else.
+fn dependency_bot_email(email: &str) -> bool {
+    email.contains("dependabot[bot]@") || email.contains("renovate[bot]@")
+}
+
+fn subject(message: &str) -> &str {
+    message.lines().next().unwrap_or("")
+}
+
+/// `names` is the repository's name now, then the one in `origin`.
+fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
+    let slug = names[0];
     let top = g.commits[0];
     let sha = str_of(&top["oid"]).to_string();
     // only a pull request into the default branch speaks for the change
@@ -659,7 +742,14 @@ fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
     let mut texts: Vec<&str> = g
         .commits
         .iter()
-        .map(|c| capped(str_of(&c["message"])))
+        .map(|c| {
+            let message = capped(str_of(&c["message"]));
+            if dependency_bot_email(str_of(&c["author"]["email"])) {
+                subject(message)
+            } else {
+                message
+            }
+        })
         .collect();
     if let Some(p) = pull {
         let body = capped(str_of(&p["body"]));
@@ -673,7 +763,12 @@ fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
         for n in nodes(&p["recent"]) {
             parts.push(classify(Record::Commit, &signals(&n["commit"])));
         }
-        texts.extend([str_of(&p["title"]), body]);
+        texts.push(str_of(&p["title"]));
+        if matches!(bot_name(&p["author"]), Some("dependabot" | "renovate")) {
+            texts.iter_mut().for_each(|t| *t = subject(t));
+        } else {
+            texts.push(body);
+        }
     }
 
     let checks = match (g.how.kind, pull) {
@@ -709,6 +804,8 @@ fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
         None => "unknown",
     };
     let number = g.how.number;
+    let failed_after_merge =
+        pull.is_some() && checks != "failed" && check_state(top, whole) == "failed";
     Row {
         url: match (g.how.kind, number) {
             ("pull", Some(n)) => Some(format!("https://github.com/{slug}/pull/{n}")),
@@ -723,8 +820,9 @@ fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
         bot: pull.and_then(|p| bot_name(&p["author"])),
         merged_by,
         checks,
+        failed_after_merge,
         review,
-        items: links(items, &texts, pull.and(number)),
+        items: links(items, &texts, pull.and(number), &names),
         files: not_checked("Open the row to check its files"),
         attention: vec![],
         sha,
@@ -733,13 +831,17 @@ fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
 
 fn flag_attention(row: &mut Row) {
     let mut a = Vec::new();
-    if row.how.kind == "direct" {
+    // either way it reached the default branch without a pull request into it
+    if matches!(row.how.kind, "direct" | "otherBranch") {
         a.push("straight");
     }
     match row.checks {
         "failed" => a.push("checksFailed"),
         "none" => a.push("noChecks"),
         _ => {}
+    }
+    if row.failed_after_merge {
+        a.push("failedAfterMerge");
     }
     if !row.files.flags.is_empty() {
         a.push("riskyFiles");
@@ -908,7 +1010,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
         tip = f.to_string();
     }
     let limit = (LOCAL_COMMITS + 1).to_string();
-    let log = git::run(
+    let log = git::run_limited(
         root,
         &[
             "log",
@@ -920,16 +1022,21 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
             &tip,
             "--",
         ],
+        LOG_SECS,
+        MAX_QUERY_BYTES,
     );
-    let out = log.unwrap_or_else(|_| {
-        let born = git::run(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
-        notes.push(if born {
-            "The history could not be read"
-        } else {
-            "No commits yet"
-        });
-        String::new()
-    });
+    let (out, cut) = match log {
+        Ok(c) if c.success => (c.stdout, c.truncated),
+        _ => {
+            let born = git::run(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+            notes.push(if born {
+                "The history could not be read"
+            } else {
+                "No commits yet"
+            });
+            (String::new(), false)
+        }
+    };
     let mut rows: Vec<Row> = out
         .split('\0')
         .filter_map(|entry| {
@@ -943,7 +1050,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
             Some(Row {
                 sha: sha.to_string(),
                 url: None,
-                title: shown(message.lines().next().unwrap_or("")),
+                title: shown(subject(message)),
                 when: time.parse().ok(),
                 commits: 1,
                 how: How {
@@ -955,14 +1062,28 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
                 bot: None,
                 merged_by: "unknown",
                 checks: "unknown",
+                failed_after_merge: false,
                 review: UNKNOWN_REVIEW,
-                items: links(items, &[message], None),
+                items: links(
+                    items,
+                    &[if dependency_bot_email(author) {
+                        subject(message)
+                    } else {
+                        message
+                    }],
+                    None,
+                    &[],
+                ),
                 files: not_checked(reason(why)),
                 attention: vec![],
             })
         })
         .collect();
-    let older = if rows.len() > LOCAL_COMMITS {
+    // output over the cap ends inside an entry: that commit starts the next page, unless it is the only one
+    if cut && rows.len() == 1 {
+        notes.push("The history was too large to read further");
+    }
+    let older = if rows.len() > LOCAL_COMMITS || (cut && rows.len() > 1) {
         rows.pop().map(|r| r.sha)
     } else {
         None
