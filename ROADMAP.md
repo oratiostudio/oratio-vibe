@@ -148,7 +148,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view
 - [x] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view (PR #108)
 - [x] Keep what the pages read (Timeline, Toolchain, Agents, Landed, Worktrees), show its age, refresh in the background, and save the GitHub answers that cannot change (asked for by the owner)
-- [~] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate
+- [x] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate (PR #111)
 - [ ] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3)
 - [ ] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record
 - [ ] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record
