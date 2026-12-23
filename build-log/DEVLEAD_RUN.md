@@ -56,8 +56,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | MP1 Landed view | merged | #106 | what reached the default branch, with checks, reviews, linked items and attention flags; row added after the merge |
 | Managed program spec and MP roadmap rows | merged | #107 | branch queue/managed-program-spec; docs only, docs/specs/managed-program.md; one review by an AI agent, its fixes not reviewed again |
 | MP2 Permanent record and audit export | open | #108 | branch queue/permanent-record; also shows cancelled checks as cancelled; Windows not compiled here; not looked at in a running app; two rounds of AI review, the second round's fixes not reviewed again |
-| MP12 (part) project page tabs grouped | built | - | branch queue/project-tabs, cut from queue/permanent-record; brought forward by the owner; Safety tab, sidebar and hiding Live remain; not looked at in the running app; two AI reviews, fixes not reviewed again; #108 merged, so the PR is against main |
-| Read cache (asked for by the owner) | built | - | branch queue/read-cache, cut from queue/project-tabs (PR #109); not looked at in the running app, speed not measured again; not reviewed |
+| MP12 (part) project page tabs grouped | built | - | branch queue/project-tabs, cut from queue/permanent-record; brought forward by the owner; Safety tab, sidebar and hiding Live remain; not looked at in the running app; two AI reviews, fixes not reviewed again; #108 merged, so the PR is against main; also carries, at the owner's request, Home's filter buttons replaced by a Show menu and status pills on the cards (not looked at in the running app; no AI review) |
+| Read cache (asked for by the owner) | built | - | branch queue/read-cache, cut from queue/project-tabs (PR #109); not looked at in the running app, speed not measured again; reviewed by two AI reviewers, the fixes not reviewed again |
 
 ## Decisions asked
 

@@ -173,8 +173,9 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 
 /* home */
 .home { display: flex; flex-direction: column; gap: 24px; }
-.home .toolbar { margin: 0; }
+.home .toolbar { margin: 0; justify-content: flex-start; gap: 12px 20px; }
 .home > section[aria-label="Project groups"] > .h2 { margin-top: 0; }
+.home > .about { margin: -14px 0 -4px; }
 .lead { margin: 0 0 20px; font-size: var(--font-title); line-height: 1.2; letter-spacing: -.02em; }
 .panel { background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); overflow: hidden; }
 .ph { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 16px 20px; font-size: 14px; font-weight: 600; color: var(--fgColor-muted); }
@@ -211,9 +212,11 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .card-top { display: flex; align-items: center; gap: 14px; }
 .card-title h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+/* What is true of a project: small outlined labels in a list, with none of a button's size, fill or hover. */
+.statuses { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.statuses .loose { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .foot { display: flex; gap: 10px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--fgColor-muted); flex-wrap: wrap; }
 .foot .spacer { flex: 1; }
-.foot .warn { color: var(--fgColor-attention); font-weight: 600; }
 
 /* project page */
 .pv { display: flex; gap: 20px; align-items: flex-start; }

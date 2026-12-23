@@ -2,9 +2,9 @@ import type { Programme } from "./types";
 import type { Slot } from "./useProjects";
 
 export type Filter = "all" | "agentic" | "attention" | "roadmap";
-/** The card filters on Home: what each is called and what it keeps. "attention" is `needsAttention`. */
+/** The choices of Home's "Show" menu: what each is called and what it keeps. "attention" is `needsAttention`. */
 export const FILTERS: [Filter, string, string][] = [
-  ["all", "All", "Every project in the scan."],
+  ["all", "All projects", "Every project in the scan."],
   ["agentic", "🤖 Uses AI", "Projects with signs of AI coding agents."],
   ["attention", "Loose ends", "Blocked items, uncommitted changes, or an active branch with no pull request."],
   ["roadmap", "Has a roadmap", "Projects with items read from a task list."],
@@ -21,6 +21,11 @@ export const samePick = (a: Pick | null, b: Pick | null): boolean =>
 
 /** Clicking what is already selected removes the filter. */
 export const togglePick = (current: Pick | null, next: Pick): Pick | null => (samePick(current, next) ? null : next);
+
+/** "Clear filter" goes away with the filter, so focus moves to the "Show" menu. */
+export function focusFilter(home: ParentNode | null): void {
+  home?.querySelector<HTMLElement>("#home-show")?.focus({ preventScroll: true });
+}
 
 /** "Show all" goes away with the filter, so focus moves to the toggle that was pressed instead of the top of the page. */
 export function focusPicked(home: ParentNode | null): void {

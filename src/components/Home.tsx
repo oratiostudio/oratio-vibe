@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Select, SegmentedControl } from "@primer/react";
+import { Label, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project } from "../lib/types";
-import { activityScore, ago, needsAttention } from "../lib/format";
+import { activityScore, ago, hasRoadmap, looseEnds, needsAttention } from "../lib/format";
 import { AgentBadge, Bar, PickButton, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
 import { NeedsYou } from "./NeedsYou";
 import { RunningNow, type FlightRow } from "./HomePanels";
-import { FILTERS, focusPicked, scopeOf, togglePick, type Filter, type Pick } from "../lib/homeFilter";
+import { FILTERS, focusFilter, focusPicked, scopeOf, togglePick, type Filter, type Pick } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
 import type { RemoteState } from "../lib/useRemote";
 import type { LinkReport } from "../lib/types";
@@ -15,8 +15,8 @@ import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 
-export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, links, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
-  const [filter, setFilter] = useState<Filter>("all");
+export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, links, pick = null, initialFilter = "all", onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; initialFilter?: Filter; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+  const [filter, setFilter] = useState<Filter>(initialFilter);
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
@@ -52,7 +52,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
   }, [here]);
 
   const shown = useMemo(() => {
-    const keep = (p: Project) => filter === "all" || (filter === "agentic" && p.agentic) || (filter === "attention" && needsAttention(p)) || (filter === "roadmap" && p.items.length > 0);
+    const keep = (p: Project) => filter === "all" || (filter === "agentic" && p.agentic) || (filter === "attention" && needsAttention(p)) || (filter === "roadmap" && hasRoadmap(p));
     const cmp: Record<typeof sort, (a: Project, b: Project) => number> = {
       active: (a, b) => activityScore(b) - activityScore(a) || a.name.localeCompare(b.name),
       name: (a, b) => a.name.localeCompare(b.name),
@@ -62,6 +62,9 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
   }, [here, filter, sort]);
 
   const pending = unloaded.length;
+  const [, filterName, filterAbout] = FILTERS.find(([k]) => k === filter)!;
+  const noMatch = filter !== "all" && shown.length === 0 && here.length > 0 && !scanning;
+  const clearFilter = <button type="button" className="linkbtn" onClick={(e) => { focusFilter(e.currentTarget.closest(".home")); setFilter("all"); }}>Clear filter</button>;
 
   return (
     <div className="home">
@@ -83,21 +86,22 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
       {all.length > 0 && <Programmes slots={slots} list={prog.list} error={prog.error} selected={pickedGroup} hidePrivate={hidePrivate} onPick={(name) => onPick(togglePick(pick, { kind: "group", name }))} onSave={prog.save} onOpen={(path) => onOpen(path)} />}
 
       <div className="toolbar">
-        <SegmentedControl aria-label="Filter projects" onChange={(i) => setFilter(FILTERS[i][0])}>
-          {FILTERS.map(([k, l, d]) => <SegmentedControl.Button key={k} selected={filter === k} title={d}>{l}</SegmentedControl.Button>)}
-        </SegmentedControl>
+        <label className="sort">Show: <Select id="home-show" size="small" value={filter} aria-describedby={filter === "all" ? undefined : "home-show-about"} onChange={(e) => setFilter(e.target.value as Filter)}>
+          {FILTERS.map(([k, l, d]) => <Select.Option key={k} value={k} title={d}>{l}</Select.Option>)}
+        </Select></label>
         <label className="sort">Sort <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
           <Select.Option value="active">Most active</Select.Option><Select.Option value="progress">Most done</Select.Option><Select.Option value="name">Name</Select.Option>
         </Select></label>
       </div>
 
-      {filter !== "all" && <p className="muted small" role="status">{FILTERS.find(([k]) => k === filter)![2]}</p>}
+      {filter !== "all" && <p className="muted small about" role="status"><span id="home-show-about">{filterAbout}</span> {!noMatch && clearFilter}</p>}
 
       {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
-      {scope && shown.length === 0 && pending === 0 && !scanning && (
-        <p className="muted">{here.length ? `No repository in ${scope.name} matches this filter.` : `No checked-out repository of ${scope.name} is in this scan.`}</p>
+      {noMatch && (
+        <div className="empty" role="status">No {scope ? `repository in ${scope.name}` : "project"}{pending > 0 ? " that was read" : ""} matches “{filterName}”. {clearFilter}</div>
       )}
+      {scope && here.length === 0 && pending === 0 && !scanning && <p className="muted">No checked-out repository of {scope.name} is in this scan.</p>}
 
       <div className="grid">
         {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} selected={pickedRepo === p.path} onPick={() => onPick(togglePick(pick, { kind: "repo", path: p.path }))} onOpen={() => onOpen(p.path)} />)}
@@ -125,17 +129,26 @@ function Stat({ n, label, tone }: { n: number; label: string; tone?: string }) {
 
 /** A repository card. Clicking it filters Home to the repository; "Open" goes to its page. */
 export function Card({ p, warnings, selected, onPick, onOpen }: { p: Project; warnings: string[]; selected: boolean; onPick: () => void; onOpen: () => void }) {
-  const none = p.items.length === 0;
+  const none = !hasRoadmap(p);
+  const ends = looseEnds(p);
+  // the count row below already says how many are blocked, so that is repeated here only when it is the sole reason
+  const loose = ends.length > 1 ? ends.filter((r) => !r.endsWith(" blocked")) : ends;
   return (
     <div className={`card pickable${selected ? " on" : ""}`}>
       <div className="card-top">
         <Ring percent={p.percent} size={64} empty={none} />
         <div className="card-title">
           <h3><PickButton name={p.name} selected={selected} onPick={onPick} /></h3>
-          <AgentBadge agentic={p.agentic} signals={p.signals} />
           {selected && <span className="onmark">✓ Selected</span>}
         </div>
       </div>
+      {(p.agentic || !none || loose.length > 0) && (
+        <ul className="statuses" aria-label={`Status of ${p.name}`}>
+          {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
+          {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+          {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
+        </ul>
+      )}
       {none ? (
         <p className="muted small">{p.noTracker ? <><b>No task list.</b> </> : null}No roadmap, backlog or in-progress file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
       ) : (
@@ -151,7 +164,6 @@ export function Card({ p, warnings, selected, onPick, onOpen }: { p: Project; wa
       {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}
       <div className="foot">
         {p.git ? <span title="Current branch">⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
-        {p.dirty > 0 && <span className="warn" title="Uncommitted changes">● {p.dirty} changed</span>}
         {p.prs.length > 0 && <span>{p.prs.length} PR{p.prs.length > 1 ? "s" : ""}</span>}
         <span className="spacer" />
         <span className="muted">{ago(p.lastCommitTs)}</span>

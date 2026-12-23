@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import css from "../styles.css?raw";
 import { Card, Home } from "../components/Home";
 import { PickButton } from "../components/ui";
-import { focusPicked, scopeOf, togglePick, type Pick } from "./homeFilter";
+import { looseEnds, needsAttention } from "./format";
+import { focusFilter, focusPicked, scopeOf, togglePick, type Pick } from "./homeFilter";
 import { maskLog, type LogEntry } from "./programme";
 import type { Item, Programme, Project, State } from "./types";
 import type { Slot } from "./useProjects";
@@ -155,5 +156,92 @@ describe("repository card", () => {
     expect([onPick.mock.calls.length, onOpen.mock.calls.length]).toEqual([1, 0]);
     find(card, (e) => e.type === "button")[0].props.onClick!();
     expect([onPick.mock.calls.length, onOpen.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
+const branch = (status: string, pr: number | null) => ({ name: "x", status, pr });
+
+describe("Loose ends reasons", () => {
+  it("says why, and agrees with needsAttention", () => {
+    const p = proj("loose", { dirty: 2, counts: { done: 0, partial: 0, todo: 0, blocked: 3 }, branches: [branch("active", null), branch("active", 4), branch("merged", null)] as unknown as Project["branches"] });
+    expect(looseEnds(p)).toEqual(["3 blocked", "2 uncommitted", "1 branch with no pull request"]);
+    expect(needsAttention(p)).toBe(true);
+    const two = proj("two", { branches: [branch("active", null), branch("active", null)] as unknown as Project["branches"] });
+    expect(looseEnds(two)).toEqual(["2 branches with no pull request"]);
+  });
+  it("counts no branch when GitHub was not read, and is empty for a tidy project", () => {
+    for (const p of [proj("unasked", { gh: "off", branches: [branch("active", null)] as unknown as Project["branches"] }), proj("tidy")]) {
+      expect(looseEnds(p)).toEqual([]);
+      expect(needsAttention(p)).toBe(false);
+    }
+  });
+});
+
+describe("card status pills", () => {
+  const card = (p: Project) => renderToStaticMarkup(createElement(Card, { p, warnings: [], selected: false, onPick: () => {}, onOpen: () => {} }));
+  const statuses = (html: string) => /<ul class="statuses"[^>]*>(.*?)<\/ul>/.exec(html)?.[1];
+
+  it("shows each status that applies, in words with a hidden glyph, with the reason as visible text", () => {
+    const list = statuses(card(proj("all", { agentic: true, dirty: 2 })))!;
+    for (const s of ["Has a roadmap", "Loose ends", "2 uncommitted", '<span aria-hidden="true">⚑', '<span aria-hidden="true">☰']) expect(list).toContain(s);
+    expect(list).not.toMatch(/<button|tabindex|role="button"/i);
+    expect(list.match(/<li/g)).toHaveLength(3);
+  });
+  it("shows none that does not apply, and no empty list", () => {
+    const none = card(proj("bare", { items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } }));
+    expect(statuses(none)).toBeUndefined();
+    for (const s of ["Loose ends", "Has a roadmap", "AI agents"]) expect(none).not.toContain(s);
+  });
+  it("names the blocked count beside Loose ends only when it is the sole reason, as the count row shows it too", () => {
+    const counts = { done: 0, partial: 0, todo: 0, blocked: 3 };
+    expect(statuses(card(proj("only", { counts })))).toContain("3 blocked");
+    const both = statuses(card(proj("both", { counts, dirty: 2 })))!;
+    expect(both).toContain("2 uncommitted");
+    expect(both).not.toContain("3 blocked");
+  });
+  it("does not repeat the uncommitted count in the footer", () => {
+    expect(card(proj("dirty", { dirty: 2 }))).not.toContain("2 changed");
+  });
+});
+
+describe("Show menu", () => {
+  it("offers the four choices and no button row", () => {
+    const html = render(null);
+    expect(html).toContain("Show: ");
+    for (const s of ["All projects", "Uses AI", "Loose ends", "Has a roadmap"]) expect(html).toContain(s);
+    expect(html).not.toContain("Clear filter");
+  });
+  it("names the filter that matches nothing and offers the way back", () => {
+    const html = render(null, { initialFilter: "attention" });
+    expect(html).toContain("No project matches “Loose ends”.");
+    expect(html.match(/Clear filter/g)).toHaveLength(1);
+    expect(render({ kind: "group", name: "Fruit" }, { initialFilter: "agentic" })).toContain("No repository in Fruit matches “🤖 Uses AI”.");
+  });
+  it("keeps the way back when the filter matches something, and moves focus to the menu", () => {
+    const html = render(null, { initialFilter: "roadmap" });
+    expect(html).toContain("Clear filter");
+    expect(html).not.toContain("matches “");
+    const focus = vi.fn(), querySelector = vi.fn(() => ({ focus }));
+    focusFilter({ querySelector } as unknown as ParentNode);
+    expect(querySelector).toHaveBeenCalledWith("#home-show");
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+  it("keeps only the cards the chosen filter matches", () => {
+    const none = { items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } };
+    const ps = [
+      proj("agent", { ...none, agentic: true }),
+      proj("listed"),
+      proj("stuck", { ...none, counts: { done: 0, partial: 0, todo: 0, blocked: 3 } }),
+      proj("unsaved", { ...none, dirty: 1 }),
+      proj("unraised", { ...none, branches: [branch("active", null)] as unknown as Project["branches"] }),
+      proj("tidy", none),
+    ];
+    const slots = slotsOf(...ps);
+    const shown = (initialFilter: "all" | "agentic" | "attention" | "roadmap") =>
+      [...render(null, { slots, needSlots: slots, initialFilter }).matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(shown("all")).toEqual(["agent", "listed", "stuck", "tidy", "unraised", "unsaved"]);
+    expect(shown("agentic")).toEqual(["agent"]);
+    expect(shown("roadmap")).toEqual(["listed"]);
+    expect(shown("attention")).toEqual(["stuck", "unraised", "unsaved"]);
   });
 });
