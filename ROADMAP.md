@@ -162,7 +162,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 ## Always-on graph (docs/specs/always-on.md)
 
 - [x] AO1 Always-on spec and roadmap rows (PR #112)
-- [x] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec
+- [x] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec (PR #113)
 - [ ] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes
 - [ ] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes
 - [ ] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3
