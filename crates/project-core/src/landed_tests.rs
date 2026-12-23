@@ -410,12 +410,12 @@ fn file_flags_are_read_for_pull_requests_and_commits_and_failures_are_marked() {
             truncated: false,
         })
     };
-    let f = change_files(&gh, "files/test", &oid(1), Some(1));
+    let f = change_files(&gh, "files/test", &oid(1), Some(1), None);
     assert_eq!((f.state, f.flags[0].kind), ("checked", "check-file"));
-    let f = change_files(&gh, "files/test", &oid(2), None);
+    let f = change_files(&gh, "files/test", &oid(2), None, None);
     assert_eq!(f.state, "partial");
     assert!(f.note.is_some());
-    let f = change_files(&gh, "files/test", &oid(3), Some(2));
+    let f = change_files(&gh, "files/test", &oid(3), Some(2), None);
     assert_eq!(f.state, "notChecked");
 }
 
@@ -523,9 +523,9 @@ fn a_very_large_history_is_cut_and_read_on_in_the_next_page() {
             &["commit", "-q", "--allow-empty", "-F", "message"],
         );
     }
-    let first = read_with(&p, false, None, None).unwrap();
+    let first = read_with(&p, false, None, None, None).unwrap();
     assert_eq!(first.rows.len(), 2);
-    let next = read_with(&p, false, first.older.as_deref(), None).unwrap();
+    let next = read_with(&p, false, first.older.as_deref(), None, None).unwrap();
     assert_eq!((next.rows[0].title.as_str(), next.older), ("c0", None));
 }
 
@@ -586,7 +586,7 @@ fn without_a_github_remote_the_first_parent_line_is_listed_and_nothing_is_claime
     git(t.path(), &["checkout", "-q", "--detach"]);
     add(t.path(), "detached, not on the default branch");
 
-    let l = read_with(&p, true, None, Some(&never)).unwrap();
+    let l = read_with(&p, true, None, Some(&never), None).unwrap();
     assert_eq!(l.github, "noRemote");
     assert_eq!(l.notes, ["Not checked: no GitHub remote"]);
     assert_eq!(l.default_branch.as_deref(), Some("trunk"));
@@ -604,15 +604,15 @@ fn without_a_github_remote_the_first_parent_line_is_listed_and_nothing_is_claime
 #[test]
 fn an_empty_repository_has_no_rows_and_long_history_pages() {
     let (t, p) = repo("main");
-    let l = read_with(&p, false, None, None).unwrap();
+    let l = read_with(&p, false, None, None, None).unwrap();
     assert!(l.rows.is_empty());
     assert!(l.notes.contains(&"No commits yet"), "{:?}", l.notes);
     for n in 0..LOCAL_COMMITS + 2 {
         add(t.path(), &format!("c{n}"));
     }
-    let first = read_with(&p, false, None, None).unwrap();
+    let first = read_with(&p, false, None, None, None).unwrap();
     assert_eq!(first.rows.len(), LOCAL_COMMITS);
-    let next = read_with(&p, false, first.older.as_deref(), None).unwrap();
+    let next = read_with(&p, false, first.older.as_deref(), None, None).unwrap();
     let titles: Vec<_> = next.rows.iter().map(|r| r.title.as_str()).collect();
     assert_eq!(titles, ["c1", "c0"]);
     assert_eq!(next.older, None);
@@ -636,7 +636,7 @@ fn with_lookups_off_gh_is_never_started_and_the_remote_branch_is_what_is_listed(
         &["update-ref", "refs/remotes/origin/main", "HEAD"],
     );
     add(t.path(), "not pushed");
-    let l = read_with(&p, false, None, Some(&never)).unwrap();
+    let l = read_with(&p, false, None, Some(&never), None).unwrap();
     assert_eq!(l.github, "off");
     assert_eq!(l.rows.len(), 1);
     assert_eq!(l.rows[0].title, "pushed");
@@ -669,7 +669,7 @@ fn a_github_read_is_one_query_with_fields_and_a_bounded_number_of_file_calls() {
             truncated: false,
         })
     };
-    let l = read_with(&p, true, None, Some(&gh)).unwrap();
+    let l = read_with(&p, true, None, Some(&gh), None).unwrap();
     assert_eq!(l.rows.len() as u32, n);
     let calls = calls.into_inner().unwrap();
     assert!(calls.len() <= EAGER_FILES + 1, "{}", calls.len());
@@ -682,12 +682,12 @@ fn a_github_read_is_one_query_with_fields_and_a_bounded_number_of_file_calls() {
 fn only_commit_ids_and_numbers_are_passed_on() {
     let (_t, p) = repo("main");
     for bad in ["HEAD", "--all", "abc", "main:x"] {
-        assert!(read(&p, false, Some(bad)).is_err(), "{bad}");
-        assert!(read_files(&p, false, bad, None).is_err(), "{bad}");
+        assert!(read(&p, false, Some(bad), None).is_err(), "{bad}");
+        assert!(read_files(&p, false, bad, None, None).is_err(), "{bad}");
     }
-    assert!(read_files(&p, false, &oid(1), Some(0)).is_err());
+    assert!(read_files(&p, false, &oid(1), Some(0), None).is_err());
     assert_eq!(
-        read_files(&p, false, &oid(1), None).unwrap().state,
+        read_files(&p, false, &oid(1), None, None).unwrap().state,
         "notChecked"
     );
 }
@@ -788,4 +788,42 @@ fn the_end_of_the_rate_limit_window_bounds_when_github_answered() {
     body["data"]["rateLimit"] = json!({ "resetAt": "1970-01-02T00:00:00Z" });
     assert_eq!(built(&body).answered_by, Some(86_400));
     assert!(QUERY.contains("rateLimit { resetAt }"));
+}
+
+#[test]
+fn only_the_flags_of_a_wholly_read_change_are_saved() {
+    let data = tempfile::tempdir().unwrap();
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    let gh = |_: &[&str], _: u64, _: u64| {
+        let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // first a failure, then a file with no diff to read, then a whole answer
+        let files = match n {
+            1 => r#"[{"filename":"src/lib.rs","status":"modified"}]"#,
+            _ => r#"[{"filename":".github/workflows/ci.yml","status":"modified","patch":"+a"}]"#,
+        };
+        Some(Answer {
+            success: n > 0,
+            stdout: files.into(),
+            stderr: String::new(),
+            truncated: false,
+        })
+    };
+    let read = |fresh| {
+        let store = Store {
+            data_dir: data.path(),
+            fresh,
+        };
+        let saved = store.open("files/saved");
+        let files = change_files(&gh, "files/saved", &oid(9), Some(3), Some(&saved));
+        saved.save();
+        files
+    };
+    assert_eq!(read(false).state, "notChecked");
+    assert_eq!(read(false).state, "partial");
+    let whole = read(false);
+    assert_eq!((whole.state, whole.flags.len()), ("checked", 1));
+    assert_eq!(read(false), whole);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 3);
+    assert_eq!(read(true), whole);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 4);
 }

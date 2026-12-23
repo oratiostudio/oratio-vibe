@@ -630,3 +630,6 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ld summary.ld-row::before { content: "▸"; position: absolute; left: 5px; top: 10px; color: var(--fgColor-muted); }
 .ld details[open] > summary.ld-row::before { content: "▾"; }
 .ld summary.ld-row::-webkit-details-marker { display: none; }
+
+/* how old a page's answer is */
+.fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

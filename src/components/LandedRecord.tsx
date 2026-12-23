@@ -21,8 +21,40 @@ export function RecordLine({ status, masked }: { status: RecordStatus; masked: b
         <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs and run approvals. It keeps no descriptions, file contents, money or account names.</p>
         <p>It is one computer's copy and is not tamper-proof: anyone who can use this computer account can edit it.</p>
         <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Run approvals are copied into a new record from the run records in the runs folder, so delete those too if they should not come back. Exported audit records are separate files in the audit-exports folder.</p>
+        <DeleteSavedAnswers />
       </details>
     </div>
+  );
+}
+
+/** The answers kept on disk to spare asking GitHub again. They are not the record. */
+function DeleteSavedAnswers() {
+  const [said, setSaid] = useState("");
+  return (
+    <>
+      <p>Apart from the record, the app saves what it read about pull request commits and merged files, which cannot change, so it need not ask GitHub again: commit ids and times, agent signs and flagged file paths, in the github-answers folder of the app's data folder. It is not part of the record.</p>
+      <button type="button" className="act" onClick={() => api.deleteSavedAnswers().then(() => setSaid("Deleted."), () => setSaid("The saved answers could not be deleted."))}>Delete saved GitHub answers</button>
+      <p role="status">{said}</p>
+    </>
+  );
+}
+
+/** While the live list is read the first time, what this computer already saved, said to be from earlier. */
+export function SavedFirst({ p, masked, failed }: { p: Project; masked: boolean; failed: boolean }) {
+  const [page, setPage] = useState<RecordPage | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.landedRecord(p, 0).then((r) => { if (live) setPage(r); }, () => {});
+    return () => { live = false; };
+  }, [p.path]);
+  if (!page?.entries.length) return null;
+  return (
+    <>
+      <p className="muted"><b>Saved earlier</b>, from this computer's record. {failed ? "The live list could not be read." : "The live list is being read."}</p>
+      <ul className="ld-rows panel">
+        {page.entries.map((e) => <SavedEntry key={e.kind === "change" ? e.sha : `${e.runId} ${e.approvedAt}`} e={e} branch={null} masked={masked} />)}
+      </ul>
+    </>
   );
 }
 

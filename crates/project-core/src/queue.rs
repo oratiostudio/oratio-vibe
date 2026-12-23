@@ -533,6 +533,7 @@ pub(crate) mod tests {
 
     pub(crate) fn project(items: Vec<Item>) -> Project {
         Project {
+            head: None,
             path: "/p".into(),
             name: "p".into(),
             git: true,

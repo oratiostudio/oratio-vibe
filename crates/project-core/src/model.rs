@@ -114,6 +114,9 @@ pub struct Project {
     /// Why the project looks agentic ("CLAUDE.md", "3 agent co-authored commits"...).
     pub signals: Vec<String>,
     pub branch: Option<String>,
+    /// The checked-out commit, so a page can tell that the repository moved.
+    #[serde(default)]
+    pub head: Option<String>,
     pub default_branch: Option<String>,
     pub dirty: u32,
     pub remote: Option<String>,

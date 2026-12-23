@@ -1,13 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project, RepoActivity } from "../lib/types";
 import { api } from "../lib/api";
 import { groupByOrg, isPrivate, visibilityOf } from "../lib/org";
-import { latestReads } from "../lib/agents";
+import { githubProblem, inTurn, LIFETIME_MS, MOVING_MS, pages, pageStamp, localStamp, type Entry, type LoadOptions } from "../lib/cache";
+import { useOnReturn } from "../lib/useCached";
+import { Freshness } from "./Freshness";
 import { AgentTables } from "./AgentTables";
 
-type Read = { activity?: RepoActivity; error?: string };
+/** One line for all the repositories shown: the oldest answer, and the worst of what went wrong. */
+function together(entries: (Entry<unknown> | undefined)[]): Entry<unknown> {
+  const read = entries.flatMap((e) => (e?.value !== undefined && e.at !== undefined ? [e] : []));
+  const bad = read.find((e) => e.problem === "failed") ?? read.find((e) => e.problem);
+  return {
+    value: read.length ? read : undefined,
+    at: read.length ? Math.min(...read.map((e) => e.at!)) : undefined,
+    problem: bad?.problem,
+    incomplete: bad?.incomplete,
+    busy: entries.some((e) => e?.busy),
+    asked: entries.some((e) => e?.busy && e.asked),
+  };
+}
 
 /** Which agent works where. Reads one repository at a time, only while this view is open. */
 export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string, Slot>; useGh: boolean; hidePrivate: boolean }) {
@@ -16,32 +30,49 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
   const current = orgs.find(([o]) => o === name) ?? orgs[0];
   const projects: Project[] = current?.[1] ?? [];
 
-  const [reads, setReads] = useState<Record<string, Read>>({});
-  const [round, setRound] = useState(0);
-  // a scan arriving does not read the same repository again, and a switch of org does not wait for the old reads
-  const [want] = useState(latestReads);
-  const keyOf = (path: string) => `${round}:${useGh}:${path}`;
+  useSyncExternalStore(pages.subscribe, pages.version, pages.version);
+  const keyOf = (path: string) => `agents:${useGh}:${path}`;
+  const options = (p: Project): LoadOptions<RepoActivity> => ({
+    scope: p.path,
+    stamp: pageStamp(p),
+    local: localStamp(p),
+    lifetime: p.prs.length ? MOVING_MS : LIFETIME_MS,
+    read: (ask) => api.agentActivity(p, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
+  });
+  // raised to look again, as when the window comes back
+  const [look, setLook] = useState(0);
+  useOnReturn(() => setLook((n) => n + 1));
+  const stamps = projects.map((p) => `${p.path} ${pageStamp(p)} ${pages.epochOf(p.path)}`).join("\n");
   useEffect(() => {
-    want(projects.map((p) => {
-      const key = `${round}:${useGh}:${p.path}`;
-      return {
-        key,
-        run: () => api.agentActivity(p, useGh).then(
-          (activity) => setReads((m) => ({ ...m, [key]: { activity } })),
-          (e) => setReads((m) => ({ ...m, [key]: { error: String(e) } })),
-        ),
-      };
-    }));
-  }, [projects, useGh, round, want]);
+    let live = true;
+    // one repository at a time; a switch of org or a new scan stops after the read that is running
+    void inTurn(projects, () => live, async (p) => {
+      const o = options(p);
+      // a read already running is waited for too, so a scan arriving does not start several at once
+      if (pages.due(keyOf(p.path), o.scope, o.stamp, o.lifetime) || pages.get(keyOf(p.path))?.busy) await pages.load(keyOf(p.path), o);
+    });
+    return () => { live = false; };
+  }, [stamps, useGh, look]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Read again stops on leaving, on another organization and on the GitHub switch
+  const stop = useRef(() => {});
+  useEffect(() => () => stop.current(), [useGh, current?.[0]]);
+  const readAgain = () => {
+    stop.current();
+    let live = true;
+    stop.current = () => { live = false; };
+    void inTurn(projects, () => live, (p) => pages.load(keyOf(p.path), { ...options(p), force: true }));
+  };
 
   if (!current) return <div className="empty">No projects scanned yet.</div>;
-  const repos = projects.map((p) => ({ path: p.path, project: p.name, private: isPrivate(p), visibility: visibilityOf(p), ...reads[keyOf(p.path)] }));
+  const entries = projects.map((p) => pages.get<RepoActivity>(keyOf(p.path)));
+  const repos = projects.map((p, i) => ({ path: p.path, project: p.name, private: isPrivate(p), visibility: visibilityOf(p), activity: entries[i]?.value, error: entries[i]?.value ? undefined : entries[i]?.error }));
 
   return (
     <div className="orgview">
       <div className="toolbar">
         <h2 className="h2">Agents in {current[0]}</h2>
-        <Button onClick={() => setRound((n) => n + 1)}>Read again</Button>
+        <Button onClick={readAgain}>Read again</Button>
+        <Freshness entry={together(entries)} />
         {orgs.length > 1 && (
           <label className="sort">Organization <Select value={current[0]} onChange={(e) => setName(e.target.value)}>
             {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}

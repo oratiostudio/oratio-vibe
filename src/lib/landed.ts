@@ -100,10 +100,40 @@ export function addPage(shown: Landed, next: Landed): Landed {
     visibility,
     defaultBranch: shown.defaultBranch ?? next.defaultBranch,
     older: next.older,
+    olderKept: true,
     notes: [...new Set([...shown.notes, ...next.notes])],
     rows: [...shown.rows, ...next.rows.filter((r) => !have.has(key(r)))],
   };
 }
+
+/** A newer first page read in the background, joined to what is shown: the older pages asked for stay under it, each
+ *  change once, and a row keeps the files already read for it. If more landed than one page holds, the two no longer
+ *  meet, so the older pages are let go rather than shown with a gap. */
+export function refreshPage(shown: Landed, next: Landed): Landed {
+  const key = (r: LandedRow) => (r.how.kind === "pull" ? `#${r.how.number}` : r.sha);
+  const before = new Map(shown.rows.map((r) => [r.sha, r]));
+  const rows = next.rows.map((r) => {
+    const old = before.get(r.sha);
+    return old && r.files.state === "notChecked" && old.files.state !== "notChecked" ? withFiles(r, old.files) : r;
+  });
+  const fresh = new Set(next.rows.map(key));
+  const last = shown.rows.reduce((found, r, i) => (fresh.has(key(r)) ? i : found), -1);
+  if (!shown.olderKept || last < 0) return { ...next, rows };
+  const strict = (["private", "internal"] as Visibility[]).find((v) => v === shown.visibility || v === next.visibility);
+  return {
+    ...next,
+    visibility: strict ?? next.visibility,
+    olderKept: true,
+    olderNotes: shown.olderNotes,
+    older: shown.older,
+    rows: [...rows, ...shown.rows.slice(last + 1).filter((r) => !fresh.has(key(r)))],
+  };
+}
+
+/** What GitHub said, as a problem with the read. Lookups off, no remote and no gh command are how this computer is
+ *  set up, so the git-only list is the expected answer and is not asked for again as if it had failed. */
+export const landedProblem = (github: Landed["github"]) =>
+  github === "partial" ? ("partial" as const) : ["ok", "off", "noRemote", "noGh"].includes(github) ? undefined : ("failed" as const);
 
 /** Whether titles, branch names, item text and file names are hidden. The scan and the Landed read are both asked. */
 export function landedMasked(hidePrivate: boolean, projectPrivate: boolean, visibility: Visibility | undefined): boolean {

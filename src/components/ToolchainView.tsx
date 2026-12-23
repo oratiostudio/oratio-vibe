@@ -1,24 +1,30 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Flash } from "@primer/react";
 import { api } from "../lib/api";
 import { buildGraph, COLUMNS, EDGE_WORDS, edgePath, EXAMPLE, litEdge, nodeX, nodeY, NODE, size, type EdgeKind } from "../lib/toolchain";
 import type { Project, ToolchainReport } from "../lib/types";
 import { useCopy } from "./ui";
+import { githubProblem, LIFETIME_MS, MOVING_MS, pageStamp, localStamp } from "../lib/cache";
+import { useCached } from "../lib/useCached";
+import { Freshness } from "./Freshness";
 
 export function ToolchainView({ p, useGh, masked }: { p: Project; useGh: boolean; masked: boolean }) {
-  const [report, setReport] = useState<ToolchainReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (p.remoteOnly) return;
-    let live = true;
-    setError(null);
-    api.toolchain(p, useGh).then((r) => live && setReport(r), (e) => live && setError(String(e?.message ?? e)));
-    return () => { live = false; };
-  }, [p, useGh]);
+  const { entry, refresh } = useCached<ToolchainReport>(p.remoteOnly ? null : `toolchain:${useGh}:${p.path}`, {
+    scope: p.path,
+    stamp: pageStamp(p),
+    local: localStamp(p),
+    lifetime: p.prs.length ? MOVING_MS : LIFETIME_MS,
+    read: (ask) => api.toolchain(p, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
+  });
   if (p.remoteOnly) return <p className="muted">This repository is not checked out, so there are no files to read.</p>;
-  if (error) return <Flash variant="danger">{masked ? "The toolchain could not be read." : error}</Flash>;
-  if (!report) return <p className="muted" role="status">Reading the toolchain…</p>;
-  return <ToolchainGraph report={report} masked={masked} />;
+  return (
+    <>
+      <Freshness entry={entry} onRefresh={refresh} />
+      {entry.error && <Flash variant="danger">{masked ? "The toolchain could not be read." : entry.error}</Flash>}
+      {!entry.value && entry.busy && <p className="muted" role="status">Reading the toolchain…</p>}
+      {entry.value && <ToolchainGraph report={entry.value} masked={masked} />}
+    </>
+  );
 }
 
 function Example() {

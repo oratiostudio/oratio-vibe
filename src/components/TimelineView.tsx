@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project, Timeline } from "../lib/types";
 import { api } from "../lib/api";
 import { isPrivate, privacyLabel, visibilityOf } from "../lib/org";
-import { latestReads } from "../lib/agents";
+import { githubProblem, LIFETIME_MS, MOVING_MS, pageStamp, localStamp } from "../lib/cache";
+import { useCached } from "../lib/useCached";
+import { Freshness } from "./Freshness";
 import { pinProject } from "../lib/timeline";
 import { TimelineTables } from "./TimelineTables";
-
-type Read = { timeline?: Timeline; error?: string };
 
 /** Roadmap progress over time for one project: picked from `slots` in the sidebar's view, or `project` on its own page. Reads only while this view is open. */
 export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: Record<string, Slot>; project?: Project; useGh: boolean; hidePrivate: boolean }) {
@@ -18,23 +18,15 @@ export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: R
   if (pinned !== path) setPath(pinned);
   const current = projects.find((p) => p.path === pinned) ?? projects[0];
 
-  const [reads, setReads] = useState<Record<string, Read>>({});
-  const [round, setRound] = useState(0);
-  const [want] = useState(latestReads);
-  const key = `${round}:${useGh}:${current?.path}`;
-  useEffect(() => {
-    if (!current) return;
-    want([{
-      key,
-      run: () => api.timeline(current, useGh).then(
-        (timeline) => setReads((m) => ({ ...m, [key]: { timeline } })),
-        (e) => setReads((m) => ({ ...m, [key]: { error: String(e) } })),
-      ),
-    }]);
-  }, [current, key, useGh, want]);
+  const { entry, refresh } = useCached<Timeline>(current ? `timeline:${useGh}:${current.path}` : null, {
+    scope: current?.path ?? "",
+    stamp: current ? pageStamp(current) : "",
+    local: current ? localStamp(current) : "",
+    lifetime: current?.prs?.length ? MOVING_MS : LIFETIME_MS,
+    read: (ask) => api.timeline(current!, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
+  });
 
   if (!current) return <div className="empty">No projects scanned yet.</div>;
-  const read = reads[key];
   const priv = isPrivate(current);
 
   return (
@@ -47,7 +39,8 @@ export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: R
           </Select>
         ) : !project && <strong>{current.name}</strong>}
         {priv && <span className="muted small">🔒 {privacyLabel(visibilityOf(current))}</span>}
-        <Button onClick={() => setRound((n) => n + 1)}>Read again</Button>
+        <Button aria-disabled={entry.busy} onClick={() => { if (!entry.busy) refresh(); }}>Read again</Button>
+        <Freshness entry={entry} />
       </div>
       <div className="tl-about muted small">
         <span>From the task list's git history on the checked-out branch.</span>
@@ -56,9 +49,9 @@ export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: R
           <p>Each day shows the task lists as they stood after that day's last commit (UTC). Time to merge runs from a pull request's first commit to its merge. Agents are read from metadata anyone can type, so this is for reporting only.</p>
         </details>
       </div>
-      {!read && <p className="muted small">Reading…</p>}
-      {read?.error && <p className="small">⚠ {priv && hidePrivate ? "Could not be read" : read.error}</p>}
-      {read?.timeline && <TimelineTables key={current.path} timeline={read.timeline} isPrivate={priv} hidePrivate={hidePrivate} />}
+      {!entry.value && entry.busy && <p className="muted small">Reading…</p>}
+      {entry.error && <p className="small">⚠ {priv && hidePrivate ? "Could not be read" : entry.error}</p>}
+      {entry.value && <TimelineTables key={current.path} timeline={entry.value} isPrivate={priv} hidePrivate={hidePrivate} />}
     </div>
   );
 }

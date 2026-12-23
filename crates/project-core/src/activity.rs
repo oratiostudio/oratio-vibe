@@ -10,15 +10,16 @@ use crate::agents::{
     Signals, Trailer,
 };
 use crate::git::{self, find_bin};
+use crate::memo::Memo;
 use crate::model::{Item, Project, State};
-use serde::Serialize;
+use crate::saved::{Saved, Store};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::hash_map::DefaultHasher;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Pull requests read per repository, most recently updated first.
 pub const MAX_PULLS: usize = 30;
@@ -124,23 +125,35 @@ impl RepoActivity {
     }
 }
 
-/// Author address, author time and a hash of the message. A rebase or cherry-pick keeps all three and changes the SHA.
-type Work = (String, i64, u64);
+/// Author time, and a digest of the author address and the message. A rebase or cherry-pick keeps both and changes the
+/// SHA.
+type Work = (i64, String);
 
-#[derive(Debug, Default)]
+/// What is kept of one commit: no message, name or address. This is also the form [`crate::saved`] stores.
+#[derive(Serialize, Deserialize, Debug, Default)]
 struct CommitRecord {
     sha: String,
     /// Author time, seconds since the Unix epoch.
     time: Option<i64>,
     work: Option<Work>,
-    signals: Signals,
+    found: Classification,
 }
 
 fn work(email: Option<&str>, time: Option<i64>, message: &str) -> Option<Work> {
-    let mut hash = DefaultHasher::new();
+    let mut hash = Sha256::new();
+    hash.update(email?);
     // line by line, so that line endings and a trailing newline do not matter
-    message.trim_end().lines().for_each(|l| l.hash(&mut hash));
-    Some((email?.to_string(), time?, hash.finish()))
+    for line in message.trim_end().lines() {
+        hash.update([0]);
+        hash.update(line);
+    }
+    let digest = hash
+        .finalize()
+        .iter()
+        .take(12)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Some((time?, digest))
 }
 
 struct RawPull {
@@ -262,7 +275,7 @@ fn local_commits(root: &Path) -> Vec<CommitRecord> {
                 sha: sha.to_string(),
                 time,
                 work: work(Some(author), time, message),
-                signals,
+                found: classify(Kind::Commit, &signals),
             })
         })
         .collect()
@@ -345,7 +358,7 @@ fn pull_commit(v: &Value) -> Option<CommitRecord> {
         sha: v["sha"].as_str()?.to_string(),
         time,
         work: work(signals.author_email.as_deref(), time, message),
-        signals,
+        found: classify(Kind::Commit, &signals),
     })
 }
 
@@ -409,6 +422,7 @@ fn github_pulls(
     fetch: &Fetch,
     slug: &str,
     deadline: Option<Instant>,
+    saved: Option<&Saved>,
 ) -> Result<(Vec<RawPull>, bool, bool), String> {
     let list = get_list(
         fetch,
@@ -450,6 +464,14 @@ fn github_pulls(
         limited |= page == MAX_ISSUE_PAGES && !wanted.is_empty();
     }
     let pulls: Vec<RawPull> = list.iter().filter_map(|v| raw_pull(v, &apps)).collect();
+    // the commits of a pull request are those between these two commits, so under both they cannot change
+    let ends: HashMap<u32, (String, String)> = list
+        .iter()
+        .filter_map(|v| {
+            let number = u32::try_from(v["number"].as_u64()?).ok()?;
+            Some((number, (text(&v["head"]["sha"])?, text(&v["base"]["sha"])?)))
+        })
+        .collect();
     let queue = Mutex::new(
         pulls
             .iter()
@@ -465,12 +487,33 @@ fn github_pulls(
                 let Some((i, n)) = queue.lock().unwrap().pop_front() else {
                     break;
                 };
+                let key = ends
+                    .get(&n)
+                    .map(|(head, base)| format!("commits:{n}:{head}:{base}"));
+                let kept = saved.zip(key.as_deref()).and_then(|(s, k)| s.get(k));
+                if let Some(commits) = kept {
+                    read.lock().unwrap().insert(i, (commits, true));
+                    continue;
+                }
                 if past(deadline) {
                     break;
                 }
                 let ep = format!("repos/{slug}/pulls/{n}/commits?per_page={MAX_PULL_COMMITS}");
                 if let Ok(rows) = get_list(fetch, &ep) {
-                    read.lock().unwrap().insert(i, rows);
+                    let whole = rows.len() < MAX_PULL_COMMITS;
+                    let commits: Vec<CommitRecord> = rows.iter().filter_map(pull_commit).collect();
+                    // keep it only when it is all of them, up to the head it is stored under: the branch may have
+                    // moved since the list was read
+                    let ends_at_head = ends
+                        .get(&n)
+                        .zip(commits.last())
+                        .is_some_and(|((head, _), c)| *head == c.sha);
+                    if whole && ends_at_head && commits.len() == rows.len() {
+                        if let (Some(s), Some(k)) = (saved, key.as_deref()) {
+                            s.put(k, &commits);
+                        }
+                    }
+                    read.lock().unwrap().insert(i, (commits, whole));
                 }
             });
         }
@@ -481,10 +524,10 @@ fn github_pulls(
         .enumerate()
         .map(|(i, mut p)| {
             match read.remove(&i) {
-                Some(rows) => {
-                    p.whole = rows.len() < MAX_PULL_COMMITS;
+                Some((commits, whole)) => {
+                    p.whole = whole;
                     limited |= !p.whole;
-                    p.commits = rows.iter().filter_map(pull_commit).collect();
+                    p.commits = commits;
                     p.record.commits_read = true;
                 }
                 None => complete = false,
@@ -496,20 +539,110 @@ fn github_pulls(
 }
 
 /// The activity of one repository. `use_gh` off, or no GitHub remote, leaves the local commits and branches. Past `deadline`
-/// nothing more is asked of GitHub and the answer says `partial`.
+/// nothing more is asked of GitHub and the answer says `partial`. Everything is read now: nothing is taken from a cache.
 pub fn read(p: &Project, use_gh: bool, deadline: Option<Instant>) -> RepoActivity {
-    let root = Path::new(&p.path);
     let gh = find_bin("gh");
     let fetch = |endpoint: &str| match &gh {
-        Some(gh) => git::run_timeout(
-            gh,
-            root,
-            &["api", "--method", "GET", endpoint],
-            call_secs(deadline),
-        ),
+        Some(gh) => ask(gh, Path::new(&p.path), endpoint, deadline),
         None => Err("gh not found".into()),
     };
-    let off = if p.remote_only {
+    read_with(p, off(p, use_gh, &gh, deadline), deadline, &fetch, None)
+}
+
+/// How a page read may reuse what was already asked.
+pub struct Reuse<'a> {
+    pub memo: &'a Memo,
+    /// The oldest answer accepted. Zero reads everything again.
+    pub max_age: Duration,
+    pub store: Option<Store<'a>>,
+}
+
+/// As [`read`], for the window's pages only (never for the command line, MCP or anything that acts): GitHub's answers
+/// are shared between pages through [`Memo`], and commits that cannot change through [`crate::saved`]. Local git is
+/// always read now. The second value is when the oldest answer used was read, in milliseconds since the Unix epoch.
+pub fn read_reusing(
+    p: &Project,
+    use_gh: bool,
+    deadline: Option<Instant>,
+    reuse: &Reuse,
+) -> (RepoActivity, i64) {
+    let asked = Instant::now();
+    let gh = find_bin("gh");
+    let oldest = Mutex::new(SystemTime::now());
+    // a repository that moved asks again, whatever is held
+    let moved = stamp(p);
+    let fetch = |endpoint: &str| {
+        let Some(gh) = &gh else {
+            return Err("gh not found".to_string());
+        };
+        let key = format!("{moved}\n{endpoint}");
+        let (out, at) = reuse.memo.get(&key, asked, reuse.max_age, || {
+            let out = ask(gh, Path::new(&p.path), endpoint, deadline)?;
+            // anything but a list is a failure, and failures are not kept
+            serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&out)
+                .map_err(|_| "unexpected response".to_string())?;
+            Ok(out)
+        })?;
+        if let Ok(mut oldest) = oldest.lock() {
+            *oldest = at.min(*oldest);
+        }
+        Ok(out)
+    };
+    let off = off(p, use_gh, &gh, deadline);
+    let saved = reuse
+        .store
+        .filter(|_| off.is_none() && p.git)
+        .and_then(|s| Some(s.open(&slug(Path::new(&p.path))?)));
+    let activity = read_with(p, off, deadline, &fetch, saved.as_ref());
+    if let Some(s) = &saved {
+        s.save();
+    }
+    let at = oldest.into_inner().unwrap_or_else(|e| e.into_inner());
+    let millis = at
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    (activity, millis)
+}
+
+/// What the last scan saw of the repository's commits, branches and open pull requests.
+fn stamp(p: &Project) -> String {
+    let seen = serde_json::json!([
+        p.path,
+        p.head,
+        p.branch,
+        p.last_commit_ts,
+        p.branches,
+        p.prs,
+    ]);
+    Sha256::digest(seen.to_string().as_bytes())
+        .iter()
+        .take(12)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn ask(
+    gh: &Path,
+    root: &Path,
+    endpoint: &str,
+    deadline: Option<Instant>,
+) -> Result<String, String> {
+    git::run_timeout(
+        gh,
+        root,
+        &["api", "--method", "GET", endpoint],
+        call_secs(deadline),
+    )
+}
+
+/// Why GitHub is not asked, if it is not.
+fn off(
+    p: &Project,
+    use_gh: bool,
+    gh: &Option<std::path::PathBuf>,
+    deadline: Option<Instant>,
+) -> Option<&'static str> {
+    if p.remote_only {
         Some("remote-only")
     } else if !use_gh {
         Some("off")
@@ -520,8 +653,7 @@ pub fn read(p: &Project, use_gh: bool, deadline: Option<Instant>) -> RepoActivit
         Some("partial")
     } else {
         None
-    };
-    read_with(p, off, deadline, &fetch)
+    }
 }
 
 fn read_with(
@@ -529,6 +661,7 @@ fn read_with(
     off: Option<&str>,
     deadline: Option<Instant>,
     fetch: &Fetch,
+    saved: Option<&Saved>,
 ) -> RepoActivity {
     let root = Path::new(&p.path);
     // a repository that is not checked out has no folder, so nothing is run for it
@@ -539,7 +672,7 @@ fn read_with(
     let github = match (off, local.then(|| slug(root)).flatten()) {
         (Some(why), _) => why.to_string(),
         (None, None) => "no-remote".to_string(),
-        (None, Some(slug)) => match github_pulls(fetch, &slug, deadline) {
+        (None, Some(slug)) => match github_pulls(fetch, &slug, deadline, saved) {
             Ok((found, complete, more)) => {
                 older_pulls = found.len() >= MAX_PULLS;
                 pulls_since = found
@@ -637,7 +770,7 @@ fn assemble(
         heads.insert(record.branch.clone());
         let mut parts = vec![classify(Kind::PullRequest, &raw.signals)];
         for c in &raw.commits {
-            let found = classify(Kind::Commit, &c.signals);
+            let found = c.found.clone();
             if first_time(&mut shas, c) {
                 count_commit(&mut by, &found);
                 conflicts += u32::from(found.conflict);
@@ -689,7 +822,7 @@ fn assemble(
     }
     for c in commits {
         if first_time(&mut shas, &c) {
-            let found = classify(Kind::Commit, &c.signals);
+            let found = c.found;
             conflicts += u32::from(found.conflict);
             count_commit(&mut by, &found);
         }
@@ -868,7 +1001,7 @@ mod tests {
     fn commits_roll_up_into_their_pull_request_and_agents_are_counted() {
         let (_t, mut p) = repo();
         p.items = vec![done(vec![1]), done(vec![2])];
-        let a = read_with(&p, None, None, &fake);
+        let a = read_with(&p, None, None, &fake, None);
         assert_eq!(a.github, "ok");
         let claude = a.agents.iter().find(|x| x.agent == Agent::Claude).unwrap();
         assert_eq!(
@@ -905,7 +1038,7 @@ mod tests {
     #[test]
     fn a_failed_read_keeps_the_local_signals_and_says_so() {
         let (_t, p) = repo();
-        let a = read_with(&p, None, None, &|_| Err("HTTP 404".into()));
+        let a = read_with(&p, None, None, &|_| Err("HTTP 404".into()), None);
         assert_eq!(a.github, "error: HTTP 404");
         assert!(!a.complete());
         assert!(a
@@ -917,7 +1050,7 @@ mod tests {
             .iter()
             .any(|x| x.agent == Agent::Cursor && x.branches == 1));
         // past the deadline the list is kept and the commits are not asked for
-        let late = read_with(&p, None, Some(Instant::now()), &fake);
+        let late = read_with(&p, None, Some(Instant::now()), &fake, None);
         assert_eq!(late.github, "partial");
         assert!(late.pulls.iter().all(|x| !x.commits_read));
     }
@@ -926,9 +1059,9 @@ mod tests {
     fn gh_is_not_asked_when_off_or_without_a_folder() {
         let (_t, mut p) = repo();
         let never = |_: &str| -> Result<String, String> { panic!("gh was asked") };
-        assert_eq!(read_with(&p, Some("off"), None, &never).github, "off");
+        assert_eq!(read_with(&p, Some("off"), None, &never, None).github, "off");
         p.remote_only = true;
-        let a = read_with(&p, Some("remote-only"), None, &never);
+        let a = read_with(&p, Some("remote-only"), None, &never, None);
         assert!(a.agents.is_empty() && a.unknown == Unknown::default());
     }
 
@@ -953,7 +1086,7 @@ mod tests {
             sha: sha.into(),
             time,
             work: work(Some("t@example.invalid"), time, message),
-            signals: commit_signals(message),
+            found: classify(Kind::Commit, &commit_signals(message)),
         }
     }
 
@@ -1023,7 +1156,7 @@ mod tests {
             Ok("[]".to_string())
         };
         let deadline = Instant::now() + std::time::Duration::from_millis(1000);
-        let (pulls, complete, _) = github_pulls(&fetch, "o/r", Some(deadline)).unwrap();
+        let (pulls, complete, _) = github_pulls(&fetch, "o/r", Some(deadline), None).unwrap();
         let read: Vec<u32> = pulls
             .iter()
             .filter(|p| p.record.commits_read)
@@ -1050,9 +1183,12 @@ mod tests {
                 Ok(Value::Array(rows).to_string())
             }
         };
-        let cut = read_with(&p, None, None, &listed(MAX_PULLS));
+        let cut = read_with(&p, None, None, &listed(MAX_PULLS), None);
         assert_eq!(cut.pulls_since, Some((59 - MAX_PULLS as i64) * 60));
-        assert_eq!(read_with(&p, None, None, &listed(2)).pulls_since, None);
+        assert_eq!(
+            read_with(&p, None, None, &listed(2), None).pulls_since,
+            None
+        );
     }
 
     #[test]
@@ -1061,7 +1197,7 @@ mod tests {
             assert!(ep.contains("/pulls?"), "asked {ep}");
             Ok(numbered(1..=2))
         };
-        let (_, complete, _) = github_pulls(&fetch, "o/r", Some(Instant::now())).unwrap();
+        let (_, complete, _) = github_pulls(&fetch, "o/r", Some(Instant::now()), None).unwrap();
         assert!(!complete);
         assert_eq!(call_secs(None), TIMEOUT_SECS);
         assert_eq!(call_secs(Some(Instant::now())), 1);
@@ -1085,7 +1221,7 @@ mod tests {
             e if e.contains("/issues?") => panic!("asked {e}"),
             _ => Ok("[]".into()),
         };
-        let (pulls, complete, limited) = github_pulls(&fetch, "o/r", None).unwrap();
+        let (pulls, complete, limited) = github_pulls(&fetch, "o/r", None, None).unwrap();
         assert_eq!(pulls[0].signals.app_slug.as_deref(), Some("cursor"));
         assert!(complete && !limited);
         // never found: stop at the cap and say the read was limited
@@ -1094,7 +1230,7 @@ mod tests {
             e if e.contains("/issues?") => page(None),
             _ => Ok("[]".into()),
         };
-        let (_, complete, limited) = github_pulls(&never, "o/r", None).unwrap();
+        let (_, complete, limited) = github_pulls(&never, "o/r", None, None).unwrap();
         assert!(complete && limited);
     }
 
@@ -1110,5 +1246,57 @@ mod tests {
         assert_eq!(parse_iso("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_iso("2026-03-01T00:00:01Z"), Some(1_772_323_201));
         assert_eq!(parse_iso("yesterday"), None);
+    }
+
+    #[test]
+    fn whole_commit_lists_are_saved_under_head_and_base_and_nothing_else_is() {
+        let data = tempfile::tempdir().unwrap();
+        let asked = std::cell::Cell::new(0);
+        let count = std::sync::atomic::AtomicUsize::new(0);
+        // the head each pull request is listed with, and whether its commits can be read
+        let run = |head: &str, ok: bool, fresh: bool| {
+            let fetch = |ep: &str| {
+                if ep.contains("/pulls?") {
+                    Ok(
+                        json!([{ "number": 1, "state": "open", "head": { "ref": "b", "sha": head },
+                        "base": { "sha": "base" } }])
+                        .to_string(),
+                    )
+                } else if ep.contains("/issues?") {
+                    Ok("[]".into())
+                } else {
+                    count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let commit = json!([{ "sha": "tip", "commit": { "message": CLAUDE,
+                        "author": { "email": "t@example.invalid", "date": "2026-01-02T03:04:05Z" } } }]);
+                    ok.then(|| commit.to_string()).ok_or("HTTP 500".into())
+                }
+            };
+            let store = Store {
+                data_dir: data.path(),
+                fresh,
+            };
+            let saved = store.open("o/r");
+            let (pulls, ..) = github_pulls(&fetch, "o/r", None, Some(&saved)).unwrap();
+            saved.save();
+            asked.set(count.load(std::sync::atomic::Ordering::SeqCst));
+            pulls[0].commits.len()
+        };
+        // a failure, and an answer that does not end at the listed head, are asked again
+        assert_eq!(run("tip", false, false), 0);
+        assert_eq!(run("moved", true, false), 1);
+        assert_eq!(run("moved", true, false), 1);
+        assert_eq!(asked.get(), 3);
+        // a whole answer is not
+        assert_eq!(run("tip", true, false), 1);
+        assert_eq!(run("tip", false, false), 1);
+        assert_eq!(asked.get(), 4);
+        // until a fresh read is asked for
+        assert_eq!(run("tip", true, true), 1);
+        assert_eq!(asked.get(), 5);
+        // no message or address is on disk
+        let folder = data.path().join("github-answers");
+        let file = std::fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        assert!(!text.contains("example.invalid") && !text.contains("Co-Authored"));
     }
 }

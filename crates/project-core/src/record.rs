@@ -287,7 +287,7 @@ fn slug(key: &str) -> String {
     crate::export::slug(last).chars().take(40).collect()
 }
 
-fn record_name(key: &str) -> String {
+pub(crate) fn record_name(key: &str) -> String {
     let hash: String = Sha256::digest(key.as_bytes())
         .iter()
         .take(8)
@@ -305,7 +305,7 @@ pub fn record_file(data_dir: &Path, project: &Project) -> PathBuf {
     record_dir(data_dir).join(record_name(&key_of(project)))
 }
 
-fn refuse_link(path: &Path) -> Result<(), String> {
+pub(crate) fn refuse_link(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => Err(format!(
             "{} is a symlink: it was left as it is",

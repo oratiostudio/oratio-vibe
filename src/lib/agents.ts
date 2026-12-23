@@ -72,26 +72,3 @@ export function sourceNote(a: RepoActivity): string | null {
 export function shownPull(p: { number: number; title: string; branch: string }, masked: boolean): string {
   return masked ? `PR #${p.number} — Private item` : `PR #${p.number} ${p.title} (${p.branch})`;
 }
-
-export interface Job { key: string; run: () => Promise<void> }
-
-/** Runs reads one at a time. Each call says what is wanted now: waiting reads that are no longer wanted are dropped, and a
- * read in flight that is no longer wanted is not waited for. A key is started only once. */
-export function latestReads(): (jobs: Job[]) => void {
-  const started = new Set<string>();
-  let waiting: Job[] = [];
-  let current: { key: string } | null = null;
-  const next = () => {
-    const job = waiting.shift();
-    const mine = job ? { key: job.key } : null;
-    current = mine;
-    if (!job) return;
-    started.add(job.key);
-    const after = () => { if (current === mine) next(); };
-    job.run().then(after, after);
-  };
-  return (jobs) => {
-    waiting = jobs.filter((j) => !started.has(j.key));
-    if (!current || !jobs.some((j) => j.key === current?.key)) next();
-  };
-}

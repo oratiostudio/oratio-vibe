@@ -107,15 +107,42 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Advanced | Branches & PRs, Code TODOs | Plain lists. |
 | Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
 
-A view is read when it is shown, not before; Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost, or loaded under Landed
+A view is read when it is shown, not before (see [What is kept, and for how long](#what-is-kept-and-for-how-long)); Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost, or loaded under Landed
 stays while the project page is open (turning "GitHub PRs" on or off reads Landed again). The board's search text stays too. The
-Worktrees cleanup ticks, the Toolchain selection and Timeline are started afresh on return. Above the tabs, the header links to what is
+Worktrees cleanup ticks, the Toolchain selection and what was opened in Timeline are started afresh on return. Above the tabs, the header links to what is
 ready to hand over and to any worktree with conflicts the app has read.
+
+## What is kept, and for how long
+
+Timeline, Toolchain, Agents, Landed and Worktrees show what they last read at once, say how old it is, and read again in
+the background only when it is due: a scan shows that commits, branches, open pull requests, task items or uncommitted
+files changed, or the answer is older than its lifetime when you return to the view or the window. An uncommitted file
+does not make Landed read again, because it cannot change what landed.
+
+| Kept | For how long |
+|---|---|
+| A view's last answer, in memory | 10 minutes; 2 minutes while the project has an open pull request (Landed also while a listed check is still running) or after a failed read; 30 seconds for Worktrees, which reads only local git |
+| GitHub's pull request list and commits, shared by Timeline, Toolchain and Agents, in memory | The same, so the three ask once between them |
+| What was derived from a pull request's commits at one head and base commit, and the flags of a merged change's files | On disk until you delete it or newer entries push it out, because neither can change |
+
+**Refresh** and **Read again** always read fresh, and so does switching "GitHub PRs" or scanning another folder. A failed
+or partial refresh keeps the older answer on screen and says so; when a scan has seen the repository change since that
+answer (commits, branches, task items or uncommitted files), what could be read is shown instead, marked as not complete. Everything in memory is lost when you quit.
+
+The saved answers are one JSON file per repository in the `github-answers` folder of the app's data folder, readable by
+your account only, at most 2 MB and 500 entries each and 100 repositories. A file holds commit ids and times, a digest
+that recognises a rebased copy of a commit, agent signs and the paths of flagged files: no messages, titles, names,
+e-mail addresses or tokens. A damaged file is ignored and written again. **Delete saved GitHub answers**, under "About
+the saved record" in Landed, removes them; the record is not touched.
+
+Approving a run, the hand-off, cleanup, exports, the command line and MCP never use any of this: they read at the moment
+you ask. Older Landed changes you loaded stay when the newest page is refreshed in the background, unless more landed
+than one page holds. While Landed is read the first time, the saved record is shown, labelled as saved earlier.
 
 ## Landed: what reached the default branch
 
 **Landed**, under Activity on a project page, is a record of what actually got in. There is one row per merged pull request, or per commit
-that went in without one, newest first. It is read only when you open it, and again when you press **Read again**.
+that went in without one, newest first. It is read when you open it, again when it is due (see above), and when you press **Read again**.
 
 Each row says when it landed, how (a pull request number, or straight to the default branch), the checks, the review, signs of a
 coding agent, and the work items it cites. Open a row for the rest: whether the account that merged it is the one that opened it
