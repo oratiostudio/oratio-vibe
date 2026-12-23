@@ -12,7 +12,7 @@
     "test": "npm run test:ui && cargo test --workspace",
     "test:ui": "vitest run",
     "tauri:build": "tauri build",
-    "mock": "cargo run -q -p project-cli -- scan \"${ROOT:-$HOME/GitHub}\" --json > public/mock/projects.json"
+    "mock": "cargo run -q -p project-cli -- scan \"${ROOT:-$HOME/GitHub}\" --json > public/mock/projects.json && node scripts/mock-landed.mjs"
   },
   "dependencies": {
     "@primer/primitives": "^11.10.1",

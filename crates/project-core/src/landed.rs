@@ -1,0 +1,989 @@
+//! What reached the default branch, newest first: one row per merged pull request or per direct commit, with what
+//! GitHub says about its checks and reviews, the work items it cites and the risk flags of its changed files (the
+//! Landed tab, version 1). Read only when that tab is opened.
+//!
+//! Read-only like the rest of the crate: `git` queries, one `gh api graphql` **query** per page and, for file flags, a
+//! bounded number of `gh api --method GET` calls. Every argument is fixed or validated (`owner/name`, a commit id, a
+//! number) and goes in as an argv array; repository data is never built into the query. Nothing is fetched.
+//! Pull request bodies and commit messages are read to match work items and agent signals, then dropped, and no
+//! account name is returned.
+//!
+//! **Unknown is its own answer.** Anything that could not be read is `unknown` or `notChecked`, never a pass and never
+//! a fault. Titles, branch names, item text and file paths are repository text: the window masks them for a repository
+//! that is not public. Nothing here goes into MCP, command-line or export output.
+
+use crate::activity::{commit_signals, parse_iso, text_flags};
+use crate::agents::{classify, roll_up, Account, Attribution, Kind as Record, Signals};
+use crate::git::{self, find_bin, run_capture};
+use crate::manifest::Visibility;
+use crate::model::{Item, Kind, Project, State};
+use crate::pull_view::{file_flags, shown, Flag};
+use crate::remote::split_repo;
+use crate::visibility::{github_repo, parse_visibility};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// Commits asked for in one GraphQL page. With merge commits, fewer changes than this come out of one page.
+pub const PAGE_COMMITS: usize = 60;
+/// Commits listed from git alone in one page.
+pub const LOCAL_COMMITS: usize = 60;
+/// Newest rows whose changed files are read with the list; the rest are read when asked for.
+pub const EAGER_FILES: usize = 12;
+const WORKERS: usize = 4;
+const QUERY_SECS: u64 = 25;
+const FILES_SECS: u64 = 12;
+/// No file read is started this long after the page was asked for.
+const BUDGET: Duration = Duration::from_secs(45);
+const MAX_QUERY_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_FILES_BYTES: u64 = 4 * 1024 * 1024;
+const FILES_PAGE: usize = 100;
+const MAX_FLAGS: usize = 20;
+const MAX_LINKS: usize = 8;
+const MAX_TEXT_BYTES: usize = 16 * 1024;
+const MAX_CACHED: usize = 1000;
+
+const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    visibility
+    defaultBranchRef { name }
+    object(expression: $at) {
+      ... on Commit {
+        oid
+        history(first: $first) {
+          nodes {
+            oid
+            messageHeadline
+            message
+            committedDate
+            parents(first: 1) { nodes { oid } }
+            author { email user { login } }
+            committer { email }
+            statusCheckRollup { state }
+            associatedPullRequests(first: 3) {
+              totalCount
+              nodes {
+                number
+                title
+                body
+                merged
+                mergedAt
+                baseRefName
+                headRefName
+                headRefOid
+                baseRepository { nameWithOwner }
+                mergeCommit { oid }
+                author { __typename login }
+                mergedBy { login }
+                tip: commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+                recent: commits(last: 10) { totalCount nodes { commit { message author { email } committer { email } } } }
+                reviews(last: 30) { totalCount nodes { state author { __typename login } } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}";
+
+/// How the change reached the default branch.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct How {
+    /// `pull` (a merged pull request into the default branch), `direct` (no merged pull request), `otherBranch` (a
+    /// pull request merged into another branch, which then reached the default branch without one) or `unknown`.
+    pub kind: &'static str,
+    pub number: Option<u32>,
+    /// The other branch, for `otherBranch`. Repository text.
+    pub base: Option<String>,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    /// Reviews by people other than whoever opened it: `approved`, `changesRequested`, `commented`, `none` or
+    /// `unknown`.
+    pub people: &'static str,
+    /// The same for bot and agent accounts. A bot's approval is not a person's.
+    pub bots: &'static str,
+}
+
+/// A scanned work item the change cites.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Linked {
+    pub item_id: String,
+    pub row_id: Option<String>,
+    /// Repository text.
+    pub text: String,
+    pub state: State,
+    /// `id` (the change names the item's id) or `pull` (the item cites the pull request).
+    pub by: &'static str,
+}
+
+/// The risk flags of a change's files.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Files {
+    /// `checked` (every file read), `partial` (some not read) or `notChecked`.
+    pub state: &'static str,
+    pub flags: Vec<Flag>,
+    pub note: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    /// The newest commit of the change.
+    pub sha: String,
+    pub url: Option<String>,
+    /// Repository text.
+    pub title: String,
+    /// Seconds since the Unix epoch: the merge, or the commit.
+    pub when: Option<i64>,
+    /// Commits of this change on the default branch.
+    pub commits: u32,
+    pub how: How,
+    /// Empty means unknown, never "a person".
+    pub agents: Vec<Attribution>,
+    /// `dependabot`, `renovate` or `other` when a bot opened the pull request.
+    pub bot: Option<&'static str>,
+    /// Who merged against who opened: `same`, `another`, `unknown`, or `notApplicable` without a pull request.
+    pub merged_by: &'static str,
+    /// `passed`, `failed`, `pending`, `none` (no check ran) or `unknown`.
+    pub checks: &'static str,
+    pub review: Review,
+    pub items: Vec<Linked>,
+    pub files: Files,
+    /// What to look at: `straight`, `checksFailed`, `noChecks`, `riskyFiles`.
+    pub attention: Vec<&'static str>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Landed {
+    /// `ok`, `partial`, `off`, `noRemote`, `noGh`, `notSignedIn`, `rateLimited` or `unreadable`.
+    pub github: &'static str,
+    /// Why something is missing or short. Fixed words, never repository text.
+    pub notes: Vec<&'static str>,
+    /// Repository text.
+    pub default_branch: Option<String>,
+    pub visibility: Visibility,
+    /// Newest first.
+    pub rows: Vec<Row>,
+    /// Pass as `from` to read the next, older page. `None` when there is nothing older to read.
+    pub older: Option<String>,
+    /// There are work items to match against. When false, no row is "without a linked item".
+    pub items_checked: bool,
+}
+
+/// What one `gh` run printed.
+struct Answer {
+    success: bool,
+    stdout: String,
+    stderr: String,
+    truncated: bool,
+}
+
+/// Runs `gh`: arguments, a time limit in seconds and the most bytes of output to keep.
+type Gh<'a> = dyn Fn(&[&str], u64, u64) -> Option<Answer> + Sync + 'a;
+
+fn run_gh(bin: &Path, args: &[&str], secs: u64, max: u64) -> Option<Answer> {
+    let c = run_capture(bin, &std::env::temp_dir(), args, secs, max).ok()?;
+    Some(Answer {
+        success: c.success,
+        stdout: c.stdout,
+        stderr: c.stderr,
+        truncated: c.truncated,
+    })
+}
+
+/// A full commit id, the only form that is passed on to `git` or `gh`.
+fn valid_oid(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The newest changes on the default branch, or the next older page from `from`.
+///
+/// `gh` is started only when `use_gh` is on and the repository is on github.com.
+pub fn read(project: &Project, use_gh: bool, from: Option<&str>) -> Result<Landed, String> {
+    let bin = if use_gh { find_bin("gh") } else { None };
+    let gh = bin
+        .as_ref()
+        .map(|b| move |a: &[&str], s: u64, m: u64| run_gh(b, a, s, m));
+    read_with(project, use_gh, from, gh.as_ref().map(|f| f as &Gh))
+}
+
+/// `owner/name` on github.com: from the checkout's `origin`, or the address of a repository read remotely.
+fn slug_of(project: &Project) -> Option<String> {
+    let url = if project.remote_only {
+        project.remote.clone()?
+    } else {
+        git::run(Path::new(&project.path), &["remote", "get-url", "origin"]).ok()?
+    };
+    github_repo(&url).filter(|s| split_repo(s).is_some())
+}
+
+fn read_with(
+    project: &Project,
+    use_gh: bool,
+    from: Option<&str>,
+    gh: Option<&Gh>,
+) -> Result<Landed, String> {
+    if from.is_some_and(|f| !valid_oid(f)) {
+        return Err("that is not a commit id".into());
+    }
+    let started = Instant::now();
+    let items = candidates(project);
+    let why = match (slug_of(project), use_gh, gh) {
+        (None, _, _) => "noRemote",
+        (_, false, _) => "off",
+        (_, _, None) => "noGh",
+        (Some(slug), true, Some(gh)) => match query(gh, &slug, from) {
+            Ok(data) => {
+                let mut page = assemble(&data, &slug, &items);
+                add_files(&mut page.rows, gh, &slug, started);
+                page.rows.iter_mut().for_each(flag_attention);
+                return Ok(page);
+            }
+            Err(why) => why,
+        },
+    };
+    if project.remote_only {
+        return Ok(Landed {
+            github: why,
+            notes: vec![reason(why)],
+            default_branch: None,
+            visibility: project.remote_visibility,
+            rows: vec![],
+            older: None,
+            items_checked: !items.is_empty(),
+        });
+    }
+    Ok(local(Path::new(&project.path), why, from, &items))
+}
+
+fn reason(why: &str) -> &'static str {
+    match why {
+        "noRemote" => "Not checked: no GitHub remote",
+        "off" => "Not checked: GitHub lookups are off",
+        "noGh" => "Not checked: the gh command was not found",
+        "notSignedIn" => "Not checked: gh is not signed in to GitHub",
+        "rateLimited" => "Not checked: GitHub's rate limit was reached",
+        _ => "Not checked: GitHub could not be read",
+    }
+}
+
+/// One page of history. `Err` is the status that says why there is none.
+fn query(gh: &Gh, slug: &str, from: Option<&str>) -> Result<Value, &'static str> {
+    let (owner, name) = split_repo(slug).ok_or("unreadable")?;
+    let query = format!("query={QUERY}");
+    let owner = format!("owner={owner}");
+    let name = format!("name={name}");
+    let at = format!("at={}", from.unwrap_or("HEAD"));
+    let first = format!("first={PAGE_COMMITS}");
+    // `-f` sends a string as it is; `-F` only for the fixed number
+    let args = [
+        "api",
+        "graphql",
+        "--hostname",
+        "github.com",
+        "-f",
+        &query,
+        "-f",
+        &owner,
+        "-f",
+        &name,
+        "-f",
+        &at,
+        "-F",
+        &first,
+    ];
+    let answer = gh(&args, QUERY_SECS, MAX_QUERY_BYTES).ok_or("unreadable")?;
+    if answer.truncated {
+        return Err("unreadable");
+    }
+    let body: Value = serde_json::from_str(&answer.stdout).unwrap_or(Value::Null);
+    if body["data"]["repository"].is_object() {
+        return Ok(body);
+    }
+    // only gh's own words and GitHub's error list are searched, never repository data
+    let said = format!("{} {}", answer.stderr, body["errors"]).to_ascii_lowercase();
+    let signed_out = ["gh auth login", "http 401", "bad credentials"];
+    Err(
+        if said.contains("rate limit") || said.contains("rate_limit") {
+            "rateLimited"
+        } else if !answer.success && signed_out.iter().any(|s| said.contains(s)) {
+            "notSignedIn"
+        } else {
+            "unreadable"
+        },
+    )
+}
+
+fn str_of(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
+}
+
+fn nodes(v: &Value) -> &[Value] {
+    v["nodes"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn capped(s: &str) -> &str {
+    let mut end = s.len().min(MAX_TEXT_BYTES);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+/// The merged pull request a commit landed through, or how it landed without one.
+fn landed_by<'a>(commit: &'a Value, slug: &str, default: &str) -> (How, Option<&'a Value>) {
+    let how = |kind, number, base| How { kind, number, base };
+    let unknown = (how("unknown", None, None), None);
+    let list = &commit["associatedPullRequests"];
+    let Some(all) = list["nodes"].as_array() else {
+        return unknown;
+    };
+    let merged: Vec<&Value> = all
+        .iter()
+        .filter(|p| {
+            p["merged"].as_bool() == Some(true)
+                && str_of(&p["baseRepository"]["nameWithOwner"]).eq_ignore_ascii_case(slug)
+        })
+        .collect();
+    let number = |p: &Value| p["number"].as_u64().and_then(|n| u32::try_from(n).ok());
+    let into_default = merged
+        .iter()
+        .filter(|p| str_of(&p["baseRefName"]) == default)
+        // the one whose merge made this commit, else the one that merged first
+        .min_by_key(|p| {
+            (
+                p["mergeCommit"]["oid"] != commit["oid"],
+                str_of(&p["mergedAt"]),
+            )
+        });
+    if let Some(p) = into_default {
+        return match number(p) {
+            Some(n) => (how("pull", Some(n), None), Some(p)),
+            None => unknown,
+        };
+    }
+    // the list was cut: the one into the default branch may be among those left out
+    if list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64 {
+        return unknown;
+    }
+    match merged.first() {
+        Some(p) => {
+            let base = shown(str_of(&p["baseRefName"]));
+            (how("otherBranch", number(p), Some(base)), Some(p))
+        }
+        None => (how("direct", None, None), None),
+    }
+}
+
+/// Commits of the first-parent line that make one change.
+struct Group<'a> {
+    how: How,
+    pull: Option<&'a Value>,
+    commits: Vec<&'a Value>,
+}
+
+impl Group<'_> {
+    /// The pull request's merge made the top commit, it has a single parent, and the pull request has more commits than
+    /// are here: it was rebased (or squashed), and the rest of a rebase sits below.
+    fn may_go_on(&self) -> bool {
+        let top = self.commits[0];
+        self.how.kind == "pull"
+            && top["parents"]["nodes"].as_array().map_or(0, Vec::len) == 1
+            && self.pull.is_some_and(|p| {
+                p["mergeCommit"]["oid"] == top["oid"]
+                    && (self.commits.len() as u64) < p["recent"]["totalCount"].as_u64().unwrap_or(0)
+            })
+    }
+
+    /// GitHub does not always link every commit of a rebase merge to its pull request. A commit with no pull request,
+    /// stamped at the same moment as the rebased commit above it, belongs to it, so that a rebase merge never reads as
+    /// direct pushes.
+    fn rebased_with(&self, commit: &Value) -> bool {
+        let stamp = |c: &Value| parse_iso(str_of(&c["committedDate"]));
+        self.may_go_on()
+            && matches!((stamp(self.commits[0]), stamp(commit)), (Some(a), Some(b)) if a.abs_diff(b) <= 2)
+    }
+}
+
+fn assemble(body: &Value, slug: &str, items: &[&Item]) -> Landed {
+    let repo = &body["data"]["repository"];
+    let default = str_of(&repo["defaultBranchRef"]["name"]);
+    // with errors in the answer, a missing value may be one that was refused, not one that is not there
+    let whole = body["errors"].as_array().is_none_or(|e| e.is_empty());
+    let history = nodes(&repo["object"]["history"]);
+    let by_oid: HashMap<&str, &Value> = history.iter().map(|c| (str_of(&c["oid"]), c)).collect();
+
+    let mut groups: Vec<Group> = Vec::new();
+    let mut at = repo["object"]["oid"].as_str();
+    let mut seen = HashSet::new();
+    while let Some(commit) = at
+        .filter(|o| seen.insert(*o))
+        .and_then(|o| by_oid.get(o).copied())
+    {
+        at = commit["parents"]["nodes"][0]["oid"].as_str();
+        let (how, pull) = landed_by(commit, slug, default);
+        if let Some(last) = groups.last_mut() {
+            if (how.kind == "pull" && last.how == how)
+                || (how.kind == "direct" && last.rebased_with(commit))
+            {
+                last.commits.push(commit);
+                continue;
+            }
+        }
+        groups.push(Group {
+            how,
+            pull,
+            commits: vec![commit],
+        });
+    }
+
+    let mut older = at.filter(|o| valid_oid(o) && !by_oid.contains_key(o));
+    // a rebased pull request can run over the end of the page: read it whole with the next one
+    if older.is_some() && groups.len() > 1 && groups.last().is_some_and(Group::may_go_on) {
+        older = groups.pop().and_then(|g| g.commits[0]["oid"].as_str());
+    }
+
+    let mut notes = Vec::new();
+    if !whole {
+        notes.push("GitHub could not answer everything; what is missing is marked unknown");
+    }
+    if default.is_empty() {
+        notes.push("No commits yet");
+    } else if history.is_empty() {
+        notes.push("The history could not be read");
+    }
+    Landed {
+        github: if whole { "ok" } else { "partial" },
+        notes,
+        default_branch: Some(shown(default)).filter(|d| !d.is_empty()),
+        visibility: parse_visibility(str_of(&repo["visibility"])),
+        rows: groups.iter().map(|g| row(g, slug, items, whole)).collect(),
+        older: older.map(str::to_string),
+        items_checked: !items.is_empty(),
+    }
+}
+
+/// A GraphQL actor in the REST form that [`crate::agents`] reads, where bot logins end in `[bot]`.
+fn actor(v: &Value) -> Option<Account> {
+    let login = v["login"].as_str()?;
+    let bot = v["__typename"].as_str() == Some("Bot");
+    Some(Account {
+        login: Some(if bot && !login.eq_ignore_ascii_case("copilot") {
+            format!("{login}[bot]")
+        } else {
+            login.to_string()
+        }),
+        account_type: if bot { "Bot" } else { "User" }.into(),
+    })
+}
+
+fn bot_name(author: &Value) -> Option<&'static str> {
+    if author["__typename"].as_str() != Some("Bot") {
+        return None;
+    }
+    let login = str_of(&author["login"]).to_ascii_lowercase();
+    Some(if login.starts_with("dependabot") {
+        "dependabot"
+    } else if login.starts_with("renovate") {
+        "renovate"
+    } else {
+        "other"
+    })
+}
+
+fn signals(commit: &Value) -> Signals {
+    let mut s = commit_signals(capped(str_of(&commit["message"])));
+    let email = |v: &Value| v["email"].as_str().map(str::to_string);
+    s.author_email = email(&commit["author"]);
+    s.committer_email = email(&commit["committer"]);
+    s.author = actor(&commit["author"]["user"]);
+    s
+}
+
+fn check_state(commit: &Value, whole: bool) -> &'static str {
+    match commit["statusCheckRollup"]["state"].as_str() {
+        Some("SUCCESS") => "passed",
+        Some("FAILURE" | "ERROR") => "failed",
+        Some(_) => "pending",
+        // the field was answered with null: nothing ran
+        None if whole && commit.get("statusCheckRollup").is_some_and(Value::is_null) => "none",
+        None => "unknown",
+    }
+}
+
+const UNKNOWN_REVIEW: Review = Review {
+    people: "unknown",
+    bots: "unknown",
+};
+
+/// The reviews by people and by bots, not counting whoever opened the pull request.
+fn reviews(pull: &Value, whole: bool) -> Review {
+    let list = &pull["reviews"];
+    let Some(all) = list["nodes"].as_array() else {
+        return UNKNOWN_REVIEW;
+    };
+    let author = str_of(&pull["author"]["login"]);
+    // each reviewer's standing answer: a later comment does not take back an approval or a request for changes
+    let mut latest: HashMap<(bool, &str), &'static str> = HashMap::new();
+    for r in all {
+        let login = str_of(&r["author"]["login"]);
+        if !login.is_empty() && login.eq_ignore_ascii_case(author) {
+            continue;
+        }
+        let bot = r["author"]["__typename"].as_str() == Some("Bot")
+            || ["claude", "cursoragent"]
+                .iter()
+                .any(|a| login.eq_ignore_ascii_case(a));
+        let state = str_of(&r["state"]);
+        let answer = match state {
+            "APPROVED" => "approved",
+            "CHANGES_REQUESTED" => "changesRequested",
+            "COMMENTED" | "DISMISSED" => "commented",
+            _ => continue,
+        };
+        let held = latest.entry((bot, login)).or_insert(answer);
+        if state != "COMMENTED" {
+            *held = answer;
+        }
+    }
+    let cut = !whole || list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64;
+    let of = |bot: bool| {
+        let has = |a: &str| latest.iter().any(|((b, _), v)| *b == bot && *v == a);
+        if has("changesRequested") {
+            "changesRequested"
+        } else if has("approved") {
+            "approved"
+        } else if cut {
+            "unknown"
+        } else if has("commented") {
+            "commented"
+        } else {
+            "none"
+        }
+    };
+    Review {
+        people: of(false),
+        bots: of(true),
+    }
+}
+
+/// The rows of the roadmap and other trackers that a change can cite.
+fn candidates(project: &Project) -> Vec<&Item> {
+    project
+        .items
+        .iter()
+        .chain(project.tracked.iter().map(|t| &t.item))
+        .filter(|i| matches!(i.kind, Kind::Checkbox | Kind::Table | Kind::Bullet))
+        .collect()
+}
+
+/// `id` stands on its own in `text`: not part of a longer word or id.
+fn names(text: &str, id: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    !id.is_empty()
+        && text.match_indices(id).any(|(at, _)| {
+            !text[..at].chars().next_back().is_some_and(part)
+                && !text[at + id.len()..].chars().next().is_some_and(part)
+        })
+}
+
+fn links(items: &[&Item], texts: &[&str], number: Option<u32>) -> Vec<Linked> {
+    let mut taken = HashSet::new();
+    let mut out = Vec::new();
+    for i in items {
+        let by = if i
+            .row_id
+            .as_deref()
+            .is_some_and(|id| texts.iter().any(|t| names(t, id)))
+        {
+            "id"
+        } else if number.is_some_and(|n| i.refs.contains(&n)) {
+            "pull"
+        } else {
+            continue;
+        };
+        if taken.insert(i.row_id.as_deref().unwrap_or(&i.id)) {
+            out.push(Linked {
+                item_id: i.id.clone(),
+                row_id: i.row_id.clone(),
+                text: i.text.clone(),
+                state: i.state,
+                by,
+            });
+        }
+        if out.len() >= MAX_LINKS {
+            break;
+        }
+    }
+    out
+}
+
+fn not_checked(note: &str) -> Files {
+    Files {
+        state: "notChecked",
+        flags: vec![],
+        note: Some(note.into()),
+    }
+}
+
+fn row(g: &Group, slug: &str, items: &[&Item], whole: bool) -> Row {
+    let top = g.commits[0];
+    let sha = str_of(&top["oid"]).to_string();
+    // only a pull request into the default branch speaks for the change
+    let pull = g.pull.filter(|_| g.how.kind == "pull");
+    let title = match pull {
+        Some(p) => str_of(&p["title"]),
+        None => str_of(&top["messageHeadline"]),
+    };
+    let when = pull
+        .and_then(|p| parse_iso(str_of(&p["mergedAt"])))
+        .or_else(|| parse_iso(str_of(&top["committedDate"])));
+
+    let mut parts: Vec<_> = g
+        .commits
+        .iter()
+        .map(|c| classify(Record::Commit, &signals(c)))
+        .collect();
+    let mut texts: Vec<&str> = g
+        .commits
+        .iter()
+        .map(|c| capped(str_of(&c["message"])))
+        .collect();
+    if let Some(p) = pull {
+        let body = capped(str_of(&p["body"]));
+        let mut s = Signals {
+            author: actor(&p["author"]),
+            branch: p["headRefName"].as_str().map(str::to_string),
+            ..Signals::default()
+        };
+        text_flags(&mut s, body);
+        parts.push(classify(Record::PullRequest, &s));
+        for n in nodes(&p["recent"]) {
+            parts.push(classify(Record::Commit, &signals(&n["commit"])));
+        }
+        texts.extend([str_of(&p["title"]), body]);
+    }
+
+    let checks = match (g.how.kind, pull) {
+        (_, Some(p)) => {
+            let tip = &p["tip"]["nodes"][0]["commit"];
+            if tip["oid"].is_string() && tip["oid"] == p["headRefOid"] {
+                check_state(tip, whole)
+            } else {
+                "unknown"
+            }
+        }
+        ("direct" | "otherBranch", None) => check_state(top, whole),
+        _ => "unknown",
+    };
+    let review = match (g.how.kind, pull) {
+        (_, Some(p)) => reviews(p, whole),
+        ("direct", None) => Review {
+            people: "none",
+            bots: "none",
+        },
+        _ => UNKNOWN_REVIEW,
+    };
+    let merged_by = match pull {
+        Some(p) => match (
+            p["author"]["login"].as_str(),
+            p["mergedBy"]["login"].as_str(),
+        ) {
+            (Some(a), Some(m)) if a.eq_ignore_ascii_case(m) => "same",
+            (Some(_), Some(_)) => "another",
+            _ => "unknown",
+        },
+        None if g.how.kind == "direct" => "notApplicable",
+        None => "unknown",
+    };
+    let number = g.how.number;
+    Row {
+        url: match (g.how.kind, number) {
+            ("pull", Some(n)) => Some(format!("https://github.com/{slug}/pull/{n}")),
+            _ if valid_oid(&sha) => Some(format!("https://github.com/{slug}/commit/{sha}")),
+            _ => None,
+        },
+        title: shown(title),
+        when,
+        commits: g.commits.len() as u32,
+        how: g.how.clone(),
+        agents: roll_up(&parts).agents,
+        bot: pull.and_then(|p| bot_name(&p["author"])),
+        merged_by,
+        checks,
+        review,
+        items: links(items, &texts, pull.and(number)),
+        files: not_checked("Open the row to check its files"),
+        attention: vec![],
+        sha,
+    }
+}
+
+fn flag_attention(row: &mut Row) {
+    let mut a = Vec::new();
+    if row.how.kind == "direct" {
+        a.push("straight");
+    }
+    match row.checks {
+        "failed" => a.push("checksFailed"),
+        "none" => a.push("noChecks"),
+        _ => {}
+    }
+    if !row.files.flags.is_empty() {
+        a.push("riskyFiles");
+    }
+    row.attention = a;
+}
+
+// ---- changed files ----
+
+/// Results of fully or partly read changes. A merged change does not change, so they are kept while the app runs.
+fn file_cache() -> &'static Mutex<HashMap<String, Files>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Files>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// The changed files of one change: a pull request's, or else the commit's against its first parent. One page.
+fn change_files(gh: &Gh, slug: &str, sha: &str, number: Option<u32>) -> Files {
+    let slug_key = slug.to_ascii_lowercase();
+    let key = match number {
+        Some(n) => format!("{slug_key}#{n}"),
+        None => format!("{slug_key}@{sha}"),
+    };
+    if let Some(hit) = file_cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return hit;
+    }
+    let failed = || not_checked("The changed files could not be read");
+    let path = match number {
+        Some(n) => format!("repos/{slug}/pulls/{n}/files?per_page={FILES_PAGE}"),
+        None => format!("repos/{slug}/commits/{sha}?per_page={FILES_PAGE}"),
+    };
+    let args = ["api", "--hostname", "github.com", "--method", "GET", &path];
+    let Some(answer) = gh(&args, FILES_SECS, MAX_FILES_BYTES).filter(|a| a.success && !a.truncated)
+    else {
+        return failed();
+    };
+    let body: Value = serde_json::from_str(&answer.stdout).unwrap_or(Value::Null);
+    let list = match number {
+        Some(_) => &body,
+        None => &body["files"],
+    };
+    let Some(list) = list.as_array() else {
+        return failed();
+    };
+    let mut flags = Vec::new();
+    let unread = file_flags(list, &mut flags);
+    let note = if list.len() >= FILES_PAGE {
+        Some("Only the first 100 changed files were checked".to_string())
+    } else if flags.len() > MAX_FLAGS {
+        Some("There are more flags than are shown".to_string())
+    } else {
+        (unread > 0).then(|| format!("{unread} changed files had no diff to read"))
+    };
+    flags.truncate(MAX_FLAGS);
+    let files = Files {
+        state: if note.is_some() { "partial" } else { "checked" },
+        flags,
+        note,
+    };
+    if let Ok(mut m) = file_cache().lock() {
+        if m.len() >= MAX_CACHED {
+            m.clear();
+        }
+        m.insert(key, files.clone());
+    }
+    files
+}
+
+/// Read the files of the newest rows, a few at a time, inside the page's time budget.
+fn add_files(rows: &mut [Row], gh: &Gh, slug: &str, started: Instant) {
+    let wanted: Vec<(String, Option<u32>)> = rows
+        .iter()
+        .take(EAGER_FILES)
+        .map(|r| (r.sha.clone(), r.how.number.filter(|_| r.how.kind == "pull")))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, Files)>> = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..WORKERS.min(wanted.len()) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((sha, number)) = wanted.get(i) else {
+                    break;
+                };
+                if started.elapsed() >= BUDGET || !valid_oid(sha) {
+                    continue;
+                }
+                let files = change_files(gh, slug, sha, *number);
+                if let Ok(mut d) = done.lock() {
+                    d.push((i, files));
+                }
+            });
+        }
+    });
+    for (i, files) in done.into_inner().unwrap_or_default() {
+        rows[i].files = files;
+    }
+}
+
+/// The risk flags of one row that was not checked with the list, for when it is opened. `number` is the row's pull
+/// request when `how.kind` is `pull`, else `None`.
+pub fn read_files(
+    project: &Project,
+    use_gh: bool,
+    sha: &str,
+    number: Option<u32>,
+) -> Result<Files, String> {
+    if !valid_oid(sha) || number == Some(0) {
+        return Err("that is not a commit id or pull request number".into());
+    }
+    let Some(slug) = slug_of(project) else {
+        return Ok(not_checked(reason("noRemote")));
+    };
+    if !use_gh {
+        return Ok(not_checked(reason("off")));
+    }
+    let Some(bin) = find_bin("gh") else {
+        return Ok(not_checked(reason("noGh")));
+    };
+    let gh = move |a: &[&str], s: u64, m: u64| run_gh(&bin, a, s, m);
+    Ok(change_files(&gh, &slug, sha, number))
+}
+
+// ---- git alone ----
+
+/// The ref that stands for the default branch here, and its name when it can be told.
+fn local_default(root: &Path) -> (String, Option<String>) {
+    let ask = |args: &[&str]| {
+        git::run(root, args)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let exists = |full: &str| ask(&["rev-parse", "--verify", "--quiet", full]).is_some();
+    if let Some(full) = ask(&["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
+        if let Some(name) = full.strip_prefix("refs/remotes/origin/") {
+            if exists(&full) {
+                return (full.clone(), Some(name.to_string()));
+            }
+        }
+    }
+    let configured = ask(&["config", "--get", "init.defaultBranch"]);
+    let mut tries = vec!["main", "master", "trunk"];
+    tries.extend(configured.as_deref());
+    for name in tries {
+        for full in [
+            format!("refs/remotes/origin/{name}"),
+            format!("refs/heads/{name}"),
+        ] {
+            if exists(&full) {
+                return (full, Some(name.to_string()));
+            }
+        }
+    }
+    ("HEAD".into(), None)
+}
+
+/// The first-parent line of the default branch as this clone has it. Nothing about pull requests, checks or reviews is
+/// known, so nothing is claimed about them.
+fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) -> Landed {
+    let mut notes = vec![reason(why)];
+    let (mut tip, default) = local_default(root);
+    if default.is_none() {
+        notes.push("The default branch could not be told; this is the checked-out commit");
+    }
+    if let Some(f) = from {
+        tip = f.to_string();
+    }
+    let limit = (LOCAL_COMMITS + 1).to_string();
+    let log = git::run(
+        root,
+        &[
+            "log",
+            "--first-parent",
+            "-n",
+            &limit,
+            "--no-show-signature",
+            "--format=%x00%H%x1f%ct%x1f%ae%x1f%ce%x1f%B",
+            &tip,
+            "--",
+        ],
+    );
+    let out = log.unwrap_or_else(|_| {
+        let born = git::run(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+        notes.push(if born {
+            "The history could not be read"
+        } else {
+            "No commits yet"
+        });
+        String::new()
+    });
+    let mut rows: Vec<Row> = out
+        .split('\0')
+        .filter_map(|entry| {
+            let mut f = entry.splitn(5, '\u{1f}');
+            let (sha, time, author, committer, message) =
+                (f.next()?, f.next()?, f.next()?, f.next()?, f.next()?);
+            let message = capped(message);
+            let mut s = commit_signals(message);
+            s.author_email = Some(author.to_string());
+            s.committer_email = Some(committer.to_string());
+            Some(Row {
+                sha: sha.to_string(),
+                url: None,
+                title: shown(message.lines().next().unwrap_or("")),
+                when: time.parse().ok(),
+                commits: 1,
+                how: How {
+                    kind: "unknown",
+                    number: None,
+                    base: None,
+                },
+                agents: classify(Record::Commit, &s).agents,
+                bot: None,
+                merged_by: "unknown",
+                checks: "unknown",
+                review: UNKNOWN_REVIEW,
+                items: links(items, &[message], None),
+                files: not_checked(reason(why)),
+                attention: vec![],
+            })
+        })
+        .collect();
+    let older = if rows.len() > LOCAL_COMMITS {
+        rows.pop().map(|r| r.sha)
+    } else {
+        None
+    };
+    let shallow = || {
+        git::run(root, &["rev-parse", "--is-shallow-repository"]).is_ok_and(|s| s.trim() == "true")
+    };
+    if older.is_none() && shallow() {
+        notes.push("This is a shallow clone; older history is not in it");
+    }
+    Landed {
+        github: why,
+        notes,
+        default_branch: default.map(|d| shown(&d)),
+        visibility: Visibility::Unknown,
+        rows,
+        older,
+        items_checked: !items.is_empty(),
+    }
+}
+
+#[cfg(test)]
+#[path = "landed_tests.rs"]
+mod tests;

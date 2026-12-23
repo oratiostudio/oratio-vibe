@@ -36,7 +36,7 @@ pub fn combined(manifest: &ManifestState, github: Visibility) -> Visibility {
 }
 
 /// `owner/name` of a remote whose host is exactly github.com. An SSH alias, a local path or a look-alike host is `None`.
-fn github_repo(remote: &str) -> Option<String> {
+pub(crate) fn github_repo(remote: &str) -> Option<String> {
     let r = remote.trim();
     let path = match r.split_once("://") {
         Some((scheme, rest)) => {

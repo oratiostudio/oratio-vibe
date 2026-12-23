@@ -187,3 +187,27 @@ export interface ToolchainReport {
   who: { agent: AgentName | null; author: number | null; commits: number }[]; targets: ToolchainTarget[];
   more: number; warnings: string[]; github: string;
 }
+
+/** The Landed tab: what reached the default branch. The window alone gets it; no other output carries it. */
+export type LandedGithub = "ok" | "partial" | "off" | "noRemote" | "noGh" | "notSignedIn" | "rateLimited" | "unreadable";
+/** `direct`: straight to the default branch. `otherBranch`: a pull request merged into `base`, which reached the default branch without one. */
+export interface LandedHow { kind: "pull" | "direct" | "otherBranch" | "unknown"; number: number | null; /** Repository text. */ base: string | null }
+export type LandedReviewState = "approved" | "changesRequested" | "commented" | "none" | "unknown";
+export interface LandedReview { people: LandedReviewState; bots: LandedReviewState }
+export interface LandedItem { itemId: string; rowId: string | null; /** Repository text. */ text: string; state: State; by: "id" | "pull" }
+/** `flags[].path` is repository text. Only `checked` with no flags means nothing risky was seen. */
+export interface LandedFiles { state: "checked" | "partial" | "notChecked"; flags: { kind: PullFlagKind; path: string }[]; note: string | null }
+export type LandedAttention = "straight" | "checksFailed" | "noChecks" | "riskyFiles";
+export interface LandedRow {
+  sha: string; url: string | null; /** Repository text. */ title: string; /** Seconds since the Unix epoch. */ when: number | null;
+  commits: number; how: LandedHow; /** Empty means unknown, never "a person". */ agents: Attribution[];
+  bot: "dependabot" | "renovate" | "other" | null;
+  mergedBy: "same" | "another" | "unknown" | "notApplicable";
+  checks: "passed" | "failed" | "pending" | "none" | "unknown";
+  review: LandedReview; items: LandedItem[]; files: LandedFiles; attention: LandedAttention[];
+}
+export interface Landed {
+  github: LandedGithub; /** Fixed words from the app, safe to show. */ notes: string[]; /** Repository text. */ defaultBranch: string | null;
+  visibility: Visibility; rows: LandedRow[]; /** Pass as `from` for the next, older page; null when there is none. */ older: string | null;
+  /** False when the project has no work items to match, so no row counts as "without a linked item". */ itemsChecked: boolean;
+}

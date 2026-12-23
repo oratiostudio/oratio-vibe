@@ -1010,6 +1010,35 @@ async fn toolchain_cmd(
     .await
 }
 
+/// What reached the default branch of one project, a page at a time, for the Landed tab (read-only: `git` queries, and with
+/// `use_gh` one `gh api graphql` query and a few `gh api` GET calls). Asked only when the tab is opened. Only the window
+/// gets this.
+#[tauri::command]
+async fn landed_cmd(
+    project: Project,
+    use_gh: bool,
+    from: Option<String>,
+) -> Result<project_core::landed::Landed, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    blocking(move || project_core::landed::read(&project, use_gh, from.as_deref())).await?
+}
+
+/// The risk flags of one Landed row, read when it is opened (read-only, as above).
+#[tauri::command]
+async fn landed_files_cmd(
+    project: Project,
+    use_gh: bool,
+    sha: String,
+    number: Option<u32>,
+) -> Result<project_core::landed::Files, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    blocking(move || project_core::landed::read_files(&project, use_gh, &sha, number)).await?
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -1103,6 +1132,8 @@ pub fn run() {
             agent_activity_cmd,
             timeline_cmd,
             toolchain_cmd,
+            landed_cmd,
+            landed_files_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
             share_private_cmd,
