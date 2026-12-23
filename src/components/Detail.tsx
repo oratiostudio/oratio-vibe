@@ -7,6 +7,8 @@ import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
+import { Checks } from "./Checks";
+import { pullChecks, type GithubLook } from "../lib/checks";
 import { actionText, itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT } from "../lib/org";
 import { headline, inline, mentions, paragraphs, wasCut, withoutId, type Inline } from "../lib/prose";
@@ -17,8 +19,8 @@ const prLabel = (x: { number: number; title: string }, masked: boolean) => `#${x
 const itemTitle = (i: Item, masked: boolean) => itemView(i, masked).full;
 
 /** The details of whatever is selected, in a modal. `column` is the list an item was opened from, for Previous and Next. */
-export function Detail({ p, wts, sel, opened, onSelect, onClose, masked = false, column, returnTo }: {
-  p: Project; wts: WorktreeInfo[]; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null;
+export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = false, column, returnTo }: {
+  p: Project; wts: WorktreeInfo[]; look?: GithubLook | null; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null;
 }) {
   const near = sel.t === "item" && column ? neighbours(column, sel.id) : null;
   const key = opened === undefined ? JSON.stringify(sel) : String(opened);
@@ -41,7 +43,7 @@ export function Detail({ p, wts, sel, opened, onSelect, onClose, masked = false,
     >
       <div key={key}>
         {sel.t === "item" && (it ? <ItemDetail {...common} it={it} /> : <p className="muted">That item is gone after the last scan.</p>)}
-        {sel.t === "pr" && <PrDetail {...common} n={sel.n} />}
+        {sel.t === "pr" && <PrDetail {...common} look={look} n={sel.n} />}
         {sel.t === "branch" && <BranchDetail {...common} name={sel.name} />}
         {sel.t === "worktree" && <WorktreeDetail {...common} w={wts.find((x) => x.path === sel.path)} />}
         {sel.t === "lane" && <LaneDetail {...common} s={sel.s} />}
@@ -211,7 +213,7 @@ function ItemDetail({ p, it, onSelect, masked }: Common & { it: Item }) {
   );
 }
 
-function PrDetail({ p, n, onSelect, masked }: Common & { n: number }) {
+function PrDetail({ p, n, look, onSelect, masked }: Common & { n: number; look?: GithubLook | null }) {
   const pr = p.prs.find((x) => x.number === n);
   const a = useAction();
   if (!pr) return <p className="muted">That pull request is no longer open.</p>;
@@ -223,6 +225,7 @@ function PrDetail({ p, n, onSelect, masked }: Common & { n: number }) {
       {masked && <Hidden />}
       <dl className="facts">
         {!masked && <><dt>Branch</dt><dd><code>{pr.branch}</code></dd></>}
+        <dt>Checks</dt><dd><Checks state={pullChecks(look, n)} /></dd>
         <dt>Author</dt><dd>{pr.author || "—"}</dd>
         <dt>Updated</dt><dd>{pr.updatedAt ? ago(Date.parse(pr.updatedAt) / 1000) : "—"}</dd>
       </dl>

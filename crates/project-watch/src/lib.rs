@@ -1,13 +1,15 @@
 //! The watcher behind pages that update by themselves (docs/specs/always-on.md, section 5). It looks at each project now and
 //! then, scans one only when something differs, and tells the window what is new. It reads repositories through
-//! `project-core` and writes nothing anywhere.
+//! `project-core`. All it writes is what it has seen of each repository on GitHub, in the app's data folder.
 //!
 //! What it holds is for display. Approving a run, the hand-off and cleanup read for themselves.
 
 pub mod pace;
 
 use pace::{after_failures, pace, Facts, Times};
-use project_core::scan::{read_github, scan_with, Github, GithubFacts, UNREAD};
+use project_core::events::FeedState;
+use project_core::github_watch::{self, Answer, Ask, Look};
+use project_core::scan::{scan_with, Github, GithubFacts, UNREAD};
 use project_core::settings::Settings;
 use project_core::{changes, discover, Found, Project};
 use serde::Serialize;
@@ -52,6 +54,8 @@ pub struct List {
     pub found: Option<Vec<Found>>,
     /// Why the last search failed. `found` is then from an earlier one.
     pub error: Option<String>,
+    /// GitHub is not asked by itself until then, in milliseconds: it said so, or little of its hourly limit is left.
+    pub github_wait: Option<i64>,
 }
 
 /// What is known of one project.
@@ -72,6 +76,8 @@ pub struct Update {
     /// When GitHub last answered in full.
     pub github_at: Option<i64>,
     pub github_error: Option<String>,
+    /// Checks, the default branch and new merges. `None` until they were read, and while GitHub is off.
+    pub github: Option<Look>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -89,7 +95,7 @@ pub struct Snapshot {
     pub projects: Vec<Update>,
 }
 
-type AskGithub = Box<dyn Fn(&Path) -> GithubFacts + Send + Sync>;
+type AskGithub = Box<dyn Fn(Ask) -> Answer + Send + Sync>;
 
 struct Entry {
     git: bool,
@@ -105,6 +111,8 @@ struct Entry {
     look_wanted: Wanted,
     ask_wanted: Wanted,
     facts: Option<Arc<GithubFacts>>,
+    look: Option<Look>,
+    feed: Option<FeedState>,
     failures: u32,
     project: Option<Project>,
     content: u64,
@@ -130,6 +138,8 @@ impl Entry {
             look_wanted: Wanted::default(),
             ask_wanted: Wanted::default(),
             facts: None,
+            look: None,
+            feed: None,
             failures: 0,
             project: None,
             content: 0,
@@ -184,6 +194,8 @@ struct State {
     screen: Option<String>,
     looks: usize,
     questions: usize,
+    /// For all repositories: the limit is the account's.
+    github_wait: Option<(Instant, i64)>,
     scans: u64,
     stopped: bool,
 }
@@ -223,7 +235,12 @@ impl Watcher {
         data_dir: Option<PathBuf>,
         sink: impl Fn(Event) + Send + 'static,
     ) -> Result<Self, String> {
-        Self::start_with(data_dir, sink, Box::new(read_github), Times::default())
+        Self::start_with(
+            data_dir,
+            sink,
+            Box::new(github_watch::ask),
+            Times::default(),
+        )
     }
 
     fn start_with(
@@ -274,6 +291,7 @@ impl Watcher {
                     e.looking = false;
                     e.asking = false;
                     e.facts = None;
+                    e.look = None;
                     e.github_at = None;
                     e.github_error = None;
                 }
@@ -362,6 +380,7 @@ fn list_of(st: &State) -> Option<List> {
         use_gh: s.use_gh,
         found: st.found.clone(),
         error: st.found_error.clone(),
+        github_wait: st.github_wait.filter(|_| s.use_gh).map(|(_, at)| at),
     })
 }
 
@@ -375,6 +394,7 @@ fn update_of(st: &State, path: &str, e: &Entry, whole: bool) -> Update {
         waiting: e.waiting(),
         github_at: e.github_at,
         github_error: e.github_error.clone(),
+        github: e.look.clone(),
     }
 }
 
@@ -443,6 +463,11 @@ impl Shared {
         let now = Instant::now();
         let use_gh = st.settings.as_ref()?.use_gh;
         let mut next: Vec<Instant> = Vec::new();
+        if st.github_wait.is_some_and(|(at, _)| at <= now) {
+            st.github_wait = None;
+            self.send_list(st);
+        }
+        let wait = st.github_wait.map(|(at, _)| at);
         if !st.discovering {
             match st.discover_due {
                 Some(at) if at <= now => {
@@ -458,7 +483,13 @@ impl Shared {
                 due.push((e.due(), path.clone(), false));
             }
             if use_gh && e.git && !e.asking {
-                due.push((e.ask_due, path.clone(), true));
+                // what the owner asks for is asked
+                let held = wait.filter(|_| !e.ask_wanted.open());
+                due.push((
+                    held.map_or(e.ask_due, |w| w.max(e.ask_due)),
+                    path.clone(),
+                    true,
+                ));
             }
         }
         due.sort();
@@ -612,6 +643,7 @@ impl Shared {
                 if project.gh == UNREAD && facts.is_some() {
                     // `origin` is another repository now
                     e.facts = None;
+                    e.look = None;
                     e.want_github(now);
                     e.github_at = None;
                     e.github_error = None;
@@ -651,16 +683,29 @@ impl Shared {
     }
 
     fn question(&self, generation: u64, path: &str) {
-        let (before, wanted) = {
+        let (before, wanted, feed, checks) = {
             let mut st = self.lock();
             let current = st.generation == generation;
+            let checks = st.github_wait.is_none();
             let Some(e) = st.entries.get(path).filter(|_| current) else {
                 st.questions -= 1;
                 return;
             };
-            (e.facts.clone(), e.ask_wanted)
+            (e.facts.clone(), e.ask_wanted, e.feed.clone(), checks)
         };
-        let answer = catch_unwind(AssertUnwindSafe(|| (self.ask)(Path::new(path))));
+        let answer = catch_unwind(AssertUnwindSafe(|| {
+            (self.ask)(Ask {
+                root: Path::new(path),
+                feed,
+                checks,
+                data_dir: self.data_dir.as_deref(),
+                now: millis() as u64 / 1000,
+                go: &|| {
+                    let st = self.lock();
+                    st.generation == generation && !st.stopped
+                },
+            })
+        }));
 
         let mut st = self.lock();
         st.questions -= 1;
@@ -668,15 +713,31 @@ impl Shared {
             return;
         }
         let screen = st.screen.as_deref() == Some(path);
+        let now = Instant::now();
+        if let Some(until) = answer.as_ref().ok().and_then(|a| a.wait_until) {
+            let left = (until as i64 * 1000 - millis()).max(0) as u64;
+            let at = now + Duration::from_millis(left);
+            if left > 0 && st.github_wait.is_none_or(|(was, _)| was < at) {
+                st.github_wait = Some((at, until as i64 * 1000));
+                self.send_list(&st);
+            }
+        }
         let Some(e) = st.entries.get_mut(path) else {
             return;
         };
-        let now = Instant::now();
         e.asking = false;
         e.ask_wanted.answered = wanted.asked;
         let problem = match answer {
-            Ok(facts) => {
+            Ok(Answer {
+                facts, look, feed, ..
+            }) => {
                 let problem = facts.problem().map(String::from);
+                let moved = before.as_ref().is_some_and(|b| b.origin != facts.origin);
+                // not asked for in a wait: what was known stays
+                if checks || moved {
+                    e.look = look;
+                }
+                e.feed = feed;
                 let facts = facts.or_before(before.as_deref());
                 if !before.as_ref().is_some_and(|b| b.same(&facts)) {
                     e.facts = Some(Arc::new(facts));
@@ -689,7 +750,10 @@ impl Shared {
                 }
                 problem
             }
-            Err(_) => Some(panicked()),
+            Err(_) => {
+                e.look = None;
+                Some(panicked())
+            }
         };
         e.failures = if problem.is_some() {
             e.failures.saturating_add(1)
@@ -710,7 +774,8 @@ impl Shared {
 
 fn pace_of(e: &Entry, on_screen: bool, now: Instant) -> pace::Pace {
     pace(&Facts {
-        open_pulls: e.project.as_ref().is_some_and(|p| !p.prs.is_empty()),
+        open_pulls: e.project.as_ref().is_some_and(|p| !p.prs.is_empty())
+            || e.look.as_ref().is_some_and(Look::settling),
         on_screen,
         since_change: e.changed_at.map(|at| now.saturating_duration_since(at)),
         last_commit_ts: e.project.as_ref().map_or(0, |p| p.last_commit_ts),

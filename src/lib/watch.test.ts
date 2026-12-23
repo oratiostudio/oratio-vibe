@@ -6,8 +6,8 @@ import type { Found, Project } from "./types";
 import { firstSettings, NOTHING, take, UNREADABLE, type Action, type Watched, type WatchUpdate } from "./watch";
 
 const found = (...paths: string[]) => paths.map((path) => ({ path, name: path }) as Found);
-const list = (generation: number, paths: string[] | null, o: object = {}): Action => ({ kind: "list", generation, root: "/w", useGh: true, found: paths && found(...paths), error: null, ...o });
-const update = (path: string, o: Partial<WatchUpdate> = {}): Action => ({ kind: "project", generation: 1, path, error: null, readAt: 1, waiting: false, githubAt: null, githubError: null, ...o });
+const list = (generation: number, paths: string[] | null, o: object = {}): Action => ({ kind: "list", generation, root: "/w", useGh: true, found: paths && found(...paths), error: null, githubWait: null, ...o });
+const update = (path: string, o: Partial<WatchUpdate> = {}): Action => ({ kind: "project", generation: 1, path, error: null, readAt: 1, waiting: false, githubAt: null, githubError: null, github: null, ...o });
 const data = (name: string) => ({ name }) as Project;
 const run = (...a: Action[]): Watched => a.reduce(take, NOTHING);
 
@@ -72,7 +72,7 @@ describe("the first settings", () => {
 });
 
 describe("how a project's last looks went", () => {
-  const note = { error: null, readAt: null, githubAt: 60_000, githubError: null };
+  const note = { error: null, readAt: null, githubAt: 60_000, githubError: null, github: null };
   const draw = (o: object, masked = false, useGh = true) => renderToStaticMarkup(createElement(WatchNote, { note: { ...note, ...o }, useGh, masked }));
   it("gives the age of what GitHub said while it is asked", () => {
     expect(draw({})).toContain("GitHub updated");

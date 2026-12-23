@@ -60,7 +60,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Read cache (asked for by the owner) | merged | #110 | branch queue/read-cache, cut from queue/project-tabs (PR #109); not looked at in the running app, speed not measured again; reviewed by two AI reviewers, the fixes not reviewed again |
 | MP3 Spot checks | merged | #111 | branch queue/spot-checks; 10% sample, decided by the owner on 2026-12-23; seen in a browser with made-up data; the owner switched the first version on in the app for one project, but no verdict was given on real data; Windows not compiled here; four rounds of AI review, the last found nothing |
 | AO1 Always-on spec and roadmap rows | merged | #112 | branch queue/always-on-spec; docs, and a fix to how dependencies are read; AO1 to AO8 approved by the owner on 2026-12-23, AO9 to AO16 not |
-| AO2 Local changes show by themselves | open | #113 | branch queue/local-watch; new crate project-watch, settings file, approval re-reads the rows |
+| AO2 Local changes show by themselves | merged | #113 | branch queue/local-watch; new crate project-watch, settings file, approval re-reads the rows |
+| AO3 GitHub changes show by themselves | open | #NEW | branch queue/github-watch; checks, default branch, saved state per repository, one wait for all repositories |
 
 ## Decisions asked
 

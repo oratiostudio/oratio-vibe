@@ -364,6 +364,11 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .subnav button:hover { color: var(--fgColor-default); }
 .subnav button[aria-pressed="true"] { background: var(--surface); border-color: var(--borderColor-default); color: var(--fgColor-default); font-weight: 600; }
 .viewpanel:focus:not(:focus-visible) { outline: none; }
+.pv-github { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; }
+.checks { white-space: nowrap; color: var(--fgColor-muted); }
+.checks[data-tone="ok"] { color: var(--fgColor-success); }
+.checks[data-tone="bad"] { color: var(--fgColor-danger); }
+.checks[data-tone="warn"] { color: var(--fgColor-attention); }
 .pv-waiting { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; }
 .topflash, .actionflash { margin: 8px 0; }
 .actionflash { flex-basis: 100%; }

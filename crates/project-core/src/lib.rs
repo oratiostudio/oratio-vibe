@@ -14,6 +14,7 @@ pub mod events;
 pub mod export;
 pub mod exposure;
 pub mod git;
+pub mod github_watch;
 pub mod handoff;
 pub mod landed;
 pub mod ledger;

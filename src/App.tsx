@@ -7,6 +7,7 @@ import { useTheme, type ThemeChoice } from "./lib/theme";
 import { useProjects } from "./lib/useProjects";
 import { useProgrammes } from "./lib/useProgrammes";
 import { applyHolds } from "./lib/programme";
+import { waitText } from "./lib/checks";
 import { useAmounts } from "./lib/amounts";
 import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
@@ -105,6 +106,7 @@ export default function App() {
           </header>
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
+            <p className="muted small" role="status">{r.githubWait !== null && waitText(r.githubWait)}</p>
             {open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (

@@ -129,11 +129,25 @@ Commits, branches and worktrees are noticed within about 5 seconds in every proj
 and removed projects are looked for every minute. Your repositories are only read: nothing is fetched. A scan started by a
 change on your computer asks GitHub nothing and keeps the last pull requests and issues; when a look at GitHub fails, those
 stay too, and the project's page says how old they are. After failures GitHub is asked less often. A project that cannot be
-read keeps what was known and says so on its card and its page. An update leaves the item you have open, and the order and ticks
+read keeps what was known and says so on its card and its page.
+
+A look at GitHub reads each project's open pull requests with their checks, its issues, who can see it, and its default branch
+with its checks. A project page shows whether the default branch is green, and which pull requests were merged and still wait for
+that; its card says when checks failed. The checks are those of the 20 most recently updated pull requests. A result that could not be
+read says "checks not known", even where it had passed before. When GitHub asks to slow down, or less than a fifth of
+the account's hourly limit is left, the app stops asking by itself, for all projects, and says until when. What you open or refresh is
+still asked.
+
+An update leaves the item you have open, and the order and ticks
 of a queue you are putting together, as they were: a row that is new is added without a tick.
 
 The folder and the "GitHub PRs" switch are kept in `settings.json` in the app's data folder. If that file is damaged or gone,
 GitHub PRs is off until you turn it on again.
+
+What was seen of each repository's pull requests and default branch is kept in the `github-watch` folder beside it, one JSON
+file per repository and at most 200, so that an unchanged answer is not sent again and a merge made while the app was closed is noticed. A
+file holds the repository's name, pull request numbers, times, commit ids and GitHub's answer tags: no titles, branch names or
+people. You can delete the folder while the app is closed.
 
 Timeline, Toolchain, Agents, Landed and Worktrees show what they last read at once, say how old it is, and read again in
 the background only when it is due: a scan shows that commits, branches, open pull requests, task items, run logs or uncommitted
@@ -541,7 +555,7 @@ Cost tracking is optional, off for every project, and about figures that are com
 
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
-  "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues and visibility, again every 1 to 30 minutes while the app is open (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
+  "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is open (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While Hand to agent is shown, `claude agents --json` is run every 10 seconds to list live sessions
   if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.

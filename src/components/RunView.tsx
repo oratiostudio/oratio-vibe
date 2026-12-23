@@ -352,7 +352,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
         <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
         <Button leadingVisual={CopyIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>
       </div>
-      <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row."}</p>
+      <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row. If that takes long, press Refresh."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 

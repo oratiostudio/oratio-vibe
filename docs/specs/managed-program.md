@@ -43,7 +43,8 @@ touches, what it cannot promise, how to accept it, its size (S, M or L) and what
 
 **Sees.** A new project tab, "Landed": what reached the default branch, newest first, one row per merged pull request or
 per commit that came without one. It is read only when the tab is opened, and again on "Read again", so scans and Home
-cost nothing more.
+cost nothing more. (Since AO3 of [always-on.md](always-on.md) the app also reads pull requests, their checks and the default
+branch by itself while "GitHub PRs" is on. Landed itself is still read only here.)
 
 A row shows:
 

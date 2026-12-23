@@ -26,6 +26,8 @@ import { useRunData } from "../lib/useRunData";
 import { followItem, rowKeys } from "../lib/follow";
 import type { Note } from "../lib/watch";
 import { WatchNote } from "./WatchNote";
+import { BranchChecks, Checks } from "./Checks";
+import { pullChecks, type GithubLook } from "../lib/checks";
 import { ToolchainView } from "./ToolchainView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
@@ -106,6 +108,7 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
               {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
             </p>
             <WatchNote note={note} useGh={useGh} masked={masked} />
+            {note?.github && <BranchChecks look={note.github} branch={p.defaultBranch} />}
             {(p.queue.ready.length > 0 || conflicted > 0) && (
               <p className="small pv-waiting">
                 {p.queue.ready.length > 0 && <button type="button" className="linkbtn" onClick={() => open("run")}>{p.queue.ready.length} ready to hand to an agent</button>}
@@ -150,12 +153,12 @@ export function ProjectView({ p, note, warnings = [], themeTick, initialItem, on
             </div>
           )}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
-          {tab === "git" && <Git p={p} sel={sel} onSel={select} masked={masked} />}
+          {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
           {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
         </div>
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} />}
     </div>
   );
 }
@@ -217,7 +220,7 @@ function Card({ i, p, on, onSel, wt, masked }: { i: Item; p: Project; on: boolea
   );
 }
 
-export function Git({ p, sel, onSel, masked }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean }) {
+export function Git({ p, look, sel, onSel, masked }: { p: Project; look?: GithubLook | null; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean }) {
   const live = p.branches.filter((b) => !b.isDefault);
   return (
     <div>
@@ -226,7 +229,7 @@ export function Git({ p, sel, onSel, masked }: { p: Project; sel: Sel | null; on
       <div className="list">
         {p.prs.map((x) => (
           <button key={x.number} className={`row${sel?.t === "pr" && sel.n === x.number ? " on" : ""}`} onClick={() => onSel({ t: "pr", n: x.number })}>
-            <b>#{x.number}</b> <span className="grow">{masked ? HIDDEN_TEXT : x.title}</span>{x.isDraft && <Label>draft</Label>}{!masked && <span className="muted">{x.branch}</span>}
+            <b>#{x.number}</b> <span className="grow">{masked ? HIDDEN_TEXT : x.title}</span>{x.isDraft && <Label>draft</Label>}<Checks state={pullChecks(look, x.number)} />{!masked && <span className="muted">{x.branch}</span>}
           </button>
         ))}
       </div>

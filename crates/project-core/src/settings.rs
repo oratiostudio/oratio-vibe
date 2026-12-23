@@ -65,24 +65,28 @@ pub fn write(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     if settings.root.trim().is_empty() {
         return Err("no folder was given".into());
     }
-    let _one = WRITER.lock().unwrap_or_else(|e| e.into_inner());
-    let path = file(data_dir);
-    record::make_dir(data_dir)?;
-    record::refuse_link(&path)?;
     let bytes = serde_json::to_vec_pretty(&Contents {
         v: VERSION,
         settings: settings.clone(),
     })
     .map_err(|e| e.to_string())?;
+    replace_file(&file(data_dir), &bytes)
+}
+
+/// Put `bytes` in the place of a file of the app's data folder, all at once. A link there is refused, not followed.
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let _one = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    record::make_dir(path.parent().ok_or("no folder")?)?;
+    record::refuse_link(path)?;
     let temp = path.with_extension(format!("tmp{}", std::process::id()));
     let _ = fs::remove_file(&temp);
     let done = record::open(&temp, OpenOptions::new().write(true).create_new(true))
         .and_then(|mut f| {
-            f.write_all(&bytes)
+            f.write_all(bytes)
                 .and_then(|()| f.sync_data())
                 .map_err(|e| e.to_string())
         })
-        .and_then(|()| fs::rename(&temp, &path).map_err(|e| e.to_string()));
+        .and_then(|()| fs::rename(&temp, path).map_err(|e| e.to_string()));
     if done.is_err() {
         let _ = fs::remove_file(&temp);
     }
