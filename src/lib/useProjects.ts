@@ -12,10 +12,10 @@ const said = (e: unknown) => String((e as Error)?.message ?? e);
 
 /** In a browser there is no watcher: the sample data is read once, as if it had been sent. */
 async function readSample(root: string, useGh: boolean, send: (a: Action) => void, generation: number) {
-  send({ kind: "list", generation, root, useGh, found: null, error: null, githubWait: null });
+  send({ kind: "list", generation, root, useGh, found: null, error: null, githubWait: null, paused: false, searching: true });
   try {
     const found = await api.discover();
-    send({ kind: "list", generation, root, useGh, found, error: null, githubWait: null });
+    send({ kind: "list", generation, root, useGh, found, error: null, githubWait: null, paused: false, searching: true });
     const queue = [...found];
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
@@ -82,10 +82,11 @@ export function useProjects() {
   }, [watch]);
 
   return {
-    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note, githubWait: s.githubWait, work: s.work,
+    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note, githubWait: s.githubWait, paused: s.paused, unread: s.unread, work: s.work,
     /** Watch this folder; the one already watched is read again. */
     scan: (root: string) => watch(root, s.useGh),
     setUseGh: (on: boolean) => watch(s.root, on),
+    resume: () => api.pause(false).then((unsaved) => setNote(unsaved && `The app reads by itself again, but that could not be saved for next time: ${unsaved}`), (e) => setNote(said(e))),
     refresh: (path: string) => (isDesktop ? api.watchRefresh(path).catch(() => {}) : watch(s.root, s.useGh)),
   };
 }

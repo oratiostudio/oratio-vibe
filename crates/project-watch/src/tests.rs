@@ -821,3 +821,119 @@ fn a_job_finds_its_project_as_soon_as_that_is_read() {
         jobs.is_some_and(|j| j.list[0].path.as_deref() == Some(&*b.to_string_lossy()))
     });
 }
+
+/// An answer about the `origin` that the project has.
+fn plain(q: &Ask) -> Answer {
+    Answer {
+        facts: GithubFacts {
+            gh: "ok".into(),
+            origin: project_core::scan::origin_config(q.root),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Nothing runs that began before.
+fn at_rest(w: &Watcher) -> bool {
+    let st = w.0.lock();
+    let busy = st.discovering || st.listening || st.looks + st.questions > 0;
+    !busy && !st.entries.values().any(Entry::waiting)
+}
+
+fn commit(root: &str, name: &str) {
+    let dir = Path::new(root).join(name);
+    fs::write(dir.join("ROADMAP.md"), "- [x] One\n- [ ] Two\n").unwrap();
+    git(&dir, &["commit", "-qam", "second"]);
+}
+
+#[test]
+fn a_pause_stops_what_is_read_by_itself_and_not_what_the_owner_asks_for() {
+    let (_t, root) = folder(&["a"]);
+    let x = watched(&root, true, fast());
+    x.settle();
+    x.w.pause(true);
+    until("rest", || at_rest(&x.w));
+    let reads = || (x.w.scans(), x.asked.load(Ordering::SeqCst));
+    let before = reads();
+    commit(&root, "a");
+    repository(&root, "b");
+    // several times every interval
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(reads(), before);
+    assert_eq!(x.project("a").items.len(), 1);
+
+    let a = Path::new(&root).join("a").to_string_lossy().into_owned();
+    x.w.refresh(&a).unwrap();
+    until("the refresh", || x.project("a").items.len() == 2);
+    assert!(x.asked.load(Ordering::SeqCst) > before.1);
+    x.w.refresh_work().unwrap();
+
+    until("rest", || at_rest(&x.w));
+    assert!(x.known("b").is_none());
+    x.w.pause(false);
+    until("the new project", || x.known("b").is_some());
+}
+
+#[test]
+fn an_app_that_starts_paused_reads_nothing_until_scan_and_then_once() {
+    let (_t, root) = folder(&["a"]);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    let github = only_github(move |q| {
+        count.fetch_add(1, Ordering::SeqCst);
+        plain(&q)
+    });
+    let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
+    w.pause(true);
+    w.watch_saved(settings(&root, true));
+    std::thread::sleep(Duration::from_millis(400));
+    let list = w.snapshot().list.unwrap();
+    assert!(list.paused && !list.searching && list.found.is_none());
+    assert_eq!((w.scans(), asked.load(Ordering::SeqCst)), (0, 0));
+
+    w.watch(settings(&root, true));
+    assert!(w.snapshot().list.unwrap().searching);
+    until("the project", || {
+        w.snapshot().projects.iter().any(|p| p.project.is_some())
+    });
+    until("rest", || at_rest(&w));
+    let reads = (w.scans(), asked.load(Ordering::SeqCst));
+    assert!(reads.1 > 0);
+    commit(&root, "a");
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!((w.scans(), asked.load(Ordering::SeqCst)), reads);
+    assert!(!w.snapshot().list.unwrap().searching);
+}
+
+#[test]
+fn a_question_that_a_pause_breaks_off_changes_nothing() {
+    let (_t, root) = folder(&["a"]);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    let github = only_github(move |q| {
+        // the first one is the owner's, the next ones last until they are told to stop
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Answer {
+                look: look(CheckState::Passed),
+                ..plain(&q)
+            };
+        }
+        while (q.go)() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Answer {
+            failed: true,
+            ..plain(&q)
+        }
+    });
+    let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
+    w.watch(settings(&root, true));
+    until("a question by itself", || asked.load(Ordering::SeqCst) == 2);
+    w.pause(true);
+    until("rest", || at_rest(&w));
+    let kept = w.snapshot().projects[0].github.clone().unwrap();
+    assert_eq!(kept.branch, CheckState::Passed);
+    w.pause(false);
+    until("the next question", || asked.load(Ordering::SeqCst) == 3);
+}

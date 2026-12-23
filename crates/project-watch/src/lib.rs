@@ -60,6 +60,10 @@ pub struct List {
     pub error: Option<String>,
     /// GitHub is not asked by itself until then, in milliseconds: it said so, or little of its hourly limit is left.
     pub github_wait: Option<i64>,
+    /// Nothing is read by itself; what the owner asks for is.
+    pub paused: bool,
+    /// The folder is searched, or will be.
+    pub searching: bool,
 }
 
 /// What is known of one project.
@@ -232,6 +236,8 @@ struct State {
     found_error: Option<String>,
     discover_due: Option<Instant>,
     discovering: bool,
+    /// The owner asked for the search.
+    discover_wanted: bool,
     entries: BTreeMap<String, Entry>,
     screen: Option<String>,
     looks: usize,
@@ -243,6 +249,9 @@ struct State {
     work_due: Option<Instant>,
     work_wanted: Wanted,
     listening: bool,
+    paused: bool,
+    /// Raised by every pause: what began before it and was not asked for by the owner is given up.
+    pauses: u64,
     scans: u64,
     stopped: bool,
 }
@@ -333,8 +342,29 @@ impl Watcher {
         Ok(Watcher(shared))
     }
 
-    /// Watch this folder. With the same settings as now, look at everything again.
+    /// Watch this folder, as the owner asks. With the same settings as now, look at everything again.
     pub fn watch(&self, settings: Settings) {
+        self.take(settings, true);
+    }
+
+    /// Watch what was saved when the app was last closed. In a pause nothing is read for it.
+    pub fn watch_saved(&self, settings: Settings) {
+        self.take(settings, false);
+    }
+
+    /// Stop everything that is read by itself, or go on with it. What the owner asked for is finished.
+    pub fn pause(&self, on: bool) {
+        let mut st = self.0.lock();
+        if st.paused == on {
+            return;
+        }
+        st.paused = on;
+        st.pauses += u64::from(on);
+        self.0.send_list(&st);
+        self.0.wake.notify_all();
+    }
+
+    fn take(&self, settings: Settings, owner: bool) {
         let now = Instant::now();
         let mut st = self.0.lock();
         let same = st.settings.as_ref() == Some(&settings);
@@ -370,7 +400,12 @@ impl Watcher {
             st.found_error = None;
         }
         st.discover_due = Some(now);
-        st.want_work(now);
+        st.discover_wanted = owner;
+        if owner {
+            st.want_work(now);
+        } else {
+            st.work_due = Some(now);
+        }
         self.0.send_list(&st);
         let paths: Vec<String> = st.entries.keys().cloned().collect();
         for path in paths {
@@ -468,6 +503,8 @@ fn list_of(st: &State) -> Option<List> {
         found: st.found.clone(),
         error: st.found_error.clone(),
         github_wait: st.github_wait.filter(|_| s.use_gh).map(|(_, at)| at),
+        paused: st.paused,
+        searching: !st.paused || st.discover_wanted,
     })
 }
 
@@ -559,30 +596,33 @@ impl Shared {
             self.send_list(st);
         }
         let wait = st.github_wait.map(|(at, _)| at);
-        if !st.discovering {
+        let (paused, pauses) = (st.paused, st.pauses);
+        if !st.discovering && (!paused || st.discover_wanted) {
             match st.discover_due {
                 Some(at) if at <= now => {
                     st.discovering = true;
-                    self.job(st.generation, |s, g| s.discover(g));
+                    self.job(st.generation, move |s, g| s.discover(g, pauses));
                 }
                 at => next.extend(at),
             }
         }
-        if !st.listening && st.found.is_some() {
+        let work = !paused || st.work_wanted.open();
+        if !st.listening && st.found.is_some() && work {
             match st.work_due {
                 Some(at) if at <= now => {
                     st.listening = true;
-                    self.job(st.generation, |s, g| s.listen(g));
+                    self.job(st.generation, move |s, g| s.listen(g, pauses));
                 }
                 at => next.extend(at),
             }
         }
         let mut due: Vec<(Instant, String, bool)> = Vec::new();
         for (path, e) in &st.entries {
-            if !e.looking {
+            if !e.looking && (!paused || e.look_wanted.open()) {
                 due.push((e.due(), path.clone(), false));
             }
-            if use_gh && e.git && !e.asking {
+            let asked = e.owner || e.ask_wanted.open();
+            if use_gh && e.git && !e.asking && (!paused || asked) {
                 // what the owner asks for is asked
                 let held = wait.filter(|_| !e.owner);
                 due.push((
@@ -613,10 +653,10 @@ impl Shared {
             let generation = st.generation;
             if asks {
                 e.asking = true;
-                self.job(generation, move |s, g| s.question(g, &path));
+                self.job(generation, move |s, g| s.question(g, pauses, &path));
             } else {
                 e.looking = true;
-                self.job(generation, move |s, g| s.look(g, &path));
+                self.job(generation, move |s, g| s.look(g, pauses, &path));
             }
         }
         next.into_iter().min()
@@ -630,9 +670,13 @@ impl Shared {
         });
     }
 
-    fn discover(&self, generation: u64) {
-        let Some(root) = self.lock().settings.as_ref().map(|s| s.root.clone()) else {
-            return;
+    fn discover(&self, generation: u64, pauses: u64) {
+        let (root, wanted) = {
+            let st = self.lock();
+            let Some(s) = st.settings.as_ref() else {
+                return;
+            };
+            (s.root.clone(), st.discover_wanted)
         };
         let answer = catch_unwind(|| discover(&root)).unwrap_or_else(|_| Err(panicked()));
         let mut st = self.lock();
@@ -641,7 +685,18 @@ impl Shared {
         }
         let now = Instant::now();
         st.discovering = false;
-        st.discover_due = Some(now + self.times.discover);
+        if st.pauses != pauses && !st.discover_wanted {
+            st.discover_due = Some(now);
+            return;
+        }
+        // a Scan during this search is answered by the next one
+        let again = st.discover_wanted && !wanted;
+        st.discover_wanted = again;
+        st.discover_due = Some(if again {
+            now
+        } else {
+            now + self.times.discover
+        });
         let asks = st.asks();
         let before = serde_json::to_string(&list_of(&st)).ok();
         match answer {
@@ -672,7 +727,7 @@ impl Shared {
         }
     }
 
-    fn listen(&self, generation: u64) {
+    fn listen(&self, generation: u64, pauses: u64) {
         let (wanted, projects) = {
             let st = self.lock();
             let projects: Vec<String> = st.entries.keys().cloned().collect();
@@ -690,8 +745,9 @@ impl Shared {
         let mut st = self.lock();
         st.listening = false;
         let now = Instant::now();
-        if st.generation != generation {
-            // it was about the folder before
+        let given_up = st.pauses != pauses && !wanted.open();
+        if st.generation != generation || given_up {
+            // it was about the folder before, or reading was paused
             st.work_due = Some(now);
             return;
         }
@@ -739,15 +795,21 @@ impl Shared {
         st.work = Some(work);
     }
 
-    fn look(&self, generation: u64, path: &str) {
+    fn look(&self, generation: u64, pauses: u64, path: &str) {
         let (print, last_peek, facts, use_gh, wanted, scan, full) = {
             let mut st = self.lock();
             let use_gh = st.settings.as_ref().is_some_and(|s| s.use_gh);
             let current = st.generation == generation;
+            let kept = st.pauses == pauses;
             let Some(e) = st.entries.get_mut(path).filter(|_| current) else {
                 st.looks -= 1;
                 return;
             };
+            if !kept && !e.look_wanted.open() {
+                e.looking = false;
+                st.looks -= 1;
+                return;
+            }
             let full = e.look_due <= Instant::now();
             (
                 e.print.clone(),
@@ -788,11 +850,16 @@ impl Shared {
         }
         let screen = st.screen.as_deref() == Some(path);
         let asks = st.asks();
+        let kept = st.pauses == pauses;
         let Some(e) = st.entries.get_mut(path) else {
             return;
         };
         let now = Instant::now();
         e.looking = false;
+        if !kept && !wanted.open() {
+            e.scan |= scan;
+            return;
+        }
         e.look_wanted.answered = wanted.asked;
         let had_error = e.error.take();
         let mut whole = false;
@@ -868,22 +935,25 @@ impl Shared {
         }
     }
 
-    fn question(&self, generation: u64, path: &str) {
-        let (before, wanted, feed, origin) = {
+    fn question(&self, generation: u64, pauses: u64, path: &str) {
+        let (before, wanted, feed, origin, owned) = {
             let mut st = self.lock();
             let current = st.generation == generation;
             let wait = st.github_wait.is_some();
+            let kept = st.pauses == pauses;
             let Some(e) = st.entries.get_mut(path).filter(|_| current) else {
                 st.questions -= 1;
                 return;
             };
-            if wait && !e.owner {
+            let owned = e.owner || e.ask_wanted.open();
+            if (wait && !e.owner) || (!kept && !owned) {
                 // it began while this one was started
                 e.asking = false;
                 st.questions -= 1;
                 return;
             }
-            (e.facts.clone(), e.ask_wanted, e.feed.clone(), e.origin)
+            let feed = e.feed.clone();
+            (e.facts.clone(), e.ask_wanted, feed, e.origin, owned)
         };
         let answer = catch_unwind(AssertUnwindSafe(|| {
             (self.sources.github)(Ask {
@@ -893,7 +963,8 @@ impl Shared {
                 now: millis() as u64 / 1000,
                 go: &|| {
                     let st = self.lock();
-                    st.generation == generation && !st.stopped
+                    let kept = owned || st.pauses == pauses;
+                    st.generation == generation && !st.stopped && kept
                 },
             })
         }));
@@ -926,10 +997,15 @@ impl Shared {
                 }
             }
         }
+        let kept = owned || st.pauses == pauses;
         let Some(e) = st.entries.get_mut(path) else {
             return;
         };
         e.asking = false;
+        if !kept {
+            // broken off: what it says is not whole
+            return;
+        }
         if e.origin != origin {
             e.ask_due = now;
             return;

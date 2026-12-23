@@ -20,7 +20,8 @@ import { AgentsView } from "./components/AgentsView";
 import { TimelineView } from "./components/TimelineView";
 import { LiveView } from "./components/LiveView";
 import { Sidebar, type View } from "./components/Sidebar";
-import { homeNeeds, needCount } from "./lib/needs";
+import { allRead, homeNeeds, needCount } from "./lib/needs";
+import { Paused } from "./lib/useCached";
 import { groupByOrg } from "./lib/org";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
@@ -37,17 +38,23 @@ export default function App() {
   const programmes = useProgrammes();
   const amounts = useAmounts();
   const hidePrivate = useHidePrivate();
-  const remote = useRemote(r.slots, r.useGh, r.scanning, r.githubWait !== null);
+  const remote = useRemote(r.slots, r.useGh, r.scanning, r.githubWait !== null || r.paused);
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
   const [view, setView] = useState<View>("home");
   const [pick, setPick] = useState<Pick | null>(null);
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
+  const { unreadable, skipped, state: remoteAsked } = remote;
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
-    return { home: needCount(homeNeeds(projects, r.work)), org: groupByOrg(projects).length, program: programmes.list.length, projects: Object.keys(r.slots).length };
-  }, [orgSlots, programmes.list, r.slots, r.work]);
+    const whole = allRead({
+      projects, scanning: r.scanning, missing: Object.values(r.slots).filter((s) => !s.data).length + unreadable + skipped + (r.error ? 1 : 0),
+      useGh: r.useGh, paused: r.paused, remote: !!remoteAsked, work: r.work, desktop: isDesktop,
+    });
+    return { whole, home: needCount(homeNeeds(projects, r.work)), org: groupByOrg(projects).length, program: programmes.list.length, projects: Object.keys(r.slots).length };
+  }, [orgSlots, programmes.list, r.slots, r.work, r.scanning, r.error, r.useGh, r.paused, unreadable, skipped, remoteAsked]);
+  useEffect(() => { api.needs(counts.home, counts.whole).catch(() => {}); }, [counts.home, counts.whole]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
   // While they are worked out again after an update, the page keeps the project as it was: a held item must not look ready in between.
@@ -106,8 +113,12 @@ export default function App() {
           </header>
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
+            {r.paused && <Flash className="paused"><span>Reading is paused: nothing here is read by itself. Scan and Refresh still work.</span><Button onClick={r.resume}>Resume</Button></Flash>}
             <p className="muted small" role="status">{r.githubWait !== null && waitText(r.githubWait)}</p>
-            {open && slot?.data ? (
+            <Paused.Provider value={r.paused}>
+            {r.unread && view !== "live" ? (
+              <div className="empty">Nothing was read since the app was opened, because reading is paused. Scan reads everything once.</div>
+            ) : open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (
               <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
@@ -118,12 +129,13 @@ export default function App() {
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
-              <LiveView slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
+              <LiveView paused={r.paused} slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home paused={r.paused} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
+            </Paused.Provider>
           </main>
           </div>
         </div>

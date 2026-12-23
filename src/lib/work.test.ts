@@ -129,7 +129,7 @@ describe("what is not known", () => {
 
 describe("what the watcher sends about work", () => {
   it("is kept for the folder it is about", () => {
-    const list = (generation: number, root: string): Action => ({ kind: "list", generation, root, useGh: true, found: [], error: null, githubWait: null });
+    const list = (generation: number, root: string): Action => ({ kind: "list", generation, root, useGh: true, found: [], error: null, githubWait: null, paused: false, searching: true });
     const s = take(take(NOTHING, list(2, "/w")), { kind: "work", ...work([]), generation: 2 });
     expect(s.work?.sessions.found?.list).toEqual([]);
     expect(take(s, { kind: "work", ...work(null), generation: 1 })).toBe(s);

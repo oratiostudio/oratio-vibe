@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
+import { allRead, homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
 import { isRemote, privacyLabel, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 import type { RemoteState } from "../lib/useRemote";
-import { unknownSessions, workRead, type Work } from "../lib/work";
+import { unknownSessions, type Work } from "../lib/work";
 import { isDesktop } from "../lib/api";
 
 const SHOWN = 5;
@@ -21,6 +21,8 @@ interface Props {
   /** Sessions and runner jobs. Leave it out where they cannot be read. */
   work?: Work | null;
   useGh: boolean; hidePrivate: boolean;
+  /** Nothing is read by itself, so what is shown can be old. */
+  paused?: boolean;
   onOpen: (path: string, itemId?: string) => void;
   /**
    * Set while Home is filtered to a group or a repository: only its rows are listed and the words speak about it.
@@ -86,7 +88,7 @@ function headline(total: number, settled: boolean, complete: boolean, name?: str
 }
 
 /** What waits for the owner, across every project. Built from the scan and the list of sessions: it asks nothing of the network itself. */
-export function NeedsYou({ projects, work = null, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen, only }: Props) {
+export function NeedsYou({ projects, work = null, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, paused = false, hidePrivate, onOpen, only }: Props) {
   // Rows are worked out across every project, then narrowed, so what an item blocks elsewhere is still counted.
   const whole = useMemo(() => homeNeeds(projects, work), [projects, work]);
   const n = useMemo(() => {
@@ -104,7 +106,7 @@ export function NeedsYou({ projects, work = null, reading, failed, scanning = fa
   const unknown = unknownSessions(work, only?.paths);
   // A selection has its own count of unread members, so other repositories that are not checked out do not hold it back.
   const waiting = only ? undefined : remoteState;
-  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !missing && !(only ? 0 : remoteMissed) && !waiting && useGh && (!isDesktop || (workRead(work) && !unknown));
+  const complete = allRead({ projects: scoped, scanning, missing: reading + failed + missing + (only ? 0 : remoteMissed), useGh, paused, remote: !!waiting, work, desktop: isDesktop, paths: only?.paths });
   const counts = ORDER.filter((k) => n[k].length > 0).map((k) => `${n[k].length} ${n[k].length === 1 ? KINDS[k].one : KINDS[k].many}`);
   return (
     <section aria-label="Needs you">
@@ -127,6 +129,7 @@ export function NeedsYou({ projects, work = null, reading, failed, scanning = fa
       {remoteState === "reading" && <p className="muted small">Still reading repositories that are not checked out.</p>}
       {remoteState === "failed" && <p className="muted small">⚠ Repositories that are not checked out could not be read.</p>}
       {unknown > 0 && <p className="muted small">{unknown} {unknown === 1 ? "session is in a state" : "sessions are in a state"} the app does not know, and may wait for you.</p>}
+      {paused && <p className="muted small">Reading is paused, so this can be old.</p>}
       {!useGh && <p className="muted small">Pull requests are not read: GitHub PRs is off.</p>}
       {unread > 0 && <p className="muted small">⚠ Pull requests could not be read for {unread} {unread === 1 ? "project" : "projects"}.</p>}
       {unasked > 0 && <p className="muted small">Pull requests are not read yet for {unasked} {unasked === 1 ? "project" : "projects"}: scan again.</p>}

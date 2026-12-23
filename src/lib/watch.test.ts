@@ -6,7 +6,7 @@ import type { Found, Project } from "./types";
 import { firstSettings, NOTHING, take, UNREADABLE, type Action, type Watched, type WatchUpdate } from "./watch";
 
 const found = (...paths: string[]) => paths.map((path) => ({ path, name: path }) as Found);
-const list = (generation: number, paths: string[] | null, o: object = {}): Action => ({ kind: "list", generation, root: "/w", useGh: true, found: paths && found(...paths), error: null, githubWait: null, ...o });
+const list = (generation: number, paths: string[] | null, o: object = {}): Action => ({ kind: "list", generation, root: "/w", useGh: true, found: paths && found(...paths), error: null, githubWait: null, paused: false, searching: true, ...o });
 const update = (path: string, o: Partial<WatchUpdate> = {}): Action => ({ kind: "project", generation: 1, path, error: null, readAt: 1, waiting: false, githubAt: null, githubError: null, github: null, ...o });
 const data = (name: string) => ({ name }) as Project;
 const run = (...a: Action[]): Watched => a.reduce(take, NOTHING);
@@ -50,6 +50,16 @@ describe("what the watcher sends", () => {
     expect(take(s, list(1, ["/a"], { error: "gone" }))).toMatchObject({ error: "gone", slots: { "/a": { data: { name: "a" } } } });
     expect(take(s, list(2, null, { root: "/v" }))).toMatchObject({ slots: {}, scanning: true });
     expect(run(list(1, null, { error: "gone" })).scanning).toBe(false);
+  });
+  it("waits for the owner after a start in a pause", () => {
+    const paused = { paused: true, searching: false };
+    const s = run(list(1, null, paused));
+    expect(s).toMatchObject({ paused: true, unread: true, scanning: false });
+    const asked = run(list(1, null, paused), { kind: "scan", root: "/w" });
+    expect(asked).toMatchObject({ unread: false, scanning: true });
+    const read = [list(1, null, { paused: true }), list(1, ["/a"], paused), update("/a", { project: data("a") })].reduce(take, asked);
+    expect(read).toMatchObject({ paused: true, unread: false, scanning: false });
+    expect(run(list(1, null, { ...paused, error: "gone" })).unread).toBe(false);
   });
   it("shows a new scan of the same folder over what is there", () => {
     const s = run(list(1, ["/a"]), update("/a", { project: data("a") }), { kind: "scan", root: "/w" });

@@ -30,6 +30,10 @@ export const api = {
   settings: () => invoke<SavedSettings>("settings_cmd"),
   /** Watch this folder and keep the choice; the same again reads everything again. Resolves to why it could not be kept. */
   watch: (root: string, useGh: boolean) => invoke<string | null>("watch_cmd", { root, useGh }),
+  /** The number on Home, for the icon in the menu bar or tray. */
+  needs: (count: number, whole: boolean): Promise<void> => (isDesktop ? invoke<void>("needs_cmd", { count, whole }) : Promise.resolve()),
+  /** Resolves to why it could not be saved for next time. */
+  pause: (on: boolean) => invoke<string | null>("pause_cmd", { on }),
   watchSnapshot: () => invoke<Snapshot>("watch_snapshot_cmd"),
   /** Read one project again, and resolve when what was read has been sent. */
   watchRefresh: (path: string) => invoke<void>("watch_refresh_cmd", { path }),

@@ -12,7 +12,7 @@ const POLL_MS = 5_000;
 const PULL_MS = 60_000;
 
 /** The lead runner's jobs and audit log, read over its local socket only while this view is open. A control is sent only on a click. */
-export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, Slot>; useGh: boolean; hidePrivate: boolean }) {
+export function LiveView({ slots, useGh, paused = false, hidePrivate }: { /** Read once when opened and after a click, not again by itself. */ paused?: boolean; slots: Record<string, Slot>; useGh: boolean; hidePrivate: boolean }) {
   const { hidden } = useAmounts();
   const projects = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])), [slots]);
   const [reply, setReply] = useState<RunnerLive | null>(null);
@@ -36,10 +36,10 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
       ),
       // An older runner refuses this one; the jobs still show.
       api.runnerAudit().then((r) => { if (live) setAudit(r); }, () => { if (live) setAudit(null); }),
-    ]).finally(() => { if (live) { setNow(Date.now() / 1000); timer = setTimeout(read, POLL_MS); } });
+    ]).finally(() => { if (live) { setNow(Date.now() / 1000); if (!paused) timer = setTimeout(read, POLL_MS); } });
     read();
     return () => { live = false; clearTimeout(timer); };
-  }, [sent]);
+  }, [sent, paused]);
 
   const send = (control: RunnerControl) => {
     setBusy(true);
@@ -69,11 +69,11 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
         setPulls((m) => ({ ...m, [key]: got }));
         if (got.view && settled(got.view)) final.current.add(key);
       }
-      timer = setTimeout(read, PULL_MS);
+      if (!paused) timer = setTimeout(read, PULL_MS);
     };
     read();
     return () => { live = false; clearTimeout(timer); };
-  }, [useGh, wanted]);
+  }, [useGh, wanted, paused]);
 
   const note = reply && emptyNote(reply);
   const confirmed = doneNote(done, reply);

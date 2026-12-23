@@ -77,7 +77,7 @@ describe("Needs you on Home", () => {
   });
   it("says nothing needs you only when everything was read", () => {
     expect(render([proj("a")])).toContain("Nothing needs you: no open decisions");
-    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) {
+    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { paused: true }, { remoteMissed: 1 }]) {
       const html = render([proj("a")], over);
       expect(html).toContain("in what has been read so far");
       expect(html).not.toContain("Nothing needs you: no");
@@ -109,7 +109,7 @@ describe("Home heading", () => {
       expect(heading(render([proj("a")], over))).toBe("Checking what needs you");
       expect(heading(render([prs(2)], over))).toBe("2 things need you so far");
     }
-    for (const over of [{ failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
+    for (const over of [{ failed: 1 }, { useGh: false }, { paused: true }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
     expect(heading(render([proj("a", { gh: "error: x" })]))).toBe("Not everything has been read");
   });
   it("gives each row one action named after its item", () => {

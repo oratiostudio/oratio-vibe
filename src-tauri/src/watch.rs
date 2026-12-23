@@ -12,16 +12,24 @@ pub const EVENT: &str = "watch";
 
 pub struct Watch(Arc<Watcher>);
 
+impl Watch {
+    pub fn pause(&self, on: bool) {
+        self.0.pause(on);
+    }
+}
+
 /// Start watching what is saved. Without a usable file nothing is read until the window says what to watch.
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let staying = crate::stay::setup(app.handle())?;
     let data = data_dir(app.handle())?;
     let to = app.handle().clone();
     let watcher = Watcher::start(Some(data.clone()), move |event| {
         // a window that is gone needs no news
         let _ = to.emit(EVENT, event);
     })?;
+    watcher.pause(staying.paused);
     if let Saved::Read(saved) = settings::read(&data) {
-        watcher.watch(saved);
+        watcher.watch_saved(saved);
     }
     app.manage(Watch(Arc::new(watcher)));
     Ok(())

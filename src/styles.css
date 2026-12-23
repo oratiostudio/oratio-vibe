@@ -436,6 +436,7 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .costmarker { display: inline-block; }
 .groups { display: grid; gap: 14px; }
 .programme { text-align: left; gap: 10px; min-width: 0; }
+.paused { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .gstrip { overflow-x: auto; cursor: auto; }
 .gstrip table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .gstrip caption { text-align: left; padding: 0 0 6px; }
