@@ -86,6 +86,7 @@ written to the project until you click the button.
 | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
 | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
 | Branches & PRs, Code TODOs | Plain lists. |
+| Landed | A tab on the project page: what reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
 | Organization | Organization in the sidebar. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
@@ -93,6 +94,47 @@ written to the project until you click the button.
 | Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
+
+## Landed: what reached the default branch
+
+The **Landed** tab on a project page is a record of what actually got in. There is one row per merged pull request, or per commit
+that went in without one, newest first. It is read only when you open the tab, and again when you press **Read again**.
+
+Each row says when it landed, how (a pull request number, or straight to the default branch), the checks, the review, signs of a
+coding agent, and the work items it cites. Open a row for the rest: whether the account that merged it is the one that opened it
+(no account is named), bot reviews, the linked items, risky files or weakened tests, and a link to GitHub.
+
+The counts at the top filter the list: changes, straight to the default branch, failed or missing checks, no review, and no linked item.
+
+**What is checked**
+
+- **Needs a look**: straight to the default branch, checks failed, no checks ran, or a changed file that edits a build or check
+  file, removes tests or skips them.
+- **Stated, not flagged**: no review and no linked item. Someone working alone has no second reviewer. Reviews by people and by
+  bots are kept apart, and a bot's approval is not a person's. Pull requests from Dependabot and Renovate are listed and labelled.
+- **Checks** are those of the pull request's last commit, or of the commit itself when there was no pull request.
+- **Work items** are matched by an item's id in the title, description or commit messages, or by an item that cites the pull request.
+  Descriptions are read for that and for agent signs, then dropped.
+
+**What "Not checked" means**: the app could not read it, so it says neither good nor bad. GitHub lookups are off, there is no
+github.com remote, `gh` is missing or not signed in, GitHub's rate limit was reached, an answer was cut short, or the files of that
+row have not been read yet. A count shows `?` when nothing was found but some rows could not be checked. Without GitHub, the list is
+the first-parent commits of the default branch as your clone last fetched them.
+
+**Limits**
+
+- It lists the most recent changes and says how many and how far back; **Load older changes** reads further. It is not an audit of
+  the whole history, and it keeps no record of its own.
+- Checks are as GitHub reports them now, not as they were at merge time.
+- File checks are read for the newest 12 rows, and for others when you open them, so risky files are flagged only on rows checked.
+  Only the first 100 files of a change are read. The file rules are broad and can flag a harmless edit.
+- "Straight to the default branch" relies on GitHub linking commits to pull requests; a late link reads the same way.
+- A citation such as "#12" in an item can match the wrong thing if it meant another repository.
+
+**Privacy**: with **Hide private** on, titles, branch names, item text and file names are masked for private, internal and
+unknown-visibility repositories, and the GitHub link is withheld. Item ids and pull request numbers stay. The view is in the app
+window only: it is not part of MCP, the command line or exports. It reads with `git`, one `gh api graphql` query per page and a
+bounded number of `gh api --method GET` calls; it fetches and writes nothing.
 
 ## Run: hand a queue to a coding session
 
@@ -393,7 +435,7 @@ Cost tracking is optional, off for every project, and about figures that are com
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about pull requests and issues and, for a ledger with cost columns, whether
-  the repository is private. The manifest is read from disk, not fetched. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
+  the repository is private. Opening the [Landed](#landed-what-reached-the-default-branch) tab asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
   if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,

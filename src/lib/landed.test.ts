@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPage, inFilter, landedCounts, withFiles } from "./landed";
+import { addPage, boundText, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles } from "./landed";
 import type { Landed, LandedRow } from "./types";
 
 const row = (o: Partial<LandedRow> = {}): LandedRow => ({
@@ -29,5 +29,38 @@ describe("Landed summary", () => {
     const all = addPage(page({ rows: [row()], older: "x" }), page({ github: "off", notes: ["n"], rows: [row({ sha: "c" }), direct] }));
     expect(all.rows.map((r) => r.sha)).toEqual(["a", "b"]);
     expect([all.github, all.notes, all.older]).toEqual(["partial", ["n"], null]);
+  });
+  it("keeps the older changes askable after an empty page, and keeps the stricter privacy", () => {
+    const page = (o: Partial<Landed>): Landed => ({ github: "ok", notes: [], defaultBranch: "main", visibility: "private", rows: [], older: null, itemsChecked: true, ...o });
+    const all = addPage(page({ rows: [row()], older: "x" }), page({ github: "rateLimited", visibility: "unknown", defaultBranch: null }));
+    expect([all.older, all.visibility, all.defaultBranch]).toEqual(["x", "private", "main"]);
+  });
+});
+
+describe("Landed wording", () => {
+  const page = (o: Partial<Landed> = {}): Landed => ({ github: "ok", notes: [], defaultBranch: "main", visibility: "public", rows: [row()], older: null, itemsChecked: true, ...o });
+  it("claims all changes only when nothing is older or missing", () => {
+    expect(boundText(page())).toBe("The only change, back to 1970-01-01.");
+    expect(boundText(page({ rows: [row(), direct] }))).toContain("All 2 changes");
+    for (const o of [{ older: "x" }, { github: "off" as const }, { notes: ["shallow"] }]) expect(boundText(page(o))).toContain("The last change");
+  });
+  it("never says nothing is flagged without saying what was not checked", () => {
+    expect(headline(page())).toBe("Nothing flagged in the last 1 change");
+    const unchecked = row({ files: { state: "notChecked", flags: [], note: null } });
+    for (const r of [unchecked, row({ checks: "pending" }), unknown]) expect(headline(page({ rows: [r] }))).toBe("The last change is not fully checked");
+    expect(headline(page({ rows: [unchecked, unknown] }))).toBe("None of the last 2 changes is fully checked");
+    expect(headline(page({ rows: [row(), unchecked] }))).toBe("Nothing flagged in the last 2 changes; 1 not fully checked");
+    expect(headline(page({ rows: [row({ attention: ["straight"] }), unchecked] }))).toBe("1 of the last 2 changes needs a look; 1 not fully checked");
+  });
+  it("tells an empty repository from one that could not be read", () => {
+    expect(headline(page({ rows: [], notes: ["No commits yet"] }))).toBe("Nothing has landed yet");
+    expect(headline(page({ rows: [], github: "unreadable" }))).toBe("Nothing could be listed");
+  });
+  it("counts what a summary number cannot tell", () => {
+    expect(["changes", "straight", "checks", "noReview", "noItem"].map((f) => unreadFor([row(), unknown], f as never))).toEqual([0, 1, 1, 1, 0]);
+  });
+  it("masks on the scan's answer or on GitHub's", () => {
+    expect([landedMasked(true, true, "public"), landedMasked(true, false, "private"), landedMasked(true, false, "internal")]).toEqual([true, true, true]);
+    expect([landedMasked(true, false, "unknown"), landedMasked(false, true, "private")]).toEqual([false, false]);
   });
 });

@@ -13,12 +13,13 @@ import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
+import { LandedView } from "./LandedView";
 import { RunView } from "./RunView";
 import { ToolchainView } from "./ToolchainView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-type Tab = "board" | "flow" | "toolchain" | "git" | "worktrees" | "code" | "run";
+type Tab = "board" | "flow" | "toolchain" | "git" | "landed" | "worktrees" | "code" | "run";
 
 export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
   p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
@@ -45,7 +46,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   const build = useCallback((pal: Palette) => flowCode(p, pal, null, masked), [p, masked]);
   const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
 
-  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["toolchain", "Toolchain"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
+  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["toolchain", "Toolchain"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["landed", "Landed"], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
 
   // Previous and Next walk the board column the item sits in, as filtered by the search.
   const picked = tab === "board" && sel?.t === "item" ? p.items.find((i) => i.id === sel.id) : undefined;
@@ -94,6 +95,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
         )}
         {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
         {tab === "git" && <Git p={p} sel={sel} onSel={setSel} masked={masked} />}
+        {tab === "landed" && <LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} onItem={(id) => setSel({ t: "item", id })} />}
         {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
         {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} masked={masked} />}
         {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} />}
