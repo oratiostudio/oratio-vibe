@@ -53,8 +53,12 @@ pub struct PullView {
 }
 
 pub(crate) fn shown(s: &str) -> String {
+    plain_text(&s.chars().take(200).collect::<String>())
+}
+
+/// Control characters and those that change the reading direction are shown as "?".
+pub(crate) fn plain_text(s: &str) -> String {
     s.chars()
-        .take(200)
         .map(|c| {
             let steers = c.is_control()
                 || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');

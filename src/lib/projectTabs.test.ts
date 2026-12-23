@@ -8,10 +8,10 @@ describe("project tabs", () => {
     expect(new Set(listed).size).toBe(listed.length);
     for (const v of listed) expect(groupOf(v).views).toContain(v);
   });
-  it("shows Plan, Activity, Cost and Advanced, and no empty Safety tab until it has a view", () => {
-    expect(shownGroups().map((g) => g.label)).toEqual(["Plan", "Activity", "Cost", "Advanced"]);
-    const later = GROUPS.map((g) => (g.id === "safety" ? { ...g, views: ["code"] as const } : g));
-    expect(shownGroups(later).map((g) => g.label)).toEqual(["Plan", "Activity", "Safety", "Cost", "Advanced"]);
+  it("shows Plan, Activity, Safety, Cost and Advanced, and never a tab without a view", () => {
+    expect(shownGroups().map((g) => g.label)).toEqual(["Plan", "Activity", "Safety", "Cost", "Advanced"]);
+    const empty = GROUPS.map((g) => (g.id === "safety" ? { ...g, views: [] } : g));
+    expect(shownGroups(empty).map((g) => g.label)).toEqual(["Plan", "Activity", "Cost", "Advanced"]);
   });
   it("starts on the board", () => {
     expect(START.view).toBe("board");
@@ -28,11 +28,11 @@ describe("project tabs", () => {
     expect(showGroup(s, "advanced").view).toBe("worktrees");
     expect(showGroup(s, "activity").view).toBe("timeline");
   });
-  it("remembers the view a jump left behind, and ignores the open or an empty group", () => {
+  it("remembers the view a jump left behind, and ignores the open group", () => {
     const s = showView(showView(START, "run"), "cost");
     expect(showGroup(s, "plan").view).toBe("run");
     expect(showGroup(s, "cost")).toBe(s);
-    expect(showGroup(s, "safety")).toBe(s);
+    expect(showGroup(s, "safety").view).toBe("spot");
   });
 });
 
@@ -41,8 +41,8 @@ describe("views kept mounted", () => {
   it("keeps only the views with something to lose, and only once shown", () => {
     let k: Kept = keepViews({}, "board", stamps(true));
     expect(k).toEqual({});
-    for (const v of ["run", "toolchain", "landed", "timeline", "cost", "worktrees"] as ViewId[]) k = keepViews(k, v, stamps(true));
-    expect(Object.keys(k).sort()).toEqual(["cost", "landed", "run"]);
+    for (const v of ["run", "toolchain", "landed", "timeline", "spot", "cost", "worktrees"] as ViewId[]) k = keepViews(k, v, stamps(true));
+    expect(Object.keys(k).sort()).toEqual(["cost", "landed", "run", "spot"]);
   });
   it("drops hidden Landed when GitHub reading is switched, so it is not read off screen", () => {
     let k = keepViews({}, "landed", stamps(true));

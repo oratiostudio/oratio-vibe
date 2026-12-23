@@ -34,6 +34,7 @@ pub mod saved;
 pub mod scan;
 pub mod sessions;
 pub mod share;
+pub mod spot;
 pub mod starter;
 pub mod timeline;
 pub mod toolchain;

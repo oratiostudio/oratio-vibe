@@ -237,11 +237,28 @@ export interface RecordChange {
   how: LandedHow; agents: { agent: AgentName; role: string; confidence: string }[]; bot: LandedRow["bot"];
   mergedBy: LandedRow["mergedBy"]; checks: LandedChecks;
   /** null: could not be told. */ failedAfterMerge: boolean | null; cancelledAfterMerge: boolean | null;
+  /** The merged commit's checks while their result is open. */ afterOpen?: "pending" | "unknown" | null;
   reviewPeople: LandedReviewState; reviewBots: LandedReviewState; items: RecordItem[];
   /** Flag kinds and how many files have each; no file names. null: not checked. */
   files: { state: "checked" | "partial"; flags: Partial<Record<PullFlagKind, number>> } | null;
   /** Later seen as part of the change with this commit id. */ partOf: string | null;
   attention: LandedAttention[]; corrections: RecordCorrection[];
+  /** Spot checks, oldest first; the last one stands. */ verdicts?: SpotVerdict[];
+}
+/** What the owner said about a change. The note is private text. */
+export interface SpotVerdict { at: string; sha: string; verdict: "pass" | "fail"; note: string; rate: number; why: string; flags: string[]; unknown: string[] }
+export type SpotFlag = Exclude<LandedAttention, "riskyFiles"> | PullFlagKind;
+export type SpotUnknown = "how" | "checks" | "checksPending" | "files" | "filesPartial" | "after" | "afterPending";
+export interface SpotPick {
+  change: Omit<RecordChange, "kind">; /** `regrouped`: commits of it were checked before all of it was known. `decided`: has a verdict and would not be picked now. */
+  why: "flagged" | "unclear" | "sample" | "regrouped" | "decided";
+  rate: number; flags: SpotFlag[]; /** What is not known that could have been a flag. */ unknown: SpotUnknown[]; waiting: boolean; url: string | null;
+}
+export interface SpotReview {
+  on: boolean; /** Percent of the unflagged changes. */ rate: number; since: string | null;
+  /** Earlier changes were asked for too, from then on. Seconds since the Unix epoch, like `lastLanded`. */ from: number | null; lastLanded: number | null;
+  /** Newest first. */ queue: SpotPick[]; /** The newest 100 with a verdict. */ done: SpotPick[]; passed: number; failed: number; notPicked: number;
+  /** Periods no read covered, in seconds since the Unix epoch. */ unread: { from: number; to: number }[]; status: RecordStatus;
 }
 export interface RecordApproval {
   kind: "approval"; runId: string; approvedAt: string; items: { id: string; hash: string }[]; held: number;

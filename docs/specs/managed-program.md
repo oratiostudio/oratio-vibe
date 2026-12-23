@@ -1,7 +1,7 @@
 # Spec: a managed program for vibe coding
 
-Status: in progress. Steps 1 (the Landed view) and 2 (the permanent record and audit export) are built; steps 3 to 12 are not
-started.
+Status: in progress. Steps 1 (the Landed view), 2 (the permanent record and audit export) and 3 (spot checks) are built, and
+step 12 in part; steps 4 to 11 are not started.
 
 ## 1. Goal
 
@@ -177,7 +177,10 @@ written, a kind and its data. The kinds:
   newest commit. A read never reaches past the time GitHub's rate limit window ends (`rateLimit.resetAt`, at most an hour
   after it answered), so a clock that was ahead cannot stretch it even when nothing is written later.
 
-Spot check verdicts and launch records can be added as new kinds. A kind this version does not know is kept and reported.
+- `spotChecks`: spot checks switched on or off, and the rate, from then on.
+- `verdict`: a spot check (5.2).
+
+Launch records can be added as a new kind. A kind this version does not know is kept and reported.
 
 It is recorded every time the Landed view loads, including "Load older changes" and files read when a row is opened.
 Nothing is recorded when the default branch cannot be told, since the commits listed may never have landed. A failed or
@@ -223,19 +226,32 @@ path rewrites the file; export of a range lists its gaps; private text is redact
 
 ### 5.2 Step 3: spot checks
 
-**Sees.** A list to check: every flagged change, plus a fixed share of the rest. Each has a short plain checklist (what
+**Sees.** Under Safety on the project page, off until switched on per project: a list to check, with every flagged change,
+plus a fixed share of the rest. Each has a short plain checklist (what
 was asked, what changed, was it tried, is anything unexpected), then pass or fail and a note.
 
 **Data.** The sample is chosen from the merge commit id (part of it modulo 100, below the rate), so re-reading cannot
-change the pick. Stored in the record of step 2: verdict, date, commit id, rate then in force, and note. Only changes
-after the date spot checks were switched on are queued.
+change the pick. Stored in the record of step 2: verdict, date, commit id, rate then in force, note, why it was picked, its
+flags and what was not known. Only changes after the date spot checks were switched on are queued, at the rate in force when
+they landed. The owner can also include the last 30 days, when switching on or later: a setting line then holds how far back
+it reaches, and its rate applies only where nothing was in force. An empty list says why it is empty when everything was
+read. The rate is 10% unless changed (0 to 100). A change that was not fully read, in a way that could hide a flag
+(how it landed, checks before or after the merge, files), is queued as "could not be checked in full" until it is read or decided. A flag that appears
+after a verdict brings the change back, and so does a commit with a verdict that turns out to be part of a larger change, with
+that verdict shown; a verdict is refused when the change has a flag the window did not show. Periods
+no read covered while spot checks were on are named. The list comes from the record; opening it reads Landed when due, and
+only while spot checks are on. The code is `spot.rs` in `project-core`. The audit export lists settings, verdicts and what
+still waits.
 
 **Reuses.** Steps 1 and 2, linked items for "what was asked".
 
-**Rules and privacy.** App data only; nothing is posted to GitHub. Notes are private text for export purposes.
+**Rules and privacy.** App data only; nothing is posted to GitHub. Notes are private text: masked under Hide private, and left
+out of exports wherever titles are. App window only: no MCP or command line.
 
 **Cannot promise.** A sample misses things. A pass records that the owner looked, not that the change is correct. Someone
-who controls the commit could, with effort, steer its id out of the sample; flagged changes are checked regardless.
+who controls the commit could, with effort, steer its id out of the sample; flagged changes are checked regardless. A commit
+without a pull request is dated by the commit itself, so one dated before the switch-on but pushed after it is not queued. A
+change that was flagged and is no longer, for example after a re-run, is not queued for that flag.
 
 **Acceptance.** Every flagged change is queued; the same commit always gives the same pick; a verdict is never edited,
 only superseded; changes with unknown facts are listed as "could not be checked", not passed.
@@ -397,7 +413,7 @@ switch, outside `project-core`, hash check, diff preview, symlink refusal, tests
 
 **Brought forward in part by the owner on 2026-12-23.** The project page now has four of these as tabs: Plan (Board, and Run
 renamed "Hand to agent"), Activity (Landed, Timeline), Cost, and Advanced (Flow, Toolchain, Branches & PRs, Worktrees, Code
-TODOs). Safety is added as a tab when it has a first view. The sidebar is unchanged and Live is not yet hidden.
+TODOs). Safety was added with spot checks as its first view. Live is not yet hidden.
 
 **Sees.** By default: Home, Activity, Plan, Safety, Cost. Everything else sits under Advanced. Live is hidden unless the
 runner is on. Proposed grouping: Activity is Landed and Timeline; Plan is Board and Run; Safety is spot checks and
@@ -431,17 +447,17 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Steps 1 and 2 are built, and the project page tabs of step 12 (brought forward by the owner on 2026-12-23). The rest is a plan.
+- Steps 1 to 3 are built, and the project page tabs of step 12 (brought forward by the owner on 2026-12-23). The rest is a plan.
 - The record is written whenever the Landed view loads, with no separate switch, and the view says so.
 - The first record holds what the first load shows; older changes are added only by "Load older changes".
 - An audit export leaves private text out unless the project's share switch is on (decided by the owner on 2026-12-22).
+- Spot checks sample 10% of unflagged changes, adjustable per project (decided by the owner on 2026-12-23).
 - "No review" and "No linked item" are facts, not attention flags.
 - The record stays in the app data folder, not in repositories.
 - Not building: prompt or transcript capture, a second review agent, hash-chain anchoring, SLSA L3 and above.
 
 ## 11. Open questions
 
-- What share of unflagged changes should be sampled? Recommendation: 10%, adjustable per project.
 - Approve an AGENTS.md write exception for editing tracker items? Recommendation: decide only after steps 1 to 4.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
 - Risks in the decisions file or their own file? Recommendation: their own `RISKS.md`, read by the same rules.

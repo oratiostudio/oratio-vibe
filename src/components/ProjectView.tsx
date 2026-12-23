@@ -18,6 +18,7 @@ import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
 import { RunView } from "./RunView";
+import { SpotChecks } from "./SpotChecks";
 import { CostView } from "./CostView";
 import { TimelineView } from "./TimelineView";
 import { groupOf, keepViews, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId } from "../lib/projectTabs";
@@ -125,6 +126,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
           {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => setSel({ t: "item", id })} /></div>}
+          {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} onItem={(id) => setSel({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "flow" && (

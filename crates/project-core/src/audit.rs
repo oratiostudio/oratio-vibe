@@ -12,6 +12,7 @@ use crate::handoff::iso_utc;
 use crate::model::Project;
 use crate::record::{self, Approval, Change, Correction, Log};
 use crate::share::WITHHELD;
+use crate::spot;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -21,6 +22,8 @@ use std::path::{Path, PathBuf};
 
 /// Said in every export.
 pub const WHAT_IT_IS: &str = "This is the record one computer kept of what the app read while it was open. It is not tamper-proof: anyone who can use this computer account can edit it. It is not proof that nothing else happened, and it is not a review of the changes. Checks and reviews are as GitHub showed them when they were read.";
+/// Said beside spot checks.
+const WHAT_A_PASS_IS: &str = "A spot check that passed records that someone using this computer looked at the change, not that it is correct. Changes that were not picked were not looked at.";
 const NOT_ENCRYPTED: &str =
     "This file is not encrypted. Anyone who can read it, or who you send it to, can read what is in it.";
 
@@ -124,9 +127,117 @@ struct Report<'a> {
     approvals: Vec<Approval>,
     gaps: Vec<String>,
     unchecked: Vec<(String, String)>,
+    spot_checks: Vec<SpotLine>,
     log: &'a Log,
     /// Why titles are left out.
     withheld: Option<&'static str>,
+}
+
+/// One line about spot checks: when, the commit, and what was said or set.
+struct SpotLine {
+    at: String,
+    sha: String,
+    detail: String,
+}
+
+fn spot_flag_words(flag: &str) -> &str {
+    match flag {
+        "straight" => "no pull request into the default branch",
+        "checksFailed" => "checks failed",
+        "checksCancelled" => "checks were cancelled",
+        "noChecks" => "no checks ran",
+        "failedAfterMerge" => "failed after merge",
+        other => other,
+    }
+}
+
+fn spot_unknown_words(what: &str) -> &str {
+    match what {
+        "how" => "how it landed",
+        "checksPending" => "checks not finished",
+        "files" => "changed files",
+        "filesPartial" => "some changed files",
+        "after" => "checks on the merged commit",
+        "afterPending" => "checks on the merged commit not finished",
+        other => other,
+    }
+}
+
+/// Every setting, the verdicts on the changes listed, and the picked changes still waiting for one.
+fn spot_lines(log: &Log, changes: &[Change], grouped: &[Change], redact: bool) -> Vec<SpotLine> {
+    let join = |list: &[String], say: fn(&str) -> &str| {
+        let words: Vec<&str> = list.iter().map(|x| say(x)).collect();
+        crate::pull_view::shown(&words.join(", "))
+    };
+    let mut out: Vec<SpotLine> = spot::settings(log)
+        .into_iter()
+        .map(|(at, s)| SpotLine {
+            at,
+            sha: String::new(),
+            detail: if s.on {
+                let back = s.from.map_or_else(String::new, |f| {
+                    format!(", also for what landed from {}", iso_utc(f))
+                });
+                format!(
+                    "spot checks on: every flagged change and {}% of the rest{back}",
+                    s.rate
+                )
+            } else {
+                "spot checks off".into()
+            },
+        })
+        .collect();
+    for c in changes.iter().chain(grouped) {
+        for (n, said) in c.verdicts.iter().enumerate() {
+            let v = &said.verdict;
+            let mut detail = if v.verdict == "pass" {
+                "passed"
+            } else {
+                "failed"
+            }
+            .to_string();
+            if n + 1 < c.verdicts.len() {
+                detail.push_str(" (a later verdict replaces this one)");
+            }
+            if !v.flags.is_empty() {
+                detail.push_str(&format!("; flags: {}", join(&v.flags, spot_flag_words)));
+            }
+            if !v.unknown.is_empty() {
+                detail.push_str(&format!(
+                    "; not known at the time: {}",
+                    join(&v.unknown, spot_unknown_words)
+                ));
+            }
+            if v.why == "sample" {
+                detail.push_str(&format!("; picked by the {}% sample", v.rate));
+            }
+            if !v.note.is_empty() {
+                let note = if redact { WITHHELD } else { &v.note };
+                detail.push_str(&format!("; note: {}", note.replace('\n', " ")));
+            }
+            out.push(SpotLine {
+                at: said.at.clone(),
+                sha: c.facts.sha.clone(),
+                detail,
+            });
+        }
+    }
+    for p in spot::picks(log, None).0.iter().filter(|p| p.waiting) {
+        if changes.iter().any(|c| c.facts.sha == p.change.facts.sha) {
+            out.push(SpotLine {
+                at: String::new(),
+                sha: p.change.facts.sha.clone(),
+                detail: match p.why {
+                    "flagged" => "picked and waiting for a spot check: flagged",
+                    "unclear" => "waiting for a spot check: could not be checked in full",
+                    "regrouped" => "waiting for a spot check: part of it was checked before",
+                    _ => "picked and waiting for a spot check: in the sample",
+                }
+                .into(),
+            });
+        }
+    }
+    out
 }
 
 const NOT_OPEN: &str =
@@ -204,6 +315,9 @@ fn not_checked(c: &Change) -> Vec<&'static str> {
     }
     if f.checks == "unknown" {
         out.push("checks");
+    }
+    if f.after_open.is_some() {
+        out.push("checks on the merged commit");
     }
     if f.review_people == "unknown" || f.review_bots == "unknown" {
         out.push("reviews");
@@ -292,17 +406,7 @@ fn flags_of(c: &Change) -> String {
         .attention
         .iter()
         .filter(|a| **a != "riskyFiles")
-        .map(|a| {
-            match *a {
-                "straight" => "no pull request into the default branch",
-                "checksFailed" => "checks failed",
-                "checksCancelled" => "checks were cancelled",
-                "noChecks" => "no checks ran",
-                "failedAfterMerge" => "failed after merge",
-                other => other,
-            }
-            .to_string()
-        })
+        .map(|a| spot_flag_words(a).to_string())
         .collect();
     if let Some(f) = &c.facts.files {
         out.extend(f.flags.iter().map(|(kind, n)| format!("{kind} x{n}")));
@@ -317,6 +421,7 @@ fn field_words(field: &str) -> &str {
         "mergedBy" => "merged by",
         "failedAfterMerge" => "failed on the merged commit",
         "cancelledAfterMerge" => "cancelled on the merged commit",
+        "afterOpen" => "checks on the merged commit",
         "reviewPeople" => "people's review",
         "reviewBots" => "bot review",
         "items" => "linked items",
@@ -354,13 +459,14 @@ fn value_words(field: &str, v: &Value) -> String {
         }
     };
     let said = match (field, v) {
+        ("afterOpen", Value::Null) => "nothing outstanding".into(),
         (_, Value::Null) => "not known".into(),
         ("how", _) => how(
             v["kind"].as_str().unwrap_or_default(),
             v["number"].as_u64(),
             v["base"].as_str(),
         ),
-        ("checks", _) => check_words(&text(v)).to_string(),
+        ("checks" | "afterOpen", _) => check_words(&text(v)).to_string(),
         ("reviewPeople" | "reviewBots", _) => review_words(&text(v)).to_string(),
         ("mergedBy", _) => merged_by_words(&text(v)).to_string(),
         ("when", _) => v.as_i64().map(iso_utc).unwrap_or_default(),
@@ -558,6 +664,28 @@ fn markdown(r: &Report) -> String {
         &approvals,
         "None recorded in the range.",
     );
+    let spot_checks: Vec<String> = r
+        .spot_checks
+        .iter()
+        .map(|s| {
+            let commit: String = s.sha.chars().take(12).collect();
+            let commit = if commit.is_empty() {
+                commit
+            } else {
+                format!("commit {commit}: ")
+            };
+            format!("{} {commit}{}", s.at, s.detail).trim().to_string()
+        })
+        .collect();
+    list(
+        &mut o,
+        "Spot checks",
+        &spot_checks,
+        "Spot checks were never switched on for this project.",
+    );
+    if !spot_checks.is_empty() {
+        o.push_str(&format!("\n{WHAT_A_PASS_IS}\n"));
+    }
     list(
         &mut o,
         "Damaged or unread lines",
@@ -662,6 +790,12 @@ fn csv(r: &Report) -> String {
             &detail,
         ]);
     }
+    if !r.spot_checks.is_empty() {
+        note(&mut line, "about", "", "", WHAT_A_PASS_IS);
+    }
+    for s in &r.spot_checks {
+        note(&mut line, "spot-check", &s.at, &s.sha, &s.detail);
+    }
     for d in damaged_words(r.log) {
         note(&mut line, "damaged", "", "", &d);
     }
@@ -726,6 +860,7 @@ pub fn export(
         version,
         generated: iso_utc(now),
         range: range.words(),
+        spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
         changes,
         grouped,
         approvals,

@@ -3,12 +3,12 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, refreshPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, landedProblem, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
+import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
 import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
-import { landedStamp, committedStamp, LIFETIME_MS, MOVING_MS, pages } from "../lib/cache";
-import { useCached } from "../lib/useCached";
+import { pages } from "../lib/cache";
+import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
@@ -17,19 +17,7 @@ export const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-
 
 /** Read when the tab is shown, then kept: see `lib/cache`. Every read saves what it saw to the record. Read-only. */
 export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean }) {
-  const key = `landed:${useGh}:${p.path}`;
-  const moving = p.prs.length > 0 || !!pages.get<Landed>(key)?.value?.rows.some((r) => r.checks === "pending");
-  const { entry, refresh } = useCached<Landed>(key, {
-    scope: p.path,
-    stamp: landedStamp(p),
-    local: committedStamp(p),
-    lifetime: moving ? MOVING_MS : LIFETIME_MS,
-    active,
-    merge: refreshPage,
-    // the read was saved to the record even when its list is not shown: say what came of that
-    keep: (shown, rejected) => ({ ...shown, record: rejected.record }),
-    read: (ask) => api.landed(p, useGh, null, ask.fresh).then((value) => ({ value, problem: landedProblem(value.github) })),
-  });
+  const { key, entry, refresh } = useLanded(p, useGh, active);
   const landed = entry.value ?? null;
   // the older page being read, and why one could not be
   const [older, setOlder] = useState<{ busy: boolean; error?: string }>({ busy: false });

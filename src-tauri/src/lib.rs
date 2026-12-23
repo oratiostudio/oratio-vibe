@@ -1168,6 +1168,58 @@ async fn landed_record_cmd(
     blocking(move || record::page(&data, &project, offset, now_secs())).await
 }
 
+/// Which landed changes wait for a spot check and what was said about the others, from the permanent record. Read on
+/// demand and offline. Window only.
+#[tauri::command]
+async fn spot_checks_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+) -> Result<project_core::spot::Review, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    let data = data_dir(&app)?;
+    blocking(move || project_core::spot::review(&data, &project, now_secs())).await?
+}
+
+/// Switch spot checks on or off for one project, or change the sampling rate, from now on; `days` also asks for what
+/// landed in the days before. Adds a line to the record.
+#[tauri::command]
+async fn set_spot_checks_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    on: bool,
+    rate: u8,
+    days: Option<u16>,
+) -> Result<project_core::spot::Review, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    let data = data_dir(&app)?;
+    blocking(move || project_core::spot::set(&data, &project, on, rate, days, now_secs())).await?
+}
+
+/// Save the owner's verdict on one picked change. Adds a line to the record; nothing is sent to GitHub.
+#[tauri::command]
+async fn spot_verdict_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    sha: String,
+    verdict: String,
+    note: String,
+    seen: Vec<String>,
+) -> Result<project_core::spot::Review, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let now = now_secs();
+        project_core::spot::decide(&data, &project, &sha, &verdict, &note, &seen, now)
+    })
+    .await?
+}
+
 /// Write the audit record of one project for a range of days to the app's `audit-exports` folder. Titles are withheld
 /// for a private, internal or unknown-visibility repository unless "share private items" is on for it, checked now and
 /// failing closed. Window only.
@@ -1293,6 +1345,9 @@ pub fn run() {
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,
+            spot_checks_cmd,
+            set_spot_checks_cmd,
+            spot_verdict_cmd,
             delete_saved_answers_cmd,
             export_audit_cmd,
             append_adopter_snippet,

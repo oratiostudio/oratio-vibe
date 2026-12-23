@@ -376,7 +376,7 @@ fn a_torn_last_line_and_a_damaged_middle_line_are_kept_counted_and_reported() {
     let mut bytes = f.text().into_bytes();
     bytes.extend_from_slice(b"not json \xff\n");
     bytes.extend_from_slice(
-        br#"{"v":1,"seq":9,"at":"2026-03-10T00:00:00Z","kind":"verdict","data":{"x":1}}"#,
+        br#"{"v":1,"seq":9,"at":"2026-03-10T00:00:00Z","kind":"someday","data":{"x":1}}"#,
     );
     bytes.extend_from_slice(b"\n");
     bytes.extend_from_slice(br#"{"v":2,"seq":10,"at":"x","kind":"landed","data":{}}"#);

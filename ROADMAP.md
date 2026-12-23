@@ -148,7 +148,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view
 - [x] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view (PR #108)
 - [x] Keep what the pages read (Timeline, Toolchain, Agents, Landed, Worktrees), show its age, refresh in the background, and save the GitHub answers that cannot change (asked for by the owner)
-- [ ] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate
+- [x] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate (PR #111)
 - [ ] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3)
 - [ ] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record
 - [ ] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record
@@ -157,7 +157,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks
 - [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
 - [ ] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception
-- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. Remaining: the Safety tab, the rest of the sidebar, hiding Live. The rest after MP4, depends on MP3 Spot checks
+- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar, hiding Live. The rest after MP4, depends on MP3 Spot checks
 
 ## Related work and follow-ups
 
@@ -178,7 +178,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide whether any hard spending cap is in scope, which needs a supervised-session design (design 9.4), decided by the owner on 2026-12-15: out of scope; limits stay a request and soft alerts stay
 - [x] Decide encryption at rest for cost data and who holds the key (design 9.5), decided by the owner on 2026-12-15: the app does not encrypt; it only reports token and cost figures and never writes them into a repository, and protecting the files it produces is up to the user
 - [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration
-- [ ] Decide the spot check sampling rate (managed program spec 11); recommendation: 10%
+- [x] Decide the spot check sampling rate (managed program spec 11), decided by the owner on 2026-12-23: 10%, adjustable per project
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
