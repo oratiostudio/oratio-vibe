@@ -22,7 +22,7 @@ const row = (o: object = {}) => ({ from: "row", state: "todo", waits: false, rea
 const merged = (state: string) => ({ from: "merged", number: 7, branch: state, place: "merge", by: null }) as Sign;
 const piece = (place: Place | null, signs: Sign[], itemId: string | null = null, key = `${place}${itemId}`): Piece => ({ key, itemId, place, signs });
 const graph = (pieces: Piece[]): Graph => ({ pieces, held: 0, oldBranches: 0 });
-const html = (g: Graph, masked = false) => renderToStaticMarkup(createElement(Steps, { drawn: { p, graph: g }, sel: null, masked, onSel: () => {} }));
+const html = (g: Graph, masked = false) => renderToStaticMarkup(createElement(Steps, { drawn: { p, graph: g }, sel: null, masked, onPanel: () => {} }));
 const text = (h: string) => [...h.matchAll(/>([^<]+)/g)].map((m) => m[1]).join("");
 const say = (s: Sign, place: Place | null = s.place, masked = false) => { const l = signLine(s, place, masked); return `${l.what}: ${l.word}`; };
 
@@ -53,6 +53,10 @@ describe("signs in words", () => {
     expect(say(waits)).toContain("Buy a llama");
     expect(say(waits, "approve", true)).toBe("Task list: waits for another item");
     expect(say(row({ state: "partial" }))).toBe("Task list: marked in progress");
+    const claimed = row({ place: null, reason: "claimed by branch claude/llama" });
+    expect(say(claimed)).toBe("Task list: claimed by branch claude/llama");
+    expect(say(claimed, "build", true)).toBe("Task list: not ready to start");
+    expect(say(row({ place: null, state: "done" }))).toBe("Task list: marked done");
   });
 });
 
@@ -64,7 +68,7 @@ describe("the graph", () => {
     piece("approve", [job("queued", "approve")], null, "j"), piece(null, [job("needs decision", null)], null, "n"),
   ]);
   it("always draws the five steps, in order, and says when there is nothing", () => {
-    const heads = [...html(graph([])).matchAll(/<h3>([A-Z][a-z]+)/g)].map((m) => m[1]);
+    const heads = [...html(graph([])).matchAll(/class="steplink"[^>]*>([A-Z][a-z]+)/g)].map((m) => m[1]);
     expect(heads).toEqual(["Approve", "Build", "Checks", "Review", "Merge"]);
     expect(text(html(graph([])))).toContain("No item is ready");
     expect(html(graph([]))).not.toContain("Not linked");
@@ -78,12 +82,12 @@ describe("the graph", () => {
     expect(html(all, true).toLowerCase()).not.toContain("llama");
     for (const s of ["Q1", "Private item", "Private branch", "waits for you"]) expect(text(html(all, true))).toContain(s);
   });
-  it("opens items, pull requests and branches by button, and draws the rest without one", () => {
+  it("draws every step and every piece as a button, and knows what has details of its own", () => {
     const sel = (x: Piece) => pieceView(p, x, false).sel;
     expect(all.pieces.map(sel)).toEqual([
       { t: "item", id: "i0" }, { t: "item", id: "i1" }, { t: "pr", n: 7 }, { t: "pr", n: 7 }, { t: "branch", name: "claude/llama" }, null, null, null,
     ]);
-    expect([...html(all).matchAll(/<button/g)].length).toBe(5);
+    expect([...html(all).matchAll(/<button/g)]).toHaveLength(all.pieces.length + 10);
     // a branch that is in no checkout has no details to open
     expect(sel(piece("build", [session("busy", { branch: "gone" })]))).toBeNull();
   });

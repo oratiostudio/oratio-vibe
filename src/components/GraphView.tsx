@@ -6,6 +6,7 @@ import { useNow } from "../lib/useNow";
 import type { Note } from "../lib/watch";
 import { workNotes, type Work } from "../lib/work";
 import type { Project, Sel } from "../lib/types";
+import { StepPanel, type Panel } from "./StepPanel";
 
 /** The graph and the scan it was made from: the ids in it are that scan's. `keep` had the keyboard when it came. */
 export interface Drawn { p: Project; graph: Graph; keep?: string | null }
@@ -25,6 +26,8 @@ export function GraphView({ p, note, work, sel, onSel, masked }: {
   // the card with the keyboard, just before an update may move it to another step
   const held = useRef<string | null>(null);
   const opened = useRef<string | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const from = useRef<Element | null>(null);
   const look = note?.github;
   useEffect(() => {
     let current = true;
@@ -55,15 +58,21 @@ export function GraphView({ p, note, work, sel, onSel, masked }: {
       <ul className="muted small gnotes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
       {error !== null && <p className="small" role="alert">⚠ The graph could not be made{masked ? "" : ` (${error})`}.{drawn && " What is shown is from before."}</p>}
       {!drawn ? error === null && <p className="muted">Working it out…</p>
-        : <Steps drawn={drawn} sel={sel} masked={masked} cards={cards.current} onSel={(s, key) => {
-          opened.current = key;
-          onSel(s.t === "item" ? { t: "item", id: followItem(drawn.p, p, s.id) } : s, () => cards.current.get(key) ?? box.current);
-        }} />}
+        : <Steps drawn={drawn} sel={sel} masked={masked} cards={cards.current} onPanel={(to) => { from.current = document.activeElement; opened.current = to.t === "piece" ? to.key : null; setPanel(to); }} />}
+      {panel && drawn && (
+        <StepPanel panel={panel} p={drawn.p} graph={drawn.graph} masked={masked} onClose={() => setPanel(null)}
+          returnTo={() => (panel.t === "piece" ? cards.current.get(panel.key) : from.current?.isConnected ? (from.current as HTMLElement) : null) ?? box.current}
+          onOpen={(s) => {
+            const key = opened.current;
+            setPanel(null);
+            onSel(s.t === "item" ? { t: "item", id: followItem(drawn.p, p, s.id) } : s, () => (key !== null && cards.current.get(key)) || box.current);
+          }} />
+      )}
     </div>
   );
 }
 
-interface Shared { p: Project; keep?: string | null; sel: Sel | null; onSel: (s: Sel, key: string) => void; masked: boolean; cards?: Map<string, HTMLElement> }
+interface Shared { p: Project; keep?: string | null; sel: Sel | null; onPanel: (to: Panel) => void; masked: boolean; cards?: Map<string, HTMLElement> }
 
 export function Steps({ drawn: { p, graph, keep }, ...rest }: { drawn: Drawn } & Omit<Shared, "p" | "keep">) {
   const linked = graph.pieces.filter((x) => x.itemId !== null), loose = graph.pieces.filter((x) => x.itemId === null);
@@ -86,7 +95,7 @@ function Row({ title, hint, empty, pieces, ...shared }: { title: string; hint?: 
       <ol className="gsteps">
         {STEPS.map((s) => (
           <li key={s.id} className="gstep">
-            <h3>{s.label} <span className="count">{at(s.id).length}</span></h3>
+            <h3><button type="button" className="steplink" title={`About ${s.label}`} onClick={() => shared.onPanel({ t: "step", id: s.id })}>{s.label}</button> <span className="count">{at(s.id).length}</span></h3>
             {!hint && <p className="muted small">{s.what}</p>}
             <Cards pieces={at(s.id)} {...shared} />
           </li>
@@ -123,16 +132,14 @@ function Cards({ pieces, ...shared }: { pieces: Piece[] } & Shared) {
 
 const isSel = (a: Sel | null, b: Sel) => JSON.stringify(a) === JSON.stringify(b);
 
-function Card({ x, p, sel, onSel, masked, cards }: { x: Piece } & Shared) {
+function Card({ x, p, sel, onPanel, masked, cards }: { x: Piece } & Shared) {
   const v = pieceView(p, x, masked);
   const open = v.sel;
   const keep = (el: HTMLElement | null) => { if (el) cards?.set(x.key, el); else cards?.delete(x.key); };
-  const inside = (
-    <>
+  return (
+    <button ref={keep} type="button" className={`icard${open && isSel(sel, open) ? " on" : ""}`} data-item={open?.t === "item" ? open.id : undefined} onClick={() => onPanel({ t: "piece", key: x.key })}>
       <span className="itext">{v.tag && <span className="idtag">{v.tag}</span>} {v.title}</span>
       {v.lines.map((l, i) => <span key={i} className="gline" data-tone={l.tone}><span aria-hidden="true">{l.glyph}</span> <span>{l.what}: {l.word}</span></span>)}
-    </>
+    </button>
   );
-  if (!open) return <div className="icard still">{inside}</div>;
-  return <button ref={keep} type="button" className={`icard${isSel(sel, open) ? " on" : ""}`} data-item={open.t === "item" ? open.id : undefined} onClick={() => onSel(open, x.key)}>{inside}</button>;
 }

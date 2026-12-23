@@ -41,6 +41,11 @@ export function Modal({ label, onClose, returnTo, contentKey, lead, nav, onStep,
     const d = ref.current;
     if (d && focusLost(d, document.activeElement)) d.focus();
   }, [contentKey]);
+  // An update can take away the control that has the keyboard, with the same content open.
+  useEffect(() => {
+    const d = ref.current;
+    if (d && focusLost(d, document.activeElement)) d.focus();
+  });
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
