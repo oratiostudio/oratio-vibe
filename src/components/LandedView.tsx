@@ -85,9 +85,10 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
       {error && <p role="alert">⚠ {masked ? "What landed could not be read." : error}</p>}
       {unsaved && <p role="alert">⚠ {masked ? HIDDEN_WARNING : unsaved}</p>}
       <p className="muted" role="status">{busy ? (landed ? "Reading…" : "Reading what landed…") : ""}</p>
+      {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
+      <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
       {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
-      <ExportRecord key={p.path} p={p} useGh={useGh} masked={masked} />
-      {view === "saved" ? <SavedRecord key={p.path} p={p} read={landed?.record} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
+      {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
         {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}

@@ -430,14 +430,13 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 - Steps 1 and 2 are built. The rest is a plan.
 - The record is written whenever the Landed tab loads, with no separate switch, and the tab says so.
 - The first record holds what the first load shows; older changes are added only by "Load older changes".
+- An audit export leaves private text out unless the project's share switch is on (decided by the owner on 2026-12-22).
 - "No review" and "No linked item" are facts, not attention flags.
 - The record stays in the app data folder, not in repositories.
 - Not building: prompt or transcript capture, a second review agent, hash-chain anchoring, SLSA L3 and above.
 
 ## 11. Open questions
 
-- May an audit export include private text? Recommendation: only with the project's share switch. Step 2 is built this way;
-  the owner has not decided it.
 - What share of unflagged changes should be sampled? Recommendation: 10%, adjustable per project.
 - Approve an AGENTS.md write exception for editing tracker items? Recommendation: decide only after steps 1 to 4.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
