@@ -157,7 +157,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks
 - [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
 - [ ] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception
-- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. Remaining: the Safety tab, the rest of the sidebar, hiding Live. The rest after MP4, depends on MP3 Spot checks
+- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar, hiding Live. The rest after MP4, depends on MP3 Spot checks
 
 ## Related work and follow-ups
 
