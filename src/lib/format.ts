@@ -17,10 +17,24 @@ export const STATE_META: Record<State, { label: string; glyph: string; lane: str
 };
 export const LANES: State[] = ["partial", "todo", "blocked", "done"];
 
-/** Home's "Loose ends": a project has one when something is blocked, changes are uncommitted, or branches wait on a PR. */
-export function needsAttention(p: Project): boolean {
-  return p.counts.blocked > 0 || p.dirty > 0 || p.branches.some((b) => b.status === "active" && b.pr === null && p.gh === "ok");
+/**
+ * Why a project has "Loose ends", in words: blocked items, uncommitted changes, active branches with no pull request.
+ * Branches count only when GitHub was read, so an unasked repository is not reported as lacking one.
+ */
+export function looseEnds(p: Project): string[] {
+  const unraised = p.gh === "ok" ? p.branches.filter((b) => b.status === "active" && b.pr === null).length : 0;
+  return [
+    p.counts.blocked > 0 ? `${p.counts.blocked} blocked` : "",
+    p.dirty > 0 ? `${p.dirty} uncommitted` : "",
+    unraised > 0 ? `${unraised} ${unraised === 1 ? "branch" : "branches"} with no pull request` : "",
+  ].filter(Boolean);
 }
+
+/** Home's "Loose ends" filter: the same rule as the reasons on the card. */
+export const needsAttention = (p: Project): boolean => looseEnds(p).length > 0;
+
+/** Home's "Has a roadmap": items were read from a task list. */
+export const hasRoadmap = (p: Project): boolean => p.items.length > 0;
 
 export function activityScore(p: Project): number {
   return p.counts.partial * 2 + p.prs.length * 3 + p.branches.filter((b) => b.status === "active").length + (p.dirty > 0 ? 2 : 0);
