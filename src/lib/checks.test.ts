@@ -36,7 +36,7 @@ describe("a project's card", () => {
 });
 
 describe("the default branch", () => {
-  const draw = (l: GithubLook) => renderToStaticMarkup(createElement(BranchChecks, { look: l })).replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
+  const draw = (l: GithubLook) => [...renderToStaticMarkup(createElement(BranchChecks, { look: l })).matchAll(/>([^<]+)/g)].map((m) => m[1]).join("").replaceAll("&#x27;", "'");
   const merged = [{ number: 7, mergeCommit: "d", seen: 0 }];
   it("says what merged pull requests wait for", () => {
     expect(draw(look())).toBe("Default branch on GitHub: ✓ checks passed");
