@@ -87,8 +87,9 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
   );
 }
 
-/** Everything recorded, newest first, a page at a time. It needs no network. `read` changes after each reading. */
-export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unknown; branch: string | null; masked: boolean }) {
+/** Everything recorded, newest first, a page at a time. It needs no network. `read` changes after each reading, and
+ *  `approved` after each run approval. */
+export function SavedRecord({ p, read, approved, branch, masked }: { p: Project; read: unknown; approved?: number; branch: string | null; masked: boolean }) {
   const [page, setPage] = useState<RecordPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -114,7 +115,7 @@ export function SavedRecord({ p, read, branch, masked }: { p: Project; read: unk
   useEffect(() => {
     run(readRecord(fetchPage, page));
     return () => { reading.current++; };
-  }, [p.path, read]);
+  }, [p.path, read, approved]);
 
   return (
     <>
@@ -158,7 +159,7 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
       <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close export" : "Export audit record…"}</button>
       {open && (
         <div className="box costbox">
-          <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles are left out unless "Share this repository's item text" is on (Run tab).</p>
+          <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles are left out unless "Share this repository's item text" is on (Plan, then Hand to agent).</p>
           <div className="ld-range" role="group" aria-label="Range">
             {PRESETS.map(([r, label]) => {
               const d = presetDays(r);

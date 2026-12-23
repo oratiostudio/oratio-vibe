@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordLine, SavedEntry } from "../components/LandedRecord";
-import { addRecordPage, auditRange, correctionLines, daysOf, presetDays, problemTexts, rangeText, readRecord, savedText } from "./record";
+import { addRecordPage, auditRange, correctionLines, daysOf, presetDays, problemTexts, rangeText, readRecord, savedText, withApprovals } from "./record";
 import type { RecordApproval, RecordChange, RecordPage, RecordStatus } from "./types";
 
 const local = (y: number, m: number, d: number) => new Date(y, m - 1, d).getTime() / 1000;
@@ -55,6 +55,14 @@ const approval: RecordApproval = {
   kind: "approval", runId: "demo-1", approvedAt: "2026-03-01T09:00:00Z", items: [{ id: "EX-1", hash: "h" }], held: 1,
   limits: { perItemMinutes: 30, runMinutes: null, perItemTokens: null, runTokens: 5000 }, imported: true,
 };
+
+describe("the counts after a run approval", () => {
+  it("takes the new count, keeps the last reading's warnings, and ignores a record that cannot be read", () => {
+    const shown = { ...status, warning: "Not saved to the record: no room" };
+    expect(withApprovals(shown, { ...status, approvals: 2, since: "2026-01-01T00:00:00Z" })).toEqual({ ...shown, approvals: 2, since: "2026-01-01T00:00:00Z" });
+    expect(withApprovals(shown, { ...status, approvals: 0, warning: "could not be read" })).toBe(shown);
+  });
+});
 
 describe("saved entries", () => {
   const html = (e: RecordChange | RecordApproval, masked: boolean) =>

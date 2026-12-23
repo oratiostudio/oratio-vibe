@@ -54,8 +54,8 @@ function JobButtons({ job, state, send, busy }: { job: number; state: string; se
   if (!can.stop && !can.again) return null;
   return (
     <p className="controls">
-      {can.stop && <button type="button" disabled={busy} aria-label={`Stop job ${job}`} onClick={() => send({ type: "stop", job })}>■ Stop</button>}
-      {can.again && <button type="button" disabled={busy} aria-label={`Retry job ${job}`} onClick={() => send({ type: "start", job })}>▷ Retry</button>}
+      {can.stop && <button type="button" className="act" disabled={busy} aria-label={`Stop job ${job}`} onClick={() => send({ type: "stop", job })}>■ Stop</button>}
+      {can.again && <button type="button" className="act" disabled={busy} aria-label={`Retry job ${job}`} onClick={() => send({ type: "start", job })}>▷ Retry</button>}
     </p>
   );
 }
@@ -70,10 +70,10 @@ export function RunnerControls({ stopped, repositories, paused, masked, send, bu
         {stopped ? (
           <>
             <span className="verdict" data-tone="bad"><span aria-hidden="true">■</span> Stopped: agents start no new work</span>
-            <button type="button" disabled={busy} onClick={() => send({ type: "resumeAll" })}>▷ Undo Stop all</button>
+            <button type="button" className="act" disabled={busy} onClick={() => send({ type: "resumeAll" })}>▷ Undo Stop all</button>
           </>
         ) : (
-          <button type="button" disabled={busy} onClick={() => send({ type: "stopAll" })}>■ Stop all</button>
+          <button type="button" className="act" disabled={busy} onClick={() => send({ type: "stopAll" })}>■ Stop all</button>
         )}
       </p>
       {repositories.map((repository) => {
@@ -82,7 +82,7 @@ export function RunnerControls({ stopped, repositories, paused, masked, send, bu
           <p className="controls small" key={repository}>
             {repository}{masked(repository) && " · 🔒"}
             {held && <span className="verdict" data-tone="warn"><span aria-hidden="true">‖</span> Paused</span>}
-            <button type="button" disabled={busy} aria-label={`${held ? "Resume" : "Pause"} ${repository}`} onClick={() => send({ type: held ? "resume" : "pause", repository })}>
+            <button type="button" className="act" disabled={busy} aria-label={`${held ? "Resume" : "Pause"} ${repository}`} onClick={() => send({ type: held ? "resume" : "pause", repository })}>
               {held ? "▷ Resume" : "‖ Pause"}
             </button>
           </p>

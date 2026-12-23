@@ -9,6 +9,8 @@ import { applyHolds } from "./lib/programme";
 import { useAmounts } from "./lib/amounts";
 import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
+import { Programmes } from "./components/Programmes";
+import { ProjectList } from "./components/ProjectList";
 import type { Pick } from "./lib/homeFilter";
 import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
@@ -17,6 +19,7 @@ import { TimelineView } from "./components/TimelineView";
 import { LiveView } from "./components/LiveView";
 import { Sidebar, type View } from "./components/Sidebar";
 import { homeNeeds, needCount } from "./lib/needs";
+import { groupByOrg } from "./lib/org";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
 import { useRemote, withRemote } from "./lib/useRemote";
@@ -35,12 +38,14 @@ export default function App() {
   const remote = useRemote(r.slots, r.useGh, r.scanning);
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
-  const [view, setView] = useState<View>("projects");
+  const [view, setView] = useState<View>("home");
   const [pick, setPick] = useState<Pick | null>(null);
+  // the group whose projects are shown, set from Program; the menu entry always shows every project
+  const [group, setGroup] = useState<string | null>(null);
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
-    return { projects: needCount(homeNeeds(projects)), org: projects.length };
-  }, [orgSlots]);
+    return { home: needCount(homeNeeds(projects)), org: groupByOrg(projects).length, program: programmes.list.length, projects: Object.keys(r.slots).length };
+  }, [orgSlots, programmes.list, r.slots]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
   const [held, setHeld] = useState<Project | null>(null);
@@ -62,7 +67,7 @@ export default function App() {
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
       <BaseStyles>
         <div className="app">
-          <Sidebar view={view} current={!(open && slot?.data)} counts={counts} onSelect={(v) => { setOpen(null); setView(v); }} />
+          <Sidebar view={view} current={!(open && slot?.data)} counts={counts} onSelect={(v) => { setOpen(null); setGroup(null); setView(v); }} />
           <div className="content">
           <header className="header">
             <div className="rootbox">
@@ -97,7 +102,11 @@ export default function App() {
             {open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : view === "org" ? (
-              <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
+              <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
+            ) : view === "program" ? (
+              <Programmes slots={r.slots} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
+            ) : view === "projects" ? (
+              <ProjectList slots={r.slots} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onOpen={(path) => setOpen({ path })} />
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
@@ -105,7 +114,7 @@ export default function App() {
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} links={links} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
           </main>
           </div>

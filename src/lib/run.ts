@@ -1,5 +1,14 @@
 import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, Queue, RunRecord, UsageTotals } from "./types";
 
+/**
+ * Names the queue's entries by id and text. Ids are places in the scan, so after an edit the same id can be another item:
+ * a changed key means the ticks no longer fit and start again.
+ */
+export function queueKey(p: Pick<Project, "items">, entries: { id: string }[]): string {
+  const hash = new Map(p.items.map((i) => [i.id, i.hash]));
+  return entries.map((e) => `${e.id}:${hash.get(e.id) ?? ""}`).join("\n");
+}
+
 /** Items of the project's queue in the owner's order, as full items. */
 export function queueItems(p: Project, order: string[]): Item[] {
   const by = new Map(p.items.map((i) => [i.id, i]));

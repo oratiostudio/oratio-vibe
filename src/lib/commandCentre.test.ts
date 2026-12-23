@@ -15,16 +15,18 @@ const common = { scanning: false, unread: 0, hidePrivate: false, onOpen: () => {
 
 describe("sidebar", () => {
   const nav = (o: Partial<Parameters<typeof Sidebar>[0]> = {}) =>
-    renderToStaticMarkup(createElement(Sidebar, { view: "projects", current: true, counts: { projects: 1, org: 3 }, onSelect: () => {}, ...o }));
+    renderToStaticMarkup(createElement(Sidebar, { view: "home", current: true, counts: { home: 1, org: 3, program: 1, projects: 2 }, onSelect: () => {}, ...o }));
 
   it("lists the views that exist, with counts where there is data", () => {
     const html = nav();
-    expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Home", "Organization", "Live", "Agents", "Timeline"]);
+    expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Home", "Organization", "Program", "Projects", "Live", "Agents", "Timeline"]);
     expect(html).toContain('aria-label="Home, 1 thing needs you"');
-    expect(html).toContain('aria-label="Organization, 3 projects"');
+    expect(html).toContain('aria-label="Organization, 3 organizations"');
+    expect(html).toContain('aria-label="Program, 1 project group"');
+    expect(html).toContain('aria-label="Projects, 2 projects"');
   });
   it("shows no count for zero and no current page inside a project", () => {
-    const html = nav({ counts: { projects: 0, org: 0 }, current: false });
+    const html = nav({ counts: { home: 0, org: 0 }, current: false });
     expect(html).not.toContain("navcount");
     expect(html).not.toContain("aria-current");
   });
@@ -77,8 +79,28 @@ describe("theme tokens", () => {
     for (const [k, bg] of grounds) check(`accent on accent-muted over ${k}`, rgb(t["--fgColor-accent"]), rgb(t["--bgColor-accent-muted"], bg));
     check("on emphasis", rgb(t["--fgColor-onEmphasis"]), rgb(t["--bgColor-accent-emphasis"]));
     for (const s of ["rest", "hover", "active"]) check(`primary button ${s}`, rgb(t["--button-primary-fgColor-rest"]), rgb(t[`--button-primary-bgColor-${s}`]));
+    // An ordinary button must stand out from what it sits on: its text at 4.5:1, its outline at 3:1.
+    for (const s of ["rest", "hover", "active"]) check(`button text ${s}`, rgb(t["--fgColor-default"]), rgb(t[`--button-default-bgColor-${s}`]));
+    for (const [k, bg] of grounds) { const r = ratio(rgb(t["--button-default-borderColor-rest"]), bg); if (!(r >= 3)) low.push(`button outline on ${k} ${r.toFixed(2)}`); }
     // Primer's disabled primary button is green, so the disabled state (Scan while scanning) has tokens too.
     check("primary button disabled", rgb(t["--button-primary-fgColor-disabled"]), rgb(t["--button-primary-bgColor-disabled"]));
     expect(low).toEqual([]);
+  });
+});
+
+describe("control sizes", () => {
+  const sources = import.meta.glob("../{App.tsx,components/*.tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const tags = Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/<(Button|IconButton|Select|TextInput|SegmentedControl|button|select|input)\b(?:=>|[^>])*>/g)].map((m) => ({ file, name: m[1], tag: m[0] })));
+  it("uses one size for every button, menu and field", () => {
+    expect(tags.length).toBeGreaterThan(100);
+    expect(tags.filter((t) => /^[A-Z]/.test(t.name) && /\bsize=/.test(t.tag)).map((t) => `${t.file}: ${t.tag}`)).toEqual([]);
+    // a bare menu or button would fall back to the browser's own look
+    expect(tags.filter((t) => t.name === "select" || (t.name === "button" && !/className=|aria-current=|aria-pressed=/.test(t.tag))).map((t) => `${t.file}: ${t.tag}`)).toEqual([]);
+    expect(css).toMatch(/--control-medium-size: var\(--control\)/);
+    for (const c of ["TextInput", "SegmentedControl"]) expect(css).toMatch(new RegExp(`\\[data-component="${c}"\\] \\{[^}]*height: var\\(--control\\)`));
+  });
+  it("keeps a hit area that covers a card inside that card", () => {
+    // `.pick` and `.opens` stretch over the nearest positioned ancestor: without a `.pickable` card that is the whole window
+    for (const [file, text] of Object.entries(sources)) if (/className="[^"]*\b(pick|opens)\b/.test(text)) expect(text, file).toMatch(/className="[^"]*\bpickable\b/);
   });
 });

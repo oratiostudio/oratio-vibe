@@ -49,7 +49,7 @@ export function CostMarker({ projectPath, onChange }: { projectPath: string; onC
             <FormControl.Caption>{c?.allow.mcpCli ? "Off by default. The calling program, and so its model provider, would receive the figures." : "Not allowed: that path was left off in the cost notice."}</FormControl.Caption>
           </FormControl>
           {exposeErr && <p className="muted small">{exposeErr}</p>}
-          <Button size="small" onClick={() => { api.setCostExposure(projectPath, false).catch(() => {}); setProjectCost(localStorage, projectPath, false); onChange(); }}>Turn cost data off for this project</Button>
+          <Button onClick={() => { api.setCostExposure(projectPath, false).catch(() => {}); setProjectCost(localStorage, projectPath, false); onChange(); }}>Turn cost data off for this project</Button>
         </div>
       )}
     </span>
@@ -88,7 +88,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
   return (
     <div className="costsetup">
       <p className="muted small">
-        Cost tracking is <b>off</b> for this project. Run log figures are hidden. <Button size="small" onClick={enable}>Turn on cost tracking…</Button>
+        Cost tracking is <b>off</b> for this project. Run log figures are hidden. <Button onClick={enable}>Turn on cost tracking…</Button>
       </p>
       {step === "notice" && (
         <div className="box costbox" role="dialog" aria-label="Before you turn on cost tracking">
@@ -105,15 +105,15 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
             ))}
           </fieldset>
           <div className="actions">
-            <Button variant="primary" size="small" onClick={confirm}>I understand: turn on for this project</Button>
-            <Button size="small" onClick={() => setStep("idle")}>Cancel</Button>
+            <Button variant="primary" onClick={confirm}>I understand: turn on for this project</Button>
+            <Button onClick={() => setStep("idle")}>Cancel</Button>
           </div>
         </div>
       )}
       <p className="muted small">
           {!sure
             ? <button className="linkbtn" onClick={() => setSure(true)}>Delete every cost record this app holds…</button>
-            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost and dollar limits on run records and their instructions files, the price table, project group budgets, MCP and CLI permissions and exported reports. Run log files in your projects are not touched. <Button size="small" variant="danger" onClick={forget}>Delete</Button> <Button size="small" onClick={() => setSure(false)}>Cancel</Button></>}
+            : <>This removes the confirmed notice, cost tracking for all projects, and planned and actual cost and dollar limits on run records and their instructions files, the price table, project group budgets, MCP and CLI permissions and exported reports. Run log files in your projects are not touched. <Button variant="danger" onClick={forget}>Delete</Button> <Button onClick={() => setSure(false)}>Cancel</Button></>}
       </p>
       {gone && <Flash variant={gone.keys ? "success" : "default"}>{gone.keys ? `Deleted: ${gone.lines.join("; ")}.` : "Nothing to delete: the app holds no cost records."}</Flash>}
     </div>
@@ -163,16 +163,16 @@ export function RunCost({ rec, ledger, onSaved, masked }: { rec: RunRecord; ledg
     <div className="runcost">
       <p className="small">Planned: <Fig f={rec.planned} /> · Actual: <Fig f={rec.actual} /></p>
       <div className="qtools">
-        <TextInput size="small" aria-label="Planned tokens" placeholder="tokens" value={t} onChange={(e) => setT(e.target.value)} />
-        <TextInput size="small" aria-label="Planned minutes" placeholder="minutes" value={m} onChange={(e) => setM(e.target.value)} />
-        <TextInput size="small" aria-label="Planned cost" placeholder="cost" value={c} onChange={(e) => setC(e.target.value)} />
-        <Select size="small" aria-label="Where the planned figure comes from" value={prov} onChange={(e) => setProv(e.target.value as Provenance)}>
+        <TextInput aria-label="Planned tokens" placeholder="tokens" value={t} onChange={(e) => setT(e.target.value)} />
+        <TextInput aria-label="Planned minutes" placeholder="minutes" value={m} onChange={(e) => setM(e.target.value)} />
+        <TextInput aria-label="Planned cost" placeholder="cost" value={c} onChange={(e) => setC(e.target.value)} />
+        <Select aria-label="Where the planned figure comes from" value={prov} onChange={(e) => setProv(e.target.value as Provenance)}>
           <Select.Option value="estimated">estimated</Select.Option>
           <Select.Option value="reported">reported</Select.Option>
         </Select>
-        <Button size="small" disabled={!price} onClick={priceIt}>Price it</Button>
-        <Button size="small" onClick={savePlanned}>Save planned</Button>
-        <Button size="small" disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from run log (reported)</Button>
+        <Button disabled={!price} onClick={priceIt}>Price it</Button>
+        <Button onClick={savePlanned}>Save planned</Button>
+        <Button disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from run log (reported)</Button>
       </div>
       {msg && <p className="muted small">{msg}</p>}
       <UsageReader rec={rec} price={price} onSaved={onSaved} masked={masked} />
@@ -203,16 +203,32 @@ function PriceEditor({ hidden, prices, onSaved }: { hidden: boolean; prices: Pri
       {!hidden && <button className="linkbtn" onClick={() => { setOpen(!open); setPm(cur ? String(cur.perMillionTokens) : ""); setPh(cur ? String(cur.perHour) : ""); setCl([cur?.perMillionInput, cur?.perMillionOutput, cur?.perMillionCacheCreation, cur?.perMillionCacheRead].map((v) => (v == null ? "" : String(v)))); }}>{open ? "Cancel" : cur ? "Edit prices" : "Set prices"}</button>}
       {open && !hidden && (
         <span className="qtools">
-          <TextInput size="small" aria-label="Dollars per million tokens" placeholder="$ per million tokens" value={pm} onChange={(e) => setPm(e.target.value)} />
-          <TextInput size="small" aria-label="Dollars per hour" placeholder="$ per hour" value={ph} onChange={(e) => setPh(e.target.value)} />
+          <TextInput aria-label="Dollars per million tokens" placeholder="$ per million tokens" value={pm} onChange={(e) => setPm(e.target.value)} />
+          <TextInput aria-label="Dollars per hour" placeholder="$ per hour" value={ph} onChange={(e) => setPh(e.target.value)} />
           {["input", "output", "cache creation", "cache read"].map((n, i) => (
-            <TextInput key={n} size="small" aria-label={`Dollars per million ${n} tokens (optional)`} placeholder={`$ per million ${n} (optional)`} value={cl[i]} onChange={(e) => setCl(cl.map((x, j) => (j === i ? e.target.value : x)))} />
+            <TextInput key={n} aria-label={`Dollars per million ${n} tokens (optional)`} placeholder={`$ per million ${n} (optional)`} value={cl[i]} onChange={(e) => setCl(cl.map((x, j) => (j === i ? e.target.value : x)))} />
           ))}
-          <Button size="small" onClick={save}>Save as new version</Button>
+          <Button onClick={save}>Save as new version</Button>
         </span>
       )}
       {err && <> {err}</>}
     </p>
+  );
+}
+
+/** A pointer to Cost when a budget alert is active, for the run it concerns. The alert itself is written out there. */
+export function CostAlertNote({ projectPath, ledger, rec, combined, costOn, onCost }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[]; costOn: boolean; onCost: () => void }) {
+  const rows = ledger?.parsed ? ledger.rows : [];
+  const share = getAlertShare(localStorage);
+  const budget = costOn ? getBudget(localStorage, projectPath) : null;
+  const money = costOn && alerts({ budget, spend: budgetSummary(budget, rows, rec?.actual, combined).spend, runCap: rec?.limits.runUsd ?? null, remaining: forecast(combined, rows.length ? rows : combined).remaining, medianCost: outliers(combined).median, sharePct: share }).length > 0;
+  const tokenCap = getTokenBudget(localStorage, projectPath);
+  const tokens = !!tokenAlert(tokenCap, tokenSummary(tokenCap, rows, rec?.actual, combined).spent, share);
+  if (!money && !tokens) return null;
+  return (
+    <Flash variant="warning" className="topflash">
+      A {money && tokens ? "cost and a token" : money ? "cost" : "token"} alert is active. <button type="button" className="linkbtn" onClick={onCost}>Open Cost</button>
+    </Flash>
   );
 }
 
@@ -254,9 +270,9 @@ export function BudgetLine({ projectPath, ledger, rec, combined, masked }: { pro
         {!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); setShareText(String(share)); }}>{edit ? "Cancel" : "Set budget"}</button></>}
         {edit && !A.hidden && (
           <span className="qtools">
-            <TextInput size="small" aria-label="Budget in dollars" placeholder="$ budget (empty clears)" value={text} onChange={(e) => setText(e.target.value)} />
-            <TextInput size="small" aria-label="Alert at percent of budget" placeholder="alert at %" value={shareText} onChange={(e) => setShareText(e.target.value)} />
-            <Button size="small" onClick={save}>Save</Button>
+            <TextInput aria-label="Budget in dollars" placeholder="$ budget (empty clears)" value={text} onChange={(e) => setText(e.target.value)} />
+            <TextInput aria-label="Alert at percent of budget" placeholder="alert at %" value={shareText} onChange={(e) => setShareText(e.target.value)} />
+            <Button onClick={save}>Save</Button>
           </span>
         )}
         {err && <> {err}</>}
@@ -283,15 +299,17 @@ export function BudgetLine({ projectPath, ledger, rec, combined, masked }: { pro
 export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void; masked: boolean }) {
   const A = useAmounts();
   const [read_, setRead] = useState<{ u: UsageTotals; tokens: number | null } | null>(null);
-  const [on, setOn] = useState(() => usageLogsOn(localStorage, rec.project));
+  // read on each draw: "delete every cost record" takes the permission away while this stays mounted
+  const on = usageLogsOn(localStorage, rec.project);
+  const [, redraw] = useState(0);
   const [folders, setFolders] = useState<string[] | null>(null);
   const [capNote, setCapNote] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const review = async () => {
     try { const r = await api.usageFolders(rec.project, USAGE_TOOL); setFolders(r.folders); setCapNote(r.capped ? `Only the first ${r.folders.length} of ${r.total} folders are read.` : ""); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
   };
-  const allow = () => { setUsageLogs(localStorage, rec.project, true); setOn(true); setFolders(null); };
-  const off = () => { setUsageLogs(localStorage, rec.project, false); setOn(false); setMsg(null); setRead(null); };
+  const allow = () => { setUsageLogs(localStorage, rec.project, true); redraw((n) => n + 1); setFolders(null); };
+  const off = () => { setUsageLogs(localStorage, rec.project, false); redraw((n) => n + 1); setMsg(null); setRead(null); };
   const read = async () => {
     try {
       const u = await api.readUsage(rec.project, USAGE_TOOL, rec.created, new Date().toISOString());
@@ -311,10 +329,10 @@ export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; p
           <ul>{folders.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
           {capNote && <p>{capNote}</p>}
           <p>It reads only the token counts, times and message ids, never your conversations, and it never changes or copies those files. Nothing leaves this computer. You can turn it off again here.</p>
-          <div className="actions"><Button variant="primary" size="small" onClick={allow}>Allow reading {folders.length === 1 ? "this folder" : "these folders"}</Button><Button size="small" onClick={() => setFolders(null)}>Cancel</Button></div>
+          <div className="actions"><Button variant="primary" onClick={allow}>Allow reading {folders.length === 1 ? "this folder" : "these folders"}</Button><Button onClick={() => setFolders(null)}>Cancel</Button></div>
         </div>
       )}
-      {on && <>Claude Code usage logs: allowed. <Button size="small" onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}
+      {on && <>Claude Code usage logs: allowed. <Button onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}
       {msg && <p>{masked ? "The usage could not be read, or none was found." : msg}</p>}
       {!msg && read_ && <p>{usageReadText(read_.u, read_.tokens, A.hidden)}</p>}
     </div>
@@ -341,10 +359,10 @@ export function ExportPanel({ projectPath, ledgerPath, full, masked, useGh }: { 
         <span className="box costbox" style={{ display: "block" }}>
           <b>The file is not encrypted.</b> It will be written to <code>{dir ?? "…"}</code>, as a new file named after the project and the time, and the full path is shown here when it is done. Anyone who can read that folder, or who you send the file to, can read the figures. {full ? "A usage report has tokens and minutes only; a cost report also has the cost column, the spend and the budget. " : "This report has tokens and minutes only, no cost figures. "}Nothing is exported automatically, and "Delete every cost record" removes these files.
           <span className="actions">
-            <Button size="small" onClick={() => go("csv", false)}>Export usage CSV</Button>
-            <Button size="small" onClick={() => go("markdown", false)}>Export usage Markdown</Button>
-            {full && <Button size="small" onClick={() => go("csv", true)}>Export cost CSV</Button>}
-            {full && <Button size="small" onClick={() => go("markdown", true)}>Export cost Markdown</Button>}
+            <Button onClick={() => go("csv", false)}>Export usage CSV</Button>
+            <Button onClick={() => go("markdown", false)}>Export usage Markdown</Button>
+            {full && <Button onClick={() => go("csv", true)}>Export cost CSV</Button>}
+            {full && <Button onClick={() => go("markdown", true)}>Export cost Markdown</Button>}
           </span>
           {done && <span style={{ display: "block" }}>Saved: <code>{done}</code></span>}
           {err && <span style={{ display: "block" }}>{masked ? "The report could not be written." : err}</span>}
@@ -357,17 +375,18 @@ export function ExportPanel({ projectPath, ledgerPath, full, masked, useGh }: { 
 /** Token budget for the project. Tokens are usage, not money, so this shows with cost tracking off. A request with a soft alert: nothing is enforced. */
 export function TokenBudgetLine({ projectPath, ledger, rec, combined }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[] }) {
   const A = useAmounts();
-  const [budget, setB] = useState<number | null>(() => getTokenBudget(localStorage, projectPath));
+  // read on each draw: "delete every cost record" removes it while this stays mounted
+  const budget = getTokenBudget(localStorage, projectPath);
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null); }, [projectPath]);
+  useEffect(() => { setEdit(false); setErr(null); }, [projectPath]);
   const sum = tokenSummary(budget, ledger?.parsed ? ledger.rows : [], rec?.actual, combined);
   const warn = tokenAlert(budget, sum.spent, getAlertShare(localStorage));
   const save = () => {
     const v = parseTokenInput(text);
     if (v === "bad" || !setTokenBudget(localStorage, projectPath, v)) { setErr(TOKEN_LIMIT_ERROR.replace("limit", "budget")); return; }
-    setB(getTokenBudget(localStorage, projectPath)); setEdit(false); setErr(null);
+    setEdit(false); setErr(null);
   };
   if (budget === null && sum.spent === null && !edit) {
     return <p className="small">Token budget: <b>not set</b>{!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(true); setText(""); }}>Set token budget</button></>}</p>;
@@ -382,8 +401,8 @@ export function TokenBudgetLine({ projectPath, ledger, rec, combined }: { projec
         {!A.hidden && <>{" "}<button className="linkbtn" onClick={() => { setEdit(!edit); setText(budget === null ? "" : String(budget)); }}>{edit ? "Cancel" : "Set token budget"}</button></>}
         {edit && !A.hidden && (
           <span className="qtools">
-            <TextInput size="small" aria-label="Token budget" placeholder="tokens (empty clears)" value={text} onChange={(e) => setText(e.target.value)} />
-            <Button size="small" onClick={save}>Save</Button>
+            <TextInput aria-label="Token budget" placeholder="tokens (empty clears)" value={text} onChange={(e) => setText(e.target.value)} />
+            <Button onClick={save}>Save</Button>
           </span>
         )}
         {err && <> {err}</>}

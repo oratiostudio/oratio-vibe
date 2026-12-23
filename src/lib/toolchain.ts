@@ -55,9 +55,9 @@ function foundIn(file: string): string {
 
 function howTo(t: ToolchainTool, name: string): string {
   if (t.kind === "language") return `Install ${name} if you do not have it. If you do, it may be somewhere this view does not look.`;
-  if (t.kind === "app") return `Install ${name} in your Applications folder, then open this tab again.`;
+  if (t.kind === "app") return `Install ${name} in your Applications folder, then open this view again.`;
   return t.detected
-    ? `Install the program that .mcp.json starts for ${name}, then open this tab again.`
+    ? `Install the program that .mcp.json starts for ${name}, then open this view again.`
     : `Add ${name} to .mcp.json, or set it up in your AI tool's own settings (which this view does not read).`;
 }
 

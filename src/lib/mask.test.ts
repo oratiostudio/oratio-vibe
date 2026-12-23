@@ -74,7 +74,7 @@ describe("Code TODOs tab", () => {
   });
 });
 
-describe("Run tab", () => {
+describe("Hand to agent view", () => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   const rows: LedgerRow[] = [{ item: "Feed the llama", status: "unknown", rawStatus: "llama stuck", pr: 7, prState: "merged", note: "llama note" }];
 

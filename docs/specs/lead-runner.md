@@ -52,7 +52,7 @@ Paths are in `crates/project-core/src` unless they say otherwise.
 | Hand-off and run record | Delimited item data, per-item and per-run limits as a request, planned and actual figures | `handoff.rs`, `runcost.rs` |
 | Launch | Opens Claude Code or Codex in a terminal the owner watches | `src-tauri/src/launch.rs`, `src-tauri/src/lib.rs` |
 | Ledger | Reads `*_RUN.md`, resolves each row's pull request state | `ledger.rs` |
-| Live sessions | `claude agents --json`, every 10 s while the Run tab is open (busy, idle, waiting) | `sessions.rs` |
+| Live sessions | `claude agents --json`, every 10 s while Hand to agent is shown (busy, idle, waiting) | `sessions.rs` |
 | Usage and cost | Token usage from Claude Code's local logs, price table, budgets, forecasts, exports | `usage.rs`, `prices.rs` |
 | Remote reads | `gh api --method GET` for repositories that are not checked out, opt-in | `remote.rs` |
 | Cross-repo | Manifest, orgs, programmes, links | `manifest.rs`, `org.rs`, `programme.rs`, `links.rs` |
@@ -285,7 +285,7 @@ command runs the loop yet. After each change the runner writes one ledger per re
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
 building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure: the
 dollar counter the runner's database keeps to enforce limits (C5) is not exported, and "delete every cost record" does
-not clear it. The app prices the tokens at the newest price table's blended price, only with cost tracking on. The Run tab and programme roll-up add these figures to
+not clear it. The app prices the tokens at the newest price table's blended price, only with cost tracking on. Hand to agent, Cost and the programme roll-up add these figures to
 budgets, token budgets and forecasts; a pull request the session ledger already lists is not counted again. The CSV and
 Markdown exports still cover the session ledger only. `get_jobs` and `project-cli jobs` read the same files, under the
 run ledger's two switches. The app reads the files, not the socket, so figures show while `serve` is not running.

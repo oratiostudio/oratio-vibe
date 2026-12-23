@@ -5,7 +5,7 @@ import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
 import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
-import { itemsText } from "../lib/record";
+import { itemsText, withApprovals } from "../lib/record";
 import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedRecord } from "./LandedRecord";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
@@ -29,6 +29,18 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
   const asked = useRef(new Set<string>());
   const olderButton = useRef<HTMLButtonElement>(null);
   const againButton = useRef<HTMLButtonElement>(null);
+
+  // This view stays mounted, so a run approved elsewhere on the page reaches the saved record without asking GitHub again.
+  const [approved, setApproved] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const f = () => {
+      setApproved((n) => n + 1);
+      api.landedRecord(p, 0).then(({ status }) => { if (live) setLanded((l) => l && (l.record ? { ...l, record: withApprovals(l.record, status) } : l)); }, () => {});
+    };
+    window.addEventListener("pe-run-approved", f);
+    return () => { live = false; window.removeEventListener("pe-run-approved", f); };
+  }, [p]);
 
   const read = (from: string | null) => {
     const mine = reading.current;
@@ -88,7 +100,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
       {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
       <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
       {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
-      {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
+      {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
         {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}

@@ -8,7 +8,7 @@ Oratio Vibe shows the status of agentic and other planned dev work: what is done
 proposal adds the management layer on top: **what the work costs, against what budget, and how a set of projects (a
 programme) is tracking**.
 
-Today the app has no cost data. The dollar and minute limits on the Run tab are a request written into the hand-off file;
+Today the app has no cost data. The dollar and minute limits under Hand to agent are a request written into the hand-off file;
 the app cannot enforce them and records no spend. Reporting must therefore start with measured cost, not estimates.
 
 ## 2. Principles
@@ -29,7 +29,7 @@ As of 0.1.2 the app makes no network requests of its own. The window's content s
 app itself, and the only outbound actions are explicit clicks (opening a `https://github.com/` link in the browser) and two
 other programs the app runs: the `gh` command (which talks to GitHub about pull requests, issues and whether the repository
 is private) when the owner has turned that on, and, since the Sessions list was added after 0.1.2, `claude agents --json`
-every 10 seconds while the Run tab is open, if Claude Code is installed. The app passes that command no project or cost data;
+every 10 seconds while Hand to agent is shown, if Claude Code is installed. The app passes that command no project or cost data;
 any requests it makes are that program's own. Re-verify this statement before each release that touches cost data.
 
 "The data does not go anywhere" is true for the app. It is **not automatically true for the things the app hands data to**.
@@ -151,7 +151,7 @@ Answered by the owner on 2026-12-15. They were open questions in the first versi
 2. **Audience: a solo owner.** No shared store, so the standalone promise stands. A programme lead gets figures when the owner
    makes a CSV or Markdown export and chooses to send it. A shared store would be a different product (section 10).
 3. **Tokens and minutes first.** They are what can be measured honestly. Dollars are shown beside them, labelled approximate and
-   with the price-table version they were computed under. The Run tab, token budgets and limits, and exports now work this way (Phase 9 of the roadmap).
+   with the price-table version they were computed under. The run view, token budgets and limits, and exports now work this way (Phase 9 of the roadmap).
 4. **No hard enforcement.** The app cannot stop a session it does not run, and a supervised-session design is out of scope. Limits
    stay a request in the hand-off file and the app gives soft alerts; the interface says nothing is enforced.
 

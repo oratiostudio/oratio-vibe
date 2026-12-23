@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
@@ -15,16 +15,22 @@ import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
 import { RunView } from "./RunView";
+import { CostView } from "./CostView";
+import { TimelineView } from "./TimelineView";
+import { groupOf, keepViews, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId } from "../lib/projectTabs";
+import { useRunData } from "../lib/useRunData";
 import { ToolchainView } from "./ToolchainView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-type Tab = "board" | "flow" | "toolchain" | "git" | "landed" | "worktrees" | "code" | "run";
-
 export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
   p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("board");
+  const [tabs, setTabs] = useState(START);
+  const tab = tabs.view;
+  const run = useRunData(p, useGh);
+  const panel = useRef<HTMLDivElement>(null);
+  const jumped = useRef(false);
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
   const [msg, setMsg] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -32,7 +38,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   const tool = useTool(p.path);
   const [wts, setWts] = useState<{ list: WorktreeInfo[]; liveError: string | null; live: boolean } | null>(null);
   const [wtErr, setWtErr] = useState<string | null>(null);
-  // One snapshot when a project is opened, in the background; the live-program check runs only while the Worktrees tab is shown.
+  // One snapshot when a project is opened, in the background; the live-program check runs only while the Worktrees view is shown.
   const wantLive = tab === "worktrees";
   useEffect(() => {
     if (!p.git || p.worktrees < 2 && !wantLive) return;
@@ -46,7 +52,20 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   const build = useCallback((pal: Palette) => flowCode(p, pal, null, masked), [p, masked]);
   const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
 
-  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["toolchain", "Toolchain"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["landed", "Landed"], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
+  const counts: Partial<Record<ViewId, number>> = {
+    run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
+    worktrees: wts?.list.length ?? p.worktrees, code: p.codeTodoTotal,
+  };
+  const label = (v: ViewId) => (counts[v] === undefined ? VIEW_LABELS[v] : `${VIEW_LABELS[v]} (${counts[v]})`);
+  const group = groupOf(tab);
+  const conflicted = wts?.list.filter((w) => w.status === "CONFLICTED").length ?? 0;
+  const open = (v: ViewId) => setTabs((s) => showView(s, v));
+  // From a button that the switch hides or removes: the keyboard's place moves to the view it opened.
+  const jump = (v: ViewId) => { jumped.current = true; open(v); };
+  useEffect(() => { if (jumped.current) { jumped.current = false; panel.current?.focus(); } }, [tab]);
+  const kept = useRef<Kept>({});
+  kept.current = keepViews(kept.current, tab, (v) => (v === "landed" ? String(useGh) : ""));
+  const mounted = (v: ViewId) => kept.current[v] !== undefined;
 
   // Previous and Next walk the board column the item sits in, as filtered by the search.
   const picked = tab === "board" && sel?.t === "item" ? p.items.find((i) => i.id === sel.id) : undefined;
@@ -56,7 +75,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   return (
     <div className="pv">
       <div className="pv-main">
-        <button className="back" onClick={onBack}>← All projects</button>
+        <button className="back" onClick={onBack}>← Back</button>
         <header className="pv-head">
           <Ring percent={p.percent} size={96} empty={none} />
           <div className="pv-title">
@@ -67,6 +86,12 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
               {p.git ? <>⑂ {!p.branch ? "detached" : masked && p.branch !== p.defaultBranch ? PRIVATE_BRANCH.toLowerCase() : p.branch}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
               {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
             </p>
+            {(p.queue.ready.length > 0 || conflicted > 0) && (
+              <p className="small pv-waiting">
+                {p.queue.ready.length > 0 && <button type="button" className="linkbtn" onClick={() => open("run")}>{p.queue.ready.length} ready to hand to an agent</button>}
+                {conflicted > 0 && <button type="button" className="linkbtn" onClick={() => open("worktrees")}>✕ {conflicted} worktree{conflicted === 1 ? "" : "s"} with conflicts</button>}
+              </p>
+            )}
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
@@ -81,24 +106,33 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
 
         <AdopterKit p={p} useGh={useGh} masked={masked} />
 
-        <UnderlineNav aria-label="Project views" className="tabs">
-          {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}
+        <UnderlineNav aria-label="Project tabs" className="tabs">
+          {shownGroups().map((g) => <UnderlineNav.Item key={g.id} aria-current={group.id === g.id ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTabs((s) => showGroup(s, g.id)); }}>{g.label}</UnderlineNav.Item>)}
         </UnderlineNav>
-
-        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
-        {tab === "flow" && (
-          <div className="box">
-            <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
-            {/* Remounted when the mask changes, so the drawing with the other text never stays up while it redraws. */}
-            <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
+        {group.views.length > 1 && (
+          <div className="subnav" role="group" aria-label={`${group.label} views`}>
+            {group.views.map((v) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => open(v)}>{label(v)}</button>)}
           </div>
         )}
-        {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
-        {tab === "git" && <Git p={p} sel={sel} onSel={setSel} masked={masked} />}
-        {tab === "landed" && <LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} onItem={(id) => setSel({ t: "item", id })} />}
-        {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
-        {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} masked={masked} />}
-        {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} />}
+
+        <div ref={panel} className="viewpanel" role="region" aria-label={VIEW_LABELS[tab]} tabIndex={-1}>
+          {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
+          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
+          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} onItem={(id) => setSel({ t: "item", id })} /></div>}
+          {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
+          {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
+          {tab === "flow" && (
+            <div className="box">
+              <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
+              {/* Remounted when the mask changes, so the drawing with the other text never stays up while it redraws. */}
+              <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
+            </div>
+          )}
+          {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
+          {tab === "git" && <Git p={p} sel={sel} onSel={setSel} masked={masked} />}
+          {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
+          {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} masked={masked} />}
+        </div>
       </div>
       {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} masked={masked} column={column} returnTo={cardOf} />}
     </div>
@@ -284,8 +318,8 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
       </p>
       <pre className="starterbox" tabIndex={0}>{adopterSnippet}</pre>
       <div className="actions">
-        <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("adopter", adopterSnippet)}>{c.done === "adopter" ? "Copied ✓" : "Copy section"}</Button>
-        <Button size="small" disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
+        <Button leadingVisual={CopyIcon} onClick={() => c.copy("adopter", adopterSnippet)}>{c.done === "adopter" ? "Copied ✓" : "Copy section"}</Button>
+        <Button disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
@@ -296,7 +330,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         <>
           <ManifestDraft draft={draft} masked={masked} />
           <div className="actions">
-            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
+            <Button leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
           </div>
         </>
       )}

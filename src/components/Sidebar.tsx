@@ -1,8 +1,10 @@
-const VIEWS = [["projects", "Home"], ["org", "Organization"], ["live", "Live"], ["agents", "Agents"], ["timeline", "Timeline"]] as const;
+const VIEWS = [["home", "Home"], ["org", "Organization"], ["program", "Program"], ["projects", "Projects"], ["live", "Live"], ["agents", "Agents"], ["timeline", "Timeline"]] as const;
 export type View = (typeof VIEWS)[number][0];
 
 /** What a count stands for, for screen readers and the tooltip. */
-const COUNTED: Partial<Record<View, [string, string]>> = { projects: ["thing needs you", "things need you"], org: ["project", "projects"] };
+const COUNTED: Partial<Record<View, [string, string]>> = {
+  home: ["thing needs you", "things need you"], org: ["organization", "organizations"], program: ["project group", "project groups"], projects: ["project", "projects"],
+};
 
 interface Props {
   view: View;

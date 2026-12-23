@@ -85,7 +85,7 @@ impl CostFigure {
     }
 }
 
-/// What the app keeps about an approved run, so the Run tab can show it later.
+/// What the app keeps about an approved run, so Hand to agent and Cost can show it later.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRecord {

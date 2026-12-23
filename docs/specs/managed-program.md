@@ -156,7 +156,7 @@ narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm r
 
 ### 5.1 Step 2: permanent record and audit export
 
-**Sees.** In the Landed tab: a line saying changes are saved on this computer, how many and since when, with where the
+**Sees.** In the Landed view: a line saying changes are saved on this computer, how many and since when, with where the
 file is, that it is not tamper-proof, how to delete it by hand, and any damaged lines. "Saved record" lists everything
 saved, newest first and a page at a time, including changes GitHub's list has moved past, with their corrections and the
 run approvals. It works offline. "Export audit record" takes a first and last day (presets: last 30 days, this quarter,
@@ -179,7 +179,7 @@ written, a kind and its data. The kinds:
 
 Spot check verdicts and launch records can be added as new kinds. A kind this version does not know is kept and reported.
 
-It is recorded every time the Landed tab loads, including "Load older changes" and files read when a row is opened.
+It is recorded every time the Landed view loads, including "Load older changes" and files read when a row is opened.
 Nothing is recorded when the default branch cannot be told, since the commits listed may never have landed. A failed or
 cancelled check is not corrected by checks that are running or gone. A folder within a larger repository has its own
 record.
@@ -190,7 +190,7 @@ diffs, file names or contents, money or account names. Flags are stored as kinds
 **Writing.** Append mode, one complete line at a time, owner-only permissions on Unix, links refused, one writer at a time
 across windows through a lock file. No code path rewrites, truncates or deletes the file. A torn or damaged line is left
 where it is, counted and reported, and the next line starts on its own. Reading stops at 64 MiB; beyond that nothing is
-added and the app says so. A failure to record shows a warning and never stops the Landed tab or an approval.
+added and the app says so. A failure to record shows a warning and never stops the Landed view or an approval.
 
 **Export.** From the record alone. It says what it is and is not, the project, the range and time zone, when it was made
 and by which app version; then the gaps (history older than the record, periods never read), landed changes (how,
@@ -395,6 +395,10 @@ switch, outside `project-core`, hash check, diff preview, symlink refusal, tests
 
 ## 7. Step 12: simpler navigation
 
+**Brought forward in part by the owner on 2026-12-23.** The project page now has four of these as tabs: Plan (Board, and Run
+renamed "Hand to agent"), Activity (Landed, Timeline), Cost, and Advanced (Flow, Toolchain, Branches & PRs, Worktrees, Code
+TODOs). Safety is added as a tab when it has a first view. The sidebar is unchanged and Live is not yet hidden.
+
 **Sees.** By default: Home, Activity, Plan, Safety, Cost. Everything else sits under Advanced. Live is hidden unless the
 runner is on. Proposed grouping: Activity is Landed and Timeline; Plan is Board and Run; Safety is spot checks and
 guardrails; Cost is the cost panel.
@@ -427,8 +431,8 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Steps 1 and 2 are built. The rest is a plan.
-- The record is written whenever the Landed tab loads, with no separate switch, and the tab says so.
+- Steps 1 and 2 are built, and the project page tabs of step 12 (brought forward by the owner on 2026-12-23). The rest is a plan.
+- The record is written whenever the Landed view loads, with no separate switch, and the view says so.
 - The first record holds what the first load shows; older changes are added only by "Load older changes".
 - An audit export leaves private text out unless the project's share switch is on (decided by the owner on 2026-12-22).
 - "No review" and "No linked item" are facts, not attention flags.

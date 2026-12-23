@@ -122,7 +122,7 @@ A worktree that links to nothing is shown as **unlinked**, not guessed at.
 - **Opening a project:** one `snapshot` for that project, in the background, cached until the next refresh.
 - **Live processes:** only on the Worktrees view and right before a cleanup confirmation. Off on Windows, where the core has
   no detector. The view then says "live check unavailable" instead of showing nobody.
-- The Home card's "needs a look" filter gains "has worktrees to clean up" once a project has been opened in this session;
+- Home's "Loose ends" card filter (first named "Needs a look") gains "has worktrees to clean up" once a project has been opened in this session;
   it never starts a snapshot by itself.
 
 ### 5.4 UI

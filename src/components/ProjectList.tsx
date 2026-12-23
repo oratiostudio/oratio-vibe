@@ -1,0 +1,127 @@
+import { useMemo, useState } from "react";
+import { Label, Select } from "@primer/react";
+import type { Slot } from "../lib/useProjects";
+import type { LinkReport, Programme, Project } from "../lib/types";
+import { activityScore, ago, hasRoadmap, looseEnds, needsAttention } from "../lib/format";
+import { AgentBadge, Bar, Pill, Ring } from "./ui";
+import { FILTERS, focusFilter, scopeOf, type Filter } from "../lib/homeFilter";
+import { warningsFor } from "../lib/useLinks";
+
+/** Every project in the scan, one card each; or one group's, when opened from Program. */
+export function ProjectList({ slots, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen }: {
+  slots: Record<string, Slot>; groups: Programme[]; /** Name of the group to show, or null for every project. */ group?: string | null;
+  scanning: boolean; links?: LinkReport; initialFilter?: Filter; onShowAll: () => void; onOpen: (path: string) => void;
+}) {
+  const [filter, setFilter] = useState<Filter>(initialFilter);
+  const [sort, setSort] = useState<"active" | "name" | "progress">("active");
+  const all = Object.entries(slots);
+  // a group that was deleted or renamed shows every project
+  const scope = useMemo(() => scopeOf(group === null ? null : { kind: "group", name: group }, groups, slots), [group, groups, slots]);
+  const inScope = (path: string) => !scope || scope.paths.has(path);
+  const here = all.flatMap(([path, s]) => (s.data && inScope(path) ? [s.data] : []));
+  const unloaded = all.filter(([path, s]) => !s.data && inScope(path));
+
+  const shown = useMemo(() => {
+    const keep = (p: Project) => filter === "all" || (filter === "agentic" && p.agentic) || (filter === "attention" && needsAttention(p)) || (filter === "roadmap" && hasRoadmap(p));
+    const cmp: Record<typeof sort, (a: Project, b: Project) => number> = {
+      active: (a, b) => activityScore(b) - activityScore(a) || a.name.localeCompare(b.name),
+      name: (a, b) => a.name.localeCompare(b.name),
+      progress: (a, b) => b.percent - a.percent,
+    };
+    return here.filter(keep).sort(cmp[sort]);
+  }, [here, filter, sort]);
+
+  const pending = unloaded.length;
+  const missing = scope ? [...scope.paths].filter((path) => !slots[path]).length : 0;
+  const [, filterName, filterAbout] = FILTERS.find(([k]) => k === filter)!;
+  const noMatch = filter !== "all" && shown.length === 0 && here.length > 0 && !scanning;
+  const clearFilter = <button type="button" className="linkbtn" onClick={(e) => { focusFilter(e.currentTarget.closest(".home")); setFilter("all"); }}>Clear filter</button>;
+
+  return (
+    <div className="home">
+      <h2 className="h2">Projects</h2>
+      {scope && (
+        <div className="showing" role="status">
+          <span>Showing <b>{scope.name}</b></span> <span aria-hidden="true">·</span> <button type="button" className="linkbtn" onClick={(e) => { focusFilter(e.currentTarget.closest(".home")); onShowAll(); }}>Show all</button>
+        </div>
+      )}
+
+      <div className="toolbar">
+        <label className="sort">Show: <Select id="project-show" value={filter} aria-describedby={filter === "all" ? undefined : "project-show-about"} onChange={(e) => setFilter(e.target.value as Filter)}>
+          {FILTERS.map(([k, l, d]) => <Select.Option key={k} value={k} title={d}>{l}</Select.Option>)}
+        </Select></label>
+        <label className="sort">Sort <Select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+          <Select.Option value="active">Most active</Select.Option><Select.Option value="progress">Most done</Select.Option><Select.Option value="name">Name</Select.Option>
+        </Select></label>
+      </div>
+
+      {filter !== "all" && <p className="muted small about" role="status"><span id="project-show-about">{filterAbout}</span> {!noMatch && clearFilter}</p>}
+
+      {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
+      {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
+      {noMatch && (
+        <div className="empty" role="status">No {scope ? `repository in ${scope.name}` : "project"}{pending > 0 ? " that was read" : ""} matches “{filterName}”. {clearFilter}</div>
+      )}
+      {scope && here.length === 0 && pending === 0 && !scanning && <p className="muted">No checked-out repository of {scope.name} is in this scan.</p>}
+
+      {scope && !scanning && missing > 0 && here.length > 0 && <p className="muted small">{missing} {missing === 1 ? "repository" : "repositories"} of {scope.name} {missing === 1 ? "is" : "are"} not checked out in this scan.</p>}
+
+      <div className="grid projects">
+        {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}
+        {unloaded.map(([path, s]) => (
+          <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A project card. Clicking anywhere on it opens the project: the hit area of "Open" covers the card (see `.opens` in styles.css). */
+export function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; onOpen: () => void }) {
+  const none = !hasRoadmap(p);
+  const ends = looseEnds(p);
+  // the count row below already says how many are blocked, so that is repeated here only when it is the sole reason
+  const loose = ends.length > 1 ? ends.filter((r) => !r.endsWith(" blocked")) : ends;
+  return (
+    <div className="card pickable">
+      <div className="card-top">
+        <Ring percent={p.percent} size={64} empty={none} />
+        <div className="card-title">
+          <h3>{p.name}</h3>
+        </div>
+      </div>
+      {/* Four parts in every card, empty or not: the grid lines each one up with its neighbours (see `.projects` in styles.css). */}
+      <div className="card-status">
+        {(p.agentic || !none || loose.length > 0) && (
+          <ul className="statuses" aria-label={`Status of ${p.name}`}>
+            {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
+            {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+            {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
+          </ul>
+        )}
+      </div>
+      <div className="card-work">
+        {none ? (
+          <p className="muted small">{p.noTracker ? <><b>No task list.</b> </> : null}No roadmap, backlog or in-progress file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
+        ) : (
+          <>
+            <Bar counts={p.counts} />
+            <div className="pills">
+              <Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} />
+              <Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} />
+            </div>
+          </>
+        )}
+        {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
+        {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}
+      </div>
+      <div className="foot">
+        <div className="meta">
+          {p.git ? <span className="branch" title={`Current branch: ${p.branch ?? "detached"}`}>⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
+          <span>{p.prs.length > 0 && <>{p.prs.length} PR{p.prs.length > 1 ? "s" : ""} · </>}{ago(p.lastCommitTs)}</span>
+        </div>
+        <button type="button" className="act opens" aria-label={`Open ${p.name}`} onClick={onOpen}>Open</button>
+      </div>
+    </div>
+  );
+}

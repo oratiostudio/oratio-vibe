@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { typedProvenance, mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, resumePrompt, topN, priceForRecord, newerPriceNote } from "./run";
+import { typedProvenance, mergeQueue, actualFromLedger, actualFromUsage, budgetSummary, computeCost, buildApproval, figureFromInputs, changedSince, fmtUsage, hasCostColumns, hasCostFigures, ledgerBehind, ledgerTotals, visibleUsage, moveId, queueKey, resumePrompt, topN, priceForRecord, newerPriceNote } from "./run";
 import type { Project, RunRecord } from "./types";
 
 const it_ = (id: string, text: string, hash: string, file = "R.md", line = 1) => ({ id, text, hash, file, line, section: "S", state: "todo", kind: "checkbox", refs: [], tag: null });
@@ -14,6 +14,13 @@ describe("run helpers", () => {
     expect(moveId(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
     expect(moveId(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
     expect(moveId(["a"], "zzz", 1)).toEqual(["a"]);
+  });
+
+  it("names queue entries by text, so swapped rows do not keep each other's ticks", () => {
+    const swapped = { items: proj.items.map((i) => (i.id === "i0" ? { ...i, hash: "h1" } : i.id === "i1" ? { ...i, hash: "h0" } : i)) };
+    const { ready } = proj.queue;
+    expect(queueKey(proj, ready)).toBe(queueKey({ items: proj.items.map((i) => ({ ...i })) }, ready));
+    expect(queueKey(swapped, ready)).not.toBe(queueKey(proj, ready));
   });
 
   it("takes the top n", () => {
