@@ -64,6 +64,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO3 GitHub changes show by themselves | merged | #114 | branch queue/github-watch; checks, default branch, saved state per repository, one wait for all repositories |
 | AO4 Sessions and runner jobs on Home and project cards | merged | #115 | branch queue/live-sessions; one list for all projects every 15 seconds; runner jobs not tried in the running app |
 | AO6 Live graph for a project | merged | #116 | branch queue/live-graph; built before AO5, which waits for a decision on its package; two rounds of AI review, the last one-line fix not reviewed; runner jobs not tried in the running app |
+| AO7 Step panel | open | #117 | branch queue/graph-panel; two rounds of AI review, the last text fix not reviewed; not tried in the running app |
 
 ## Decisions asked
 
