@@ -15,7 +15,7 @@ const PAGE = 5;
 /** Five steps that stay where they are, and the work that moves over them. */
 export function GraphView({ p, note, work, sel, onSel, masked }: {
   p: Project; note?: Note; work: Work | null; sel: Sel | null; masked: boolean;
-  /** `card` finds the card again, which an update can have moved. */ onSel: (s: Sel, card: () => HTMLElement | null) => void;
+  /** `card` finds the card again, which an update can have moved, or the graph when it is gone. */ onSel: (s: Sel, card: () => HTMLElement | null) => void;
 }) {
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function GraphView({ p, note, work, sel, onSel, masked }: {
       {!drawn ? error === null && <p className="muted">Working it out…</p>
         : <Steps drawn={drawn} sel={sel} masked={masked} cards={cards.current} onSel={(s, key) => {
           opened.current = key;
-          onSel(s.t === "item" ? { t: "item", id: followItem(drawn.p, p, s.id) } : s, () => cards.current.get(key) ?? null);
+          onSel(s.t === "item" ? { t: "item", id: followItem(drawn.p, p, s.id) } : s, () => cards.current.get(key) ?? box.current);
         }} />}
     </div>
   );
