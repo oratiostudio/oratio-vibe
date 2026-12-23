@@ -190,6 +190,13 @@ describe("card status pills", () => {
     expect(list).not.toMatch(/<button|tabindex|role="button"/i);
     expect(list.match(/<li/g)).toHaveLength(3);
   });
+  it("has the same four parts whatever applies, so neighbouring cards line up", () => {
+    const bare = proj("bare", { items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } });
+    for (const p of [bare, proj("all", { agentic: true, dirty: 2 })]) {
+      expect([...card(p).matchAll(/class="(card-top|card-status|card-work|foot)"/g)].map((m) => m[1])).toEqual(["card-top", "card-status", "card-work", "foot"]);
+    }
+    expect(css).toMatch(/\.projects > \.card \{[^}]*grid-row: span 4; grid-template-rows: subgrid/);
+  });
   it("shows none that does not apply, and no empty list", () => {
     const none = card(proj("bare", { items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } }));
     expect(statuses(none)).toBeUndefined();

@@ -63,7 +63,7 @@ export function ProjectList({ slots, groups, group = null, scanning, links, init
       )}
       {scope && here.length === 0 && pending === 0 && !scanning && <p className="muted">No checked-out repository of {scope.name} is in this scan.</p>}
 
-      <div className="grid">
+      <div className="grid projects">
         {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}
         {unloaded.map(([path, s]) => (
           <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
@@ -87,31 +87,36 @@ export function Card({ p, warnings, onOpen }: { p: Project; warnings: string[]; 
           <h3>{p.name}</h3>
         </div>
       </div>
-      {(p.agentic || !none || loose.length > 0) && (
-        <ul className="statuses" aria-label={`Status of ${p.name}`}>
-          {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
-          {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
-          {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
-        </ul>
-      )}
-      {none ? (
-        <p className="muted small">{p.noTracker ? <><b>No task list.</b> </> : null}No roadmap, backlog or in-progress file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
-      ) : (
-        <>
-          <Bar counts={p.counts} />
-          <div className="pills">
-            <Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} />
-            <Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} />
-          </div>
-        </>
-      )}
-      {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
-      {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}
+      {/* Four parts in every card, empty or not: the grid lines each one up with its neighbours (see `.projects` in styles.css). */}
+      <div className="card-status">
+        {(p.agentic || !none || loose.length > 0) && (
+          <ul className="statuses" aria-label={`Status of ${p.name}`}>
+            {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
+            {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+            {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
+          </ul>
+        )}
+      </div>
+      <div className="card-work">
+        {none ? (
+          <p className="muted small">{p.noTracker ? <><b>No task list.</b> </> : null}No roadmap, backlog or in-progress file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
+        ) : (
+          <>
+            <Bar counts={p.counts} />
+            <div className="pills">
+              <Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} />
+              <Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} />
+            </div>
+          </>
+        )}
+        {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
+        {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}
+      </div>
       <div className="foot">
-        {p.git ? <span title="Current branch">⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
-        {p.prs.length > 0 && <span>{p.prs.length} PR{p.prs.length > 1 ? "s" : ""}</span>}
-        <span className="spacer" />
-        <span className="muted">{ago(p.lastCommitTs)}</span>
+        <div className="meta">
+          {p.git ? <span className="branch" title={`Current branch: ${p.branch ?? "detached"}`}>⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
+          <span>{p.prs.length > 0 && <>{p.prs.length} PR{p.prs.length > 1 ? "s" : ""} · </>}{ago(p.lastCommitTs)}</span>
+        </div>
         <button type="button" className="act opens" aria-label={`Open ${p.name}`} onClick={onOpen}>Open</button>
       </div>
     </div>

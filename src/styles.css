@@ -233,8 +233,24 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 /* What is true of a project: small outlined labels in a list, with none of a button's size, fill or hover. */
 .statuses { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .statuses .loose { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.foot { display: flex; gap: 10px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--fgColor-muted); flex-wrap: wrap; }
-.foot .spacer { flex: 1; }
+/* Project cards: name, status, work and footer sit on rows shared with the neighbouring cards, so each part lines up
+   and "Open" stays at the bottom right however much a card has to say. */
+.projects > .card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 12px; align-content: start; }
+.projects > .card.skeleton { place-content: center; }
+.projects .card-top h3 { margin: 0; }
+.card-top > :first-child { flex: none; }
+.projects .statuses { margin: 0; }
+.projects .card-work { container-type: inline-size; min-width: 0; }
+.projects .card-work > p { margin: 0; }
+.projects .card-work > p + p, .projects .card-work > .pills + p { margin-top: 8px; }
+.projects .card-work > .bar { margin: 0 0 10px; }
+.projects .pills { display: grid; grid-template-columns: repeat(2, 1fr); }
+.projects .pills > * { justify-content: center; }
+@container (min-width: 400px) { .projects .pills { grid-template-columns: repeat(4, 1fr); } }
+.foot { display: flex; gap: 12px; align-items: end; justify-content: space-between; font-size: 12px; color: var(--fgColor-muted); }
+.foot .meta { display: grid; gap: 2px; min-width: 0; }
+.foot .branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot .act { flex: none; }
 
 /* project page */
 .pv { display: flex; gap: 20px; align-items: flex-start; }
