@@ -83,7 +83,7 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
    draft release. Confirm every platform's installer and every CLI archive and its `.sha256` file are attached.
    The workflow does not build or attach `project-runner`; shipping it is an owner decision.
 7. **Verify the attestations** on what was built, from a separate download folder:
-   `gh attestation verify <file> --repo oratiostudio/project-explorer`, for at least one installer and one CLI archive.
+   `gh attestation verify <file> --repo oratiostudio/oratio-vibe`, for at least one installer and one CLI archive.
 8. **Review the draft.** Replace the generic body with what changed, and call out anything that changes what leaves the machine
    (new exposure paths, changed defaults). Check the unsigned-build note is still there.
 9. **Publish the release**, then tick the matching rows in `ROADMAP.md`.

@@ -459,8 +459,10 @@ record that this exact file was built from this repository by its release workfl
 [GitHub CLI](https://cli.github.com):
 
 ```bash
-gh attestation verify <downloaded-file> --repo oratiostudio/project-explorer
+gh attestation verify <downloaded-file> --repo oratiostudio/oratio-vibe
 ```
+
+For v0.1.2 and earlier, built before the repository was renamed, use `--repo oratiostudio/project-explorer` instead.
 
 It checks the file's hash against the attestation and fails if the file was changed or came from anywhere else. The CLI
 archives also have `.sha256` files: `shasum -a 256 -c <archive>.sha256` (macOS/Linux) or `Get-FileHash` (Windows). A checksum
