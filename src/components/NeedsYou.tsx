@@ -3,6 +3,8 @@ import { homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type N
 import { isRemote, privacyLabel, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 import type { RemoteState } from "../lib/useRemote";
+import { unknownSessions, workRead, type Work } from "../lib/work";
+import { isDesktop } from "../lib/api";
 
 const SHOWN = 5;
 
@@ -16,6 +18,8 @@ interface Props {
   remoteMissed?: number;
   /** Set while repositories that are not checked out are being asked for, or when asking failed. */
   remoteState?: RemoteState;
+  /** Sessions and runner jobs. Leave it out where they cannot be read. */
+  work?: Work | null;
   useGh: boolean; hidePrivate: boolean;
   onOpen: (path: string, itemId?: string) => void;
   /**
@@ -29,6 +33,8 @@ type Tone = "attention" | "accent" | "danger";
 interface Kind { label: string; tone: Tone; action: string; one: string; many: string; glyph: string }
 
 const KINDS: Record<keyof HomeNeeds, Kind> = {
+  sessions: { label: "Session", tone: "attention", action: "Open", one: "session waiting for you", many: "sessions waiting for you", glyph: "✋" },
+  jobs: { label: "Job", tone: "attention", action: "Open", one: "runner job that needs a decision", many: "runner jobs that need a decision", glyph: "!" },
   decisions: { label: "Decide", tone: "attention", action: "Open", one: "decision", many: "decisions", glyph: "?" },
   approvals: { label: "Approve", tone: "attention", action: "Open", one: "approval or owner action", many: "approvals and owner actions", glyph: "✋" },
   reviews: { label: "Review", tone: "accent", action: "Open", one: "pull request to review", many: "pull requests to review", glyph: "⑂" },
@@ -39,17 +45,17 @@ const ORDER = Object.keys(KINDS) as (keyof HomeNeeds)[];
 function Row({ r, kind, review, hide, onOpen }: { r: NeedRow; kind: Kind; review: boolean; hide: boolean; onOpen: Props["onOpen"] }) {
   const masked = hide && r.private;
   const remote = isRemote(r);
-  const text = review && !masked ? `${r.rowId} ${r.text}` : shown(r, hide);
+  const text = review && !masked ? `${r.rowId} ${r.text}` : masked && r.hidden ? r.hidden : shown(r, hide);
   return (
     <li className="hrow">
       <span className={`kind ${kind.tone}`}><span aria-hidden="true">{kind.glyph}</span> {kind.label}</span>
       <div className="hbody">
         <span className="htitle">{text}</span>
-        <span className="hsub">{r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 {privacyLabel(r.visibility)}</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}</span>
+        <span className="hsub">{masked && !r.path ? "Private repository" : r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 {privacyLabel(r.visibility)}</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}</span>
         {!masked && r.file && <span className="hsub">{r.file}{r.line ? `:${r.line}` : ""}</span>}
         {r.blocks.length > 0 && <span className="hsub">Blocks {r.blocks.length}: {r.blocks.slice(0, 3).map((b) => b.project).join(", ")}{r.blocks.length > 3 ? "…" : ""}</span>}
       </div>
-      <button className="act" disabled={remote} title={remote ? "Not checked out: there is no folder to open" : undefined} aria-label={`${kind.action}: ${text} (${r.project})`} onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>{kind.action}</button>
+      {r.path && <button className="act" disabled={remote} title={remote ? "Not checked out: there is no folder to open" : undefined} aria-label={`${kind.action}: ${text} (${r.project})`} onClick={() => onOpen(r.path, r.id?.startsWith("i") ? r.id : undefined)}>{kind.action}</button>}
     </li>
   );
 }
@@ -79,14 +85,14 @@ function headline(total: number, settled: boolean, complete: boolean, name?: str
   return settled ? `Not everything${within} has been read` : `Checking what needs you${within}`;
 }
 
-/** What waits for the owner, across every project. Built from the scan: it asks nothing of the network itself. */
-export function NeedsYou({ projects, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen, only }: Props) {
+/** What waits for the owner, across every project. Built from the scan and the list of sessions: it asks nothing of the network itself. */
+export function NeedsYou({ projects, work = null, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen, only }: Props) {
   // Rows are worked out across every project, then narrowed, so what an item blocks elsewhere is still counted.
-  const whole = useMemo(() => homeNeeds(projects), [projects]);
+  const whole = useMemo(() => homeNeeds(projects, work), [projects, work]);
   const n = useMemo(() => {
     if (!only) return whole;
     const some = (rows: NeedRow[]) => rows.filter((r) => only.paths.has(r.path));
-    return { decisions: some(whole.decisions), approvals: some(whole.approvals), reviews: some(whole.reviews), blocked: some(whole.blocked) };
+    return { sessions: some(whole.sessions), jobs: some(whole.jobs), decisions: some(whole.decisions), approvals: some(whole.approvals), reviews: some(whole.reviews), blocked: some(whole.blocked) };
   }, [whole, only]);
   const scoped = only ? projects.filter((p) => only.paths.has(p.path)) : projects;
   const total = needCount(n);
@@ -95,9 +101,10 @@ export function NeedsYou({ projects, reading, failed, scanning = false, remoteMi
   // only items and links are read for these, never pull requests
   const remote = scoped.filter((p) => p.remoteOnly).length;
   const missing = only?.missing ?? 0;
+  const unknown = unknownSessions(work, only?.paths);
   // A selection has its own count of unread members, so other repositories that are not checked out do not hold it back.
   const waiting = only ? undefined : remoteState;
-  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !missing && !(only ? 0 : remoteMissed) && !waiting && useGh;
+  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !missing && !(only ? 0 : remoteMissed) && !waiting && useGh && (!isDesktop || (workRead(work) && !unknown));
   const counts = ORDER.filter((k) => n[k].length > 0).map((k) => `${n[k].length} ${n[k].length === 1 ? KINDS[k].one : KINDS[k].many}`);
   return (
     <section aria-label="Needs you">
@@ -107,7 +114,7 @@ export function NeedsYou({ projects, reading, failed, scanning = false, remoteMi
         {total === 0 && (
           <p className="pnote">
             {(scanning || reading) && !scoped.length ? (only ? `Reading ${only.name}…` : "Reading projects…")
-              : complete ? `Nothing needs you${only ? ` in ${only.name}` : ""}: no open decisions, approvals, pull requests to review or blocked work.`
+              : complete ? `Nothing needs you${only ? ` in ${only.name}` : ""}: no ${isDesktop ? "waiting sessions, " : ""}open decisions, approvals, pull requests to review or blocked work.`
               : `Nothing needs you in what has been read${only ? ` of ${only.name}` : ""} so far.`}
           </p>
         )}
@@ -119,6 +126,7 @@ export function NeedsYou({ projects, reading, failed, scanning = false, remoteMi
       {failed > 0 && <p className="muted small">⚠ {failed} {failed === 1 ? "folder" : "folders"} could not be read.</p>}
       {remoteState === "reading" && <p className="muted small">Still reading repositories that are not checked out.</p>}
       {remoteState === "failed" && <p className="muted small">⚠ Repositories that are not checked out could not be read.</p>}
+      {unknown > 0 && <p className="muted small">{unknown} {unknown === 1 ? "session is in a state" : "sessions are in a state"} the app does not know, and may wait for you.</p>}
       {!useGh && <p className="muted small">Pull requests are not read: GitHub PRs is off.</p>}
       {unread > 0 && <p className="muted small">⚠ Pull requests could not be read for {unread} {unread === 1 ? "project" : "projects"}.</p>}
       {unasked > 0 && <p className="muted small">Pull requests are not read yet for {unasked} {unasked === 1 ? "project" : "projects"}: scan again.</p>}

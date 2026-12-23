@@ -17,6 +17,8 @@ pub enum Pace {
 
 pub struct Facts {
     pub open_pulls: bool,
+    /// A session or an unfinished runner job.
+    pub worked_on: bool,
     pub on_screen: bool,
     /// Time since the watcher saw it change; `None` when it has not.
     pub since_change: Option<Duration>,
@@ -26,7 +28,7 @@ pub struct Facts {
 }
 
 pub fn pace(f: &Facts) -> Pace {
-    if f.on_screen || f.open_pulls || f.since_change.is_some_and(|d| d < LIVELY) {
+    if f.on_screen || f.open_pulls || f.worked_on || f.since_change.is_some_and(|d| d < LIVELY) {
         Pace::Motion
     } else if f.since_change.is_some() || f.now - f.last_commit_ts < 14 * DAY {
         Pace::Quiet
@@ -60,6 +62,8 @@ pub struct Times {
     pub github: Every,
     /// A search of the folder for new and removed projects.
     pub discover: Duration,
+    /// The list of sessions, and the runner's jobs.
+    pub work: Duration,
     /// The limit of one git query of a look.
     pub query_secs: u64,
 }
@@ -80,6 +84,7 @@ impl Default for Times {
                 still: s(30 * 60),
             },
             discover: s(60),
+            work: s(15),
             query_secs: 10,
         }
     }
@@ -99,6 +104,7 @@ mod tests {
     fn facts() -> Facts {
         Facts {
             open_pulls: false,
+            worked_on: false,
             on_screen: false,
             since_change: None,
             last_commit_ts: 99 * DAY,
@@ -112,6 +118,11 @@ mod tests {
         for f in [
             Facts {
                 open_pulls: true,
+                ..facts()
+            },
+            Facts {
+                worked_on: true,
+                last_commit_ts: 0,
                 ..facts()
             },
             Facts {

@@ -29,7 +29,7 @@ Add or update a test for every behaviour you change.
 - Keep changes focused and describe the behaviour change, not just the diff.
 - **The scanner is read-only.** `crates/project-core` may only run `git` and `gh` query commands and read files. Nothing in it
   writes to a repository. The documented exceptions are the click-gated writes in `starter.rs` and `adopter.rs` (see `AGENTS.md`) and `claude agents --json` in `crates/project-core/src/sessions.rs` (fixed arguments, a time limit,
-  session state and process ids only, no transcript or output), which feeds the Sessions list in Hand to agent.
+  each session's folder, name, id, start time, state, what it waits for and process id, no transcript or output), which feeds the sessions on Home, project cards and Hand to agent.
 - **In the app, the only programs opened for you are the launchers** in `src-tauri/src/lib.rs` (open VS Code, open Terminal
   with `claude`, open a `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
 - The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only.
@@ -67,7 +67,7 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
 2. **Re-verify that the app makes no network requests of its own** before any release that touches cost data (see
    [SECURITY.md](SECURITY.md)). Run the app with a network monitor or a firewall that logs outbound connections, use Hand to
    agent and Cost with cost tracking on, an export and a hand-off preview, and confirm the app's own process opens no connection: the
-   only traffic should come from the `gh` command (with "GitHub PRs" on, also by itself every 1 to 30 minutes per project; with it off, never) and, while Hand to agent is shown, `claude agents --json`. Note the result in
+   only traffic should come from the `gh` command (with "GitHub PRs" on, also by itself every 1 to 30 minutes per project; with it off, never) and `claude agents --json`, which runs about every 15 seconds while the app is open. Note the result in
    the release notes.
 3. **Bump the version in every place it is written**, in one commit named `Release vX.Y.Z`:
    - `package.json` and `package-lock.json` (both version fields at the top)

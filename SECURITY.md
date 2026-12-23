@@ -31,7 +31,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 
 - The points below are about the app, the command line and the MCP server unless they name the runner, which has
   [its own section](#the-lead-runner-project-runner).
-- The scanner only runs `git` and `gh` query commands and reads files. The one exception is Hand to agent's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
+- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is open it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
 - Besides cleanup (below), two buttons write into a project, each only on your click. *Append to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with

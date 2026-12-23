@@ -1,16 +1,20 @@
 import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, visibilityOf, type OrgRow } from "./org";
 import type { Project } from "./types";
+import { wtName } from "./format";
+import { jobsOf, jobText, waitsForDecision, type Work } from "./work";
 
 /** One row of the Home screen's "Needs you": an org row, with what the screen may say about it. */
 export interface NeedRow extends OrgRow {
   /** Why it waits or what blocks it. Read from the item's text, so it is masked with the text. */
   note?: string;
+  /** Shown in place of the text when it is masked, if "Private item" would be the wrong word. */
+  hidden?: string;
 }
 
-export interface HomeNeeds { decisions: NeedRow[]; approvals: NeedRow[]; reviews: NeedRow[]; blocked: NeedRow[] }
+export interface HomeNeeds { sessions: NeedRow[]; jobs: NeedRow[]; decisions: NeedRow[]; approvals: NeedRow[]; reviews: NeedRow[]; blocked: NeedRow[] }
 
 /** How many things wait for the owner: the number in the Home heading and the sidebar. */
-export const needCount = (n: HomeNeeds) => n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
+export const needCount = (n: HomeNeeds) => n.sessions.length + n.jobs.length + n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
 
 const BOT = /dependabot|renovate/i;
 const OPEN_QUESTION = "cites an open question";
@@ -21,11 +25,11 @@ const prio = (r: OrgRow) => (r.priority ? Number(r.priority[1]) : 9);
 const byUrgency = (a: OrgRow, b: OrgRow) => prio(a) - prio(b) || b.blocks.length - a.blocks.length;
 
 /**
- * What waits for the owner across every project, from what the scan already read. Org by org, as in the org view,
+ * What waits for the owner across every project, from what the scan and the list of sessions already read. Org by org, as in the org view,
  * so a row id is only matched inside its own org.
  */
-export function homeNeeds(projects: Project[]): HomeNeeds {
-  const out: HomeNeeds = { decisions: [], approvals: [], reviews: [], blocked: [] };
+export function homeNeeds(projects: Project[], work: Work | null = null): HomeNeeds {
+  const out: HomeNeeds = { sessions: [], jobs: [], decisions: [], approvals: [], reviews: [], blocked: [] };
   for (const [, group] of groupByOrg(projects)) {
     const decisionRows = new Set(group.flatMap((p) => (p.tracked ?? []).filter((t) => t.kind === "decisions").map((t) => `${p.path}\n${t.item.id}`)));
     for (const r of needsYou(group)) {
@@ -42,6 +46,17 @@ export function homeNeeds(projects: Project[]): HomeNeeds {
       out.reviews.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: pr.title, rowId: `PR #${pr.number}`, file: "", line: 0, blocks: [] });
     }
   }
+  const bare = { file: "", line: 0, blocks: [] };
+  const where = (path: string | null, name: string) => {
+    const p = projects.find((x) => x.path === path);
+    return { project: p?.name ?? name, path: path ?? "", private: !p || isPrivate(p), visibility: p ? visibilityOf(p) : "unknown" as const };
+  };
+  const listed = work?.sessions.found;
+  for (const s of listed?.list ?? []) {
+    if (s.status === "waiting") out.sessions.push({ ...bare, ...where(s.path, wtName(s.path)), text: s.name || "Unnamed session", hidden: "Private session", note: s.waitingFor ?? undefined });
+  }
+  for (let k = 0; k < (listed?.elsewhere.waiting ?? 0); k++) out.sessions.push({ ...bare, project: "", path: "", private: false, visibility: "unknown", text: "A session outside these projects" });
+  for (const j of jobsOf(work)) if (waitsForDecision(j)) out.jobs.push({ ...bare, ...where(j.path, j.repository), text: jobText(j), hidden: jobText(j) });
   out.decisions.sort(byUrgency);
   out.approvals.sort(byUrgency);
   out.blocked.sort(byUrgency);

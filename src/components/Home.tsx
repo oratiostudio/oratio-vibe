@@ -6,12 +6,16 @@ import { NeedsYou } from "./NeedsYou";
 import { RunningNow, type FlightRow } from "./HomePanels";
 import { pickKey, pickOf, scopeOf, type Pick } from "../lib/homeFilter";
 import { tally } from "../lib/org";
+import { homeNeeds, needCount } from "../lib/needs";
+import { atWork, workNotes, type Work } from "../lib/work";
+import { isDesktop } from "../lib/api";
+import { useNow } from "../lib/useNow";
 import type { RemoteState } from "../lib/useRemote";
 import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 
-export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, work = null, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
   const needProjects = useMemo(() => Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : [])), [needSlots]);
@@ -33,15 +37,20 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
   }, [here]);
 
   const flight = useMemo(() => {
+    // sessions and jobs are never cut: they are what goes on right now
+    const live = atWork(work, here, !scope);
     const rows: FlightRow[] = [];
     for (const p of here) {
       for (const pr of p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch)).slice(0, 3)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
       for (const it of p.items.filter((i) => i.state === "partial").slice(0, 3)) rows.push({ p, text: it.text, id: it.id, kind: "item" });
     }
-    return rows.slice(0, 8);
-  }, [here]);
+    return [...live, ...rows.slice(0, Math.max(0, 8 - live.length))];
+  }, [here, work, scope]);
+  const now = useNow();
 
   const pending = unloaded.length;
+  // sessions outside the folder are in the count beside Home, so they are shown also when it holds no project
+  const any = all.length > 0 || scanning || needCount(homeNeeds([], work)) > 0;
 
   return (
     <div className="home">
@@ -66,15 +75,15 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
 
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
 
-      {(all.length > 0 || scanning) && (
+      {any && (
         <NeedsYou
-          projects={needProjects} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
+          projects={needProjects} work={work} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
           reading={scanning ? unloaded.filter(([, s]) => !s.error).length : 0} failed={unloaded.filter(([, s]) => s.error).length}
           useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
         />
       )}
 
-      {(all.length > 0 || scanning) && <RunningNow rows={flight} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
+      {any && <RunningNow rows={flight} notes={workNotes(work, isDesktop, !scope, now)} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );
 }

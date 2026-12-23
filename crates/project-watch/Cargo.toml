@@ -7,6 +7,7 @@ edition = "2021"
 
 [dependencies]
 project-core = { path = "../project-core" }
+runner-link = { path = "../runner-link" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

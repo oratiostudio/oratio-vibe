@@ -60,7 +60,8 @@ export interface CleanupOutcome { kind: CleanupKind; target: string; label: stri
 export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | null; queue: Queue }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
 export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
-export interface Session { pid: number; cwd: string; name: string; sessionId: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
+/** A Claude Code session, with the project and branch of the innermost worktree it is in. */
+export interface Session { path: string; branch: string | null; pid: number; name: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
 
 export interface QueueEntry { id: string; hash: string }
 /** `stale`: a claim by an agent-named branch that looks abandoned. Still held until the owner takes the item back. */

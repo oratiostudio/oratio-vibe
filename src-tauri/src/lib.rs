@@ -370,29 +370,6 @@ fn open_in_claude(
     launch::launch(&dir, t, &program, &prompt, &find_bin)
 }
 
-#[derive(Serialize)]
-struct SessionList {
-    installed: bool,
-    sessions: Vec<project_core::sessions::Session>,
-}
-
-/// Live Claude Code sessions in this project's folder, from `claude agents --json`. Read-only: state and
-/// process ids only, no transcript or output.
-#[tauri::command]
-fn list_sessions_cmd(project: String) -> Result<SessionList, String> {
-    let dir = project_dir(&project)?;
-    Ok(match project_core::sessions::list()? {
-        None => SessionList {
-            installed: false,
-            sessions: vec![],
-        },
-        Some(all) => SessionList {
-            installed: true,
-            sessions: project_core::sessions::for_project(&all, &dir),
-        },
-    })
-}
-
 const MAX_APPROVED: usize = 200;
 /// Largest token limit accepted (ten billion); a limit is a request, so this only guards against typing errors.
 const MAX_TOKEN_LIMIT: u64 = 10_000_000_000;
@@ -1383,7 +1360,7 @@ pub fn run() {
             cleanup_plan_cmd,
             cleanup_run_cmd,
             worktrees_cmd,
-            list_sessions_cmd,
+            watch::watch_work_cmd,
             approve_run,
             create_starter_lead,
             latest_run,

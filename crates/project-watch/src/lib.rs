@@ -5,13 +5,15 @@
 //! What it holds is for display. Approving a run, the hand-off and cleanup read for themselves.
 
 pub mod pace;
+pub mod work;
 
 use pace::{after_failures, pace, Facts, Times};
 use project_core::events::FeedState;
 use project_core::github_watch::{self, Answer, Ask, Look};
 use project_core::scan::{scan_with, Github, GithubFacts, UNREAD};
 use project_core::settings::Settings;
-use project_core::{changes, discover, Found, Project};
+use project_core::visibility::github_repo;
+use project_core::{changes, discover, sessions, Found, Project};
 use serde::Serialize;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
@@ -21,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use work::{runner_status, Listed, Status, Work};
 
 /// Something the owner waits for: how often it was asked for, and up to which of those it was answered. An answer counts only for
 /// what was asked before it was begun.
@@ -41,6 +44,7 @@ const LOOKS: usize = 4;
 const QUESTIONS: usize = 4;
 /// How long a refresh waits for its answer: longer than the limits of the queries it is made of.
 const REFRESH: Duration = Duration::from_secs(180);
+const REFRESH_WORK: Duration = Duration::from_secs(20);
 
 /// The projects in the watched folder.
 #[derive(Serialize, Clone, Debug)]
@@ -85,6 +89,7 @@ pub struct Update {
 pub enum Event {
     List(List),
     Project(Box<Update>),
+    Work(Work),
 }
 
 /// All that is known, for a window that starts listening.
@@ -93,9 +98,17 @@ pub enum Event {
 pub struct Snapshot {
     pub list: Option<List>,
     pub projects: Vec<Update>,
+    pub work: Option<Work>,
 }
 
 type AskGithub = Box<dyn Fn(Ask) -> Answer + Send + Sync>;
+
+/// Whom the watcher asks beside git.
+struct Sources {
+    github: AskGithub,
+    sessions: Box<dyn Fn() -> Listed + Send + Sync>,
+    runner: Box<dyn Fn() -> Status + Send + Sync>,
+}
 
 struct Entry {
     git: bool,
@@ -117,6 +130,8 @@ struct Entry {
     facts: Option<Arc<GithubFacts>>,
     look: Option<Look>,
     feed: Option<FeedState>,
+    /// A session or a runner job is on it.
+    worked_on: bool,
     failures: u32,
     /// Answers in a row without the checks.
     missed: u32,
@@ -148,6 +163,7 @@ impl Entry {
             facts: None,
             look: None,
             feed: None,
+            worked_on: false,
             failures: 0,
             missed: 0,
             project: None,
@@ -222,11 +238,22 @@ struct State {
     questions: usize,
     /// For all repositories: the limit is the account's.
     github_wait: Option<(Instant, i64)>,
+    /// `None` until it was read for this folder.
+    work: Option<Work>,
+    work_due: Option<Instant>,
+    work_wanted: Wanted,
+    listening: bool,
     scans: u64,
     stopped: bool,
 }
 
 impl State {
+    /// A listing that runs already may have begun too early, so it is followed by another.
+    fn want_work(&mut self, now: Instant) {
+        self.work_wanted.asked += 1;
+        self.work_due = Some(now);
+    }
+
     fn asks(&self) -> Asks {
         match &self.settings {
             Some(s) if s.use_gh && self.github_wait.is_some() => Asks::Later,
@@ -241,7 +268,7 @@ struct Shared {
     /// Something ended or was asked for.
     wake: Condvar,
     out: Mutex<Sender<Event>>,
-    ask: AskGithub,
+    sources: Sources,
     times: Times,
     data_dir: Option<PathBuf>,
 }
@@ -271,18 +298,19 @@ impl Watcher {
         data_dir: Option<PathBuf>,
         sink: impl Fn(Event) + Send + 'static,
     ) -> Result<Self, String> {
-        Self::start_with(
-            data_dir,
-            sink,
-            Box::new(github_watch::ask),
-            Times::default(),
-        )
+        let data = data_dir.clone();
+        let sources = Sources {
+            github: Box::new(github_watch::ask),
+            sessions: Box::new(sessions::list),
+            runner: Box::new(move || runner_status(data.as_deref())),
+        };
+        Self::start_with(data_dir, sink, sources, Times::default())
     }
 
     fn start_with(
         data_dir: Option<PathBuf>,
         sink: impl Fn(Event) + Send + 'static,
-        ask: AskGithub,
+        sources: Sources,
         times: Times,
     ) -> Result<Self, String> {
         let (tx, rx) = channel();
@@ -294,7 +322,7 @@ impl Watcher {
             state: Mutex::default(),
             wake: Condvar::new(),
             out: Mutex::new(tx),
-            ask,
+            sources,
             times,
             data_dir,
         });
@@ -337,10 +365,12 @@ impl Watcher {
             }
         } else {
             st.entries.clear();
+            st.work = None;
             st.found = None;
             st.found_error = None;
         }
         st.discover_due = Some(now);
+        st.want_work(now);
         self.0.send_list(&st);
         let paths: Vec<String> = st.entries.keys().cloned().collect();
         for path in paths {
@@ -387,6 +417,23 @@ impl Watcher {
         }
     }
 
+    /// List the sessions and the runner's jobs again, and wait until that is done and sent.
+    pub fn refresh_work(&self) -> Result<(), String> {
+        let until = Instant::now() + REFRESH_WORK;
+        let mut st = self.0.lock();
+        st.want_work(Instant::now());
+        let mine = st.work_wanted.asked;
+        self.0.wake.notify_all();
+        while st.work_wanted.answered < mine {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || st.settings.is_none() {
+                return Err("listing the sessions takes too long".into());
+            }
+            st = self.0.wait(st, left);
+        }
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let st = self.0.lock();
         Snapshot {
@@ -396,6 +443,7 @@ impl Watcher {
                 .iter()
                 .map(|(path, e)| update_of(&st, path, e, true))
                 .collect(),
+            work: st.work.clone(),
         }
     }
 
@@ -520,6 +568,15 @@ impl Shared {
                 at => next.extend(at),
             }
         }
+        if !st.listening && st.found.is_some() {
+            match st.work_due {
+                Some(at) if at <= now => {
+                    st.listening = true;
+                    self.job(st.generation, |s, g| s.listen(g));
+                }
+                at => next.extend(at),
+            }
+        }
         let mut due: Vec<(Instant, String, bool)> = Vec::new();
         for (path, e) in &st.entries {
             if !e.looking {
@@ -601,6 +658,10 @@ impl Shared {
                         e.want(asks, now);
                     }
                 }
+                let paths = |f: &[Found]| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+                if st.found.as_deref().map(paths) != Some(paths(&found)) {
+                    st.want_work(now);
+                }
                 st.found = Some(found);
                 st.found_error = None;
             }
@@ -609,6 +670,73 @@ impl Shared {
         if serde_json::to_string(&list_of(&st)).ok() != before {
             self.send_list(&st);
         }
+    }
+
+    fn listen(&self, generation: u64) {
+        let (wanted, projects) = {
+            let st = self.lock();
+            let projects: Vec<String> = st.entries.keys().cloned().collect();
+            (st.work_wanted, projects)
+        };
+        let ask = || {
+            let status = (self.sources.runner)();
+            let listed = (self.sources.sessions)();
+            let places: Vec<_> = projects.iter().flat_map(|p| sessions::places(p)).collect();
+            (listed, status, places)
+        };
+        let (listed, status, places) = catch_unwind(AssertUnwindSafe(ask))
+            .unwrap_or_else(|_| (Err(panicked()), Err(panicked()), vec![]));
+
+        let mut st = self.lock();
+        st.listening = false;
+        let now = Instant::now();
+        if st.generation != generation {
+            // it was about the folder before
+            st.work_due = Some(now);
+            return;
+        }
+        // whoever asked is told also when nothing changed
+        let owed = st.work_wanted.answered < wanted.asked;
+        st.work_wanted.answered = wanted.asked;
+        st.work_due = Some(if st.work_wanted.open() {
+            now
+        } else {
+            now + self.times.work
+        });
+        let mut work = st.work.clone().unwrap_or_default();
+        work = work.next(listed, status, &places, millis());
+        work.generation = generation;
+        self.set_work(&mut st, work, owed);
+    }
+
+    /// Give the jobs to the projects as they are known now, and send what differs.
+    fn set_work(&self, st: &mut State, mut work: Work, owed: bool) {
+        let now = Instant::now();
+        let mut repositories: Vec<(i64, String, String)> = st
+            .entries
+            .iter()
+            .filter_map(|(path, e)| {
+                let p = e.project.as_ref()?;
+                let repository = github_repo(p.remote.as_deref()?)?;
+                Some((p.last_commit_ts, path.clone(), repository))
+            })
+            .collect();
+        // of several clones, the one with the newest commit
+        repositories.sort_by_key(|(at, ..)| std::cmp::Reverse(*at));
+        let repositories: Vec<_> = repositories.into_iter().map(|(_, p, r)| (p, r)).collect();
+        work.link(&repositories);
+        for (path, e) in &mut st.entries {
+            let on = work.on(path);
+            if on && !e.worked_on {
+                e.look_due = e.look_due.min(now + self.times.local.motion);
+                self.sooner(e, now);
+            }
+            e.worked_on = on;
+        }
+        if owed || st.work.as_ref().is_none_or(|b| work.differs(b)) {
+            self.send(Event::Work(work.clone()));
+        }
+        st.work = Some(work);
     }
 
     fn look(&self, generation: u64, path: &str) {
@@ -668,6 +796,7 @@ impl Shared {
         e.look_wanted.answered = wanted.asked;
         let had_error = e.error.take();
         let mut whole = false;
+        let mut moved = false;
         let full = full || !matches!(found, Ok(Looked::Same));
         match found {
             // not looked at closely: what was wrong still is
@@ -698,6 +827,8 @@ impl Shared {
                     e.github_at = None;
                     e.github_error = None;
                 }
+                moved =
+                    e.project.as_ref().and_then(|p| p.remote.as_ref()) != project.remote.as_ref();
                 e.project = Some(*project);
             }
             Err(why) => {
@@ -730,6 +861,11 @@ impl Shared {
         if whole || wanted.open() || e.error != had_error {
             self.send_project(&st, path, whole);
         }
+        if moved {
+            if let Some(work) = st.work.clone() {
+                self.set_work(&mut st, work, false);
+            }
+        }
     }
 
     fn question(&self, generation: u64, path: &str) {
@@ -750,7 +886,7 @@ impl Shared {
             (e.facts.clone(), e.ask_wanted, e.feed.clone(), e.origin)
         };
         let answer = catch_unwind(AssertUnwindSafe(|| {
-            (self.ask)(Ask {
+            (self.sources.github)(Ask {
                 root: Path::new(path),
                 feed,
                 data_dir: self.data_dir.as_deref(),
@@ -860,6 +996,7 @@ fn pace_of(e: &Entry, on_screen: bool, now: Instant) -> pace::Pace {
     pace(&Facts {
         open_pulls: e.project.as_ref().is_some_and(|p| !p.prs.is_empty())
             || e.look.as_ref().is_some_and(Look::settling),
+        worked_on: e.worked_on,
         on_screen,
         since_change: e.changed_at.map(|at| now.saturating_duration_since(at)),
         last_commit_ts: e.project.as_ref().map_or(0, |p| p.last_commit_ts),

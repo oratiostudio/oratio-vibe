@@ -1,6 +1,7 @@
 // What the watcher in the app sends (crates/project-watch), and how the window takes it in.
 import type { GithubLook } from "./checks";
 import type { Found, Project } from "./types";
+import type { Work } from "./work";
 
 export interface Slot { data?: Project; loading: boolean; error?: string }
 
@@ -16,8 +17,8 @@ export interface WatchUpdate {
   githubAt: number | null; githubError: string | null;
   github: GithubLook | null;
 }
-export type WatchEvent = ({ kind: "list" } & WatchList) | ({ kind: "project" } & WatchUpdate);
-export interface Snapshot { list: WatchList | null; projects: WatchUpdate[] }
+export type WatchEvent = ({ kind: "list" } & WatchList) | ({ kind: "project" } & WatchUpdate) | ({ kind: "work" } & Work);
+export interface Snapshot { list: WatchList | null; projects: WatchUpdate[]; work: Work | null }
 
 /** How a project's last looks went. Apart from the slots, so that a new age does not redraw what is made from the projects. */
 export interface Note { error: string | null; readAt: number | null; githubAt: number | null; githubError: string | null; github: GithubLook | null }
@@ -33,9 +34,11 @@ export interface Watched {
   scanning: boolean;
   error: string | null;
   githubWait: number | null;
+  /** Null until it was read for this folder. */
+  work: Work | null;
 }
 
-export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null, githubWait: null };
+export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null, githubWait: null, work: null };
 
 export type Action = WatchEvent | { kind: "scan"; root: string } | { kind: "failed"; error: string };
 
@@ -43,7 +46,7 @@ const settled = (s: Watched): Watched => (s.scanning && !Object.values(s.slots).
 
 function takeList(s: Watched, l: WatchList): Watched {
   if (l.generation < s.generation) return s;
-  const kept = l.root === s.root ? s : { ...s, slots: {}, notes: {}, found: [] };
+  const kept = l.root === s.root ? s : { ...s, slots: {}, notes: {}, found: [], work: null };
   const next = { ...kept, generation: l.generation, root: l.root, useGh: l.useGh, error: l.error, githubWait: l.githubWait };
   // not searched yet, or the search failed: what is there stays
   if (!l.found) return l.error ? { ...next, scanning: false } : { ...next, scanning: true };
@@ -67,11 +70,13 @@ export function take(s: Watched, a: Action): Watched {
   switch (a.kind) {
     case "list": return takeList(s, a);
     case "project": return takeProject(s, a);
+    case "work": return a.generation < s.generation ? s : { ...s, work: a };
     // said at once, before the watcher answers
     case "scan": return {
       ...s, scanning: true, error: null,
       slots: a.root === s.root ? Object.fromEntries(Object.entries(s.slots).map(([p, x]) => [p, { ...x, loading: true }])) : {},
       notes: a.root === s.root ? s.notes : {},
+      work: a.root === s.root ? s.work : null,
     };
     case "failed": return { ...s, scanning: false, error: a.error };
   }

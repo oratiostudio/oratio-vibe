@@ -65,20 +65,47 @@ pub fn parse(json: &str) -> Result<Vec<Session>, String> {
     Ok(out)
 }
 
-/// Sessions whose folder is the project or inside it, newest first.
-pub fn for_project(all: &[Session], project: &Path) -> Vec<Session> {
-    let root = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
-    let mut v: Vec<Session> = all
-        .iter()
-        .filter(|s| {
-            let cwd = PathBuf::from(&s.cwd);
-            let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
-            cwd.starts_with(&root)
+/// A folder that sessions of a project can be in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    /// `Project::path`.
+    pub project: String,
+    pub branch: Option<String>,
+    folder: PathBuf,
+    /// Which project a folder goes to when several checkouts of one repository are projects: the one it is itself, else
+    /// the one that is the main checkout.
+    rank: u8,
+}
+
+fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The project's folder and its worktrees, those outside the folder included.
+pub fn places(project: &str) -> Vec<Place> {
+    let root = real(Path::new(project));
+    let all = crate::changes::checkouts(&root);
+    let main = all.first().is_some_and(|(p, _)| real(p) == root);
+    all.into_iter()
+        .map(|(folder, branch)| {
+            let folder = real(&folder);
+            Place {
+                project: project.to_string(),
+                branch,
+                rank: if folder == root { 2 } else { u8::from(main) },
+                folder,
+            }
         })
-        .cloned()
-        .collect();
-    v.sort_by_key(|s| std::cmp::Reverse(s.started_at_ms));
-    v
+        .collect()
+}
+
+/// The innermost of these that the folder is in.
+pub fn place<'a>(cwd: &str, places: &'a [Place]) -> Option<&'a Place> {
+    let cwd = real(Path::new(cwd));
+    places
+        .iter()
+        .filter(|p| cwd.starts_with(&p.folder))
+        .max_by_key(|p| (p.folder.components().count(), p.rank))
 }
 
 /// Run `claude agents --json`. `Ok(None)` means the tool is not installed.
@@ -136,32 +163,67 @@ mod tests {
         assert!(s[0].name.chars().count() <= 200);
     }
 
+    fn git(dir: &Path, args: &[&str]) {
+        let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+        all.extend(args);
+        crate::git::run(dir, &all).unwrap();
+    }
+
     #[test]
-    fn matches_the_project_folder_and_folders_inside_it_only() {
-        let d = std::env::temp_dir().join(format!("pe-sess-{}", std::process::id()));
-        std::fs::create_dir_all(d.join("app/sub")).unwrap();
-        std::fs::create_dir_all(d.join("app-two")).unwrap();
-        let mk = |cwd: PathBuf, t: i64| Session {
-            pid: 1,
-            cwd: cwd.to_string_lossy().into(),
-            name: String::new(),
-            session_id: String::new(),
-            started_at_ms: t,
-            status: "idle".into(),
-            waiting_for: None,
-        };
-        let all = vec![
-            mk(d.join("app"), 1),
-            mk(d.join("app/sub"), 2),
-            mk(d.join("app-two"), 3),
-        ];
-        let got = for_project(&all, &d.join("app"));
-        assert_eq!(
-            got.iter().map(|s| s.started_at_ms).collect::<Vec<_>>(),
-            vec![2, 1],
-            "newest first, and app-two is not inside app"
+    fn a_session_goes_to_the_innermost_worktree_it_is_in() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("app");
+        for d in ["app/sub", "app-two", "plain/x"] {
+            std::fs::create_dir_all(t.path().join(d)).unwrap();
+        }
+        git(&app, &["init", "-q", "-b", "main"]);
+        git(&app, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        git(&app, &["worktree", "add", "-q", "-b", "in/side", "trees/a"]);
+        git(
+            &app,
+            &["worktree", "add", "-q", "-b", "out", "../elsewhere"],
         );
-        std::fs::remove_dir_all(&d).ok();
+        git(&app, &["worktree", "add", "-q", "--detach", "../loose"]);
+        let path = |d: &str| t.path().join(d).to_string_lossy().into_owned();
+        let (app, plain, side) = (path("app"), path("plain"), path("elsewhere"));
+        let mut all = places(&app);
+        all.extend(places(&plain));
+        let at = |all: &[Place], d: &str| {
+            place(&path(d), all).map(|p| (p.project.clone(), p.branch.clone()))
+        };
+        let on = |p: &str, b: Option<&str>| Some((p.to_string(), b.map(String::from)));
+        assert_eq!(at(&all, "app/sub"), on(&app, Some("main")));
+        assert_eq!(at(&all, "app/trees/a"), on(&app, Some("in/side")));
+        assert_eq!(at(&all, "elsewhere"), on(&app, Some("out")));
+        assert_eq!(at(&all, "loose"), on(&app, None));
+        assert_eq!(at(&all, "plain/x"), on(&plain, None));
+        assert_eq!(at(&all, "app-two"), None);
+
+        // seen from a worktree, the main checkout is first too, and keeps the other worktrees in either order
+        let from_side = places(&side);
+        assert_eq!(from_side[0].folder, Path::new(&real(Path::new(&app))));
+        assert_eq!(at(&from_side, "app/sub"), on(&side, Some("main")));
+        for all in [
+            [places(&app), places(&side)].concat(),
+            [places(&side), places(&app)].concat(),
+        ] {
+            assert_eq!(at(&all, "loose"), on(&app, None));
+        }
+
+        // another repository where a worktree was, which git still lists
+        std::fs::remove_dir_all(t.path().join("loose")).unwrap();
+        std::fs::create_dir_all(t.path().join("loose")).unwrap();
+        git(&t.path().join("loose"), &["init", "-q"]);
+        assert_eq!(at(&places(&app), "loose"), None);
+
+        // a worktree that is a project of its own keeps its sessions; the others stay with the main checkout
+        let mut all = places(&side);
+        all.extend(places(&app));
+        assert_eq!(at(&all, "elsewhere"), on(&side, Some("out")));
+        assert_eq!(at(&all, "app/trees/a"), on(&app, Some("in/side")));
+        assert_eq!(at(&all, "app"), on(&app, Some("main")));
+        all.reverse();
+        assert_eq!(at(&all, "elsewhere"), on(&side, Some("out")));
     }
 
     #[test]
