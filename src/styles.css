@@ -36,6 +36,12 @@
   --control-bgColor-rest: #ffffff;
   --controlTrack-bgColor-rest: #eceff4;
   --controlKnob-bgColor-rest: #ffffff;
+  --button-default-bgColor-rest: #ffffff;
+  --button-default-bgColor-hover: #eceff4;
+  --button-default-bgColor-active: #dfe4ec;
+  --button-default-borderColor-rest: #76829a;
+  --button-default-borderColor-hover: #2f55d4;
+  --button-default-borderColor-active: #2f55d4;
   --button-primary-bgColor-rest: #2f55d4;
   --button-primary-bgColor-hover: #2b4fc7;
   --button-primary-bgColor-active: #2443aa;
@@ -72,6 +78,12 @@
   --control-bgColor-rest: #1c222c;
   --controlTrack-bgColor-rest: #0e1116;
   --controlKnob-bgColor-rest: #2a313d;
+  --button-default-bgColor-rest: #252e3c;
+  --button-default-bgColor-hover: #303b4c;
+  --button-default-bgColor-active: #3a4659;
+  --button-default-borderColor-rest: #68768f;
+  --button-default-borderColor-hover: #7c9cff;
+  --button-default-borderColor-active: #7c9cff;
   --button-primary-bgColor-rest: #7c9cff;
   --button-primary-bgColor-hover: #8eaaff;
   --button-primary-bgColor-active: #a3b9ff;
@@ -109,6 +121,12 @@
     --control-bgColor-rest: #1c222c;
     --controlTrack-bgColor-rest: #0e1116;
     --controlKnob-bgColor-rest: #2a313d;
+    --button-default-bgColor-rest: #252e3c;
+    --button-default-bgColor-hover: #303b4c;
+    --button-default-bgColor-active: #3a4659;
+    --button-default-borderColor-rest: #68768f;
+    --button-default-borderColor-hover: #7c9cff;
+    --button-default-borderColor-active: #7c9cff;
     --button-primary-bgColor-rest: #7c9cff;
     --button-primary-bgColor-hover: #8eaaff;
     --button-primary-bgColor-active: #a3b9ff;
@@ -175,7 +193,6 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .home { display: flex; flex-direction: column; gap: 24px; }
 .home .toolbar { margin: 0; justify-content: flex-start; gap: 12px 20px; }
 .home > .h2 { margin: 0; }
-.home > button { align-self: flex-start; }
 .home > .about { margin: -14px 0 -4px; }
 .lead { margin: 0 0 20px; font-size: var(--font-title); line-height: 1.2; letter-spacing: -.02em; }
 .panel { background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); overflow: hidden; }
@@ -189,9 +206,9 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .hbody { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .htitle { font-size: var(--font-row); font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .hsub { font-size: var(--font-sub); color: var(--fgColor-muted); }
-.act { min-height: var(--target); min-width: var(--target); padding: 0 18px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); background: transparent; color: var(--fgColor-default); font-weight: 600; cursor: pointer; }
-.act:hover:not(:disabled) { border-color: var(--fgColor-accent); }
-.act:disabled { cursor: default; color: var(--fgColor-muted); border-style: dashed; }
+.act { min-height: var(--target); min-width: var(--target); padding: 0 18px; border: 1px solid var(--button-default-borderColor-rest); border-radius: var(--radius-control); background: var(--button-default-bgColor-rest); color: var(--fgColor-default); font-weight: 600; cursor: pointer; }
+.act:hover:not(:disabled) { background: var(--button-default-bgColor-hover); border-color: var(--button-default-borderColor-hover); }
+.act:disabled { background: transparent; cursor: default; color: var(--fgColor-muted); border-style: dashed; }
 .hmore > summary { min-height: var(--target); padding: 12px 20px; border-top: 1px solid var(--borderColor-default); cursor: pointer; font-size: var(--font-sub); }
 .strip { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
 .stat { display: flex; flex-direction: column; justify-content: center; min-width: 110px; padding: 12px 18px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); background: var(--surface); }
@@ -366,13 +383,17 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .costpaths li { margin-bottom: 6px; }
 .costswitches { border: 0; padding: 0; margin: 8px 0; }
 .costmarker { display: inline-block; }
-.programme { text-align: left; }
+.programme { text-align: left; gap: 10px; }
+.programme h3, .programme p { margin: 0; }
+.programme .actions { margin-top: 8px; }
+.pagehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.pagehead .h2 { margin: 0; }
 /* A card that opens something: its button's hit area covers the card, and the other controls sit above it. */
 .pickable { position: relative; }
 .pickable:hover { border-color: var(--borderColor-accent-emphasis); }
 .pick { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pick::after, .opens::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
-.pickable .actions > *, .pickable .proglog, .pickable [title]:not(.pick) { position: relative; z-index: 1; }
+.pickable .actions > *, .pickable .proglog, .pickable [title] { position: relative; z-index: 1; }
 .showing { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--target); padding: 0 20px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); overflow-wrap: anywhere; }
 .showing .linkbtn { min-height: var(--target); }
 .proglog { padding-left: 18px; margin: 8px 0; }
@@ -549,7 +570,7 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ld > .act { align-self: flex-start; }
 .ld-views, .ld-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* Landed's own switch sits under two tab rows, so it is the lightest of the three: words, the chosen one underlined. */
-.ld-views .act { min-height: 32px; padding: 0 2px; margin-right: 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: var(--font-sub); font-weight: 400; color: var(--fgColor-muted); }
+.ld-views .act { min-height: 32px; padding: 0 2px; margin-right: 8px; border: 0; background: transparent; border-bottom: 2px solid transparent; border-radius: 0; font-size: var(--font-sub); font-weight: 400; color: var(--fgColor-muted); }
 .ld-views .act[aria-pressed="true"] { border-bottom-color: currentColor; color: var(--fgColor-default); font-weight: 600; }
 .ld-range .act[aria-pressed="true"] { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 1px var(--borderColor-accent-emphasis); }
 .ld-record, .ld-export { overflow-wrap: anywhere; }

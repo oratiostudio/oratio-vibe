@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, TextInput } from "@primer/react";
+import { PlusIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { loadConsent, projectCostOn } from "../lib/cost";
 import { useAmounts } from "../lib/amounts";
@@ -55,13 +56,22 @@ export function Programmes({ slots, list, error, hidePrivate = false, onShow, on
 
   return (
     <section className="home" aria-label="Project groups">
-      <h2 className="h2">Program</h2>
+      <div className="pagehead">
+        <h2 className="h2">Program</h2>
+        {!editing && <Button variant="primary" leadingVisual={PlusIcon} onClick={() => setEditing({ at: -1, draft: { name: "", projects: [], budgetUsd: null } })}>New project group</Button>}
+      </div>
       {error && <Flash variant="danger">{error}</Flash>}
+      {editing && (
+        <Editor key={editing.at} all={Object.values(projects)} value={editing.draft} canBudget={consent && !hidden}
+          onCancel={() => setEditing(null)}
+          onSave={(d) => persist(editing.at >= 0 ? list.map((p, i) => (i === editing.at ? d : p)) : [...list, d])}
+          onDelete={editing.at >= 0 ? () => persist(list.filter((_, i) => i !== editing.at)) : undefined} />
+      )}
       {list.length === 0 && !editing && <p className="muted small">No project groups yet. Group projects to see their spend, stuck work and open decisions together.</p>}
       <div className="grid">
         {rolls.map((r, ix) => (
           <div key={r.programme.name} className="card programme pickable">
-            <h3><button type="button" className="pick" title="See its projects" aria-label={`See the projects in ${r.programme.name}`} onClick={() => onShow(r.programme.name)}>{r.programme.name}</button></h3>
+            <h3><button type="button" className="pick" aria-label={`See the projects in ${r.programme.name}`} onClick={() => onShow(r.programme.name)}>{r.programme.name}</button></h3>
             <p className="small">
               {r.found} of {r.programme.projects.length} projects found
               {r.missing.length > 0 && <span className="muted"> (not in this scan: {r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}
@@ -85,14 +95,6 @@ export function Programmes({ slots, list, error, hidePrivate = false, onShow, on
           </div>
         ))}
       </div>
-      {editing ? (
-        <Editor all={Object.values(projects)} value={editing.draft} canBudget={consent && !hidden}
-          onCancel={() => setEditing(null)}
-          onSave={(d) => persist(editing.at >= 0 ? list.map((p, i) => (i === editing.at ? d : p)) : [...list, d])}
-          onDelete={editing.at >= 0 ? () => persist(list.filter((_, i) => i !== editing.at)) : undefined} />
-      ) : (
-        <Button size="small" onClick={() => setEditing({ at: -1, draft: { name: "", projects: [], budgetUsd: null } })}>New project group…</Button>
-      )}
     </section>
   );
 }
@@ -133,7 +135,7 @@ function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
   };
   return (
     <div className="box costbox" role="group" aria-label="Edit project group">
-      <FormControl><FormControl.Label>Name</FormControl.Label><TextInput value={name} onChange={(e) => setName(e.target.value)} /></FormControl>
+      <FormControl><FormControl.Label>Name</FormControl.Label><TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} /></FormControl>
       <fieldset className="costswitches">
         <legend className="small">Projects</legend>
         <div className="progpick">

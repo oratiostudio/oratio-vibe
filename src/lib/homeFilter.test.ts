@@ -146,7 +146,7 @@ describe("Home filter", () => {
 
 describe("repository card", () => {
   it("keeps tooltips and controls above the card-wide hit area", () => {
-    expect(css).toMatch(/\.pickable \[title\]:not\(\.pick\) \{[^}]*z-index: 1/);
+    expect(css).toMatch(/\.pickable \[title\][^{]*\{[^}]*z-index: 1/);
   });
   type El = ReactElement<{ children?: ReactNode; onClick?: () => void }>;
   const find = (node: ReactNode, match: (e: El) => boolean): El[] =>

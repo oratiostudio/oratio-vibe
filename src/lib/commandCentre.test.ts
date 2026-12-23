@@ -79,6 +79,9 @@ describe("theme tokens", () => {
     for (const [k, bg] of grounds) check(`accent on accent-muted over ${k}`, rgb(t["--fgColor-accent"]), rgb(t["--bgColor-accent-muted"], bg));
     check("on emphasis", rgb(t["--fgColor-onEmphasis"]), rgb(t["--bgColor-accent-emphasis"]));
     for (const s of ["rest", "hover", "active"]) check(`primary button ${s}`, rgb(t["--button-primary-fgColor-rest"]), rgb(t[`--button-primary-bgColor-${s}`]));
+    // An ordinary button must stand out from what it sits on: its text at 4.5:1, its outline at 3:1.
+    for (const s of ["rest", "hover", "active"]) check(`button text ${s}`, rgb(t["--fgColor-default"]), rgb(t[`--button-default-bgColor-${s}`]));
+    for (const [k, bg] of grounds) { const r = ratio(rgb(t["--button-default-borderColor-rest"]), bg); if (!(r >= 3)) low.push(`button outline on ${k} ${r.toFixed(2)}`); }
     // Primer's disabled primary button is green, so the disabled state (Scan while scanning) has tokens too.
     check("primary button disabled", rgb(t["--button-primary-fgColor-disabled"]), rgb(t["--button-primary-bgColor-disabled"]));
     expect(low).toEqual([]);
