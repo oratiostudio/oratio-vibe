@@ -55,7 +55,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Use the new repository name in the verify commands | merged | #105 | branch queue/repo-name; docs only, read over by hand; no separate review |
 | MP1 Landed view | merged | #106 | what reached the default branch, with checks, reviews, linked items and attention flags; row added after the merge |
 | Managed program spec and MP roadmap rows | merged | #107 | branch queue/managed-program-spec; docs only, docs/specs/managed-program.md; one review by an AI agent, its fixes not reviewed again |
-| MP2 Permanent record and audit export | built | | branch queue/permanent-record; also shows cancelled checks as cancelled; Windows not compiled here; not looked at in a running app; no separate review |
+| MP2 Permanent record and audit export | open | #108 | branch queue/permanent-record; also shows cancelled checks as cancelled; Windows not compiled here; not looked at in a running app; two rounds of AI review, the second round's fixes not reviewed again |
 
 ## Decisions asked
 
