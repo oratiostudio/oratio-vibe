@@ -30,10 +30,10 @@ export function looseEnds(p: Project): string[] {
   ].filter(Boolean);
 }
 
-/** Home's "Loose ends" filter: the same rule as the reasons on the card. */
+/** The "Loose ends" filter on Projects: the same rule as the reasons on the card. */
 export const needsAttention = (p: Project): boolean => looseEnds(p).length > 0;
 
-/** Home's "Has a roadmap": items were read from a task list. */
+/** "Has a roadmap" on Projects: items were read from a task list. */
 export const hasRoadmap = (p: Project): boolean => p.items.length > 0;
 
 export function activityScore(p: Project): number {

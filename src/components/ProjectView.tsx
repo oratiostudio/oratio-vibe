@@ -75,7 +75,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   return (
     <div className="pv">
       <div className="pv-main">
-        <button className="back" onClick={onBack}>← All projects</button>
+        <button className="back" onClick={onBack}>← Back</button>
         <header className="pv-head">
           <Ring percent={p.percent} size={96} empty={none} />
           <div className="pv-title">

@@ -15,16 +15,18 @@ const common = { scanning: false, unread: 0, hidePrivate: false, onOpen: () => {
 
 describe("sidebar", () => {
   const nav = (o: Partial<Parameters<typeof Sidebar>[0]> = {}) =>
-    renderToStaticMarkup(createElement(Sidebar, { view: "projects", current: true, counts: { projects: 1, org: 3 }, onSelect: () => {}, ...o }));
+    renderToStaticMarkup(createElement(Sidebar, { view: "home", current: true, counts: { home: 1, org: 3, program: 1, projects: 2 }, onSelect: () => {}, ...o }));
 
   it("lists the views that exist, with counts where there is data", () => {
     const html = nav();
-    expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Home", "Organization", "Live", "Agents", "Timeline"]);
+    expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Home", "Organization", "Program", "Projects", "Live", "Agents", "Timeline"]);
     expect(html).toContain('aria-label="Home, 1 thing needs you"');
     expect(html).toContain('aria-label="Organization, 3 projects"');
+    expect(html).toContain('aria-label="Program, 1 project group"');
+    expect(html).toContain('aria-label="Projects, 2 projects"');
   });
   it("shows no count for zero and no current page inside a project", () => {
-    const html = nav({ counts: { projects: 0, org: 0 }, current: false });
+    const html = nav({ counts: { home: 0, org: 0 }, current: false });
     expect(html).not.toContain("navcount");
     expect(html).not.toContain("aria-current");
   });

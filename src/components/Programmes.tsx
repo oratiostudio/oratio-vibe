@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, TextInput } from "@primer/react";
 import { api } from "../lib/api";
-import { PickButton } from "./ui";
 import { loadConsent, projectCostOn } from "../lib/cost";
 import { useAmounts } from "../lib/amounts";
 import { fmtAge, maskLog, rollup, type LogEntry, type Rollup } from "../lib/programme";
@@ -12,10 +11,9 @@ import type { Slot } from "../lib/useProjects";
 const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blocked: "blocked", parked: "set aside" };
 const MAX_LEDGERS = 3;
 
-/** Programmes on the home view: roll-up, decision and risk log, and a small editor. */
-export function Programmes({ slots, list, error, selected = null, hidePrivate = false, onPick, onSave, onOpen }: {
-  /** Name of the group Home is filtered to. */
-  selected?: string | null; hidePrivate?: boolean; onPick: (name: string) => void;
+/** The Program page: every project group with its roll-up, decision and risk log, and a small editor. */
+export function Programmes({ slots, list, error, hidePrivate = false, onShow, onSave, onOpen }: {
+  hidePrivate?: boolean; /** Go to the group's projects. */ onShow: (name: string) => void;
   slots: Record<string, Slot>; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
 }) {
   const { usd, hidden } = useAmounts();
@@ -56,15 +54,14 @@ export function Programmes({ slots, list, error, selected = null, hidePrivate = 
   const persist = async (next: Programme[]) => { if (await onSave(next)) { setEditing(null); setTick((n) => n + 1); } };
 
   return (
-    <section aria-label="Project groups">
-      <h2 className="h2">Project groups</h2>
+    <section className="home" aria-label="Project groups">
+      <h2 className="h2">Program</h2>
       {error && <Flash variant="danger">{error}</Flash>}
-      {list.length === 0 && !editing && <p className="muted small">Group projects to see their spend, stuck work and open decisions together.</p>}
+      {list.length === 0 && !editing && <p className="muted small">No project groups yet. Group projects to see their spend, stuck work and open decisions together.</p>}
       <div className="grid">
         {rolls.map((r, ix) => (
-          <div key={r.programme.name} className={`card programme pickable${selected === r.programme.name ? " on" : ""}`}>
-            <h3><PickButton name={r.programme.name} selected={selected === r.programme.name} onPick={() => onPick(r.programme.name)} /></h3>
-            {selected === r.programme.name && <span className="onmark">✓ Selected</span>}
+          <div key={r.programme.name} className="card programme pickable">
+            <h3><button type="button" className="pick" title="See its projects" aria-label={`See the projects in ${r.programme.name}`} onClick={() => onShow(r.programme.name)}>{r.programme.name}</button></h3>
             <p className="small">
               {r.found} of {r.programme.projects.length} projects found
               {r.missing.length > 0 && <span className="muted"> (not in this scan: {r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}

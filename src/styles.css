@@ -174,7 +174,8 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 /* home */
 .home { display: flex; flex-direction: column; gap: 24px; }
 .home .toolbar { margin: 0; justify-content: flex-start; gap: 12px 20px; }
-.home > section[aria-label="Project groups"] > .h2 { margin-top: 0; }
+.home > .h2 { margin: 0; }
+.home > button { align-self: flex-start; }
 .home > .about { margin: -14px 0 -4px; }
 .lead { margin: 0 0 20px; font-size: var(--font-title); line-height: 1.2; letter-spacing: -.02em; }
 .panel { background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); overflow: hidden; }
@@ -366,14 +367,12 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .costswitches { border: 0; padding: 0; margin: 8px 0; }
 .costmarker { display: inline-block; }
 .programme { text-align: left; }
-/* A card that filters Home: the toggle's hit area covers the card, and the other controls sit above it. */
+/* A card that opens something: its button's hit area covers the card, and the other controls sit above it. */
 .pickable { position: relative; }
-.pickable.on { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 2px var(--borderColor-accent-emphasis); }
+.pickable:hover { border-color: var(--borderColor-accent-emphasis); }
 .pick { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.pick::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
-.pickable .actions > *, .pickable .proglog, .pickable .foot > .act, .pickable [title] { position: relative; z-index: 1; }
-.onmark { display: inline-block; font-size: 12px; font-weight: 700; color: var(--fgColor-accent); }
-.card-title .onmark { margin-left: 8px; }
+.pick::after, .opens::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
+.pickable .actions > *, .pickable .proglog, .pickable [title]:not(.pick) { position: relative; z-index: 1; }
 .showing { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--target); padding: 0 20px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); overflow-wrap: anywhere; }
 .showing .linkbtn { min-height: var(--target); }
 .proglog { padding-left: 18px; margin: 8px 0; }

@@ -2,10 +2,11 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import css from "../styles.css?raw";
-import { Card, Home } from "../components/Home";
-import { PickButton } from "../components/ui";
+import { Home } from "../components/Home";
+import { Programmes } from "../components/Programmes";
+import { Card, ProjectList } from "../components/ProjectList";
 import { looseEnds, needsAttention } from "./format";
-import { focusFilter, focusPicked, scopeOf, togglePick, type Pick } from "./homeFilter";
+import { focusFilter, pickKey, pickOf, scopeOf, type Filter, type Pick } from "./homeFilter";
 import { maskLog, type LogEntry } from "./programme";
 import type { Item, Programme, Project, State } from "./types";
 import type { Slot } from "./useProjects";
@@ -16,7 +17,7 @@ vi.mock("@primer/react", () => {
   return {
     Button: Box, Checkbox: Box, Flash: Box, Label: Box, TextInput: Box,
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
-    Select: Object.assign(Box, { Option: Box }),
+    Select: Object.assign(Box, { Option: Box, OptGroup: Box }),
     SegmentedControl: Object.assign(Box, { Button: Box }),
   };
 });
@@ -40,36 +41,53 @@ const render = (pick: Pick | null, over: Partial<Parameters<typeof Home>[0]> = {
     programmes: { list: groups, error: null, save: async () => true, reload: () => {} }, ...over,
   }));
 const heading = (html: string) => /<h1[^>]*>(.*?)<\/h1>/.exec(html)![1];
-const pressed = (html: string) => [...html.matchAll(/aria-pressed="true" aria-label="Show only ([^"]+)"/g)].map((m) => m[1]);
+const list = (over: Partial<Parameters<typeof ProjectList>[0]> = {}) =>
+  renderToStaticMarkup(createElement(ProjectList, { slots: slotsOf(apple, berry, cherry), groups, scanning: false, onShowAll: () => {}, onOpen: () => {}, ...over }));
+const opens = (html: string) => [...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
 
-describe("Home order", () => {
-  it("puts the snapshot, groups and cards above Needs you and Running now, with no second project list", () => {
+describe("Home, Program and Projects", () => {
+  it("keeps Home to the snapshot, Needs you and Running now", () => {
     const html = render(null);
-    const at = ['aria-label="Snapshot"', 'aria-label="Project groups"', 'class="grid"', 'aria-label="Needs you"', 'class="lead"', "Running now"].map((s) => html.lastIndexOf(s));
+    const at = ['aria-label="Snapshot"', 'aria-label="Needs you"', 'class="lead"', "Running now"].map((s) => html.lastIndexOf(s));
     expect(at.every((x) => x >= 0)).toBe(true);
-    expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(html).not.toContain('aria-label="Projects"');
-    expect(html).not.toContain("Showing");
-    expect(pressed(html)).toEqual([]);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
+    for (const s of ['aria-label="Project groups"', 'class="card']) expect(html).not.toContain(s);
+  });
+  it("shows only groups on Program", () => {
+    const html = renderToStaticMarkup(createElement(Programmes, { slots: slotsOf(apple, berry, cherry), list: groups, error: null, onSave: async () => true, onShow: () => {}, onOpen: () => {} }));
+    expect(html).toContain('aria-label="See the projects in Fruit"');
+    expect(html).toContain("2 of 2 projects found");
+    expect(opens(html)).toEqual([]);
+  });
+  it("shows every project on Projects and no groups", () => {
+    const html = list();
+    expect(opens(html)).toEqual(["apple", "berry", "cherry"]);
+    for (const s of ["Fruit", "Showing", 'aria-label="Project groups"']) expect(html).not.toContain(s);
+  });
+  it("shows a group's projects when it was opened from Program, with a way back, and all when the group has gone", () => {
+    const html = list({ group: "Fruit" });
+    expect(opens(html)).toEqual(["apple", "berry"]);
+    expect(html).toContain("Showing <b>Fruit</b>");
+    expect(html).toContain("Show all");
+    expect(opens(list({ group: "Deleted" }))).toEqual(["apple", "berry", "cherry"]);
+  });
+  it("reads a menu choice back as the same selection", () => {
+    for (const p of [null, { kind: "group", name: "repo:a b" }, { kind: "repo", path: "/r/group:x" }] as (Pick | null)[]) expect(pickOf(pickKey(p))).toEqual(p);
   });
 });
 
 describe("Home filter", () => {
-  it("shows only a group's cards and work items, and says so", () => {
+  it("shows only a group's work items, and says so", () => {
     const html = render({ kind: "group", name: "Fruit" });
-    expect(pressed(html)).toEqual(["Fruit"]);
-    expect(html).toContain("Showing <b>Fruit</b>");
-    expect(html).toContain("Show all");
     expect(heading(html)).toBe("2 things need you in Fruit");
-    for (const s of ["apple underway", "berry review", 'aria-label="Open berry"']) expect(html).toContain(s);
-    for (const s of ["cherry", "Sign the far form"]) expect(html).not.toContain(s);
+    for (const s of ["apple underway", "berry review"]) expect(html).toContain(s);
+    for (const s of ["cherry underway", "cherry review", "Sign the far form"]) expect(html).not.toContain(s);
   });
-  it("shows only a repository's card and work items", () => {
+  it("shows only a repository's work items", () => {
     const html = render({ kind: "repo", path: berry.path });
-    expect(pressed(html)).toEqual(["berry"]);
     expect(heading(html)).toBe("1 thing needs you in berry");
     expect(html).toContain("berry underway");
-    for (const s of ["apple underway", "apple review", 'aria-label="Open apple"', "Sign the far form"]) expect(html).not.toContain(s);
+    for (const s of ["apple underway", "apple review", "Sign the far form"]) expect(html).not.toContain(s);
   });
   it("takes a repository that is not checked out only when the group lists it", () => {
     const list = [{ ...groups[0], projects: [...groups[0].projects, far.path] }];
@@ -117,45 +135,30 @@ describe("Home filter", () => {
     expect(html).toContain("Nothing in progress in what has been read of Away.");
     expect(html).not.toContain("Nothing is marked in progress");
   });
-  it("moves focus to the pressed toggle when the filter is cleared", () => {
-    const focus = vi.fn(), querySelector = vi.fn(() => ({ focus }));
-    focusPicked({ querySelector } as unknown as ParentNode);
-    expect(querySelector).toHaveBeenCalledWith('.pick[aria-pressed="true"]');
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    expect(() => focusPicked(null)).not.toThrow();
-  });
   it("ignores a group or repository that has gone", () => {
     for (const pick of [{ kind: "group", name: "Deleted" }, { kind: "repo", path: "/r/gone" }] as Pick[]) {
       expect(scopeOf(pick, groups, slotsOf(apple))).toBeNull();
       const html = render(pick);
-      expect(html).not.toContain("Showing");
       expect(heading(html)).toBe("4 things need you");
     }
-  });
-  it("removes the filter when the selection is clicked again, and switches otherwise", () => {
-    const g: Pick = { kind: "group", name: "Fruit" }, r: Pick = { kind: "repo", path: apple.path };
-    expect(togglePick(null, g)).toEqual(g);
-    expect(togglePick(g, { ...g })).toBeNull();
-    expect(togglePick(r, { ...r })).toBeNull();
-    expect(togglePick(g, r)).toEqual(r);
   });
 });
 
 describe("repository card", () => {
-  it("keeps tooltips and controls above the card-wide filter hit area", () => {
-    expect(css).toMatch(/\.pickable \[title\][^{]*\{[^}]*z-index: 1/);
+  it("keeps tooltips and controls above the card-wide hit area", () => {
+    expect(css).toMatch(/\.pickable \[title\]:not\(\.pick\) \{[^}]*z-index: 1/);
   });
-  type El = ReactElement<{ children?: ReactNode; onClick?: () => void; onPick?: () => void }>;
+  type El = ReactElement<{ children?: ReactNode; onClick?: () => void }>;
   const find = (node: ReactNode, match: (e: El) => boolean): El[] =>
     Array.isArray(node) ? node.flatMap((n) => find(n, match)) : isValidElement(node) ? [...(match(node as El) ? [node as El] : []), ...find((node as El).props.children, match)] : [];
 
-  it("filters on the card and opens only from Open", () => {
-    const onPick = vi.fn(), onOpen = vi.fn();
-    const card = Card({ p: apple, warnings: [], selected: false, onPick, onOpen });
-    find(card, (e) => e.type === PickButton)[0].props.onPick!();
-    expect([onPick.mock.calls.length, onOpen.mock.calls.length]).toEqual([1, 0]);
-    find(card, (e) => e.type === "button")[0].props.onClick!();
-    expect([onPick.mock.calls.length, onOpen.mock.calls.length]).toEqual([1, 1]);
+  it("opens the project from one button that covers the card", () => {
+    const onOpen = vi.fn();
+    const buttons = find(Card({ p: apple, warnings: [], onOpen }), (e) => e.type === "button");
+    expect(buttons).toHaveLength(1);
+    buttons[0].props.onClick!();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(css).toMatch(/\.opens::after \{[^}]*inset: 0/);
   });
 });
 
@@ -178,7 +181,7 @@ describe("Loose ends reasons", () => {
 });
 
 describe("card status pills", () => {
-  const card = (p: Project) => renderToStaticMarkup(createElement(Card, { p, warnings: [], selected: false, onPick: () => {}, onOpen: () => {} }));
+  const card = (p: Project) => renderToStaticMarkup(createElement(Card, { p, warnings: [], onOpen: () => {} }));
   const statuses = (html: string) => /<ul class="statuses"[^>]*>(.*?)<\/ul>/.exec(html)?.[1];
 
   it("shows each status that applies, in words with a hidden glyph, with the reason as visible text", () => {
@@ -206,24 +209,24 @@ describe("card status pills", () => {
 
 describe("Show menu", () => {
   it("offers the four choices and no button row", () => {
-    const html = render(null);
+    const html = list();
     expect(html).toContain("Show: ");
     for (const s of ["All projects", "Uses AI", "Loose ends", "Has a roadmap"]) expect(html).toContain(s);
     expect(html).not.toContain("Clear filter");
   });
   it("names the filter that matches nothing and offers the way back", () => {
-    const html = render(null, { initialFilter: "attention" });
+    const html = list({ initialFilter: "attention" });
     expect(html).toContain("No project matches “Loose ends”.");
     expect(html.match(/Clear filter/g)).toHaveLength(1);
-    expect(render({ kind: "group", name: "Fruit" }, { initialFilter: "agentic" })).toContain("No repository in Fruit matches “🤖 Uses AI”.");
+    expect(list({ group: "Fruit", initialFilter: "agentic" })).toContain("No repository in Fruit matches “🤖 Uses AI”.");
   });
   it("keeps the way back when the filter matches something, and moves focus to the menu", () => {
-    const html = render(null, { initialFilter: "roadmap" });
+    const html = list({ initialFilter: "roadmap" });
     expect(html).toContain("Clear filter");
     expect(html).not.toContain("matches “");
     const focus = vi.fn(), querySelector = vi.fn(() => ({ focus }));
     focusFilter({ querySelector } as unknown as ParentNode);
-    expect(querySelector).toHaveBeenCalledWith("#home-show");
+    expect(querySelector).toHaveBeenCalledWith("#project-show");
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
   it("keeps only the cards the chosen filter matches", () => {
@@ -237,8 +240,8 @@ describe("Show menu", () => {
       proj("tidy", none),
     ];
     const slots = slotsOf(...ps);
-    const shown = (initialFilter: "all" | "agentic" | "attention" | "roadmap") =>
-      [...render(null, { slots, needSlots: slots, initialFilter }).matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
+    const shown = (initialFilter: Filter) =>
+      [...list({ slots, initialFilter }).matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
     expect(shown("all")).toEqual(["agent", "listed", "stuck", "tidy", "unraised", "unsaved"]);
     expect(shown("agentic")).toEqual(["agent"]);
     expect(shown("roadmap")).toEqual(["listed"]);
