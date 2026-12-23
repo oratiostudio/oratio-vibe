@@ -782,3 +782,33 @@ fn the_saved_record_is_paged_newest_first() {
     assert_eq!(v["entries"][0]["kind"], "change");
     assert_eq!(v["entries"][0]["reviewPeople"], "none");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_export_says_approvals_may_be_missing_without_naming_a_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fix();
+    f.save(&ok(vec![row(1, NOW - DAY)]), NOW);
+    let runs = f.data.join("runs");
+    fs::create_dir_all(&runs).unwrap();
+    let here = plain(&fs::canonicalize(&f.project.path).unwrap());
+    let json = serde_json::to_string(&run_record(&here, "old-1")).unwrap();
+    fs::write(runs.join("old-1.json"), json).unwrap();
+    fs::set_permissions(f.file(), fs::Permissions::from_mode(0o400)).unwrap();
+    for format in [Format::Markdown, Format::Csv] {
+        let (text, _) = f.export(format, &everything(), true, NOW + 1);
+        assert!(text.contains("Some run approvals may be missing"), "{text}");
+        assert!(!text.contains(&f.data.to_string_lossy().into_owned()));
+    }
+    fs::set_permissions(f.file(), fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn no_data_folder_is_a_warning_and_nothing_saved() {
+    let s = unavailable("no data folder");
+    assert_eq!(
+        s.warning.as_deref(),
+        Some("Not saved to the record: no data folder")
+    );
+    assert_eq!((s.changes, s.approvals, s.file.as_str()), (0, 0, ""));
+}

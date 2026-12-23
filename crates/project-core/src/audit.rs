@@ -677,8 +677,11 @@ pub fn export(
     approvals.retain(|a| range.holds(parse_iso(&a.approved_at).unwrap_or(0)));
     approvals.sort_by(|a, b| b.approved_at.cmp(&a.approved_at));
     let mut gaps = gaps(&log, range, now);
-    if let Some(w) = warning {
-        gaps.push(format!("Some run approvals may be missing. {w}"));
+    // the reason names a folder on this computer, so it stays out of the file
+    if warning.is_some() {
+        gaps.push(
+            "Some run approvals may be missing: they could not be added to the record.".into(),
+        );
     }
     let unchecked = changes
         .iter()

@@ -538,3 +538,16 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ld-more ul { margin: 0; padding-left: 18px; }
 .ld-more .linkbtn { min-height: 32px; }
 .ld > .act { align-self: flex-start; }
+.ld-views, .ld-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ld-views .act[aria-pressed="true"], .ld-range .act[aria-pressed="true"] { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 1px var(--borderColor-accent-emphasis); }
+.ld-record, .ld-export { overflow-wrap: anywhere; }
+.ld-record summary { cursor: pointer; color: var(--fgColor-accent); }
+.ld-record details p { max-width: 70ch; margin: 6px 0 0; }
+.ld-export .box { display: flex; flex-direction: column; gap: 10px; }
+.ld-range label { display: inline-flex; align-items: center; gap: 6px; }
+.ld-range input { min-height: var(--target); padding: 0 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); }
+.ld-range .act[aria-disabled="true"] { cursor: default; color: var(--fgColor-muted); border-style: dashed; }
+.ld summary.ld-row { position: relative; box-sizing: border-box; list-style: none; }
+.ld summary.ld-row::before { content: "▸"; position: absolute; left: 5px; top: 10px; color: var(--fgColor-muted); }
+.ld details[open] > summary.ld-row::before { content: "▾"; }
+.ld summary.ld-row::-webkit-details-marker { display: none; }

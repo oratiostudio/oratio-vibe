@@ -941,6 +941,11 @@ fn empty_status(path: &Path, warning: String) -> Status {
     status_of(path, &Log::default(), Some(warning))
 }
 
+/// What is said when the app has no data folder to keep the record in.
+pub fn unavailable(why: &str) -> Status {
+    empty_status(Path::new(""), format!("Not saved to the record: {why}"))
+}
+
 /// Save what one page of the Landed view showed. It never fails: what could not be saved is said in `warning`.
 pub fn record_page(
     data_dir: &Path,

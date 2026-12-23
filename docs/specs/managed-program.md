@@ -1,6 +1,7 @@
 # Spec: a managed program for vibe coding
 
-Status: in progress. Step 1 (the Landed view) is being built; steps 2 to 12 are not started.
+Status: in progress. Steps 1 (the Landed view) and 2 (the permanent record and audit export) are built; steps 3 to 12 are not
+started.
 
 ## 1. Goal
 
@@ -49,9 +50,12 @@ A row shows:
 - Title and when it landed.
 - Signs of a coding agent, from `agents.rs`. No account is named. No sign means unknown.
 - How it landed: "Pull request #N", "Straight to main" (with the real branch name), or "not checked".
-- Checks at the pull request's last commit, or at the commit itself without a pull request: passed, failed, not
-  finished, no checks ran, or not checked. A passed pull request says "before merge", and a check that failed on the
+- Checks at the pull request's last commit, or at the commit itself without a pull request: passed, failed, cancelled,
+  not finished, no checks ran, or not checked. A passed pull request says "before merge", and a check that failed on the
   merged commit is said beside it. They are what GitHub shows now.
+- GitHub reports a cancelled run as a failure. When a commit's combined result is a failure, the check conclusions are
+  read, and only when every one that did not succeed was cancelled or stale does it say "Checks were cancelled". That is
+  never shown as passed. If the conclusions cannot be read in full, it stays "failed".
 - Reviews: approved by someone else, changes requested, commented on and not approved, no review, or not checked. Bot
   and agent reviews are kept apart from people's. The opener's own review and reviews given after the merge do not
   count.
@@ -65,13 +69,14 @@ Opening a row adds: the number of commits and the commit id; whether the account
 it (same, another, or not checked); bot reviews; the linked items; the risk flags of the changed files from
 `pull_view::file_flags`; and a link to GitHub.
 
-**Attention flags**, shown as "Needs a look" with words: no pull request into the default branch, checks failed, a
-check failed on the merged commit, no checks ran, risky files or weakened tests. "No review" and "No linked item" are
-plain facts, counted but not flagged, because a solo owner has no second reviewer.
+**Attention flags**, shown as "Needs a look" with words: no pull request into the default branch, checks failed, checks
+were cancelled, a check failed on the merged commit, no checks ran, risky files or weakened tests. "No review" and "No
+linked item" are plain facts, counted but not flagged, because a solo owner has no second reviewer. Checks cancelled on
+the merged commit of a pull request are also a plain fact, not a flag.
 
 **Summary.** A headline says how many of the listed changes need a look and how many are not fully checked. The counts
-below it are changes, straight to main, failed or missing checks, no review, and no linked item (left out when the
-project has no work items). Each counts the listed rows only and filters the list when clicked. A count with unknown
+below it are changes, straight to main, failed or missing checks (cancelled ones count here), no review, and no linked
+item (left out when the project has no work items). Each counts the listed rows only and filters the list when clicked. A count with unknown
 rows says how many are not checked, and shows "?" instead of zero.
 
 **Bound.** The view says "the last N changes, back to <date>", or "all N changes" only when nothing older is left and
@@ -108,8 +113,8 @@ Cases it must handle:
 - Limits: 25 seconds for the query and 12 for each file call, no file read started 45 seconds after the page was asked
   for, 8 MiB for the query answer and 4 MiB for a file answer, 20 flags and 8 linked items a row.
 
-**Stores.** Nothing on disk. Pull request bodies and commit messages are used for matching and agent signs, then
-dropped. File check results are kept in memory while the app runs.
+**Stores.** What a read shows is saved to the permanent record of step 2 (5.1). Pull request bodies and commit messages
+are used for matching and agent signs, then dropped.
 
 **Reuses.** `pull_view.rs` (`file_flags`, text cleaning), `agents.rs` and the trailer reading in `activity.rs`, the
 pull request references of scanned items (`parse::pr_refs`), `remote::split_repo`, `visibility.rs`, `git.rs`,
@@ -117,7 +122,7 @@ pull request references of scanned items (`parse::pr_refs`), `remote::split_repo
 
 **Rules and privacy.** `project-core` stays read-only. With Hide private on, titles, branch names, item text and file
 names are masked and the GitHub link is withheld for private, internal and unknown repositories; item ids and pull
-request numbers stay. The app window only: not in MCP, the command line or exports in this version. Titles, branch
+request numbers stay. The app window only: not in MCP or the command line. The only export is the audit record (5.1). Titles, branch
 names and file paths from GitHub are stripped of control characters and length-capped.
 
 **Also.** Plain words for readers who are not engineers, usable by keyboard and screen reader, and in light, dark and
@@ -151,21 +156,52 @@ narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm r
 
 ### 5.1 Step 2: permanent record and audit export
 
-**Sees.** A history that does not slide away as new changes arrive, and "Export audit record" for a date range, in
-Markdown and CSV. Gaps are written into the file: periods never read, and facts marked not checked.
+**Sees.** In the Landed tab: a line saying changes are saved on this computer, how many and since when, with where the
+file is, that it is not tamper-proof, how to delete it by hand, and any damaged lines. "Saved record" lists everything
+saved, newest first and a page at a time, including changes GitHub's list has moved past, with their corrections and the
+run approvals. It works offline. "Export audit record" takes a first and last day (presets: last 30 days, this quarter,
+everything) and writes Markdown or CSV.
 
-**Data.** An append-only log (one JSON line per event) per project in the app data folder: landed changes as first seen,
-later corrections as new lines, run approvals, and later the launch records and spot check verdicts. It holds titles,
-numbers, commit ids, states and item ids; no bodies, diffs or money figures.
+**Data.** One JSON Lines file per project in `<app data>/record/`, named from the folder name and a short SHA-256 of the
+main repository root, so linked worktrees share it. Each line holds a schema version, a sequence number, the time it was
+written, a kind and its data. The kinds:
+
+- `landed`: a change as first seen.
+- `changed`: a later correction, with only the changed facts, old and new. A fact that was unknown and becomes known is a
+  correction. A fact that was known and cannot be read now (offline, rate limited, lookups off) is not.
+- `approved`: a run approval: run id, time, item ids and hashes, how many were held back, and limits other than money.
+  Earlier run records are copied in once and marked imported.
+- `read`: how far a read reached, written only when it adds coverage.
+
+Spot check verdicts and launch records can be added as new kinds. A kind this version does not know is kept and reported.
+
+It is recorded every time the Landed tab loads, including "Load older changes" and files read when a row is opened.
+Changes are matched by commit id. It holds titles, numbers, commit ids, states, item ids and agent names: no bodies,
+diffs, file names or contents, money or account names. Flags are stored as kinds and counts.
+
+**Writing.** Append mode, one complete line at a time, owner-only permissions on Unix, links refused, one writer at a time
+across windows through a lock file. No code path rewrites, truncates or deletes the file. A torn or damaged line is left
+where it is, counted and reported, and the next line starts on its own. Reading stops at 64 MiB; beyond that nothing is
+added and the app says so. A failure to record shows a warning and never stops the Landed tab or an approval.
+
+**Export.** From the record alone. It says what it is and is not, the project, the range and time zone, when it was made
+and by which app version; then the gaps (history older than the record, periods never read), landed changes (how,
+checks, reviews, linked items, agent signs, flags), corrections, approvals, damaged or unread lines, and facts not
+checked. A change is in the range by when it landed, and its corrections come with it whenever they were made. Files go
+to `<app data>/audit-exports/`, which "Delete every cost record" leaves alone.
 
 **Reuses.** `landed.rs`, the run records written in `src-tauri/src/lib.rs`, redaction and file writing in `export.rs`.
+The code is `record.rs` and `audit.rs` in `project-core`.
 
-**Rules and privacy.** No repository writes. The log is local and may hold private titles; exports redact them unless the
-project's share switch is on. A damaged line is reported, not skipped silently. Deleting cost records leaves it alone,
-since it holds none. The app says how to delete it.
+**Rules and privacy.** No repository writes. App window only: no MCP or command line. The record is local and may hold
+private titles. Exports leave titles out for private, internal and unknown repositories unless the project's share switch
+is on, judged when exporting; branch names and item ids stay, as in other shared output. With Hide private on, the saved
+list masks titles and branch names.
 
 **Cannot promise.** It is not tamper-proof: anyone with this computer account can edit it. It knows only what was read
-while the app was open, plus what GitHub still has when it next reads. It is one computer's copy.
+while the app was open, plus what GitHub still has when it next reads. It is one computer's copy. Rewritten history is
+not detected, so no entry is marked as gone from the branch. Moving or renaming the repository folder starts a new file.
+An export often ends with a short gap, because a second read on the same day that finds nothing new is not recorded.
 
 **Acceptance.** Reading twice adds no duplicate; a change in checks or reviews adds a line and keeps the old one; no code
 path rewrites the file; export of a range lists its gaps; private text is redacted in both formats.
@@ -378,7 +414,10 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Only step 1 is being built now. The rest is a plan.
+- Steps 1 and 2 are built. The rest is a plan.
+- The record is written whenever the Landed tab loads, with no separate switch, and the tab says so.
+- The first record holds what the first load shows; older changes are added only by "Load older changes".
+- An audit export includes private titles only with the project's share switch.
 - "No review" and "No linked item" are facts, not attention flags.
 - The record stays in the app data folder, not in repositories.
 - Not building: prompt or transcript capture, a second review agent, hash-chain anchoring, SLSA L3 and above.
@@ -386,9 +425,6 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 11. Open questions
 
 - What share of unflagged changes should be sampled? Recommendation: 10%, adjustable per project.
-- May an audit export include private text? Recommendation: redacted by default, included only with the share switch.
-- Record landed changes whenever the Landed tab loads, without a separate switch? Recommendation: yes, and say so there.
-- How far back should the first record reach? Recommendation: what the first load shows, more only by "Load older changes".
 - Approve an AGENTS.md write exception for editing tracker items? Recommendation: decide only after steps 1 to 4.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
 - Risks in the decisions file or their own file? Recommendation: their own `RISKS.md`, read by the same rules.

@@ -1038,16 +1038,14 @@ async fn landed_cmd(
     if !project.remote_only {
         project_dir(&project.path)?;
     }
-    let data = data_dir(&app)?;
+    // no data folder stops the saving, never the reading
+    let data = data_dir(&app);
     blocking(move || {
         let mut page = project_core::landed::read(&project, use_gh, from.as_deref())?;
-        page.record = Some(record::record_page(
-            &data,
-            &project,
-            &page,
-            from.as_deref(),
-            now_secs(),
-        ));
+        page.record = Some(match &data {
+            Ok(data) => record::record_page(data, &project, &page, from.as_deref(), now_secs()),
+            Err(e) => record::unavailable(e),
+        });
         Ok(page)
     })
     .await?
@@ -1073,10 +1071,13 @@ async fn landed_files_cmd(
     if !project.remote_only {
         project_dir(&project.path)?;
     }
-    let data = data_dir(&app)?;
+    let data = data_dir(&app);
     blocking(move || {
         let files = project_core::landed::read_files(&project, use_gh, &sha, number)?;
-        let record_warning = record::record_files(&data, &project, &sha, &files, now_secs());
+        let record_warning = match &data {
+            Ok(data) => record::record_files(data, &project, &sha, &files, now_secs()),
+            Err(e) => record::unavailable(e).warning,
+        };
         Ok(RowFiles {
             files,
             record_warning,
