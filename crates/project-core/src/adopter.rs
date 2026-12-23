@@ -19,7 +19,10 @@ pub const ADOPTER_SNIPPET: &str = include_str!("adopter_snippet.md");
 pub const ADOPTER_PATH: &str = "AGENTS.md";
 
 /// A line that is in the snippet and nowhere else, used to avoid appending it twice.
-const MARKER: &str = "## Working with Project Explorer";
+const MARKER: &str = "## Working with Oratio Vibe";
+
+/// The heading used before the app was renamed. Files that already hold it are left as they are too.
+const OLD_MARKER: &str = "## Working with Project Explorer";
 
 /// Add the snippet to `AGENTS.md` inside `dir` (a canonical project folder) and return the relative path.
 /// Creates the file only when it is absent; otherwise appends after the existing text, which is never touched.
@@ -54,7 +57,7 @@ pub fn append_adopter(dir: &Path) -> Result<String, String> {
             let existing = std::fs::read(&target).map_err(|e| format!("{ADOPTER_PATH}: {e}"))?;
             let text = String::from_utf8(existing)
                 .map_err(|_| format!("{ADOPTER_PATH} is not UTF-8 text: it was left as it is"))?;
-            if text.contains(MARKER) {
+            if text.contains(MARKER) || text.contains(OLD_MARKER) {
                 return Err(format!(
                     "{ADOPTER_PATH} already has this section: it was left as it is"
                 ));
@@ -110,7 +113,7 @@ fn kind_name(k: TrackerKind) -> &'static str {
 /// it is known (`"public"` or `"private"`; anything else is left out), the tracker files read and their kinds.
 /// Always `schema = 1`, and always text the manifest parser accepts. Not written anywhere.
 pub fn manifest_starter(p: &Project, visibility: &str) -> String {
-    let mut out = String::from("# Draft from what Project Explorer found. Read it, edit it, then commit it yourself.\nschema = 1\n");
+    let mut out = String::from("# Draft from what Oratio Vibe found. Read it, edit it, then commit it yourself.\nschema = 1\n");
     let org = p
         .remote
         .as_deref()
@@ -122,7 +125,9 @@ pub fn manifest_starter(p: &Project, visibility: &str) -> String {
     }
     out.push_str("# role = \"code\"      # code | decisions | docs | infra | other\n");
     match visibility {
-        "public" | "private" => out.push_str(&format!("visibility = {}\n", q(visibility))),
+        "public" | "private" | "internal" => {
+            out.push_str(&format!("visibility = {}\n", q(visibility)))
+        }
         _ => out
             .push_str("# visibility = \"private\"   # public | private: not known here, set it\n"),
     }
@@ -174,6 +179,20 @@ mod tests {
             ManifestState::Valid(m) => m,
             other => panic!("did not parse: {other:?}\n{text}"),
         }
+    }
+
+    #[test]
+    fn a_section_added_under_the_old_name_is_not_added_again() {
+        let d = tmp("old-name");
+        let existing = "# Rules\n\n## Working with Project Explorer\n\nOld text.\n";
+        std::fs::write(d.join("AGENTS.md"), existing).unwrap();
+        let err = append_adopter(&d).unwrap_err();
+        assert!(err.contains("already has this section"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(d.join("AGENTS.md")).unwrap(),
+            existing
+        );
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

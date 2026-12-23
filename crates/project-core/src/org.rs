@@ -345,6 +345,7 @@ mod tests {
             tag: None,
             hash: crate::queue::item_hash(text),
             row_id: row_id.map(String::from),
+            full_text: None,
         }
     }
 

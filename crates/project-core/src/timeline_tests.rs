@@ -50,6 +50,7 @@ fn activity(pulls: Vec<PullRecord>) -> RepoActivity {
         conflicts: 0,
         limited: false,
         older_pulls: false,
+        pulls_since: None,
     }
 }
 
@@ -150,6 +151,28 @@ fn pull(number: u32, state: PullState, merged_at: i64, lead: i64, agent: Agent) 
         }],
         conflict: false,
     }
+}
+
+#[test]
+fn merged_pull_requests_are_listed_oldest_first_with_the_cut() {
+    let t = three_days();
+    let p = scan(t.path());
+    let mut unread = pull(9, PullState::Merged, T0 + DAY, 0, Agent::Codex);
+    unread.lead_time_secs = None;
+    let mut cut = activity(vec![
+        pull(8, PullState::Merged, T0 + 2 * DAY, 60, Agent::Codex),
+        pull(7, PullState::Open, T0, 1, Agent::Cursor),
+        unread,
+    ]);
+    cut.pulls_since = Some(T0);
+    let got = read(&p, &cut);
+    let merged: Vec<_> = got
+        .merged
+        .iter()
+        .map(|m| (m.number, m.merged_at, m.lead_time_secs))
+        .collect();
+    assert_eq!(merged, [(9, T0 + DAY, None), (8, T0 + 2 * DAY, Some(60))]);
+    assert_eq!(got.merged_since, Some(T0));
 }
 
 #[test]

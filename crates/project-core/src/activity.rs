@@ -111,6 +111,10 @@ pub struct RepoActivity {
     /// The pull request list was cut at [`MAX_PULLS`], so an older one can be missing.
     #[serde(skip)]
     pub older_pulls: bool,
+    /// When the list was cut: the oldest update time of those listed. A pull request left out was last updated before
+    /// it, so every merge after it is in [`RepoActivity::pulls`].
+    #[serde(skip)]
+    pub pulls_since: Option<i64>,
 }
 
 impl RepoActivity {
@@ -144,6 +148,7 @@ struct RawPull {
     signals: Signals,
     merge_sha: Option<String>,
     merged_at: Option<i64>,
+    updated_at: Option<i64>,
     commits: Vec<CommitRecord>,
     /// Every commit of the pull request was read, not only the first page.
     whole: bool,
@@ -380,6 +385,7 @@ fn raw_pull(v: &Value, apps: &HashMap<u32, String>) -> Option<RawPull> {
         // for an open pull request this is GitHub's test merge, which is on no branch
         merge_sha: merged_at.and_then(|_| text(&v["merge_commit_sha"])),
         merged_at,
+        updated_at: v["updated_at"].as_str().and_then(parse_iso),
         commits: vec![],
         whole: false,
     })
@@ -529,12 +535,18 @@ fn read_with(
     let local = !p.remote_only && p.git;
     let (mut pulls, mut limited) = (vec![], false);
     let mut older_pulls = false;
+    let mut pulls_since = None;
     let github = match (off, local.then(|| slug(root)).flatten()) {
         (Some(why), _) => why.to_string(),
         (None, None) => "no-remote".to_string(),
         (None, Some(slug)) => match github_pulls(fetch, &slug, deadline) {
             Ok((found, complete, more)) => {
                 older_pulls = found.len() >= MAX_PULLS;
+                pulls_since = found
+                    .iter()
+                    .filter_map(|p| p.updated_at)
+                    .min()
+                    .filter(|_| older_pulls);
                 pulls = found;
                 limited = more;
                 if complete { "ok" } else { "partial" }.to_string()
@@ -552,6 +564,7 @@ fn read_with(
     limited |= commits.len() >= MAX_LOCAL_COMMITS;
     RepoActivity {
         older_pulls,
+        pulls_since,
         ..assemble(&p.items, github, limited, pulls, commits, branches)
     }
 }
@@ -732,6 +745,7 @@ fn assemble(
         conflicts,
         limited,
         older_pulls: false,
+        pulls_since: None,
     }
 }
 
@@ -809,6 +823,7 @@ mod tests {
             tag: None,
             hash: String::new(),
             row_id: None,
+            full_text: None,
         }
     }
 
@@ -1015,6 +1030,29 @@ mod tests {
             .map(|p| p.record.number)
             .collect();
         assert_eq!((read, complete), (vec![1, 2, 3, 4], false));
+    }
+
+    #[test]
+    fn a_cut_pull_request_list_says_from_when_merges_are_complete() {
+        let (_t, p) = repo();
+        let listed = |count: usize| {
+            move |endpoint: &str| -> Result<String, String> {
+                let rows: Vec<Value> = if endpoint.contains("/pulls?") {
+                    (1..=count)
+                        .map(|n| {
+                            json!({ "number": n, "state": "closed", "head": { "ref": "w" },
+                                    "updated_at": format!("1970-01-01T00:{:02}:00Z", 59 - n) })
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                };
+                Ok(Value::Array(rows).to_string())
+            }
+        };
+        let cut = read_with(&p, None, None, &listed(MAX_PULLS));
+        assert_eq!(cut.pulls_since, Some((59 - MAX_PULLS as i64) * 60));
+        assert_eq!(read_with(&p, None, None, &listed(2)).pulls_since, None);
     }
 
     #[test]

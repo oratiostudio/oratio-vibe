@@ -806,13 +806,14 @@ fn exports_dir_cmd(app: tauri::AppHandle) -> Result<String, String> {
 /// Write an unencrypted CSV or Markdown report of a ledger into the exports folder and return its full path. `include_cost` false writes the
 /// usage-only report (tokens and minutes, no cost column, total or budget). The Markdown report also carries the latest run record's figures. Like the other commands it does not check the opt-in; the interface does.
 #[tauri::command]
-fn export_report_cmd(
+async fn export_report_cmd(
     app: tauri::AppHandle,
     project: String,
     path: String,
     format: String,
     budget: Option<f64>,
     include_cost: bool,
+    use_gh: bool,
 ) -> Result<String, String> {
     let dir = project_dir(&project)?;
     let fmt = Format::parse(&format).ok_or("format must be csv or markdown")?;
@@ -832,9 +833,11 @@ fn export_report_cmd(
         &runs_dir(&app)?,
         &launch::strip_verbatim(&dir.to_string_lossy()),
     );
-    // Item names and notes are the repository's text. A report of a private or unknown-visibility repository leaves them out unless
-    // the owner turned on "share private items" for it (spec 8.3). Checked here, not only in the interface, and it fails closed.
-    let open = project_core::share::root_text_open(&dir, Some(&data_dir(&app)?));
+    // Item names and notes are the repository's text. A report of a private, internal or unknown-visibility repository leaves them out
+    // unless the owner turned on "share private items" for it (spec 8.3). Checked here, not only in the interface, and it fails closed.
+    let (root, data) = (dir.clone(), data_dir(&app)?);
+    let open =
+        blocking(move || project_core::share::root_text_open(&root, Some(&data), use_gh)).await?;
     let body = export::render(
         fmt,
         &name,
@@ -989,6 +992,24 @@ async fn timeline_cmd(
     .await
 }
 
+/// The tools, asset folders, branches and pull requests of one checked-out project, for the Toolchain tab (read-only: files,
+/// `git` queries, and `gh api` GET calls when `use_gh`; no tool is run). Only the window gets this.
+#[tauri::command]
+async fn toolchain_cmd(
+    project: Project,
+    use_gh: bool,
+) -> Result<project_core::toolchain::Toolchain, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    blocking(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        let activity = project_core::activity::read(&project, use_gh, Some(deadline));
+        project_core::toolchain::read(&project, &activity)
+    })
+    .await
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -1081,6 +1102,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
             timeline_cmd,
+            toolchain_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
             share_private_cmd,
@@ -1132,12 +1154,26 @@ pub fn run() {
             runner_pull_cmd
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Project Explorer");
+        .expect("error while running Oratio Vibe");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names installed copies depend on: the identifier keys the data folder, and the upgrade code lets the MSI
+    /// replace an install made before the app was renamed.
+    #[test]
+    fn the_bundle_keeps_what_installed_copies_depend_on() {
+        let c: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(c["identifier"], project_core::exposure::APP_IDENTIFIER);
+        assert_eq!(
+            c["bundle"]["windows"]["wix"]["upgradeCode"],
+            "8713b331-9e9d-512d-ba8d-f3b19e37da9e"
+        );
+        assert_eq!(c["bundle"]["publisher"], c["productName"]);
+    }
 
     #[test]
     fn worktree_launchers_refuse_folders_that_are_not_worktrees_of_the_project() {

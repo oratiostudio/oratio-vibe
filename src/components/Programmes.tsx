@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, Label, TextInput } from "@primer/react";
 import { api } from "../lib/api";
+import { PickButton } from "./ui";
 import { loadConsent, projectCostOn } from "../lib/cost";
 import { useAmounts } from "../lib/amounts";
-import { fmtAge, rollup, type LogEntry, type Rollup } from "../lib/programme";
+import { fmtAge, maskLog, rollup, type LogEntry, type Rollup } from "../lib/programme";
 import { latestPrice } from "../lib/runnerUsage";
 import type { Ledger, PriceTable, Programme, Project, RunRecord } from "../lib/types";
 import type { Slot } from "../lib/useProjects";
@@ -12,7 +13,9 @@ const KIND: Record<LogEntry["kind"], string> = { decision: "needs decision", blo
 const MAX_LEDGERS = 3;
 
 /** Programmes on the home view: roll-up, decision and risk log, and a small editor. */
-export function Programmes({ slots, list, error, onSave, onOpen }: {
+export function Programmes({ slots, list, error, selected = null, hidePrivate = false, onPick, onSave, onOpen }: {
+  /** Name of the group Home is filtered to. */
+  selected?: string | null; hidePrivate?: boolean; onPick: (name: string) => void;
   slots: Record<string, Slot>; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
 }) {
   const { usd, hidden } = useAmounts();
@@ -59,8 +62,9 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
       {list.length === 0 && !editing && <p className="muted small">Group projects to see their spend, stuck work and open decisions together.</p>}
       <div className="grid">
         {rolls.map((r, ix) => (
-          <div key={r.programme.name} className="card programme">
-            <h3>{r.programme.name}</h3>
+          <div key={r.programme.name} className={`card programme pickable${selected === r.programme.name ? " on" : ""}`}>
+            <h3><PickButton name={r.programme.name} selected={selected === r.programme.name} onPick={() => onPick(r.programme.name)} /></h3>
+            {selected === r.programme.name && <span className="onmark">✓ Selected</span>}
             <p className="small">
               {r.found} of {r.programme.projects.length} projects found
               {r.missing.length > 0 && <span className="muted"> (not in this scan: {r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}
@@ -80,7 +84,7 @@ export function Programmes({ slots, list, error, onSave, onOpen }: {
               <Button size="small" onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions and blockers (${r.log.length})`}</Button>
               <Button size="small" onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
             </div>
-            {open === r.programme.name && <Log entries={r.log} onOpen={onOpen} />}
+            {open === r.programme.name && <Log entries={maskLog(r.log, projects, hidePrivate)} onOpen={onOpen} />}
           </div>
         ))}
       </div>

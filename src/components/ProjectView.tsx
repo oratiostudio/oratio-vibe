@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
+import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, SyncIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
-import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, worktreeLine, wtName } from "../lib/format";
+import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
@@ -12,17 +14,20 @@ import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
 import { Detail } from "./Detail";
 import { RunView } from "./RunView";
+import { ToolchainView } from "./ToolchainView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-type Tab = "board" | "flow" | "git" | "worktrees" | "code" | "run";
+type Tab = "board" | "flow" | "toolchain" | "git" | "worktrees" | "code" | "run";
 
-export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh }: {
-  p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean;
+export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
+  p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("board");
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
   const [wts, setWts] = useState<{ list: WorktreeInfo[]; liveError: string | null; live: boolean } | null>(null);
   const [wtErr, setWtErr] = useState<string | null>(null);
@@ -36,10 +41,16 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   }, [p, wantLive]);
   const none = p.items.length === 0;
 
-  const build = useCallback((pal: Palette) => flowCode(p, pal, sel), [p, sel]);
+  // No selection mark in the diagram: the details cover it, and redrawing would drop the box focus returns to.
+  const build = useCallback((pal: Palette) => flowCode(p, pal, null, masked), [p, masked]);
   const onNode = useCallback((id: string) => setSel(selFromNode(id, p)), [p]);
 
-  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
+  const tabs: [Tab, string][] = [["board", "Board"], ["flow", "Flow"], ["toolchain", "Toolchain"], ["git", `Branches & PRs (${p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length})`], ["worktrees", `Worktrees (${wts?.list.length ?? p.worktrees})`], ["code", `Code TODOs (${p.codeTodoTotal})`], ["run", `Run (${p.queue.ready.length})`]];
+
+  // Previous and Next walk the board column the item sits in, as filtered by the search.
+  const picked = tab === "board" && sel?.t === "item" ? p.items.find((i) => i.id === sel.id) : undefined;
+  const column = picked && itemsIn(p, picked.state).filter((i) => matchesQuery(i, query, masked)).map((i) => i.id);
+  const cardOf = () => (sel?.t === "item" ? document.querySelector<HTMLElement>(`.icard[data-item="${CSS.escape(sel.id)}"]`) : null);
 
   return (
     <div className="pv">
@@ -52,7 +63,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
             <div className="pills"><Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} /><Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} /></div>
             <Bar counts={p.counts} />
             <p className="muted small">
-              {p.git ? <>⑂ {p.branch ?? "detached"}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
+              {p.git ? <>⑂ {!p.branch ? "detached" : masked && p.branch !== p.defaultBranch ? PRIVATE_BRANCH.toLowerCase() : p.branch}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
               {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
             </p>
           </div>
@@ -63,80 +74,100 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
           </div>
         </header>
         {msg && <Flash className="topflash">{msg}</Flash>}
-        {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</div>}
+        {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
-        <AdopterKit p={p} useGh={useGh} />
+        <AdopterKit p={p} useGh={useGh} masked={masked} />
 
         <UnderlineNav aria-label="Project views" className="tabs">
           {tabs.map(([k, l]) => <UnderlineNav.Item key={k} aria-current={tab === k ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTab(k); }}>{l}</UnderlineNav.Item>)}
         </UnderlineNav>
 
-        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} />}
+        {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
         {tab === "flow" && (
           <div className="box">
             <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
-            <MermaidView build={build} themeTick={themeTick} onNode={onNode} />
+            {/* Remounted when the mask changes, so the drawing with the other text never stays up while it redraws. */}
+            <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
           </div>
         )}
-        {tab === "git" && <Git p={p} sel={sel} onSel={setSel} />}
-        {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} /></>}
-        {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} />}
-        {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} />}
+        {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
+        {tab === "git" && <Git p={p} sel={sel} onSel={setSel} masked={masked} />}
+        {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
+        {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} masked={masked} />}
+        {tab === "run" && <RunView p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} />}
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} sel={sel} onSelect={setSel} onClose={() => setSel(null)} masked={masked} column={column} returnTo={cardOf} />}
     </div>
   );
 }
 
 const PAGE = 8;
 
-function Board({ p, sel, onSel, wts }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void; wts: WorktreeInfo[] }) {
+export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
+  p: Project; sel: Sel | null; onSel: (s: Sel) => void; wts: WorktreeInfo[]; query: string; onQuery: (q: string) => void; masked: boolean;
+}) {
   const [more, setMore] = useState<Partial<Record<State, boolean>>>({});
   const [doneOpen, setDoneOpen] = useState(false);
+  const searching = query.trim() !== "";
+  const lanes = LANES.map((s) => {
+    const total = itemsIn(p, s);
+    return { s, total: total.length, all: total.filter((i) => matchesQuery(i, query, masked)) };
+  });
+  const found = lanes.reduce((n, l) => n + l.all.length, 0);
   return (
-    <div className="board">
-      {LANES.map((s) => {
-        const all = itemsIn(p, s);
-        const m = STATE_META[s];
-        const collapsed = s === "done" && !doneOpen;
-        const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
-        return (
-          <section key={s} className={`lane ${m.lane}`} aria-label={m.label}>
-            <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{all.length}</span></h2>
-            {all.length === 0 && <p className="muted small">Nothing here.</p>}
-            {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
-            {list.map((i) => <Card key={i.id} i={i} p={p} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
-            {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
-          </section>
-        );
-      })}
-    </div>
+    <>
+      <div className="boardsearch" role="search">
+        <input type="search" aria-label="Search the board by id, title or section" placeholder="Search by id, title or section" value={query} spellCheck={false}
+          onChange={(e) => onQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") onQuery(""); }} />
+        {searching && <button type="button" className="act" onClick={() => onQuery("")}>Clear search</button>}
+        <span className="muted small" role="status">{searching ? `${found} of ${p.items.length} items match` : ""}</span>
+      </div>
+      <div className="board">
+        {lanes.map(({ s, total, all }) => {
+          const m = STATE_META[s];
+          const collapsed = s === "done" && !doneOpen;
+          const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
+          return (
+            <section key={s} className={`lane ${m.lane}`} aria-label={m.label}>
+              <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{searching ? `${all.length} of ${total}` : total}</span></h2>
+              {all.length === 0 && <p className="muted small">{searching && total > 0 ? "No matches." : "Nothing here."}</p>}
+              {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
+              {list.map((i) => <Card key={i.id} i={i} p={p} masked={masked} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
+              {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
-function Card({ i, p, on, onSel, wt }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo }) {
+function Card({ i, p, on, onSel, wt, masked }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
+  const v = itemView(i, masked);
   return (
-    <button className={`icard${on ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>
-      <span className="itext">{i.text}</span>
-      <span className="imeta">{i.section || i.file}{open.length > 0 && <b className="prtag"> ⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
-      {wt && <span className="imeta wtline">{worktreeLine(wt)}</span>}
+    <button className={`icard${on ? " on" : ""}`} data-item={i.id} title={v.section ? `${v.full}\n${v.section}` : v.full} onClick={() => onSel({ t: "item", id: i.id })}>
+      <span className="itext">{v.tag && <span className="idtag">{v.tag}</span>} {v.rest}</span>
+      {(v.short || open.length > 0) && (
+        <span className="imeta isec"><span>{v.short}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
+      )}
+      {wt && <span className="imeta wtline">{worktreeText(wt, masked)}</span>}
     </button>
   );
 }
 
-function Git({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void }) {
+export function Git({ p, sel, onSel, masked }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean }) {
   const live = p.branches.filter((b) => !b.isDefault);
   return (
     <div>
-      {p.gh !== "ok" && <p className="muted small">Pull requests: {{ off: "turned off", "no-remote": "no GitHub remote", "no-gh": "the gh command was not found" }[p.gh] ?? p.gh}.</p>}
+      {p.gh !== "ok" && <p className="muted small">Pull requests: {{ off: "turned off", "no-remote": "no GitHub remote", "no-gh": "the gh command was not found" }[p.gh] ?? errorText(p.gh, masked)}.</p>}
       {p.prs.length > 0 && <h2 className="h2">⑂ Open pull requests</h2>}
       <div className="list">
         {p.prs.map((x) => (
           <button key={x.number} className={`row${sel?.t === "pr" && sel.n === x.number ? " on" : ""}`} onClick={() => onSel({ t: "pr", n: x.number })}>
-            <b>#{x.number}</b> <span className="grow">{x.title}</span>{x.isDraft && <Label>draft</Label>}<span className="muted">{x.branch}</span>
+            <b>#{x.number}</b> <span className="grow">{masked ? HIDDEN_TEXT : x.title}</span>{x.isDraft && <Label>draft</Label>}{!masked && <span className="muted">{x.branch}</span>}
           </button>
         ))}
       </div>
@@ -145,7 +176,7 @@ function Git({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) =
       <div className="list">
         {live.map((b) => (
           <button key={b.name} className={`row${sel?.t === "branch" && sel.name === b.name ? " on" : ""}`} onClick={() => onSel({ t: "branch", name: b.name })}>
-            <span className={`dot ${b.status}`} aria-hidden /> <span className="grow">{b.name}</span>
+            <span className={`dot ${b.status}`} aria-hidden /> <span className="grow">{masked ? PRIVATE_BRANCH : b.name}</span>
             <span className="muted">↑{b.ahead} ↓{b.behind}</span><Label>{b.status}</Label><span className="muted">{ago(b.lastCommitTs)}</span>
           </button>
         ))}
@@ -155,25 +186,25 @@ function Git({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) =
 }
 
 /** Verdict and reasons from worktree-core, on their own line under a worktree. Advice only: it does not change what cleanup offers. */
-function EvidenceLine({ e }: { e: NonNullable<WorktreeInfo["evidence"]> }) {
+function EvidenceLine({ e, masked }: { e: NonNullable<WorktreeInfo["evidence"]>; masked: boolean }) {
   const v = verdictOf(e.verdict);
   return (
     <span className="small verdict" data-tone={v.tone} style={{ flexBasis: "100%" }}>
       <span aria-hidden="true">{v.glyph}</span> Evidence: {v.text}
-      {e.reasons.length > 0 && <span className="muted"> · {e.reasons.join("; ")}</span>}
+      {!masked && e.reasons.length > 0 && <span className="muted"> · {e.reasons.join("; ")}</span>}
     </span>
   );
 }
 
-function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; liveError: string | null; live: boolean } | null; err: string | null; sel: Sel | null; onSel: (s: Sel) => void }) {
-  if (err) return <Flash variant="danger">{err}</Flash>;
+export function Worktrees({ wts, err, sel, onSel, masked }: { wts: { list: WorktreeInfo[]; liveError: string | null; live: boolean } | null; err: string | null; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean }) {
+  if (err) return <Flash variant="danger">{masked ? "The worktrees could not be read." : err}</Flash>;
   if (!wts) return <p className="muted">Reading worktrees…</p>;
   const { list, liveError, live } = wts;
   return (
     <div>
       <p className="muted small">
         {list.length} worktree{list.length === 1 ? "" : "s"}. This view only reads.
-        {" "}{liveError ? `Live check unavailable: ${liveError}.` : live ? "Live check done just now." : "Checking which programs are running…"}
+        {" "}{liveError ? (masked ? "Live check unavailable." : `Live check unavailable: ${liveError}.`) : live ? "Live check done just now." : "Checking which programs are running…"}
       </p>
       <div className="list">
         {list.map((w) => {
@@ -181,14 +212,14 @@ function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; live
           return (
             <button key={w.path} className={`row${w.evidence ? " withev" : ""}${sel?.t === "worktree" && sel.path === w.path ? " on" : ""}`} onClick={() => onSel({ t: "worktree", path: w.path })}>
               <span className={`wtglyph ${m.tone}`} aria-hidden>{m.glyph}</span>
-              <span className="grow">{wtName(w.path)}{w.branch ? <span className="muted"> · {w.branch}</span> : <span className="muted"> · detached</span>}{w.isMain && <span className="muted"> · main checkout</span>}</span>
+              <span className="grow">{masked ? PRIVATE_WORKTREE : wtName(w.path)}{!w.branch ? <span className="muted"> · detached</span> : !masked && <span className="muted"> · {w.branch}</span>}{w.isMain && <span className="muted"> · main checkout</span>}</span>
               <Label>{w.status.toLowerCase()}</Label>
               <span className="muted">{w.owner}</span>
               {w.live === null ? <span className="muted">live ?</span> : w.live.length > 0 ? <b>{w.live.join(", ")}</b> : <span className="muted">no programs</span>}
               <span className="muted">{w.dirty > 0 ? `● ${w.dirty} ` : ""}↑{w.ahead} ↓{w.behind}</span>
               <span className="muted">{w.pr ? `⑂ #${w.pr}` : w.isMain ? "" : "not linked"}</span>
               <span className="muted">{w.missing ? "missing" : ago(w.lastCommitTs)}</span>
-              {w.evidence && <EvidenceLine e={w.evidence} />}
+              {w.evidence && <EvidenceLine e={w.evidence} masked={masked} />}
             </button>
           );
         })}
@@ -197,7 +228,7 @@ function Worktrees({ wts, err, sel, onSel }: { wts: { list: WorktreeInfo[]; live
   );
 }
 
-function CodeTodos({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void }) {
+export function CodeTodos({ p, sel, onSel, masked }: { p: Project; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean }) {
   const c = useCopy();
   if (p.codeTodoTotal === 0) return <p className="muted">No TODO / FIXME / HACK comments in tracked files.</p>;
   return (
@@ -207,7 +238,7 @@ function CodeTodos({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: 
       <div className="list">
         {p.codeTodos.map((i) => (
           <button key={i.id} className={`row${sel?.t === "item" && sel.id === i.id ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>
-            <Label>{i.tag}</Label> <span className="grow">{i.text}</span><code className="muted">{i.file}:{i.line}</code>
+            <Label>{i.tag}</Label> <span className="grow">{itemView(i, masked).full}</span>{!masked && <code className="muted">{i.file}:{i.line}</code>}
           </button>
         ))}
       </div>
@@ -217,7 +248,7 @@ function CodeTodos({ p, sel, onSel }: { p: Project; sel: Sel | null; onSel: (s: 
 
 
 /** The adopter snippet and the manifest draft. Both are shown to read or copy; the only write is the snippet to AGENTS.md, on a click. */
-function AdopterKit({ p, useGh }: { p: Project; useGh: boolean }) {
+function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: boolean }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [draftErr, setDraftErr] = useState<string | null>(null);
@@ -256,12 +287,12 @@ function AdopterKit({ p, useGh }: { p: Project; useGh: boolean }) {
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
-      <p className="muted small">{manifestNote(p)}</p>
+      <p className="muted small">{manifestNote(p, masked)}</p>
       {draftErr && <p className="muted small" role="alert">{draftErr}</p>}
       {draft === null && !draftErr && open && <p className="muted small">Reading…</p>}
       {draft !== null && (
         <>
-          <pre className="starterbox" tabIndex={0}>{draft}</pre>
+          <ManifestDraft draft={draft} masked={masked} />
           <div className="actions">
             <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
           </div>
@@ -269,4 +300,10 @@ function AdopterKit({ p, useGh }: { p: Project; useGh: boolean }) {
       )}
     </details>
   );
+}
+
+/** The draft lists tracker file paths, and a spec file is named after its feature, so a masked page does not draw it. */
+export function ManifestDraft({ draft, masked }: { draft: string; masked: boolean }) {
+  if (masked) return <p className="muted small">🔒 {UNLOCK} to read the draft. Copying it still copies the real file names.</p>;
+  return <pre className="starterbox" tabIndex={0}>{draft}</pre>;
 }

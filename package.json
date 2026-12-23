@@ -35,7 +35,7 @@
     "vitest": "^5.1.2",
     "@types/react-is": "^19.0.0"
   },
-  "description": "Read-only visual snapshot of the roadmap, in-flight work, backlog and branches across your projects.",
+  "description": "A product and program management tool for people who build with AI, to track their work, code and costs.",
   "license": "MIT",
   "engines": {
     "node": ">=20"

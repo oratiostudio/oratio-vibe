@@ -48,6 +48,8 @@ pub enum Role {
 pub enum Visibility {
     Public,
     Private,
+    /// Visible to a whole organisation or enterprise, not to everyone. Treated as private.
+    Internal,
     #[default]
     Unknown,
 }
@@ -193,37 +195,46 @@ fn validate(m: &Manifest) -> Result<(), String> {
     Ok(())
 }
 
-/// Read `.agentic/project.toml` under `root`. A symlink, a folder, an oversized file or unreadable text is `Invalid`.
+/// Read `.agentic/project.toml` under `root`. A symlink, a folder, an oversized file, unreadable text or a path that
+/// cannot be looked at is `Invalid`: it might have said private.
 pub fn read(root: &Path) -> ManifestState {
+    match read_text(root) {
+        Ok(Some(t)) => parse(&t),
+        Ok(None) => ManifestState::Absent,
+        Err(e) => ManifestState::Invalid(e),
+    }
+}
+
+/// The manifest's text under the guards of [`read`]; `None` when there is no file.
+pub(crate) fn read_text(root: &Path) -> Result<Option<String>, String> {
     let file = root.join(MANIFEST_PATH);
-    let Ok(meta) = fs::symlink_metadata(&file) else {
-        return ManifestState::Absent;
+    let meta = match fs::symlink_metadata(&file) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("the manifest could not be looked at".into()),
     };
     if meta.file_type().is_symlink() {
-        return ManifestState::Invalid(
-            "the manifest is a symlink; it must be a regular file".into(),
-        );
+        return Err("the manifest is a symlink; it must be a regular file".into());
     }
     if !meta.is_file() {
-        return ManifestState::Invalid("the manifest is not a regular file".into());
+        return Err("the manifest is not a regular file".into());
     }
     // the folder must not be a link out of the repository either
     if fs::symlink_metadata(root.join(".agentic"))
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false)
     {
-        return ManifestState::Invalid("the .agentic folder is a symlink".into());
+        return Err("the .agentic folder is a symlink".into());
     }
     if meta.len() > MAX_BYTES {
-        return ManifestState::Invalid(format!(
+        return Err(format!(
             "the manifest is larger than {} KiB",
             MAX_BYTES / 1024
         ));
     }
-    match fs::read_to_string(&file) {
-        Ok(t) => parse(&t),
-        Err(_) => ManifestState::Invalid("the manifest could not be read as UTF-8 text".into()),
-    }
+    fs::read_to_string(&file)
+        .map(Some)
+        .map_err(|_| "the manifest could not be read as UTF-8 text".into())
 }
 
 /// Resolve a tracker path to a readable file that stays inside `root` after symlinks are followed.
@@ -367,5 +378,18 @@ docs = ["DECISION_LOG.md"]
             std::os::unix::fs::symlink(t.path().join("secret.md"), r.join("link.md")).unwrap();
             assert!(resolve_inside(&r, "link.md").is_none());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_looked_at_is_not_the_same_as_no_manifest() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(read(t.path()), ManifestState::Absent);
+        std::fs::write(
+            t.path().join(".agentic"),
+            "a file, so nothing can be under it",
+        )
+        .unwrap();
+        assert!(matches!(read(t.path()), ManifestState::Invalid(_)));
     }
 }

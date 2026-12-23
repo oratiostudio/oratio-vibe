@@ -9,7 +9,7 @@ This spec reverses, for a separate binary only, the version 1 choice in [RUNNER_
 
 ## 1. Goal
 
-Project Explorer shows what is done, in flight, blocked and next, and can hand an approved queue to a session the owner
+Oratio Vibe shows what is done, in flight, blocked and next, and can hand an approved queue to a session the owner
 watches. Nothing acts on its own and nothing shows work as it happens: a person has to notice a merge and start the next
 item. This spec adds:
 

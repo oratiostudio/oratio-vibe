@@ -1,4 +1,8 @@
-# Project Explorer
+# Oratio Vibe
+
+Oratio Vibe is a product and program management tool for people who build with AI ("vibe coders"), to track their work, code and costs.
+
+*Oratio Vibe was formerly Project Explorer.* The repository, the command-line tool (`project-cli`), the MCP server name (`project-explorer`), the app identifier and data folder, and the download names of the command-line archives keep the old name.
 
 A read-only-by-default desktop app (Tauri 2 · Rust · React · Mermaid) that gives one visual snapshot of the work
 across all your projects: roadmap, what is in flight, what is blocked, the backlog, and the branches and
@@ -14,7 +18,7 @@ unattended. It is off by default, the app does not install or start it, and in t
 
 Taken against a small throwaway demo set (five made-up projects: an agentic API with open pull requests, a mobile app,
 a docs repo with only a `TODO.md`, a CLI with a status-table plan, and a plain repo with no roadmap), so every state is on
-screen at once. Light and dark both come from GitHub's Primer tokens.
+screen at once. Light and dark both use the app's own colour tokens over GitHub's Primer components. The screenshots predate the sidebar layout.
 
 **Overview**: one card per project with its progress ring and Now / Next / Blocked / Done counts, and everything in flight
 across projects at the top.
@@ -22,13 +26,16 @@ across projects at the top.
 ![Overview, light](docs/screenshots/overview.png)
 ![Overview, dark](docs/screenshots/overview-dark.png)
 
-**Board**: the same project as four lanes. Clicking a card opens its details, with the file and line it came from and the
-Open in VS Code and Open in Claude buttons.
+**Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
+Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
+mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
+the column. With **Hide private** on, every tab of a private, internal or unknown-visibility repository's page is masked, as are its cards
+and details; cleanup can be reviewed and run only with it off, and Copy prompt and the launch buttons still send the real text.
 
 ![Board](docs/screenshots/board.png)
 
 **Flow**: the project as a Mermaid diagram (lanes, items, the pull requests they cite). Every box is clickable and opens the
-same details panel.
+same details dialog.
 
 ![Flow, dark](docs/screenshots/flow-dark.png)
 
@@ -75,15 +82,15 @@ written to the project until you click the button.
 
 | View | Shows |
 |---|---|
-| Home | First **Needs you** across all projects: open decisions, approvals and owner actions, open pull requests to review (drafts and dependency bumps are left out) and blocked work, from what the scan already read. Then snapshot numbers, "Being worked on now", then one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. |
-| Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed). Click a card for its details. |
-| Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in the side panel. |
+| Home | Snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. Below them, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). Click a group or a card to show only its repositories and work items; click it again or **Show all** to go back. **Open** on a card goes to the project page. |
+| Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
+| Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
 | Branches & PRs, Code TODOs | Plain lists. |
 | Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
-| Live | Switch to Live at the top. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
-| Organization | Switch from Projects to Organization at the top. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
-| Timeline | Switch to Timeline at the top and pick a project: percent done over time from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
-| Agents | Switch to Agents at the top. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
+| Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
+| Organization | Organization in the sidebar. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
+| Timeline | Timeline in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
+| Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
@@ -266,7 +273,7 @@ does not parse is reported on the project card and treated as absent, never gues
 schema = 1
 org = "acme"                      # optional; default is the owner in the remote URL
 role = "code"                     # code | decisions | docs | infra | other
-visibility = "public"             # public | private; anything else, or no manifest, is "unknown"
+visibility = "public"             # public | private | internal; left out, it is "unknown"
 
 [[trackers]]                      # files to read as trackers, beyond the names found automatically
 path = "OWNER_ACTIONS.md"
@@ -277,6 +284,13 @@ to = "acme/api"                   # owner/name
 type = "informs"                  # depends-on | informs | shares
 what = "decisions and owner tasks"
 docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind the link
+
+[[tools]]                         # optional: a tool the work needs, for the Toolchain tab
+name = "blender"                  # for an MCP server, its name in .mcp.json
+kind = "app"                      # mcp | app
+makes = "3D models"               # optional label
+folder = "assets/models"          # optional: where its files go, inside the repository
+branches = ["art/*"]              # optional: branches that need it; * matches anything
 ```
 
 - **Tracker kinds.** `roadmap` rows are work (progress ring and queue, as before). `owner` and `decisions` rows are things only a person can do
@@ -285,16 +299,37 @@ docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind th
   A repository with no tracker shows **No tracker**, not 0%.
 - **Limits.** The file is read only if it is a regular file (not a symlink) of at most 64 KiB; at most 40 trackers, 100 links and 20 docs per
   link; tracker and `docs` paths must be relative paths inside the repository; `to` must look like `owner/name`.
+- **Tools.** At most 30. An entry with a bad value (a `folder` with `..` or an absolute path, say) is ignored with a warning on the
+  Toolchain tab; the rest of the file still works.
 - **Visibility.** `visibility` decides what MCP, the command line and exports may return (see [Private repositories](#private-repositories-and-what-leaves-the-machine)).
-  A repository without a manifest, or whose manifest does not say `public`, counts as private for that purpose.
+  It is combined with what GitHub says; without a confirmed `public` from either, the repository counts as private.
 - **Which way links point.** A committed manifest is as public as its repository, so the private side should declare the link (a private
   decisions repository says `informs = acme/api`; the public `acme/api` says nothing about it). The app does not enforce this: it warns on the
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
 - Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
 
+## Toolchain tab
+
+A project's **Toolchain** tab draws who worked, the tools, what they make and where it lands. Who and where come from git and pull request
+metadata; commit authors with no sign of an AI agent are numbered, not named. Tools come from the server names in `.mcp.json`, from
+`[[tools]]` above and from the language files below. Solid lines are read from git history; dashed lines are set up in the project and are not proof of use.
+
+- **Languages** are told from which files exist at the top of the repository and one folder down; none is opened: `Cargo.toml` (cargo),
+  `package.json` (node, and pnpm, yarn, bun or npm from its lockfile, else the lockfile at the top), `pyproject.toml` or
+  `requirements.txt` (python3, and uv with `uv.lock`) and `go.mod` (go). Hidden folders, symlinks, `node_modules`, `target`, `vendor`,
+  `dist` and `build` are skipped, and at most 200 subfolders are checked. A language tool is **found** on the program search path or
+  **unknown**, never missing. On Windows, `py` or `python` also counts for python3, and the
+  Store's placeholder `python.exe` does not. An entry of the same name in `.mcp.json` or `[[tools]]` replaces it.
+- `.mcp.json` can hold secrets. Only each server's name is kept; its command is used to look for the program and then dropped. Arguments,
+  environment values, headers and URLs are never held, shown or logged.
+- A tool is called **missing** only when files and the program search path show it (a program on `PATH`, or an app bundle on macOS). Nothing is run.
+  Otherwise it is **unknown**, for example a server started with `npx`, or one set up in your own AI tool settings.
+- This report goes to the app window only: MCP, the command line and exports do not carry it. **Hide private** masks its branch names, pull
+  request titles, folder names, tool names and languages.
+
 ## Organization view and map
 
-**Projects / Organization** at the top switches to one page per org. An org is the set of scanned repositories with the same `org` value
+**Organization** in the sidebar opens one page per org. An org is the set of scanned repositories with the same `org` value
 (the manifest's, else the owner in the remote URL; repositories with neither are grouped as "Local").
 
 - **Needs you**: open `owner` and `decisions` rows, and queue items held because a person must act, with priority, age and what each blocks.
@@ -326,7 +361,7 @@ reading the manifest and tracker files of repositories the org links to but that
 `gh api --method GET repos/<owner>/<name>` (privacy) and `.../contents/<path>` with an argument list (no shell), a strict `owner/name`,
 and only `.agentic/project.toml`, the standard tracker names (`ROADMAP.md`, `BACKLOG.md`, ...) and `.md` files the manifest names. At most 20
 repositories per org and scan, files up to 200 kB, 12 s per call, results cached for ten minutes. Such a repository is shown as
-"remote, not checked out" (items and links only), its visibility is what `gh` says (anything unclear counts as private), and one that cannot
+"remote, not checked out" (items and links only), its visibility is what `gh` says, tightened by its manifest (anything unclear is unknown and masked), and one that cannot
 be read stays a placeholder. The setting lives in the app's data folder; nothing is written to any repository.
 
 ### Worktrees and guarded cleanup
@@ -387,7 +422,14 @@ session or by you) or estimated; dollar amounts are approximate and say which pr
 
 ### Private repositories and what leaves the machine
 
-For a repository whose visibility is private or unknown (no manifest, or one that does not say `public`), the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
+Visibility combines the manifest with GitHub. With **GitHub PRs** on (or without `--no-gh`), `gh repo view` is asked who can see each
+repository with a github.com remote, and the answer is reused for five minutes. A repository is public only when nothing says otherwise:
+GitHub's private or internal overrides a manifest `public`, a manifest `private` overrides GitHub's public, and an invalid manifest
+stays unknown. When GitHub cannot confirm, the manifest alone decides. Privacy badges read private, internal or visibility unknown.
+The question is about `origin`, both where it fetches from and where it pushes to: each address must be confirmed public. Other remotes
+are not asked, so a private copy of a public repository needs `visibility = "private"` in its manifest.
+
+For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository on its Run tab to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
 
 Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org, are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 
@@ -401,8 +443,14 @@ The command-line tool and MCP server ship separately as `project-explorer-cli-<v
 your `PATH`, and see [Command line](#command-line) and [Use it from an AI app](#use-it-from-an-ai-app-mcp).
 
 > **Builds are not code-signed yet.** On macOS, if the app is blocked the first time, open System Settings → Privacy &
-> Security and choose *Open Anyway* (or run `xattr -dr com.apple.quarantine "/Applications/Project Explorer.app"`). On
+> Security and choose *Open Anyway* (or run `xattr -dr com.apple.quarantine "/Applications/Oratio Vibe.app"`; versions up to 0.1.2 install as
+> `Project Explorer.app`). On
 > Windows, SmartScreen shows "unknown publisher" → *More info* → *Run anyway*. Linux shows no warning.
+
+**Updating from Project Explorer.** Your settings and data carry over, because the app identifier is unchanged. The `.msi`,
+`.deb` and `.rpm` packages are set to replace the old install. On macOS, delete `Project Explorer.app` after installing
+`Oratio Vibe.app`. If you used the Windows `.exe` installer, uninstall Project Explorer first, and leave the box that deletes
+app data unticked.
 
 ### Verify a download
 
@@ -538,7 +586,7 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](C
 
 ## ROADMAP.md format
 
-This repository tracks its own plan in [ROADMAP.md](ROADMAP.md), in the format Project Explorer reads, so any project can
+This repository tracks its own plan in [ROADMAP.md](ROADMAP.md), in the format Oratio Vibe reads, so any project can
 adopt the same pattern and see its progress here with no setup:
 
 - **One file, one list.** Keep every item of related work in it, including follow-ups, checks and open decisions, so the app's

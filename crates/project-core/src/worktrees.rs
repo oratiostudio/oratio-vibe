@@ -600,6 +600,7 @@ mod tests {
             tag: None,
             hash: String::new(),
             row_id: None,
+            full_text: None,
         };
         let mut p = crate::queue::tests::project(vec![
             item("i1", "Add CSV export", vec![7]),

@@ -88,6 +88,9 @@ export function forgetCostData(s: Store): Forgotten {
  *  warning; a ledger with only tokens and/or minutes gets a shorter, softer note; neither without such columns (design 3, 9.6). */
 export function exposureWarning(hasCostColumns: boolean, visibility: string | null, hasUsageColumns = false): string | null {
   if (visibility === "private" || visibility === "none") return null;
+  if (visibility === "internal" && (hasCostColumns || hasUsageColumns)) {
+    return `This run log holds ${hasCostColumns ? "cost figures" : "usage figures (tokens or minutes, not money)"} and the repository is internal: others in your organisation or enterprise can read them once it is pushed.`;
+  }
   if (hasCostColumns) {
     return visibility === "public"
       ? "This run log holds cost figures and the repository is public: anyone can read them once it is pushed."

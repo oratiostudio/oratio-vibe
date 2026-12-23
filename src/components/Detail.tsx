@@ -1,24 +1,56 @@
-import { useState } from "react";
-import { Button, Flash, IconButton } from "@primer/react";
-import { CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon, XIcon } from "@primer/octicons-react";
+import { useState, type ReactNode } from "react";
+import { Button, Flash } from "@primer/react";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
-import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, verdictOf, worktreeLine, wtName } from "../lib/format";
+import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, verdictOf, wtName } from "../lib/format";
 import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
+import { Modal } from "./Modal";
+import { actionText, itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
+import { HIDDEN_TEXT } from "../lib/org";
+import { headline, inline, mentions, paragraphs, wasCut, withoutId, type Inline } from "../lib/prose";
 
-export function Detail({ p, wts, sel, onSelect, onClose }: { p: Project; wts: WorktreeInfo[]; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void }) {
+type Common = { p: Project; onSelect: (s: Sel) => void; masked: boolean };
+
+const prLabel = (x: { number: number; title: string }, masked: boolean) => `#${x.number} ${masked ? HIDDEN_TEXT : x.title}`;
+const itemTitle = (i: Item, masked: boolean) => itemView(i, masked).full;
+
+/** The details of whatever is selected, in a modal. `column` is the list an item was opened from, for Previous and Next. */
+export function Detail({ p, wts, sel, onSelect, onClose, masked = false, column, returnTo }: {
+  p: Project; wts: WorktreeInfo[]; sel: Sel; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null;
+}) {
+  const near = sel.t === "item" && column ? neighbours(column, sel.id) : null;
+  const key = JSON.stringify(sel);
+  const common = { p, onSelect, masked };
+  const it = sel.t === "item" ? p.items.find((i) => i.id === sel.id) ?? p.codeTodos.find((i) => i.id === sel.id) : undefined;
+  const stepping = near && near.at >= 0 ? near : null;
+  const step = (by: -1 | 1) => { const id = by < 0 ? stepping?.prev : stepping?.next; if (id) onSelect({ t: "item", id }); };
+  const nav = stepping && (
+    <div className="dnav">
+      <button type="button" className="iconbtn" aria-label="Previous item" title="Previous (Left arrow)" disabled={!stepping.prev} onClick={() => step(-1)}><ChevronLeftIcon aria-hidden /></button>
+      <span className="muted dcount" aria-live="polite">{stepping.at + 1} of {column!.length}</span>
+      <button type="button" className="iconbtn" aria-label="Next item" title="Next (Right arrow)" disabled={!stepping.next} onClick={() => step(1)}><ChevronRightIcon aria-hidden /></button>
+    </div>
+  );
   return (
-    <aside className="detail" aria-label="Details">
-      <IconButton className="close" icon={XIcon} variant="invisible" size="small" onClick={onClose} aria-label="Close details" />
-      {sel.t === "item" && <ItemDetail p={p} id={sel.id} onSelect={onSelect} />}
-      {sel.t === "pr" && <PrDetail p={p} n={sel.n} onSelect={onSelect} />}
-      {sel.t === "branch" && <BranchDetail p={p} name={sel.name} onSelect={onSelect} />}
-      {sel.t === "worktree" && <WorktreeDetail p={p} w={wts.find((x) => x.path === sel.path)} onSelect={onSelect} />}
-      {sel.t === "lane" && <LaneDetail p={p} s={sel.s} onSelect={onSelect} />}
-    </aside>
+    <Modal
+      label="Details" onClose={onClose} returnTo={returnTo} contentKey={key} nav={nav} onStep={stepping ? step : undefined}
+      lead={it && <ItemLead it={it} masked={masked} />}
+      footer={it && <Actions key={key} masked={masked} p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} />}
+    >
+      <div key={key}>
+        {sel.t === "item" && (it ? <ItemDetail {...common} it={it} /> : <p className="muted">That item is gone after the last scan.</p>)}
+        {sel.t === "pr" && <PrDetail {...common} n={sel.n} />}
+        {sel.t === "branch" && <BranchDetail {...common} name={sel.name} />}
+        {sel.t === "worktree" && <WorktreeDetail {...common} w={wts.find((x) => x.path === sel.path)} />}
+        {sel.t === "lane" && <LaneDetail {...common} s={sel.s} />}
+      </div>
+    </Modal>
   );
 }
+
+const Hidden = () => <p className="muted small">🔒 {UNLOCK} to read this.</p>;
 
 function useAction() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -30,7 +62,7 @@ function useAction() {
   };
 }
 
-export function Actions({ p, file, line, prompt }: { p: Project; file?: string; line?: number; prompt: string }) {
+export function Actions({ p, file, line, prompt, masked }: { p: Project; file?: string; line?: number; prompt: string; masked: boolean }) {
   const a = useAction();
   const c = useCopy();
   const tool = useTool(p.path);
@@ -42,12 +74,12 @@ export function Actions({ p, file, line, prompt }: { p: Project; file?: string; 
         return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
       })}>Open in {tool.info.short}</Button>
       <Button leadingVisual={CopyIcon} onClick={() => c.copy("prompt", prompt)}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
-      {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+      {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
     </div>
   );
 }
 
-function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSelect: (s: Sel) => void }) {
+function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo }) {
   const a = useAction();
   const tool = useTool(p.path);
   if (!w) return <p className="muted">That worktree is gone after the last read.</p>;
@@ -56,10 +88,11 @@ function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSe
   return (
     <div>
       <Tag lane="now">⑂ Worktree · {w.status.toLowerCase()}</Tag>
-      <h2 className="dtitle">{wtName(w.path)}</h2>
+      <h2 className="dtitle">{masked ? PRIVATE_WORKTREE : wtName(w.path)}</h2>
+      {masked && <Hidden />}
       <dl className="facts">
-        <dt>Folder</dt><dd><code>{w.path}</code></dd>
-        <dt>Branch</dt><dd>{w.branch ? <code>{w.branch}</code> : "detached"}{w.isMain && " (main checkout)"}</dd>
+        {!masked && <><dt>Folder</dt><dd><code>{w.path}</code></dd>
+        <dt>Branch</dt><dd>{w.branch ? <code>{w.branch}</code> : "detached"}{w.isMain && " (main checkout)"}</dd></>}
         <dt>Owner</dt><dd>{w.owner}</dd>
         <dt>State</dt><dd>{w.missing ? "folder missing" : `${w.dirty} uncommitted, ahead ${w.ahead}, behind ${w.behind}, last commit ${ago(w.lastCommitTs)}`}</dd>
         <dt>Programs</dt><dd>{w.live === null ? "not checked (open the Worktrees tab)" : w.live.length ? w.live.join(", ") : "none running"}</dd>
@@ -68,15 +101,15 @@ function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSe
       {w.evidence && (
         <>
           <h3 className="h3">Evidence: {verdictOf(w.evidence.verdict).text}</h3>
-          <ul className="reasons">{w.evidence.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+          {!masked && <ul className="reasons">{w.evidence.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
           <p className="muted small">Evidence is advice from worktree-core. It never changes what cleanup offers.</p>
         </>
       )}
-      {w.reasons.length > 0 && <><h3 className="h3">Why {w.status.toLowerCase()}</h3><ul className="reasons">{w.reasons.map((r) => <li key={r}>{r}</li>)}</ul></>}
+      {!masked && w.reasons.length > 0 && <><h3 className="h3">Why {w.status.toLowerCase()}</h3><ul className="reasons">{w.reasons.map((r) => <li key={r}>{r}</li>)}</ul></>}
       {w.pr && <div className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: w.pr! })}>⑂ #{w.pr} ({w.prState})</button></div>}
       {items.length > 0 && <h3 className="h3">Items it belongs to</h3>}
-      {items.map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></div>)}
-      {w.ledgerRow && <p className="muted small">Run log entry: {w.ledgerRow}</p>}
+      {items.map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{itemTitle(i, masked)}</button></div>)}
+      {!masked && w.ledgerRow && <p className="muted small">Run log entry: {w.ledgerRow}</p>}
       {!w.pr && !w.isMain && items.length === 0 && <p className="muted small">Not linked: no pull request or item points here.</p>}
       {!w.missing && (
         <div className="actions">
@@ -85,42 +118,100 @@ function WorktreeDetail({ p, w, onSelect }: { p: Project; w?: WorktreeInfo; onSe
             const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path));
             return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
           })}>Open in {tool.info.short}</Button>
-          {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
+          {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
         </div>
       )}
-      <p className="muted small">{worktreeLine(w)}</p>
+      <p className="muted small">{worktreeText(w, masked)}</p>
     </div>
   );
 }
 
-function ItemDetail({ p, id, onSelect }: { p: Project; id: string; onSelect: (s: Sel) => void }) {
-  const it: Item | undefined = p.items.find((i) => i.id === id) ?? p.codeTodos.find((i) => i.id === id);
-  if (!it) return <p className="muted">That item is gone after the last scan.</p>;
+function ItemLead({ it, masked }: { it: Item; masked: boolean }) {
   const m = it.kind === "codeTodo" ? { label: it.tag ?? "TODO", lane: "next", glyph: "○" } : STATE_META[it.state];
+  const { tag } = itemView(it, masked);
+  return <div className="dtags"><Tag lane={m.lane as "now"}>{m.glyph} {m.label}</Tag>{tag && <span className="idtag">{tag}</span>}</div>;
+}
+
+/** Code and bold as elements. The text itself is never read as HTML. */
+const rich = (parts: Inline[]): ReactNode =>
+  parts.map((x, n) => (x.t === "bold" ? <strong key={n}>{rich(x.v)}</strong> : x.t === "code" ? <code key={n}>{x.v}</code> : x.v));
+
+const FOUND_AS: Record<Item["kind"], string> = {
+  checkbox: "A checkbox", table: "A status table row", bullet: "A backlog bullet", codeTodo: "A comment in the code",
+  issue: "A GitHub issue (read-only, not in run queues)", spec: "The Status line of a spec file",
+};
+
+function ItemDetail({ p, it, onSelect, masked }: Common & { it: Item }) {
+  const c = useCopy();
+  const v = itemView(it, masked);
+  // A masked item is drawn from its masked view alone: never from the text, the long form, the section or the file.
+  const long = masked ? null : it.fullText;
+  const { head, body } = headline(long ? withoutId(long, v.tag) : v.rest);
   const prs = it.refs.map((r) => p.prs.find((x) => x.number === r)).filter(Boolean) as Project["prs"];
-  const cited = it.refs.filter((r) => !p.prs.some((x) => x.number === r));
+  const rows = masked ? [] : p.items.filter((i) => i.id !== it.id && i.rowId);
+  const chips = mentions(masked ? "" : long ?? it.text, it.refs, new Set(rows.map((i) => i.rowId!)), masked ? null : it.rowId ?? v.tag)
+    .filter((x) => !(x.kind === "pr" && prs.some((y) => y.number === x.n)));
+  const where = it.kind === "issue" ? it.file : `${it.file}:${it.line}`;
   return (
-    <div>
-      <Tag lane={m.lane as "now"}>{m.glyph} {m.label}</Tag>
-      <h2 className="dtitle">{it.text}</h2>
-      <dl className="facts">
-        {it.section && <><dt>Under</dt><dd>{it.section}</dd></>}
-        <dt>{it.kind === "issue" ? "Source" : "File"}</dt><dd><code>{it.kind === "issue" ? it.file : `${it.file}:${it.line}`}</code></dd>
-        {it.kind !== "codeTodo" && <><dt>Found as</dt><dd>{{ checkbox: "a checkbox", table: "a status table row", bullet: "a backlog bullet", codeTodo: "", issue: "a GitHub issue (read-only, not in run queues)", spec: "the Status line of a spec file" }[it.kind]}</dd></>}
-      </dl>
-      {prs.length > 0 && <h3 className="h3">Open pull requests it mentions</h3>}
-      {prs.map((x) => (
-        <div key={x.number} className="linkrow">
-          <button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>#{x.number} {x.title}</button>
-        </div>
-      ))}
-      {cited.length > 0 && <p className="muted small">Also cites {cited.map((n) => `#${n}`).join(", ")} (not open, so merged, closed or elsewhere).</p>}
-      <Actions p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} />
+    <div className="dgrid">
+      <div className="dmain">
+        {head && <h2 className="dhead">{rich(inline(head))}</h2>}
+        {masked && <Hidden />}
+        <div className="prose">{paragraphs(body).map((t, n) => <p key={n}>{rich(inline(t))}</p>)}</div>
+        {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
+      </div>
+      <aside className="dside" aria-label="About this item">
+        {!masked && it.section && (
+          <section>
+            <h3>Section</h3>
+            <ol className="crumbs">{it.section.split(" › ").map((s, n) => <li key={n}>{s}</li>)}</ol>
+          </section>
+        )}
+        {!masked && (
+          <section>
+            <h3>{it.kind === "issue" ? "Source" : "File and line"}</h3>
+            <div className="dfile">
+              <code>{where}</code>
+              <button type="button" className="iconbtn" aria-label={it.kind === "issue" ? "Copy source" : "Copy file and line"} title="Copy" onClick={() => c.copy("where", where)}>
+                {c.done === "where" ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+              </button>
+            </div>
+            <span className="muted small" role="status">{c.done === "where" ? "Copied" : ""}</span>
+          </section>
+        )}
+        <section>
+          <h3>Found as</h3>
+          <p>{FOUND_AS[it.kind]}</p>
+        </section>
+        {prs.length > 0 && (
+          <section>
+            <h3>Open pull requests</h3>
+            {prs.map((x) => <div key={x.number} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>{prLabel(x, masked)}</button></div>)}
+          </section>
+        )}
+        {chips.length > 0 && (
+          <section>
+            <h3>Also mentions</h3>
+            <ul className="chips">
+              {chips.map((x) => {
+                const to = x.kind === "id" ? rows.find((i) => i.rowId === x.label) : undefined;
+                return (
+                  <li key={x.label}>
+                    {to
+                      ? <button type="button" className="chip" title={itemTitle(to, masked)} onClick={() => onSelect({ t: "item", id: to.id })}>{x.label}</button>
+                      : <span className="chip" title={x.kind === "pr" ? "Not an open pull request: merged, closed or elsewhere" : undefined}>{x.label}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </aside>
     </div>
   );
 }
 
-function PrDetail({ p, n, onSelect }: { p: Project; n: number; onSelect: (s: Sel) => void }) {
+function PrDetail({ p, n, onSelect, masked }: Common & { n: number }) {
   const pr = p.prs.find((x) => x.number === n);
   const a = useAction();
   if (!pr) return <p className="muted">That pull request is no longer open.</p>;
@@ -128,14 +219,15 @@ function PrDetail({ p, n, onSelect }: { p: Project; n: number; onSelect: (s: Sel
   return (
     <div>
       <Tag lane="now">⑂ PR #{pr.number}{pr.isDraft ? " · draft" : ""}</Tag>
-      <h2 className="dtitle">{pr.title}</h2>
+      <h2 className="dtitle">{masked ? HIDDEN_TEXT : pr.title}</h2>
+      {masked && <Hidden />}
       <dl className="facts">
-        <dt>Branch</dt><dd><code>{pr.branch}</code></dd>
+        {!masked && <><dt>Branch</dt><dd><code>{pr.branch}</code></dd></>}
         <dt>Author</dt><dd>{pr.author || "—"}</dd>
         <dt>Updated</dt><dd>{pr.updatedAt ? ago(Date.parse(pr.updatedAt) / 1000) : "—"}</dd>
       </dl>
       {items.length > 0 && <h3 className="h3">Roadmap items that cite it</h3>}
-      {items.slice(0, 8).map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></div>)}
+      {items.slice(0, 8).map((i) => <div key={i.id} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{itemTitle(i, masked)}</button></div>)}
       <div className="actions">
         <Button variant="primary" leadingVisual={MarkGithubIcon} onClick={() => a.run(async () => { await api.openUrl(pr.url); return "Opened in browser"; })}>Open on GitHub</Button>
         {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{a.msg.text}</Flash>}
@@ -144,32 +236,33 @@ function PrDetail({ p, n, onSelect }: { p: Project; n: number; onSelect: (s: Sel
   );
 }
 
-function BranchDetail({ p, name, onSelect }: { p: Project; name: string; onSelect: (s: Sel) => void }) {
+function BranchDetail({ p, name, onSelect, masked }: Common & { name: string }) {
   const b = p.branches.find((x) => x.name === name);
   if (!b) return <p className="muted">That branch is gone after the last scan.</p>;
   return (
     <div>
       <Tag lane="next">⑂ {b.status}</Tag>
-      <h2 className="dtitle">{b.name}</h2>
+      <h2 className="dtitle">{masked ? PRIVATE_BRANCH : b.name}</h2>
+      {masked && <Hidden />}
       <dl className="facts">
         <dt>Ahead / behind</dt><dd>↑{b.ahead} ↓{b.behind} vs {p.defaultBranch}</dd>
-        <dt>Last commit</dt><dd>{b.lastSubject} <span className="muted">({ago(b.lastCommitTs)})</span></dd>
-        {b.worktree && <><dt>Worktree</dt><dd><code>{b.worktree}</code></dd></>}
+        <dt>Last commit</dt><dd>{!masked && b.lastSubject} <span className="muted">({ago(b.lastCommitTs)})</span></dd>
+        {!masked && b.worktree && <><dt>Worktree</dt><dd><code>{b.worktree}</code></dd></>}
         {b.pr !== null && <><dt>Pull request</dt><dd><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: b.pr as number })}>#{b.pr}</button></dd></>}
       </dl>
-      <Actions p={p} prompt={`In ${p.name}, review branch ${b.name} (${b.ahead} commits ahead of ${p.defaultBranch}). Tell me what it does, whether it is safe to merge, and what is left. Do not change anything yet.`} />
+      <Actions p={p} masked={masked} prompt={`In ${p.name}, review branch ${b.name} (${b.ahead} commits ahead of ${p.defaultBranch}). Tell me what it does, whether it is safe to merge, and what is left. Do not change anything yet.`} />
     </div>
   );
 }
 
-function LaneDetail({ p, s, onSelect }: { p: Project; s: State | "git"; onSelect: (s: Sel) => void }) {
+function LaneDetail({ p, s, onSelect, masked }: Common & { s: State | "git" }) {
   if (s === "git") {
     return (
       <div>
         <h2 className="dtitle">Branches & pull requests</h2>
-        {p.prs.map((x) => <div key={x.number} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>⑂ #{x.number} {x.title}</button></div>)}
-        {p.branches.filter((b) => !b.isDefault && b.status !== "merged").map((b) => <div key={b.name} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "branch", name: b.name })}>{b.name} <span className="muted">↑{b.ahead} · {b.status}</span></button></div>)}
-        <Actions p={p} prompt={projectPrompt(p)} />
+        {p.prs.map((x) => <div key={x.number} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>⑂ {prLabel(x, masked)}</button></div>)}
+        {p.branches.filter((b) => !b.isDefault && b.status !== "merged").map((b) => <div key={b.name} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "branch", name: b.name })}>{masked ? PRIVATE_BRANCH : b.name} <span className="muted">↑{b.ahead} · {b.status}</span></button></div>)}
+        <Actions p={p} masked={masked} prompt={projectPrompt(p)} />
       </div>
     );
   }
@@ -179,7 +272,7 @@ function LaneDetail({ p, s, onSelect }: { p: Project; s: State | "git"; onSelect
     <div>
       <Tag lane={m.lane as "now"}>{m.glyph} {m.label} · {items.length}</Tag>
       <ul className="plain">
-        {items.slice(0, 60).map((i) => <li key={i.id}><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{i.text}</button></li>)}
+        {items.slice(0, 60).map((i) => <li key={i.id}><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{itemTitle(i, masked)}</button></li>)}
       </ul>
       {items.length > 60 && <p className="muted small">+{items.length - 60} more in the Board tab.</p>}
     </div>

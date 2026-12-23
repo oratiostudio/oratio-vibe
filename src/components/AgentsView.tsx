@@ -3,7 +3,7 @@ import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project, RepoActivity } from "../lib/types";
 import { api } from "../lib/api";
-import { groupByOrg, isPrivate } from "../lib/org";
+import { groupByOrg, isPrivate, visibilityOf } from "../lib/org";
 import { latestReads } from "../lib/agents";
 import { AgentTables } from "./AgentTables";
 
@@ -35,7 +35,7 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
   }, [projects, useGh, round, want]);
 
   if (!current) return <div className="empty">No projects scanned yet.</div>;
-  const repos = projects.map((p) => ({ path: p.path, project: p.name, private: isPrivate(p), ...reads[keyOf(p.path)] }));
+  const repos = projects.map((p) => ({ path: p.path, project: p.name, private: isPrivate(p), visibility: visibilityOf(p), ...reads[keyOf(p.path)] }));
 
   return (
     <div className="orgview">

@@ -1,4 +1,4 @@
-//! Cleanup candidates: worktrees and branches that `worktree-core` already calls removable AND that Project Explorer has a reason to
+//! Cleanup candidates: worktrees and branches that `worktree-core` already calls removable AND that Oratio Vibe has a reason to
 //! remove from intent (items done, a merged ledger row). Read-only: this module only decides what to *show*. Whether a removal is
 //! allowed is decided again by `worktree-core` at the moment it runs, and nothing here calls its write actions.
 
@@ -49,7 +49,7 @@ pub struct Candidate {
     /// The worktree folder or the branch name. Empty for `prune`.
     pub target: String,
     pub label: String,
-    /// Why Project Explorer thinks it is finished (from intent). Empty for `prune`, which is housekeeping.
+    /// Why Oratio Vibe thinks it is finished (from intent). Empty for `prune`, which is housekeeping.
     pub reason: String,
     /// The git command that will run, for the confirmation dialog.
     pub command: String,
@@ -464,6 +464,7 @@ mod tests {
             tag: None,
             hash: String::new(),
             row_id: None,
+            full_text: None,
         }
     }
 

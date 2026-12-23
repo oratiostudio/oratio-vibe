@@ -527,6 +527,7 @@ pub(crate) mod tests {
             tag: None,
             hash: item_hash(text),
             row_id: None,
+            full_text: None,
         }
     }
 
@@ -563,6 +564,7 @@ pub(crate) mod tests {
             no_tracker: false,
             remote_only: false,
             remote_visibility: Default::default(),
+            github_visibility: Default::default(),
             share_private_items: false,
         }
     }

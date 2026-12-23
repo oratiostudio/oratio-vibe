@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Project, State, TrackedItem, TrackerKind } from "./types";
-import { linkText, linksFor, blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown, withEvidence } from "./org";
+import { privacyLabel, visibilityOf, linkText, linksFor, blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown, withEvidence } from "./org";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
   ({ id, text, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: id, rowId });
@@ -28,6 +28,21 @@ describe("org grouping", () => {
   it("treats unknown visibility as private", () => {
     expect(isPrivate(proj("a"))).toBe(true);
     expect(isPrivate(proj("a", { vis: "public" }))).toBe(false);
+  });
+
+  it("combines the manifest with GitHub's answer, failing closed", () => {
+    const seen = (vis: "public" | "private" | undefined, githubVisibility?: "public" | "private" | "internal" | "unknown") =>
+      visibilityOf({ ...proj("a", { vis }), githubVisibility });
+    expect(seen(undefined, "public")).toBe("public");
+    expect(seen(undefined, "internal")).toBe("internal");
+    expect(seen(undefined, "unknown")).toBe("unknown");
+    expect(seen("public", "private")).toBe("private");
+    expect(seen("public", "internal")).toBe("internal");
+    expect(seen("public", "unknown")).toBe("public");
+    expect(seen("private", "public")).toBe("private");
+    expect(visibilityOf({ ...proj("a"), manifest: { state: "invalid", value: "x" }, githubVisibility: "public" })).toBe("unknown");
+    expect(isPrivate({ ...proj("a"), githubVisibility: "internal" })).toBe(true);
+    expect((["public", "private", "internal", "unknown"] as const).map(privacyLabel)).toEqual([null, "private", "internal", "visibility unknown"]);
   });
 });
 

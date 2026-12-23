@@ -3,7 +3,7 @@ import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Timeline } from "../lib/types";
 import { api } from "../lib/api";
-import { isPrivate } from "../lib/org";
+import { isPrivate, privacyLabel, visibilityOf } from "../lib/org";
 import { latestReads } from "../lib/agents";
 import { pinProject } from "../lib/timeline";
 import { TimelineTables } from "./TimelineTables";
@@ -38,23 +38,27 @@ export function TimelineView({ slots, useGh, hidePrivate }: { slots: Record<stri
   const priv = isPrivate(current);
 
   return (
-    <div className="orgview">
-      <div className="toolbar">
-        <h2 className="h2">Timeline of {current.name}{priv && " · 🔒 private"}</h2>
-        <Button size="small" onClick={() => setRound((n) => n + 1)}>Read again</Button>
-        {projects.length > 1 && (
-          <label className="sort">Project <Select size="small" value={current.path} onChange={(e) => setPath(e.target.value)}>
+    <div className="orgview tl">
+      <div className="tl-head">
+        <h2>Timeline</h2>
+        {projects.length > 1 ? (
+          <Select aria-label="Project" value={current.path} onChange={(e) => setPath(e.target.value)}>
             {projects.map((p) => <Select.Option key={p.path} value={p.path}>{p.name}</Select.Option>)}
-          </Select></label>
-        )}
+          </Select>
+        ) : <strong>{current.name}</strong>}
+        {priv && <span className="muted small">🔒 {privacyLabel(visibilityOf(current))}</span>}
+        <Button onClick={() => setRound((n) => n + 1)}>Read again</Button>
       </div>
-      <p className="muted small">
-        Read from the git history of the task list files on the checked-out branch. Time to merge runs from a pull request's first commit to its merge.
-        Agents are read from metadata anyone can type, so this is for reporting only.
-      </p>
+      <div className="tl-about muted small">
+        <span>From the task list's git history on the checked-out branch.</span>
+        <details>
+          <summary>About these figures</summary>
+          <p>Each day shows the task lists as they stood after that day's last commit (UTC). Time to merge runs from a pull request's first commit to its merge. Agents are read from metadata anyone can type, so this is for reporting only.</p>
+        </details>
+      </div>
       {!read && <p className="muted small">Reading…</p>}
       {read?.error && <p className="small">⚠ {priv && hidePrivate ? "Could not be read" : read.error}</p>}
-      {read?.timeline && <TimelineTables timeline={read.timeline} isPrivate={priv} hidePrivate={hidePrivate} />}
+      {read?.timeline && <TimelineTables key={current.path} timeline={read.timeline} isPrivate={priv} hidePrivate={hidePrivate} />}
     </div>
   );
 }

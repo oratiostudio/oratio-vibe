@@ -1,6 +1,6 @@
-## Working with Project Explorer
+## Working with Oratio Vibe
 
-This repository is read by Project Explorer, which shows progress, what is in flight and what needs a person. Keep the
+This repository is read by Oratio Vibe, which shows progress, what is in flight and what needs a person. Keep the
 files below accurate and the tool shows the true state. Follow these rules in any AI coding session.
 
 ### Trackers
@@ -33,7 +33,7 @@ files below accurate and the tool shows the true state. Follow these rules in an
 
 ### Ask before you start work
 
-If the Project Explorer MCP server is connected, ask it before you pick up work:
+If the Oratio Vibe MCP server (registered as `project-explorer`) is connected, ask it before you pick up work:
 
 - `next_item` gives the first ready item of this project.
 - `whats_needed_from_owner` lists what only a person can do or decide. Do not do those items yourself; leave them for the

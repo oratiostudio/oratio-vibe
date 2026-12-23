@@ -4,12 +4,15 @@ export type Kind = "checkbox" | "table" | "bullet" | "codeTodo" | "issue" | "spe
 export interface Item {
   id: string; text: string; state: State; kind: Kind; file: string; line: number;
   section: string; refs: number[]; tag: string | null; hash: string; rowId?: string | null;
+  /** The whole row, only when `text` was shortened. Never shown for a masked item. */
+  fullText?: string | null;
 }
 export type TrackerKind = "roadmap" | "owner" | "decisions" | "in-flight" | "procedure";
 export interface TrackedItem { kind: TrackerKind; item: Item }
+export type Visibility = "public" | "private" | "internal" | "unknown";
 export type ManifestState =
   | { state: "absent" }
-  | { state: "valid"; value: { schema: number; org?: string | null; role?: string | null; visibility: "public" | "private" | "unknown"; trackers: { path: string; kind: TrackerKind }[]; links: { to: string; type: string; what: string; docs: string[] }[] } }
+  | { state: "valid"; value: { schema: number; org?: string | null; role?: string | null; visibility: Visibility; trackers: { path: string; kind: TrackerKind }[]; links: { to: string; type: string; what: string; docs: string[] }[] } }
   | { state: "invalid"; value: string };
 export interface Branch {
   name: string; isDefault: boolean; current: boolean; ahead: number; behind: number;
@@ -29,7 +32,9 @@ export interface Project {
   worktreeDetail?: WorktreeInfo[];
   manifest?: ManifestState; tracked?: TrackedItem[]; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
-  remoteOnly?: boolean; remoteVisibility?: "public" | "private" | "unknown";
+  remoteOnly?: boolean; remoteVisibility?: Visibility;
+  /** What GitHub said about a checked-out repository; "unknown" when it was not asked or could not confirm. */
+  githubVisibility?: Visibility;
 }
 export interface RemoteRead { projects: Project[]; skipped: string[]; unreadable: string[] }
 export interface WorktreeInfo {
@@ -125,7 +130,12 @@ export interface TimelineItem {
   conflict: boolean; commitsUnread: boolean;
 }
 /** `status` is ok | no-history | no-tracker | remote-only | partial-clone | error: ... ; `github` is as in RepoActivity. */
-export interface Timeline { status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean }
+/** A merged pull request. `mergedSince` set means the list was cut, and earlier merges can be missing. */
+export interface TimelineMerge { number: number; mergedAt: number; leadTimeSecs: number | null }
+export interface Timeline {
+  status: string; points: TimelinePoint[]; done: TimelineItem[]; limited: boolean; incomplete: boolean; github: string; pullsLimited: boolean;
+  merged: TimelineMerge[]; mergedSince: number | null;
+}
 
 /** What the lead runner answers over its local socket (`crates/runner-link`). */
 export interface LiveTokens { input: number; output: number; cacheCreation: number; cacheRead: number }
@@ -166,4 +176,14 @@ export interface PullView {
   state: "open" | "draft" | "merged" | "closed" | "unknown";
   checks: { name: string; state: PullCheckState }[]; checksNote: string | null;
   flags: { kind: PullFlagKind; path: string }[]; filesNote: string | null;
+}
+
+/** The Toolchain tab's report. The window alone gets it; no other output carries it. */
+export interface ToolchainTool { name: string; kind: "mcp" | "app" | "language"; status: "found" | "missing" | "unknown"; detected: boolean; declared: boolean; language: string | null; file: string | null; makes: string | null; folder: number | null; branches: string[] }
+export interface ToolchainWork { who: number; commits: number; involvedOnly: boolean; folders: number[]; other: boolean }
+export interface ToolchainTarget { branch: string; pr: number | null; title: string | null; url: string | null; state: "open" | "merged" | "branch"; work: ToolchainWork[]; folders: number[]; needs: number[] }
+export interface ToolchainReport {
+  tools: ToolchainTool[]; folders: { path: string; makes: string | null; files: number | null }[];
+  who: { agent: AgentName | null; author: number | null; commits: number }[]; targets: ToolchainTarget[];
+  more: number; warnings: string[]; github: string;
 }

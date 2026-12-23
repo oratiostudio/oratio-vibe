@@ -45,6 +45,11 @@ pub struct Item {
     /// A stable id at the start of the row (`Q54`, `HD-131`), kept as the item's reference.
     #[serde(default)]
     pub row_id: Option<String>,
+    /// The whole row, set only when `text` was shortened, with its `**` and backtick markers kept. For the app's details view
+    /// alone: it is left out of every MCP, command-line and export answer (see `share`). At most `parse::MAX_FULL_TEXT`
+    /// characters; one more, an ellipsis, says it was cut there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -157,6 +162,10 @@ pub struct Project {
     /// From `gh` metadata, for a remote-only project. Unknown counts as private.
     #[serde(default)]
     pub remote_visibility: crate::manifest::Visibility,
+    /// What GitHub said about a checked-out repository, when GitHub lookups are on; `Unknown` when it was not asked or
+    /// could not confirm. `links::visibility_of` combines it with the manifest.
+    #[serde(default)]
+    pub github_visibility: crate::manifest::Visibility,
     /// The owner turned on "share private items" for this repository (spec 8.3). Set from the app's data folder at the moment an
     /// MCP or command-line answer is built, never read from the UI or a file in the repository, so it is not serialised and a
     /// project that comes from anywhere else is off.
@@ -171,7 +180,7 @@ pub struct TrackedItem {
     pub item: Item,
 }
 
-/// One worktree as Project Explorer shows it. Mapped from `worktree_core::git::Worktree` so core types never reach the frontend.
+/// One worktree as Oratio Vibe shows it. Mapped from `worktree_core::git::Worktree` so core types never reach the frontend.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {

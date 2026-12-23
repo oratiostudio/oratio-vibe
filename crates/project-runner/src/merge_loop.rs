@@ -1967,7 +1967,7 @@ impl Runner<'_> {
                     base: repo.branch.clone(),
                     title: format!("Queue job {} ({})", job.id, worktree.branch),
                     body: format!(
-                        "Opened by the Project Explorer runner for queue job {}. An unattended agent wrote \
+                        "Opened by the Oratio Vibe runner for queue job {}. An unattended agent wrote \
                          this change and nobody has reviewed it. {merging}",
                         job.id
                     ),

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYou } from "../components/NeedsYou";
 import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
+import { remoteState } from "./useRemote";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
@@ -57,7 +58,7 @@ describe("home needs", () => {
 describe("Needs you on Home", () => {
   it("shows the four groups with their text", () => {
     const html = render([secret()]);
-    for (const s of ["decisions", "approvals and owner actions", "pull requests to review", "blocked", "zebra", "walrus", "PR #4 Add the gecko flag", "blocked by: the otter review", "ROADMAP.md:1"]) expect(html).toContain(s);
+    for (const s of ["2 decisions", "2 approvals and owner actions", "1 pull request to review", "1 blocked", "zebra", "walrus", "PR #4 Add the gecko flag", "blocked by: the otter review", "ROADMAP.md:1"]) expect(html).toContain(s);
     expect(html).not.toContain("moose");
   });
   it("masks everything read from a private project's text under Hide private, and only that", () => {
@@ -91,5 +92,52 @@ describe("Needs you on Home", () => {
     expect(far).toContain("not read for 1 repository that is not checked out");
     expect(far).not.toContain("Nothing needs you: no");
     expect(render([proj("a")], { useGh: false })).toContain("GitHub PRs is off");
+  });
+});
+
+describe("Home heading", () => {
+  const heading = (html: string) => /<h1[^>]*>(.*?)<\/h1>/.exec(html)![1];
+  const prs = (n: number) => proj("a", { prs: Array.from({ length: n }, (_, i) => pr(i + 1, `t${i}`)) });
+
+  it("counts in the singular, the plural and zero", () => {
+    expect(heading(render([prs(1)]))).toBe("1 thing needs you");
+    expect(heading(render([prs(7)]))).toBe("7 things need you");
+    expect(heading(render([proj("a")]))).toBe("Nothing needs you");
+  });
+  it("does not claim zero, or a final count, before everything is read", () => {
+    for (const over of [{ reading: 2 }, { scanning: true }]) {
+      expect(heading(render([proj("a")], over))).toBe("Checking what needs you");
+      expect(heading(render([prs(2)], over))).toBe("2 things need you so far");
+    }
+    for (const over of [{ failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
+    expect(heading(render([proj("a", { gh: "error: x" })]))).toBe("Not everything has been read");
+  });
+  it("gives each row one action named after its item", () => {
+    const html = render([secret()], { hidePrivate: true });
+    expect(html).toContain('aria-label="Details: Private item (vault)"');
+    expect(html.match(/<button/g)).toHaveLength(6);
+  });
+  it("does not claim zero while repositories not checked out are unanswered", () => {
+    expect(heading(render([proj("a")], { remoteState: "reading" }))).toBe("Checking what needs you");
+    expect(heading(render([prs(2)], { remoteState: "reading" }))).toBe("2 things need you so far");
+    expect(heading(render([proj("a")], { remoteState: "failed" }))).toBe("Not everything has been read");
+  });
+});
+
+describe("remote repository state", () => {
+  const local = [proj("a")];
+  const orgs = ["acme"];
+  it("is reading until this exact request is answered", () => {
+    expect(remoteState(true, false, local, null, null)).toBe("reading");
+    expect(remoteState(true, false, local, orgs, null)).toBe("reading");
+    expect(remoteState(true, false, local, orgs, { local: [...local], orgs, failed: false })).toBe("reading");
+    expect(remoteState(true, false, local, orgs, { local, orgs, failed: false })).toBeUndefined();
+    expect(remoteState(true, false, local, orgs, { local, orgs, failed: true })).toBe("failed");
+  });
+  it("has nothing to wait for when nothing is asked", () => {
+    expect(remoteState(false, false, local, orgs, null)).toBeUndefined();
+    expect(remoteState(true, false, local, [], null)).toBeUndefined();
+    expect(remoteState(true, true, local, orgs, null)).toBeUndefined();
+    expect(remoteState(true, false, [], orgs, null)).toBeUndefined();
   });
 });

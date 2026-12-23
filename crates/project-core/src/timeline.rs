@@ -79,6 +79,17 @@ pub struct DoneItem {
     pub commits_unread: bool,
 }
 
+/// A merged pull request among those read. No title or branch, so there is nothing to mask.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Merge {
+    pub number: u32,
+    /// Seconds since the Unix epoch.
+    pub merged_at: i64,
+    /// From the first commit to the merge; `None` when the commits were not read.
+    pub lead_time_secs: Option<i64>,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Timeline {
@@ -96,6 +107,10 @@ pub struct Timeline {
     pub github: String,
     /// A finished row cites a number that may be a pull request older than those read.
     pub pulls_limited: bool,
+    /// The merged pull requests read, oldest merge first.
+    pub merged: Vec<Merge>,
+    /// Set when the pull request list was cut: merges before this time can be missing from `merged`.
+    pub merged_since: Option<i64>,
 }
 
 struct Row {
@@ -575,7 +590,26 @@ fn empty(status: String, activity: &RepoActivity) -> Timeline {
         incomplete: false,
         github: activity.github.clone(),
         pulls_limited: false,
+        merged: merges(activity),
+        merged_since: activity.pulls_since,
     }
+}
+
+fn merges(activity: &RepoActivity) -> Vec<Merge> {
+    let mut merged: Vec<Merge> = activity
+        .pulls
+        .iter()
+        .filter(|p| p.state == PullState::Merged)
+        .filter_map(|p| {
+            Some(Merge {
+                number: p.number,
+                merged_at: p.merged_at?,
+                lead_time_secs: p.lead_time_secs,
+            })
+        })
+        .collect();
+    merged.sort_by_key(|m| (m.merged_at, m.number));
+    merged
 }
 
 /// The timeline of one project. `activity` is what [`crate::activity::read`] gave for the same project.
@@ -719,6 +753,8 @@ fn read_bounded(p: &Project, activity: &RepoActivity, max: usize) -> Timeline {
         incomplete,
         github: activity.github.clone(),
         pulls_limited: finished().any(|r| cites_unread(r, activity)),
+        merged: merges(activity),
+        merged_since: activity.pulls_since,
     }
 }
 

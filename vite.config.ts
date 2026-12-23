@@ -12,5 +12,6 @@ export default defineConfig({
   // enforces, so a policy violation shows up in a normal browser console.
   preview: { port: 4173, headers: { "Content-Security-Policy": tauriConf.app.security.csp } },
   build: { chunkSizeWarningLimit: 4000 },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  // styles.css is read as text by the theme contrast test. Primer is inlined so that component tests can load its CSS imports.
+  test: { environment: "node", include: ["src/**/*.test.ts"], css: { include: [/styles\.css/] }, server: { deps: { inline: ["@primer/react"] } } },
 });

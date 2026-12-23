@@ -24,11 +24,16 @@ fn repo(root: &Path, name: &str, manifest: Option<&str>, roadmap: &str, ledger: 
     p
 }
 
+/// A row long enough to be shortened, with `tail` past the cut.
+fn long_row(tail: &str) -> String {
+    format!("- [ ] {}{tail}\n", "filler ".repeat(40))
+}
+
 fn fixture() -> Fx {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("repos");
-    repo(&root, "pubrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"public\"\n[[links]]\nto = \"acme/privrepo\"\ntype = \"depends-on\"\nwhat = \"build\"\n"), "# Roadmap\n- [ ] Q1 P1 PUBLICPLAN open work\n- [ ] PUBLICSECOND more\n", "PUBLIC");
-    let privy = repo(&root, "privrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"private\"\n"), "# Roadmap\n- [ ] Q7 P1 SECRETPLAN first\n- [ ] SECRETPLAN second\n- [ ] SECRETPLAN depends on pubrepo: PUBLICPLAN\n", "SECRET");
+    repo(&root, "pubrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"public\"\n[[links]]\nto = \"acme/privrepo\"\ntype = \"depends-on\"\nwhat = \"build\"\n"), &format!("# Roadmap\n- [ ] Q1 P1 PUBLICPLAN open work\n- [ ] PUBLICSECOND more\n{}", long_row("PUBLICTAIL")), "PUBLIC");
+    let privy = repo(&root, "privrepo", Some("schema = 1\norg = \"acme\"\nvisibility = \"private\"\n"), &format!("# Roadmap\n- [ ] Q7 P1 SECRETPLAN first\n- [ ] SECRETPLAN second\n- [ ] SECRETPLAN depends on pubrepo: PUBLICPLAN\n{}", long_row("SECRETTAIL")), "SECRET");
     let unk = repo(
         &root,
         "unkrepo",
@@ -87,6 +92,11 @@ fn all_output(f: &Fx) -> String {
         out += &cli(f, &["ledger", file.to_str().unwrap(), "--json", "--no-gh"]);
         out += &cli(f, &["ledger", file.to_str().unwrap(), "--no-gh"]);
     }
+    // the long form of a shortened row is for the app's window only, whatever is shared
+    for s in ["PUBLICTAIL", "SECRETTAIL", "fullText"] {
+        assert!(!out.contains(s), "{s} left the app:\n{out}");
+    }
+    assert!(out.contains("filler filler"), "the long rows were read");
     out
 }
 

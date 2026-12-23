@@ -4,7 +4,7 @@ Status: draft, not started. Decisions in section 13 were made by the owner on 20
 
 ## 1. Goal
 
-Project Explorer shows one project well. Someone running agentic development across several repositories still cannot answer,
+Oratio Vibe shows one project well. Someone running agentic development across several repositories still cannot answer,
 at a glance: what needs me, what is blocked and by what, what is in flight, and how the repositories feed each other. This
 spec adds that, for any person or team, with no rule specific to one organisation.
 
@@ -51,7 +51,7 @@ are ignored; a file that does not parse is reported on the project card and trea
 schema = 1
 org = "acme"                      # optional; default is the owner in the remote URL
 role = "code"                     # code | decisions | docs | infra | other (a label, shown on the map)
-visibility = "public"             # public | private; default is asked from gh when lookups are on, else "unknown"
+visibility = "public"             # public | private | internal; default is asked from gh when lookups are on, else "unknown"
 
 [[trackers]]                      # files to read as trackers, beyond the names found automatically
 path = "OWNER_ACTIONS.md"
@@ -166,7 +166,11 @@ Command line: `project-cli org [name]`, `project-cli deps [name]`, each with `--
 
 ### 8.3 What is withheld
 
-For a repository whose visibility is private or unknown, MCP, the command line and exports return counts, row ids, priority
+Visibility is the manifest and, when GitHub lookups are on, `gh repo view` combined, failing closed: GitHub's private or internal
+overrides a manifest `public`, a manifest `private` overrides GitHub's public, an invalid manifest is unknown unless either says
+private, and without an answer from GitHub the manifest alone decides.
+
+For a repository whose visibility is private, internal or unknown, MCP, the command line and exports return counts, row ids, priority
 and age, **not item text or file contents**, unless the person turns on "share private items" for that repository in the app.
 A missing or unreadable setting means off. Cost, token and minute rules are unchanged. `get_dependencies` never returns a
 link to a private repository in an answer about a public one unless that setting is on for the private repository.

@@ -418,17 +418,35 @@ fn block_words(n: &str) -> bool {
     )
 }
 
+/// The longest `Item::full_text`, in characters, before it is cut.
+pub const MAX_FULL_TEXT: usize = 8000;
+
 pub fn clean(s: &str) -> String {
+    clean_with_full(s).0
+}
+
+/// `clean`, and the whole text when the short one had to be shortened. The long form keeps `**` and backticks so the app can
+/// show them as bold and code; links are reduced to their label and white space is collapsed, as in the short form.
+pub(crate) fn clean_with_full(s: &str) -> (String, Option<String>) {
     static LINK: OnceLock<Regex> = OnceLock::new();
-    let t = re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1");
-    let t: String = t.replace("**", "").replace("__", "").replace('`', "");
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    if t.chars().count() > 240 {
-        let cut: String = t.chars().take(239).collect();
-        format!("{cut}…")
-    } else {
-        t
+    let linked = re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1");
+    let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut = |t: String, keep: usize| {
+        let mut head: String = t.chars().take(keep).collect();
+        head.push('…');
+        head
+    };
+    let t = squash(&linked.replace("**", "").replace("__", "").replace('`', ""));
+    if t.chars().count() <= 240 {
+        return (t, None);
     }
+    let full = squash(&linked);
+    let full = if full.chars().count() > MAX_FULL_TEXT {
+        cut(full, MAX_FULL_TEXT)
+    } else {
+        full
+    };
+    (cut(t, 239), Some(full))
 }
 
 pub fn pr_refs(s: &str) -> Vec<u32> {
@@ -481,7 +499,7 @@ fn make(
     state: State,
     kind: Kind,
 ) -> Option<Item> {
-    let text = clean(text);
+    let (text, full_text) = clean_with_full(text);
     // a parenthetical fragment is a wrapped continuation line, not a task
     if text.chars().count() < 3 || text.starts_with('(') {
         return None;
@@ -501,6 +519,7 @@ fn make(
         tag: None,
         hash,
         row_id,
+        full_text,
     })
 }
 
@@ -746,6 +765,39 @@ mod tests {
             spec: false,
             active_only: false,
         }
+    }
+
+    #[test]
+    fn a_shortened_row_also_carries_its_whole_text() {
+        let tail = format!("{} `run()` **now** [the end](http://x)", "word ".repeat(60));
+        let md = format!("# Roadmap\n- [ ] Q7 short **row** `x`\n- [ ] Q8 long {tail}\n");
+        let it = parse_markdown("ROADMAP.md", &md, &role());
+        assert_eq!(
+            (it[0].text.as_str(), &it[0].full_text),
+            ("Q7 short row x", &None)
+        );
+        let full = it[1].full_text.as_deref().unwrap();
+        assert_eq!(it[1].text.chars().count(), 240);
+        assert!(it[1].text.ends_with('…') && !it[1].text.contains('`'));
+        assert!(
+            full.starts_with("Q8 long word") && full.ends_with("`run()` **now** the end"),
+            "{full}"
+        );
+        assert_eq!(
+            it[1].hash,
+            crate::queue::item_hash(&it[1].text),
+            "the digest is of the short text"
+        );
+        assert_eq!(clean(&tail).chars().count(), 240);
+    }
+
+    #[test]
+    fn the_whole_text_has_an_upper_bound() {
+        let at = "é".repeat(MAX_FULL_TEXT);
+        assert_eq!(clean_with_full(&at).1.unwrap(), at);
+        let over = clean_with_full(&"é".repeat(MAX_FULL_TEXT + 50)).1.unwrap();
+        assert_eq!(over.chars().count(), MAX_FULL_TEXT + 1);
+        assert!(over.ends_with('…'));
     }
 
     #[test]

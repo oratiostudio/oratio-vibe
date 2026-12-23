@@ -1,14 +1,24 @@
-import type { EvidenceInfo, Item, LinkReport, Project, RepoLink, WorktreeEvidenceRow } from "./types";
+import type { EvidenceInfo, Item, LinkReport, Project, RepoLink, Visibility, WorktreeEvidenceRow } from "./types";
 
 /** A repository read through gh, not checked out. Its `path` is not a folder. */
 export const isRemote = (p: { path: string }) => p.path.startsWith("remote:");
 
-/** Visibility from the manifest; "unknown" when there is no valid manifest. A repository read through gh is as visible as gh says. */
-export function visibilityOf(p: Project): "public" | "private" | "unknown" {
-  if (p.remoteOnly) return p.remoteVisibility === "public" ? "public" : "private";
-  return p.manifest?.state === "valid" ? p.manifest.value.visibility : "unknown";
+/**
+ * Who can see the repository: the manifest and GitHub's answer combined, failing closed (the Rust twin is
+ * `visibility::combined`). Public only when nothing says otherwise. A repository read through gh arrives combined.
+ */
+export function visibilityOf(p: Project): Visibility {
+  if (p.remoteOnly) return p.remoteVisibility ?? "unknown";
+  const declared = p.manifest?.state === "valid" ? p.manifest.value.visibility : "unknown";
+  const said = [declared, p.githubVisibility ?? "unknown"];
+  if (said.includes("private")) return "private";
+  if (said.includes("internal")) return "internal";
+  if (p.manifest?.state === "invalid") return "unknown";
+  return said.includes("public") ? "public" : "unknown";
 }
-/** Unknown counts as private, so nothing leaks while a screen is shared. */
+/** The words of a privacy badge; a public repository has none. */
+export const privacyLabel = (v: Visibility): string | null => (v === "public" ? null : v === "unknown" ? "visibility unknown" : v);
+/** Internal and unknown count as private, so nothing leaks while a screen is shared. */
 export const isPrivate = (p: Project) => visibilityOf(p) !== "public";
 
 const REMOTE = /github\.com[:/]([^/\s]+)\/[^/\s]+?(?:\.git)?\/?$/;
@@ -29,7 +39,7 @@ export function groupByOrg(projects: Project[]): [string, Project[]][] {
 }
 
 export interface OrgRow {
-  project: string; path: string; private: boolean; text: string; file: string; line: number;
+  project: string; path: string; private: boolean; visibility: Visibility; text: string; file: string; line: number;
   /** The scan's item id, for opening the detail panel. Tracked rows have ids too, but are not on the board. */
   id?: string; rowId?: string | null; priority?: string;
   /** Rows in any repository of the org that cite this row's id. */
@@ -41,7 +51,7 @@ const PRIORITY = /\bP([0-3])\b/;
 export const priorityOf = (text: string): string | undefined => PRIORITY.exec(text)?.[0];
 
 const row = (p: Project, it: Item, extra: Partial<OrgRow> = {}): OrgRow => ({
-  project: p.name, path: p.path, private: isPrivate(p), text: it.text, file: it.file, line: it.line,
+  project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: it.text, file: it.file, line: it.line,
   id: it.id, rowId: it.rowId, priority: priorityOf(it.text), blocks: [], ...extra,
 });
 
@@ -124,7 +134,7 @@ export function inFlight(all: Project[]): FlightRow[] {
     for (const it of p.items) if (it.state === "partial") rows.push({ ...row(p, it), kind: "partial" });
     for (const pr of p.prs) {
       if (BOT.test(pr.author) || BOT.test(pr.branch)) continue;
-      rows.push({ project: p.name, path: p.path, private: isPrivate(p), text: `PR #${pr.number} ${pr.title}`, file: pr.url, line: 0, blocks: [], kind: "pr", branch: pr.branch });
+      rows.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: `PR #${pr.number} ${pr.title}`, file: pr.url, line: 0, blocks: [], kind: "pr", branch: pr.branch });
     }
   }
   for (const r of rows) {
