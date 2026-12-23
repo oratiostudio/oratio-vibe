@@ -32,6 +32,7 @@ export function ProjectList({ slots, groups, group = null, scanning, links, init
   }, [here, filter, sort]);
 
   const pending = unloaded.length;
+  const missing = scope ? [...scope.paths].filter((path) => !slots[path]).length : 0;
   const [, filterName, filterAbout] = FILTERS.find(([k]) => k === filter)!;
   const noMatch = filter !== "all" && shown.length === 0 && here.length > 0 && !scanning;
   const clearFilter = <button type="button" className="linkbtn" onClick={(e) => { focusFilter(e.currentTarget.closest(".home")); setFilter("all"); }}>Clear filter</button>;
@@ -62,6 +63,8 @@ export function ProjectList({ slots, groups, group = null, scanning, links, init
         <div className="empty" role="status">No {scope ? `repository in ${scope.name}` : "project"}{pending > 0 ? " that was read" : ""} matches “{filterName}”. {clearFilter}</div>
       )}
       {scope && here.length === 0 && pending === 0 && !scanning && <p className="muted">No checked-out repository of {scope.name} is in this scan.</p>}
+
+      {scope && !scanning && missing > 0 && here.length > 0 && <p className="muted small">{missing} {missing === 1 ? "repository" : "repositories"} of {scope.name} {missing === 1 ? "is" : "are"} not checked out in this scan.</p>}
 
       <div className="grid projects">
         {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}

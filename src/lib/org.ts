@@ -132,6 +132,22 @@ export function clashes(all: Project[]): Clash[] {
 /** Open pull requests, or null when they were not asked for or could not be read, so an unknown is never shown as none. */
 export const pullsOf = (p: Project): number | null => (p.gh === "ok" || p.gh === "no-remote" || p.prs.length > 0 ? p.prs.length : null);
 
+/** Why some pull request counts are missing, in words; empty when all are known. */
+export function pullsNote(all: Project[], useGh: boolean): string {
+  const unknown = all.filter((p) => pullsOf(p) === null);
+  if (!unknown.length) return "";
+  if (!useGh) return "Pull requests are not counted: turn on GitHub PRs above and scan again.";
+  const away = unknown.filter(isRemote).length;
+  const unasked = unknown.filter((p) => !isRemote(p) && p.gh === "off").length;
+  const failed = unknown.length - away - unasked;
+  return [
+    failed && `Pull requests could not be read for ${failed} of ${all.length}.`,
+    unasked && `Pull requests were not asked for in ${unasked} of ${all.length}: scan again.`,
+    away && `Pull requests are not read for the ${away} not checked out.`,
+    "The total leaves these out.",
+  ].filter(Boolean).join(" ");
+}
+
 export interface Tally extends Counts { prs: number; /** Repositories whose pull requests are not known. */ prsUnknown: number; /** Null when nothing is tracked. */ percent: number | null }
 
 /** The all-up numbers of a set of repositories. Something in progress counts as half done, as in each project's ring. */

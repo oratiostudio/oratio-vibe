@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Project, State, TrackedItem, TrackerKind } from "./types";
-import { privacyLabel, visibilityOf, linkText, blockerOf, blocked, groupByOrg, isPrivate, needsYou, orgOf, priorityOf, shown, clashes, pullsOf, tally } from "./org";
+import { privacyLabel, visibilityOf, linkText, blockerOf, blocked, groupByOrg, isPrivate, needsYou, orgOf, priorityOf, shown, clashes, pullsNote, pullsOf, tally } from "./org";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OrgView } from "../components/OrgView";
@@ -119,6 +119,15 @@ describe("the Organization page's numbers", () => {
     expect(h).toContain("No task list");
     expect(h).toContain("See the projects in Platform");
     expect(h).toContain("could not be read for 1 of 3");
+    // nothing tracked is unknown, not zero
+    expect(cells(html([c]), "1 repository")).toEqual(["–", "–", "–", "–", "0"]);
+  });
+  it("says why a pull request count is missing", () => {
+    const off = proj("off", { gh: "off" }), away = proj("away", { path: "remote:acme/away", gh: "remote" });
+    expect(pullsNote([a, c], true)).toBe("");
+    expect(pullsNote([a, off], false)).toMatch(/turn on GitHub PRs/);
+    expect(pullsNote([a, off], true)).toBe("Pull requests were not asked for in 1 of 2: scan again. The total leaves these out.");
+    expect(pullsNote([a, away], true)).not.toMatch(/could not/);
   });
   it("lists no items or pull requests: those are on Home and the project pages", () => {
     const h = html([proj("a", { org: "acme", items: [item("i0", "Secret plan", "blocked")], counts: { done: 0, partial: 0, todo: 0, blocked: 1 }, gh: "ok", prs: [pr(1)] })]);

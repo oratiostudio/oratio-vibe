@@ -8,7 +8,7 @@ import { MermaidView } from "./MermaidView";
 import { Bar } from "./ui";
 import { readPalette } from "../lib/mermaid";
 import { drillDown, edgeNumber, edgeText, linkKey, orgMap } from "../lib/orgmap";
-import { clashes, groupByOrg, isRemote, LOCAL_ORG, privacyLabel, pullsOf, shown, tally, visibilityOf } from "../lib/org";
+import { clashes, groupByOrg, isRemote, LOCAL_ORG, privacyLabel, pullsNote, pullsOf, shown, tally, visibilityOf } from "../lib/org";
 
 interface Props {
   slots: Record<string, Slot>; groups: Programme[]; remote: Remote; useGh: boolean; scanning: boolean; links: LinkReport; themeTick: number; hidePrivate: boolean;
@@ -36,6 +36,7 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
   const [mapOpen, setMapOpen] = useState(false);
   if (!current) return <div className="empty">{scanning ? "Reading projects…" : "No projects scanned yet. Choose a folder above and select Scan."}</div>;
   const here = new Set(projects.map((p) => p.path));
+  const note = pullsNote(projects, useGh);
   const nLinks = links.links.filter((l) => (l.fromPath && here.has(l.fromPath)) || (l.toPath && here.has(l.toPath))).length;
 
   return (
@@ -61,7 +62,7 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
             <tr className="all">
               <th scope="row">{projects.length} {projects.length === 1 ? "repository" : "repositories"}</th>
               <td className="prog"><Progress counts={sum} percent={sum.percent} /></td>
-              {LANES.map((s) => <N key={s} n={sum[s]} lane={STATE_META[s].lane} />)}
+              {LANES.map((s) => <N key={s} n={sum.percent === null ? null : sum[s]} lane={STATE_META[s].lane} />)}
               <N n={sum.prsUnknown === projects.length ? null : sum.prs} />
               <td className="when" />
             </tr>
@@ -92,7 +93,7 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
           </tbody>
         </table>
       </div>
-      {sum.prsUnknown > 0 && <p className="muted small">{useGh ? `Pull requests could not be read for ${sum.prsUnknown} of ${projects.length}, so the total leaves them out.` : "Pull requests are not counted: turn on GitHub PRs above and scan again."}</p>}
+      {note && <p className="muted small">{note}</p>}
 
       {(nLinks > 0 || projects.length > 1) && (
         <details className="band" open={mapOpen} onToggle={(e) => setMapOpen(e.currentTarget.open)}>

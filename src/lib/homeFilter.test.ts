@@ -46,6 +46,12 @@ const list = (over: Partial<Parameters<typeof ProjectList>[0]> = {}) =>
 const opens = (html: string) => [...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
 
 describe("Home, Program and Projects", () => {
+  it("says when a repository of the group is not in the scan", () => {
+    const one = [{ name: "Half", projects: [apple.path, "/r/gone"], budgetUsd: null }];
+    expect(list({ groups: one, group: "Half" })).toContain("1 repository of Half is not checked out in this scan.");
+    expect(list({ groups: one, group: "Half", scanning: true })).not.toContain("not checked out");
+    expect(list()).not.toContain("not checked out");
+  });
   it("keeps Home to the snapshot, Needs you and Running now", () => {
     const html = render(null);
     const at = ['aria-label="Snapshot"', 'aria-label="Needs you"', 'class="lead"', "Running now"].map((s) => html.lastIndexOf(s));
