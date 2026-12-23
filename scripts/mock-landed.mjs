@@ -1,4 +1,4 @@
-// Made-up data for the Landed tab in a plain browser (`npm run dev`): writes public/mock/landed.json and record.json,
+// Made-up data for the Landed tab in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json and spot.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -64,5 +64,21 @@ const status = {
 const page = { github: "ok", notes: [], defaultBranch: "main", visibility: "public", rows, older: null, itemsChecked: true, record: status };
 const saved = { status, entries, total: entries.length, next: null };
 const byProject = (value) => JSON.stringify(Object.fromEntries(projects.map((p) => [p.path, value])), null, 1);
+// spot checks: what the app's core would pick from the same changes, with one verdict given
+const spotFlags = (c) => [...c.attention.filter((a) => a !== "riskyFiles"), ...Object.keys(c.files?.flags ?? {})];
+const spotUnknown = (c) => [
+  c.how.kind === "unknown" && "how", c.checks === "unknown" && "checks", c.checks === "pending" && "checksPending",
+  c.files === null ? "files" : c.files.state !== "checked" && "filesPartial",
+].filter(Boolean);
+const picks = rows.map((r) => {
+  const c = change(r), flags = spotFlags(c), unknown = spotUnknown(c);
+  const verdicts = r.sha === hex(97) ? [{ at: iso(START), sha: r.sha, verdict: "fail", note: "It changed the login page, which nobody asked for.", rate: 10, why: "flagged", flags, unknown }] : [];
+  return { change: { ...c, verdicts }, why: flags.length ? "flagged" : unknown.length ? "unclear" : "sample", rate: 10, flags, unknown, waiting: !verdicts.length, url: r.url };
+});
+const spot = {
+  on: true, rate: 10, since: iso(START - 30 * DAY), queue: picks.filter((p) => p.waiting), done: picks.filter((p) => !p.waiting), passed: 0, failed: 1,
+  notPicked: 4, unread: [{ from: START - 20 * DAY, to: START - 18 * DAY }], status,
+};
+writeFileSync(at("spot.json"), byProject(spot));
 writeFileSync(at("landed.json"), byProject(page));
 writeFileSync(at("record.json"), byProject(saved));

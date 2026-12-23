@@ -3,6 +3,7 @@
 export const VIEW_LABELS = {
   board: "Board", run: "Hand to agent",
   landed: "Landed", timeline: "Timeline",
+  spot: "Spot checks",
   cost: "Cost",
   flow: "Flow", toolchain: "Toolchain", git: "Branches & PRs", worktrees: "Worktrees", code: "Code TODOs",
 } as const;
@@ -10,11 +11,11 @@ export type ViewId = keyof typeof VIEW_LABELS;
 export type GroupId = "plan" | "activity" | "safety" | "cost" | "advanced";
 export interface Group { id: GroupId; label: string; views: readonly ViewId[] }
 
-/** In the order shown. A group with no views is not drawn: Safety appears once its first view is listed here. */
+/** In the order shown. A group with no views is not drawn. */
 export const GROUPS: readonly Group[] = [
   { id: "plan", label: "Plan", views: ["board", "run"] },
   { id: "activity", label: "Activity", views: ["landed", "timeline"] },
-  { id: "safety", label: "Safety", views: [] },
+  { id: "safety", label: "Safety", views: ["spot"] },
   { id: "cost", label: "Cost", views: ["cost"] },
   { id: "advanced", label: "Advanced", views: ["flow", "toolchain", "git", "worktrees", "code"] },
 ];
@@ -35,7 +36,7 @@ export const showGroup = (s: TabState, id: GroupId): TabState => {
 };
 
 /** Views that stay mounted, hidden, once shown, so what was typed or loaded is still there on return. */
-export const KEPT_VIEWS: readonly ViewId[] = ["run", "cost", "landed"];
+export const KEPT_VIEWS: readonly ViewId[] = ["run", "cost", "landed", "spot"];
 
 export type Kept = Partial<Record<ViewId, string>>;
 /**

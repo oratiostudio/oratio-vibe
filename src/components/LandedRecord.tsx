@@ -6,7 +6,9 @@ import { FLAGS } from "../lib/live";
 import { HIDDEN_TEXT } from "../lib/org";
 import { addRecordPage, auditRange, correctionLines, daysOf, itemsText, limitsText, localDay, presetDays, PRESETS, problemTexts, rangeText, readRecord, savedText, type RangeChoice, type RecordEntry } from "../lib/record";
 import type { AgentConfidence, AuditExport, Project, PullFlagKind, RecordPage, RecordStatus } from "../lib/types";
+import { SPOT_WORD } from "../lib/spot";
 import { Said } from "./LandedView";
+import { SpotHistory } from "./SpotHistory";
 
 /** What is saved, where, and what could not be read. */
 export function RecordLine({ status, masked }: { status: RecordStatus; masked: boolean }) {
@@ -18,7 +20,7 @@ export function RecordLine({ status, masked }: { status: RecordStatus; masked: b
       <details>
         <summary>About the saved record</summary>
         {status.file && (masked ? <p>The file is in the record folder of the app's data folder. Its path is hidden.</p> : <p>The file: <code>{status.file}</code></p>)}
-        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs and run approvals. It keeps no descriptions, file contents, money or account names.</p>
+        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, and your spot checks with their notes. It keeps no descriptions, file contents, money or account names.</p>
         <p>It is one computer's copy and is not tamper-proof: anyone who can use this computer account can edit it.</p>
         <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Run approvals are copied into a new record from the run records in the runs folder, so delete those too if they should not come back. Exported audit records are separate files in the audit-exports folder.</p>
         <DeleteSavedAnswers />
@@ -85,6 +87,7 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
   const agents = [...new Set(e.agents.map((a) => AGENT_NAMES[a.agent]))].join(", ");
   const ids = itemsText(e.items.map((i) => i.id));
   const after = e.failedAfterMerge === true;
+  const spot = e.verdicts?.at(-1);
   return (
     <li>
       <details>
@@ -98,6 +101,7 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
             <Said m={PEOPLE[e.reviewPeople] ?? PEOPLE.unknown} />
             {agents && <span><span aria-hidden="true">🤖</span> {agents}</span>}
             {ids && <span>{ids}</span>}
+            {spot && <span>{SPOT_WORD[spot.verdict]}</span>}
             {e.partOf && <span>Later seen as part of <code>{e.partOf.slice(0, 7)}</code></span>}
             {e.corrections.length > 0 && <span>{e.corrections.length} {e.corrections.length === 1 ? "correction" : "corrections"}</span>}
           </span>
@@ -112,6 +116,7 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
           <dt>Agent signs</dt><dd>{e.agents.length ? e.agents.map((a) => `${AGENT_NAMES[a.agent]} (${a.role}, ${CONFIDENCE[a.confidence as AgentConfidence]?.word.toLowerCase() ?? a.confidence})`).join("; ") : "None seen. This does not show that a person wrote it."}</dd>
           <dt>Files</dt>
           <dd>{e.files === null ? "Not checked" : [e.files.state === "partial" ? "Partly checked" : "", ...flags.map(([k, n]) => `${FLAGS[k] ?? k} (${n} ${n === 1 ? "file" : "files"})`)].filter(Boolean).join("; ") || "No risky files or weakened tests seen"}</dd>
+          {!!e.verdicts?.length && <><dt>Spot checks</dt><dd><SpotHistory verdicts={e.verdicts} masked={masked} /></dd></>}
           {e.corrections.length > 0 && <><dt>Corrections</dt><dd><ul>{e.corrections.flatMap((c, i) => correctionLines(c, branch, masked).map((t) => <li key={`${i} ${t}`}>{day(c.at)}: {t}</li>))}</ul></dd></>}
         </dl>
       </details>

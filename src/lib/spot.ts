@@ -1,0 +1,59 @@
+// Pure rules of the Spot checks view. What was not read is never said to be fine.
+import { ATTENTION } from "./landed";
+import { FLAGS } from "./live";
+import { localDay } from "./record";
+import type { Item, SpotFlag, SpotPick, SpotReview, SpotUnknown } from "./types";
+
+export const SPOT_WORD = { pass: "✓ Spot check passed", fail: "✕ Spot check failed" };
+export const RATES = [0, 5, 10, 20, 25, 50, 100];
+/** Kept by the record, counted as the app's core counts them: whole characters, not halves of an emoji. */
+export const MAX_NOTE = 2000;
+export const noteTooLong = (note: string) => [...note].length > MAX_NOTE;
+
+const UNKNOWN: Record<SpotUnknown, string> = {
+  how: "How it landed was not checked", checks: "Its checks were not checked", checksPending: "Its checks were not finished",
+  files: "Its changed files were not checked", filesPartial: "Its changed files were checked only in part",
+};
+export const flagText = (f: SpotFlag | string): string => (ATTENTION as Record<string, string>)[f] ?? (FLAGS as Record<string, string>)[f] ?? f;
+export const unknownText = (u: SpotUnknown | string): string => (UNKNOWN as Record<string, string>)[u] ?? u;
+
+const changes = (n: number) => `${n} ${n === 1 ? "change" : "changes"}`;
+
+/** The rates offered, with the one in force even if it is not a usual one. */
+export const ratesWith = (rate: number) => [...new Set([...RATES, rate])].sort((a, b) => a - b);
+export const rateText = (rate: number) => (rate === 0 ? "Flagged changes only" : rate === 100 ? "Every change" : `Flagged changes and ${rate}% of the rest`);
+
+/** The waiting changes under why they were picked. */
+export function groups(queue: SpotPick[]): { title: string; hint: string; picks: SpotPick[] }[] {
+  const of = (why: SpotPick["why"]) => queue.filter((p) => p.why === why);
+  return [
+    { title: "Needs a look", hint: "Something about these was flagged.", picks: of("flagged") },
+    { title: "Could not be checked in full", hint: "Something was not read, so the app cannot say whether they need a look.", picks: of("unclear") },
+    { title: "Picked by the sample", hint: "Nothing was flagged. They were picked by their commit id, so reading again never changes the pick.", picks: of("sample") },
+  ].filter((g) => g.picks.length > 0);
+}
+
+/** The sentence above the list. It never says all is well about changes that were not looked at. */
+export function spotHeadline(r: SpotReview): string {
+  if (r.queue.length) return `${changes(r.queue.length)} to check`;
+  // the record could not be read in full, so an empty list means nothing
+  if (r.status.warning || r.status.truncated) return "The list may be incomplete";
+  return "No change is waiting for a spot check";
+}
+
+export function spotSummary(r: SpotReview): string {
+  return [
+    `${r.passed} passed`, `${r.failed} failed`,
+    r.notPicked ? `${changes(r.notPicked)} not picked and not looked at` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+export function unreadText(r: SpotReview): string {
+  if (!r.unread.length) return "";
+  const day = (t: number) => localDay(new Date(t * 1000));
+  const spans = r.unread.slice(0, 3).map(({ from, to }) => (day(from) === day(to) ? `on ${day(from)}` : `from ${day(from)} to ${day(to)}`));
+  return `Changes may be missing: not everything that landed ${spans.join(", ")}${r.unread.length > 3 ? " and in other periods" : ""} was read.`;
+}
+
+/** The scanned item a recorded id stands for; a row without an id is recorded as `#` and its hash. */
+export const itemOf = (items: Item[], id: string): Item | undefined => items.find((i) => (id.startsWith("#") ? `#${i.hash}` === id : i.rowId === id));

@@ -85,7 +85,7 @@ written to the project until you click the button.
 | Home | Snapshot numbers, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Create and edit groups here. Click a group to see its projects. |
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
-| Project page | One project, under four tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
+| Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Timeline in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
@@ -101,6 +101,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline, for this project. |
+| Safety | Spot checks | The landed changes you should look at yourself, and what you said about them. See [Spot checks](#spot-checks). |
 | Cost | | Tokens and minutes, the token budget and report exports; with cost tracking on, also dollar amounts, the money budget, spend, a forecast and the latest run's planned and actual cost. It has the cost switches and works whether or not Hand to agent is on. |
 | Advanced | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
 | Advanced | Toolchain | Who worked, the tools, what they make and where it lands. See [Toolchain](#toolchain). |
@@ -150,14 +151,30 @@ coding agent, and the work items it cites. Open a row for the rest: whether the 
 
 The counts at the top filter the list: changes, straight to the default branch, failed or missing checks, no review, and no linked item.
 
+### Spot checks
+
+**Safety** on a project page is where you check changes yourself. It is off until you switch it on, per project. From then on it
+lists every flagged change that lands ("Needs a look", below) and a fixed share of the rest, 10% unless you choose another.
+
+- The share is picked from the commit id, so reading again never changes the pick. A new share counts from when you save it.
+- A change with something unread that could have been a flag is listed as "Could not be checked in full", never as fine.
+- Open a change for four short questions (what was asked, what changed, was it tried, is anything unexpected), then press
+  **Pass** or **Fail**, with a note if you like. If a new flag appears later, the change comes back.
+- Verdicts go into the saved record and its audit export. They are never edited: a new verdict is added and the earlier one
+  stays. Nothing is posted to GitHub. Notes are left out of an export wherever titles are.
+- **A pass says that you looked, not that the change is correct**, and a sample misses things. The list knows only what the app
+  has read; it says so when a period was not read. A commit pushed straight to the default branch is dated by the commit, so one
+  made before you switched spot checks on is not listed.
+
 ### The saved record and the audit export
 
 Each time the list is read, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
-view says how many changes are saved and since when. **Saved record** lists all of them with later corrections and your run
-approvals, and works offline.
+view says how many changes are saved and since when. **Saved record** lists all of them with later corrections, your spot checks and
+your run approvals, and works offline.
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs and approvals: no descriptions, file contents, money or account names.
+  commit ids, checks, reviews, linked item ids, agent signs, approvals and your spot checks with their notes:
+  no descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was open.
 - The app never deletes it. To delete it, close the app and delete the file (and the `.lock` file beside it) by hand; the view

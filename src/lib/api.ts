@@ -1,5 +1,5 @@
 import type { Ask } from "./cache";
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, SpotReview } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -166,6 +166,20 @@ export const api = {
       : fetch("/mock/record.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, RecordPage>>) : Promise.reject(new Error("no mock record: run `npm run mock`"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The saved record needs the desktop app"))),
+  /** The changes to spot check and what was said about the others, from the permanent record. Works offline. A plain
+   *  browser reads /mock/spot.json, keyed by project path. */
+  spotChecks: (project: Project): Promise<SpotReview> =>
+    isDesktop
+      ? invoke<SpotReview>("spot_checks_cmd", { project })
+      : fetch("/mock/spot.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, SpotReview>>) : Promise.reject(new Error("no mock spot checks: run `npm run mock`"))))
+          .then((m) => m[project.path] ?? Promise.reject(new Error("Spot checks need the desktop app"))),
+  /** Switch spot checks on or off, or change the rate, from now on. */
+  setSpotChecks: (project: Project, on: boolean, rate: number): Promise<SpotReview> =>
+    isDesktop ? invoke<SpotReview>("set_spot_checks_cmd", { project, on, rate }) : needsDesktop("Changing spot checks"),
+  /** Save a verdict. `seen` is the flags that were shown; a change with a newer flag is refused. */
+  spotVerdict: (project: Project, sha: string, verdict: "pass" | "fail", note: string, seen: string[]): Promise<SpotReview> =>
+    isDesktop ? invoke<SpotReview>("spot_verdict_cmd", { project, sha, verdict, note, seen }) : needsDesktop("Saving a spot check"),
   /** Write the audit record for a range of days into the app's `audit-exports` folder. The file is not encrypted. */
   exportAudit: (project: Project, format: "csv" | "markdown", range: AuditRange, useGh: boolean): Promise<AuditExport> =>
     isDesktop ? invoke<AuditExport>("export_audit_cmd", { project, format, range, useGh }) : needsDesktop("Exporting the audit record"),

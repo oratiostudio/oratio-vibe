@@ -1,11 +1,12 @@
 //! The permanent record (managed program spec 5.1): one append-only JSON Lines file per project in `<app data>/record/`,
-//! holding what the Landed view saw, later corrections, run approvals and how far back the reads reached.
+//! holding what the Landed view saw, later corrections, run approvals, spot checks ([`crate::spot`]) and how far back the
+//! reads reached.
 //!
 //! Writes go to the app's own data folder only, never into a repository. The record file is opened in append mode and
 //! **no code path rewrites, truncates or deletes it**. A lock file beside it keeps two windows from interleaving or
 //! writing the same fact twice. A damaged line is left where it is, counted and reported.
 //!
-//! It holds titles, numbers, commit ids, states, item ids and agent names. No bodies, diffs, file names or contents,
+//! It holds titles, numbers, commit ids, states, item ids, agent names and the owner's spot check notes. No bodies, diffs, file names or contents,
 //! money, or account names. It is one computer's copy and is not tamper-proof.
 //!
 //! **Unknown never replaces known.** A fact that was unknown and is now known is a `changed` line. A fact that was known
@@ -18,6 +19,7 @@ use crate::landed::{slug_of, Files, Landed, Row, NO_DEFAULT};
 use crate::model::Project;
 use crate::parse::row_id;
 use crate::pull_view::shown;
+use crate::spot;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -167,6 +169,8 @@ pub struct Change {
     pub facts: Facts,
     pub attention: Vec<&'static str>,
     pub corrections: Vec<Correction>,
+    /// Spot check verdicts, oldest first; the last one stands.
+    pub verdicts: Vec<spot::Said>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -388,7 +392,10 @@ fn locked<T>(path: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T,
 }
 
 fn known_kind(kind: &str) -> bool {
-    matches!(kind, "landed" | "changed" | "approved" | "read")
+    matches!(
+        kind,
+        "landed" | "changed" | "approved" | "read" | "spotChecks" | "verdict"
+    )
 }
 
 fn valid_data(kind: &str, data: &Value) -> bool {
@@ -396,6 +403,8 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         "landed" => Facts::deserialize(data).is_ok_and(|f| !f.sha.is_empty()),
         "changed" => data["sha"].is_string() && data["changes"].is_object(),
         "approved" => Approval::deserialize(data).is_ok(),
+        "spotChecks" => spot::valid_setting(data),
+        "verdict" => spot::valid_verdict(data),
         _ => data.is_object(),
     }
 }
@@ -643,6 +652,7 @@ pub fn entries(log: &Log) -> (Vec<Change>, Vec<Approval>) {
     let mut order: Vec<String> = Vec::new();
     let mut held: HashMap<String, (String, Value, Vec<Correction>)> = HashMap::new();
     let mut approvals = Vec::new();
+    let mut said: HashMap<String, Vec<spot::Said>> = HashMap::new();
     for e in &log.events {
         match e.kind.as_str() {
             "landed" => {
@@ -667,6 +677,14 @@ pub fn entries(log: &Log) -> (Vec<Change>, Vec<Approval>) {
                     changes: changes.clone().into_iter().collect(),
                 });
             }
+            "verdict" => {
+                if let Ok(mut verdict) = spot::Verdict::deserialize(&e.data) {
+                    verdict.note = spot::clean_note(&verdict.note);
+                    let at = e.at.clone();
+                    let list = said.entry(verdict.sha.clone()).or_default();
+                    list.push(spot::Said { at, verdict });
+                }
+            }
             "approved" => approvals.extend(Approval::deserialize(&e.data).ok()),
             _ => {}
         }
@@ -685,6 +703,7 @@ pub fn entries(log: &Log) -> (Vec<Change>, Vec<Approval>) {
                 facts,
                 attention,
                 corrections,
+                verdicts: said.remove(sha).unwrap_or_default(),
             })
         })
         .collect();
@@ -712,7 +731,7 @@ fn attention(f: &Facts) -> Vec<&'static str> {
     a
 }
 
-fn status_of(path: &Path, log: &Log, warning: Option<String>) -> Status {
+pub(crate) fn status_of(path: &Path, log: &Log, warning: Option<String>) -> Status {
     let (changes, approvals) = entries(log);
     let warning = warning.or_else(|| {
         log.truncated.then(|| {
@@ -1108,6 +1127,22 @@ fn record_approval_at(path: &Path, run: &RunRecord, now: i64) -> Result<(), Stri
             return Ok(());
         }
         append(path, &log, &[("approved", json!(new))], now)
+    })
+}
+
+/// Add the line that `make` works out from the record as it is now, if any, and return the record after it.
+pub(crate) fn add_line(
+    path: &Path,
+    now: i64,
+    make: impl FnOnce(&Log) -> Result<Option<(&'static str, Value)>, String>,
+) -> Result<Log, String> {
+    locked(path, || {
+        let log = load(path, MAX_BYTES)?;
+        let Some(line) = make(&log)? else {
+            return Ok(log);
+        };
+        append(path, &log, &[line], now)?;
+        load(path, MAX_BYTES)
     })
 }
 

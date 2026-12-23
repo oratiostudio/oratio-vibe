@@ -633,3 +633,16 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 
 /* how old a page's answer is */
 .fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Spot checks: uses the Landed rows */
+.sc-set { padding: 16px; }
+.sc-set p { max-width: 75ch; margin: 0 0 12px; }
+.sc-set p:last-child { margin: 12px 0 0; }
+.sc-rate { flex-wrap: wrap; max-width: 100%; }
+.sc-form textarea { font: inherit; font-size: 14px; color: inherit; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); }
+.sc-form textarea { width: 100%; max-width: 75ch; box-sizing: border-box; padding: 8px 10px; resize: vertical; }
+.sc-form { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.sc-form .facts p { margin: 4px 0 0; }
+.sc-group h3 { margin: 8px 0 2px; font-size: var(--font-row); }
+.sc-group > p { margin: 0 0 8px; }
+.sc-note { margin: 2px 0 0; white-space: pre-wrap; }
