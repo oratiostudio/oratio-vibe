@@ -32,7 +32,7 @@ pub enum Kind {
     Issue,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum Agent {
     Aider,
@@ -45,7 +45,7 @@ pub enum Agent {
 }
 
 /// Ordered so that the stronger one is greater.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum Role {
     /// Reviewed, commented, was asked to work or added a trailer.
@@ -55,7 +55,7 @@ pub enum Role {
 }
 
 /// Ordered so that the stronger one is greater.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum Confidence {
     /// Seen once, or a form taken on trust because the survey did not observe it.
@@ -66,7 +66,7 @@ pub enum Confidence {
 }
 
 /// Which row of the table matched.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Signal {
     AuthorAccount,
@@ -128,7 +128,7 @@ pub struct Signals {
     pub has_cursor_link: bool,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Match {
     pub signal: Signal,
@@ -136,7 +136,7 @@ pub struct Match {
     pub confidence: Confidence,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Attribution {
     pub agent: Agent,
@@ -146,7 +146,7 @@ pub struct Attribution {
     pub signals: Vec<Match>,
 }
 
-#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Classification {
     /// Authors first, then by confidence. Empty means unknown.

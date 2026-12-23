@@ -1,3 +1,4 @@
+import type { Ask } from "./cache";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, Session, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -99,23 +100,23 @@ export const api = {
   /** Declared and inferred links between the given projects, with the link-rule warnings. Reads nothing in a plain browser. */
   orgLinks: (projects: Project[]): Promise<LinkReport> => (isDesktop ? invoke<LinkReport>("org_links_cmd", { projects }) : Promise.resolve({ links: [], warnings: [] })),
   /** Which coding agent works where in one project. Read-only. A plain browser reads /mock/agents.json, keyed by project path. */
-  agentActivity: (project: Project, useGh: boolean): Promise<RepoActivity> =>
+  agentActivity: (project: Project, useGh: boolean, ask: Ask): Promise<RepoActivity & { readAt?: number }> =>
     isDesktop
-      ? invoke<RepoActivity>("agent_activity_cmd", { project, useGh })
+      ? invoke<RepoActivity & { readAt?: number }>("agent_activity_cmd", { project, useGh, ...ask })
       : fetch("/mock/agents.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, RepoActivity>>) : Promise.reject(new Error("no mock agent data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("Agent activity needs the desktop app (npm run tauri dev)"))),
   /** Progress over time with the agent and lead time per finished item. Read-only. A plain browser reads /mock/timeline.json, keyed by project path. */
-  timeline: (project: Project, useGh: boolean): Promise<Timeline> =>
+  timeline: (project: Project, useGh: boolean, ask: Ask): Promise<Timeline & { readAt?: number }> =>
     isDesktop
-      ? invoke<Timeline>("timeline_cmd", { project, useGh })
+      ? invoke<Timeline & { readAt?: number }>("timeline_cmd", { project, useGh, ...ask })
       : fetch("/mock/timeline.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, Timeline>>) : Promise.reject(new Error("no mock timeline data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The timeline needs the desktop app (npm run tauri dev)"))),
   /** Tools, asset folders, branches and pull requests of one project. Read-only. A plain browser reads /mock/toolchain.json, keyed by project path. */
-  toolchain: (project: Project, useGh: boolean): Promise<ToolchainReport> =>
+  toolchain: (project: Project, useGh: boolean, ask: Ask): Promise<ToolchainReport & { readAt?: number }> =>
     isDesktop
-      ? invoke<ToolchainReport>("toolchain_cmd", { project, useGh })
+      ? invoke<ToolchainReport & { readAt?: number }>("toolchain_cmd", { project, useGh, ...ask })
       : fetch("/mock/toolchain.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, ToolchainReport>>) : Promise.reject(new Error("no mock toolchain data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The toolchain needs the desktop app (npm run tauri dev)"))),
@@ -144,9 +145,9 @@ export const api = {
           .then((m) => m[`${repository}#${number}`] ?? Promise.reject(new Error("no mock pull request data"))),
   /** What reached the default branch, one page at a time; pass the last page's `older` as `from`. Ask only when the tab is
    *  opened. Read-only. A plain browser reads /mock/landed.json, keyed by project path (one page). */
-  landed: (project: Project, useGh: boolean, from: string | null = null): Promise<Landed> =>
+  landed: (project: Project, useGh: boolean, from: string | null = null, fresh = false): Promise<Landed> =>
     isDesktop
-      ? invoke<Landed>("landed_cmd", { project, useGh, from })
+      ? invoke<Landed>("landed_cmd", { project, useGh, from, fresh })
       : fetch("/mock/landed.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, Landed>>) : Promise.reject(new Error("no mock landed data: run `npm run mock`"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The Landed view needs the desktop app (npm run tauri dev)"))),
@@ -155,6 +156,8 @@ export const api = {
     isDesktop
       ? invoke<LandedRowFiles>("landed_files_cmd", { project, useGh, sha, number })
       : Promise.resolve({ state: "notChecked", flags: [], note: "Checking files needs the desktop app" }),
+  /** Delete the GitHub answers saved on disk to spare asking again. The record stays. */
+  deleteSavedAnswers: (): Promise<void> => (isDesktop ? invoke<void>("delete_saved_answers_cmd") : needsDesktop("Deleting saved answers")),
   /** Everything in the permanent record, newest first; pass the last page's `next` as `offset`. Works offline. A plain
    *  browser reads /mock/record.json, keyed by project path (one page). */
   landedRecord: (project: Project, offset = 0): Promise<RecordPage> =>

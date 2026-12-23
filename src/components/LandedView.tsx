@@ -3,20 +3,38 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
+import { addPage, refreshPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
-import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedRecord } from "./LandedRecord";
+import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
+import { landedStamp, LIFETIME_MS, MOVING_MS, pages, type Problem } from "../lib/cache";
+import { useCached } from "../lib/useCached";
+import { Freshness } from "./Freshness";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 
 export const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
 
-/** Loaded only while the tab is open. Read-only. */
-export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void }) {
-  const [landed, setLanded] = useState<Landed | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+/** What GitHub said, as a problem with the read. Lookups off and no remote are not problems. */
+const landedProblem = (github: Landed["github"]) => (github === "partial" ? "partial" : ["ok", "off", "noRemote"].includes(github) ? undefined : "failed") as Problem | undefined;
+
+/** Read when the tab is shown, then kept: see `lib/cache`. Every read saves what it saw to the record. Read-only. */
+export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean }) {
+  const key = `landed:${useGh}:${p.path}`;
+  const moving = p.prs.length > 0 || !!pages.get<Landed>(key)?.value?.rows.some((r) => r.checks === "pending");
+  const { entry, refresh } = useCached<Landed>(key, {
+    scope: p.path,
+    stamp: landedStamp(p),
+    lifetime: moving ? MOVING_MS : LIFETIME_MS,
+    active,
+    merge: refreshPage,
+    read: (ask) => api.landed(p, useGh, null, ask.fresh).then((value) => ({ value, problem: landedProblem(value.github) })),
+  });
+  const landed = entry.value ?? null;
+  // the older page being read, and why one could not be
+  const [older, setOlder] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const busy = entry.busy || older.busy;
+  const error = older.error ?? entry.error;
   const [filter, setFilter] = useState<LandedFilter>("changes");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [view, setView] = useState<"listed" | "saved">("listed");
@@ -36,38 +54,38 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
     let live = true;
     const f = () => {
       setApproved((n) => n + 1);
-      api.landedRecord(p, 0).then(({ status }) => { if (live) setLanded((l) => l && (l.record ? { ...l, record: withApprovals(l.record, status) } : l)); }, () => {});
+      api.landedRecord(p, 0).then(({ status }) => { if (live) pages.update<Landed>(key, (l) => (l.record ? { ...l, record: withApprovals(l.record, status) } : l)); }, () => {});
     };
     window.addEventListener("pe-run-approved", f);
     return () => { live = false; window.removeEventListener("pe-run-approved", f); };
-  }, [p]);
+  }, [p, key]);
 
-  const read = (from: string | null) => {
+  /** Forget what is in flight for the list shown. */
+  const forget = () => {
+    reading.current++;
+    asked.current = new Set();
+    setChecking(new Set()); setOpen(new Set()); setOlder({ busy: false }); setUnsaved(null);
+  };
+  useEffect(() => {
+    forget();
+    return () => { reading.current++; };
+  }, [key]);
+
+  const readOlder = (from: string) => {
     const mine = reading.current;
-    setBusy(true); setError(null); setUnsaved(null);
+    setOlder({ busy: true });
     api.landed(p, useGh, from).then(
       (next) => {
         if (mine !== reading.current) return;
         // the last page takes its button away: keep the keyboard's place on the one beside it
-        if (from && next.rows.length && !next.older && document.activeElement === olderButton.current) againButton.current?.focus();
-        setLanded((l) => (from && l ? addPage(l, next) : next)); setBusy(false);
+        if (next.rows.length && !next.older && document.activeElement === olderButton.current) againButton.current?.focus();
+        // only under the list it was asked for
+        pages.update<Landed>(key, (l) => (l.older === from ? addPage(l, next) : l));
+        setOlder({ busy: false });
       },
-      (e) => { if (mine !== reading.current) return; setError(String(e?.message ?? e)); setBusy(false); },
+      (e) => { if (mine === reading.current) setOlder({ busy: false, error: String(e?.message ?? e) }); },
     );
   };
-  /** Forget what is in flight, and read the newest page. The list shown stays until the answer, unless it is cleared. */
-  const restart = (clear: boolean) => {
-    reading.current++;
-    asked.current = new Set();
-    setChecking(new Set()); setOpen(new Set());
-    if (clear) setLanded(null);
-    read(null);
-  };
-  // Not on every rescan of the project: a reading asks GitHub, so it is repeated only when asked for.
-  useEffect(() => {
-    restart(true);
-    return () => { reading.current++; };
-  }, [p.path, useGh]);
 
   const toggle = (r: LandedRow) => {
     const next = new Set(open);
@@ -82,7 +100,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
       if (recordWarning) setUnsaved(recordWarning);
       asked.current.delete(r.sha);
       setChecking(new Set(asked.current));
-      setLanded((l) => l && { ...l, rows: l.rows.map((x) => (x.sha === r.sha ? withFiles(x, files) : x)) });
+      pages.update<Landed>(key, (l) => ({ ...l, rows: l.rows.map((x) => (x.sha === r.sha ? withFiles(x, files) : x)) }));
     };
     api.landedFiles(p, useGh, r.sha, filesNumber(r)).then(done, () => done({ state: "notChecked", flags: [], note: "The changed files could not be read" }));
   };
@@ -96,15 +114,17 @@ export function LandedView({ p, useGh, hidePrivate, onItem }: { p: Project; useG
       </div>
       {error && <p role="alert">⚠ {masked ? "What landed could not be read." : error}</p>}
       {unsaved && <p role="alert">⚠ {masked ? HIDDEN_WARNING : unsaved}</p>}
-      <p className="muted" role="status">{busy ? (landed ? "Reading…" : "Reading what landed…") : ""}</p>
+      <p className="muted" role="status">{entry.busy && !landed ? "Reading what landed…" : older.busy ? "Reading…" : ""}</p>
+      <Freshness entry={entry} />
       {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
       <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
       {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
       {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
+        {!landed && <SavedFirst key={p.path} p={p} masked={masked} failed={!entry.busy && !!entry.error} />}
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}
-        {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) read(landed.older); }}>Load older changes</button>}
-        {(landed || error) && <button ref={againButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) restart(false); }}>Read again</button>}
+        {landed?.older && <button ref={olderButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) readOlder(landed.older!); }}>Load older changes</button>}
+        {(landed || error) && <button ref={againButton} type="button" className="act" aria-disabled={busy} onClick={() => { if (!busy) { forget(); refresh(); } }}>Read again</button>}
       </>}
     </div>
   );

@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LOCAL_MS, pages, pageStamp } from "../lib/cache";
+import { useCached } from "../lib/useCached";
+import { Freshness } from "./Freshness";
 import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
@@ -7,7 +10,7 @@ import { api } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
-import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo } from "../lib/types";
+import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import type { Palette } from "../lib/mermaid";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
@@ -36,16 +39,22 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
-  const [wts, setWts] = useState<{ list: WorktreeInfo[]; liveError: string | null; live: boolean } | null>(null);
-  const [wtErr, setWtErr] = useState<string | null>(null);
-  // One snapshot when a project is opened, in the background; the live-program check runs only while the Worktrees view is shown.
+  // One snapshot when a project is opened, in the background; the live-program check runs only for the Worktrees view.
+  // For display only: Hand to agent and Cleanup read their own, always now.
   const wantLive = tab === "worktrees";
-  useEffect(() => {
-    if (!p.git || p.worktrees < 2 && !wantLive) return;
-    let stale = false;
-    api.worktrees(p, wantLive).then((r) => { if (!stale) { setWts({ list: r.worktrees, liveError: r.liveError, live: wantLive }); setWtErr(null); } }).catch((e) => { if (!stale) setWtErr(String(e?.message ?? e)); });
-    return () => { stale = true; };
-  }, [p, wantLive]);
+  const wtKey = (live: boolean) => `worktrees:${live}:${p.path}`;
+  const { entry: wtRead, refresh: readWorktrees } = useCached<WorktreeList>(p.git && (p.worktrees >= 2 || wantLive) ? wtKey(wantLive) : null, {
+    scope: p.path,
+    stamp: pageStamp(p),
+    lifetime: LOCAL_MS,
+    read: () => api.worktrees(p, wantLive).then((value) => ({ value, readAt: Date.now() })),
+  });
+  // until the other kind of read arrives, the one there is
+  const other = wantLive ? undefined : pages.get<WorktreeList>(wtKey(true));
+  const live = wtRead.value ? wantLive : !!other?.value;
+  const shownWts = wtRead.value ?? (other?.value || pages.get<WorktreeList>(wtKey(false))?.value);
+  const wts = shownWts ? { list: shownWts.worktrees, liveError: shownWts.liveError, live } : null;
+  const wtErr = wts ? null : wtRead.error ?? null;
   const none = p.items.length === 0;
 
   // No selection mark in the diagram: the details cover it, and redrawing would drop the box focus returns to.
@@ -118,7 +127,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
         <div ref={panel} className="viewpanel" role="region" aria-label={VIEW_LABELS[tab]} tabIndex={-1}>
           {tab === "board" && <Board p={p} sel={sel} onSel={setSel} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
-          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} onItem={(id) => setSel({ t: "item", id })} /></div>}
+          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => setSel({ t: "item", id })} /></div>}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "flow" && (
@@ -130,7 +139,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
           )}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {tab === "git" && <Git p={p} sel={sel} onSel={setSel} masked={masked} />}
-          {tab === "worktrees" && <><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
+          {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={setSel} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={setSel} masked={masked} />}
         </div>
       </div>
@@ -240,7 +249,7 @@ export function Worktrees({ wts, err, sel, onSel, masked }: { wts: { list: Workt
     <div>
       <p className="muted small">
         {list.length} worktree{list.length === 1 ? "" : "s"}. This view only reads.
-        {" "}{liveError ? (masked ? "Live check unavailable." : `Live check unavailable: ${liveError}.`) : live ? "Live check done just now." : "Checking which programs are running…"}
+        {" "}{liveError ? (masked ? "Live check unavailable." : `Live check unavailable: ${liveError}.`) : live ? "Live check done when this was read." : "Checking which programs are running…"}
       </p>
       <div className="list">
         {list.map((w) => {

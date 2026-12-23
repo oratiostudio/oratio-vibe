@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles } from "./landed";
+import { refreshPage, addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles } from "./landed";
 import type { Landed, LandedRow } from "./types";
 
 const row = (o: Partial<LandedRow> = {}): LandedRow => ({
@@ -94,5 +94,29 @@ describe("Landed wording", () => {
   it("masks on the scan's answer or on GitHub's", () => {
     expect([landedMasked(true, true, "public"), landedMasked(true, false, "private"), landedMasked(true, false, "internal")]).toEqual([true, true, true]);
     expect([landedMasked(true, false, "unknown"), landedMasked(false, true, "private")]).toEqual([false, false]);
+  });
+});
+
+describe("refreshPage", () => {
+  const row = (sha: string, state: "checked" | "notChecked" = "notChecked") => ({ sha, how: { kind: "direct", number: null, base: null }, files: { state, flags: [], note: null }, attention: [] }) as unknown as LandedRow;
+  const page = (rows: LandedRow[], more: Partial<Landed> = {}) => ({ github: "ok", notes: [], defaultBranch: "main", visibility: "public", rows, older: "next", itemsChecked: false, ...more }) as Landed;
+  const shas = (l: Landed) => l.rows.map((r) => r.sha);
+
+  it("keeps older pages under a newer first page, each change once", () => {
+    const shown = page([row("c"), row("b"), row("a")], { olderKept: true, older: "end" });
+    const out = refreshPage(shown, page([row("d"), row("c"), row("b")]));
+    expect(shas(out)).toEqual(["d", "c", "b", "a"]);
+    expect(out.older).toBe("end");
+  });
+
+  it("lets older pages go rather than show a gap, and takes the new page when none were loaded", () => {
+    const shown = page([row("b"), row("a")], { olderKept: true, older: "end" });
+    expect(shas(refreshPage(shown, page([row("f"), row("e")])))).toEqual(["f", "e"]);
+    expect(shas(refreshPage(page([row("b"), row("a")]), page([row("c"), row("b")])))).toEqual(["c", "b"]);
+  });
+
+  it("keeps the files already read for a row", () => {
+    const out = refreshPage(page([row("a", "checked")]), page([row("a")]));
+    expect(out.rows[0].files.state).toBe("checked");
   });
 });

@@ -7,15 +7,18 @@ use project_core::handoff::{
     handoff_prompt, iso_utc, render_handoff, ApprovedItem, CostFigure, HeldItem, Limits, RunRecord,
 };
 use project_core::ledger::{read_ledger, Ledger};
+use project_core::memo::Memo;
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
 use project_core::record;
+use project_core::saved::Store;
 use project_core::starter::write_starter;
 use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
@@ -972,19 +975,61 @@ fn add_price_version_cmd(
     )
 }
 
+// The only caches of what GitHub said: the three page reads below (short-term, `activity_memo`) and, for them and
+// the Landed view, `project_core::saved` (on disk, only what cannot change). Approving a run, the hand-off, cleanup
+// plans and actions, exports, the run snapshot (`worktrees_cmd`), the command line and MCP call the uncached
+// functions, which take no cache, so they cannot be given an old answer.
+
+/// Pull request lists and their commits, shared by Timeline, Toolchain and Agents. Lost on quit.
+fn activity_memo() -> &'static Memo {
+    static MEMO: OnceLock<Memo> = OnceLock::new();
+    MEMO.get_or_init(|| Memo::new(400, 32 * 1024 * 1024))
+}
+
+/// A page's answer and when the oldest GitHub answer in it was read (milliseconds since the Unix epoch).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Read<T: Serialize> {
+    #[serde(flatten)]
+    value: T,
+    read_at: i64,
+}
+
+/// The GitHub activity of a project for one page. `max_age_ms` is the oldest answer the page accepts (0 reads again);
+/// `fresh` also reads again what is saved on disk.
+fn page_activity(
+    data: &Result<PathBuf, String>,
+    project: &Project,
+    use_gh: bool,
+    max_age_ms: u64,
+    fresh: bool,
+) -> (project_core::activity::RepoActivity, i64) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(45);
+    let reuse = project_core::activity::Reuse {
+        memo: activity_memo(),
+        max_age: Duration::from_millis(max_age_ms),
+        store: data.as_ref().ok().map(|d| Store { data_dir: d, fresh }),
+    };
+    project_core::activity::read_reusing(project, use_gh, Some(deadline), &reuse)
+}
+
 /// Which coding agent works where in one project (read-only: `git` queries, and `gh api` GET calls when `use_gh`). The
 /// project's rows are only used to count the finished ones an agent's merged pull requests cite.
 #[tauri::command]
 async fn agent_activity_cmd(
+    app: tauri::AppHandle,
     project: Project,
     use_gh: bool,
-) -> Result<project_core::activity::RepoActivity, String> {
+    max_age_ms: u64,
+    fresh: bool,
+) -> Result<Read<project_core::activity::RepoActivity>, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
     }
+    let data = data_dir(&app);
     blocking(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-        project_core::activity::read(&project, use_gh, Some(deadline))
+        let (value, read_at) = page_activity(&data, &project, use_gh, max_age_ms, fresh);
+        Read { value, read_at }
     })
     .await
 }
@@ -993,16 +1038,20 @@ async fn agent_activity_cmd(
 /// calls when `use_gh`).
 #[tauri::command]
 async fn timeline_cmd(
+    app: tauri::AppHandle,
     project: Project,
     use_gh: bool,
-) -> Result<project_core::timeline::Timeline, String> {
+    max_age_ms: u64,
+    fresh: bool,
+) -> Result<Read<project_core::timeline::Timeline>, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
     }
+    let data = data_dir(&app);
     blocking(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-        let activity = project_core::activity::read(&project, use_gh, Some(deadline));
-        project_core::timeline::read(&project, &activity)
+        let (activity, read_at) = page_activity(&data, &project, use_gh, max_age_ms, fresh);
+        let value = project_core::timeline::read(&project, &activity);
+        Read { value, read_at }
     })
     .await
 }
@@ -1011,16 +1060,20 @@ async fn timeline_cmd(
 /// `git` queries, and `gh api` GET calls when `use_gh`; no tool is run). Only the window gets this.
 #[tauri::command]
 async fn toolchain_cmd(
+    app: tauri::AppHandle,
     project: Project,
     use_gh: bool,
-) -> Result<project_core::toolchain::Toolchain, String> {
+    max_age_ms: u64,
+    fresh: bool,
+) -> Result<Read<project_core::toolchain::Toolchain>, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
     }
+    let data = data_dir(&app);
     blocking(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-        let activity = project_core::activity::read(&project, use_gh, Some(deadline));
-        project_core::toolchain::read(&project, &activity)
+        let (activity, read_at) = page_activity(&data, &project, use_gh, max_age_ms, fresh);
+        let value = project_core::toolchain::read(&project, &activity);
+        Read { value, read_at }
     })
     .await
 }
@@ -1034,6 +1087,7 @@ async fn landed_cmd(
     project: Project,
     use_gh: bool,
     from: Option<String>,
+    fresh: bool,
 ) -> Result<project_core::landed::Landed, String> {
     if !project.remote_only {
         project_dir(&project.path)?;
@@ -1041,7 +1095,8 @@ async fn landed_cmd(
     // no data folder stops the saving, never the reading
     let data = data_dir(&app);
     blocking(move || {
-        let mut page = project_core::landed::read(&project, use_gh, from.as_deref())?;
+        let store = data.as_ref().ok().map(|d| Store { data_dir: d, fresh });
+        let mut page = project_core::landed::read(&project, use_gh, from.as_deref(), store)?;
         page.record = Some(match &data {
             Ok(data) => record::record_page(data, &project, &page, from.as_deref(), now_secs()),
             Err(e) => record::unavailable(e),
@@ -1073,7 +1128,11 @@ async fn landed_files_cmd(
     }
     let data = data_dir(&app);
     blocking(move || {
-        let files = project_core::landed::read_files(&project, use_gh, &sha, number)?;
+        let store = data.as_ref().ok().map(|d| Store {
+            data_dir: d,
+            fresh: false,
+        });
+        let files = project_core::landed::read_files(&project, use_gh, &sha, number, store)?;
         let record_warning = match &data {
             Ok(data) => record::record_files(data, &project, &sha, &files, now_secs()),
             Err(e) => record::unavailable(e).warning,
@@ -1084,6 +1143,15 @@ async fn landed_files_cmd(
         })
     })
     .await?
+}
+
+/// Delete the answers from GitHub that are saved to spare asking again, and forget those held in memory. The record
+/// and everything else in the data folder stays.
+#[tauri::command]
+async fn delete_saved_answers_cmd(app: tauri::AppHandle) -> Result<(), String> {
+    let data = data_dir(&app)?;
+    activity_memo().clear();
+    blocking(move || project_core::saved::clear(&data)).await?
 }
 
 /// Everything in the permanent record of one project, newest first, a page at a time. Works offline. Window only.
@@ -1225,6 +1293,7 @@ pub fn run() {
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,
+            delete_saved_answers_cmd,
             export_audit_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
@@ -1283,6 +1352,26 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What acts or reports must not be able to reach a cached answer (see the comment above `activity_memo`).
+    #[test]
+    fn what_acts_takes_no_cache() {
+        for source in [
+            include_str!("cleanup.rs"),
+            include_str!("launch.rs"),
+            include_str!("../../crates/project-core/src/cleanup.rs"),
+            include_str!("../../crates/project-core/src/handoff.rs"),
+            include_str!("../../crates/project-core/src/export.rs"),
+            include_str!("../../crates/project-core/src/audit.rs"),
+            include_str!("../../crates/project-core/src/worktrees.rs"),
+            include_str!("../../crates/project-cli/src/main.rs"),
+            include_str!("../../crates/project-cli/src/mcp.rs"),
+        ] {
+            for cached in ["read_reusing", "Memo", "saved::", "page_activity"] {
+                assert!(!source.contains(cached), "{cached}");
+            }
+        }
+    }
 
     /// The names installed copies depend on: the identifier keys the data folder, and the upgrade code lets the MSI
     /// replace an install made before the app was renamed.

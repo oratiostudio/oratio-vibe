@@ -25,7 +25,8 @@ export interface Pr {
 export interface Counts { done: number; partial: number; todo: number; blocked: number }
 export interface Project {
   path: string; name: string; git: boolean; githubDir: boolean; agentic: boolean; signals: string[];
-  branch: string | null; defaultBranch: string | null; dirty: number; remote: string | null; lastCommitTs: number;
+  branch: string | null;
+  head?: string | null; defaultBranch: string | null; dirty: number; remote: string | null; lastCommitTs: number;
   worktrees: number; items: Item[]; counts: Counts; percent: number; codeTodos: Item[]; codeTodoTotal: number;
   sources: string[]; branches: Branch[]; prs: Pr[]; gh: string;
   queue: Queue; leadPrompt: string | null; ledgers: string[];
@@ -212,6 +213,7 @@ export interface LandedRow {
 export interface Landed {
   github: LandedGithub; /** Fixed words from the app, safe to show. */ notes: string[]; /** Repository text. */ defaultBranch: string | null;
   visibility: Visibility; rows: LandedRow[]; /** Pass as `from` for the next, older page; null when there is none. */ older: string | null;
+  /** Set in the window only: older pages were added under the newest one. */ olderKept?: boolean;
   /** Set in the window only: why the last "Load older changes" added nothing. */ olderNotes?: string[];
   /** False when the project has no work items to match, so no row counts as "without a linked item". */ itemsChecked: boolean;
   /** How saving this page to the permanent record went. Desktop app and mock data only. */ record?: RecordStatus | null;
