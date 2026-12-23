@@ -219,4 +219,22 @@ describe("Show menu", () => {
     expect(querySelector).toHaveBeenCalledWith("#home-show");
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
+  it("keeps only the cards the chosen filter matches", () => {
+    const none = { items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } };
+    const ps = [
+      proj("agent", { ...none, agentic: true }),
+      proj("listed"),
+      proj("stuck", { ...none, counts: { done: 0, partial: 0, todo: 0, blocked: 3 } }),
+      proj("unsaved", { ...none, dirty: 1 }),
+      proj("unraised", { ...none, branches: [branch("active", null)] as unknown as Project["branches"] }),
+      proj("tidy", none),
+    ];
+    const slots = slotsOf(...ps);
+    const shown = (initialFilter: "all" | "agentic" | "attention" | "roadmap") =>
+      [...render(null, { slots, needSlots: slots, initialFilter }).matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(shown("all")).toEqual(["agent", "listed", "stuck", "tidy", "unraised", "unsaved"]);
+    expect(shown("agentic")).toEqual(["agent"]);
+    expect(shown("roadmap")).toEqual(["listed"]);
+    expect(shown("attention")).toEqual(["stuck", "unraised", "unsaved"]);
+  });
 });
