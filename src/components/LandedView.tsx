@@ -7,7 +7,7 @@ import { addPage, refreshPage, boundText, filesNote, filesNumber, headline, inFi
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
 import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
-import { landedStamp, localStamp, LIFETIME_MS, MOVING_MS, pages } from "../lib/cache";
+import { landedStamp, committedStamp, LIFETIME_MS, MOVING_MS, pages } from "../lib/cache";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
@@ -22,7 +22,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
   const { entry, refresh } = useCached<Landed>(key, {
     scope: p.path,
     stamp: landedStamp(p),
-    local: localStamp({ ...p, dirty: 0 }),
+    local: committedStamp(p),
     lifetime: moving ? MOVING_MS : LIFETIME_MS,
     active,
     merge: refreshPage,

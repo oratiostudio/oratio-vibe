@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { agoText, createCache, githubProblem, inTurn, landedStamp, later, localStamp, shownWorktrees, worktreeKey, LIFETIME_MS, MOVING_MS, pageStamp, RETRY_MS, statusText, type Ask, type Result } from "./cache";
+import { agoText, createCache, githubProblem, inTurn, landedStamp, later, committedStamp, localStamp, shownWorktrees, worktreeKey, LIFETIME_MS, MOVING_MS, pageStamp, RETRY_MS, statusText, type Ask, type Result } from "./cache";
 import type { Project, WorktreeList } from "./types";
 
 /** A read that is answered by hand. */
@@ -198,6 +198,8 @@ it("stamps what a scan saw, and nothing for an equal scan", () => {
   // a scan that could not reach GitHub changes no local fact
   expect(localStamp({ ...p, prs: [{ number: 1 }] as Project["prs"] })).toBe(localStamp(p));
   expect(localStamp({ ...p, dirty: 1 })).not.toBe(localStamp(p));
+  expect(committedStamp({ ...p, dirty: 1 })).toBe(committedStamp(p));
+  expect(committedStamp({ ...p, branch: "other" })).not.toBe(committedStamp(p));
 });
 
 it("asks once, after the last return", () => {

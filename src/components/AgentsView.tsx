@@ -4,7 +4,7 @@ import type { Slot } from "../lib/useProjects";
 import type { Project, RepoActivity } from "../lib/types";
 import { api } from "../lib/api";
 import { groupByOrg, isPrivate, visibilityOf } from "../lib/org";
-import { githubProblem, inTurn, LIFETIME_MS, MOVING_MS, pages, pageStamp, localStamp, type Entry, type LoadOptions } from "../lib/cache";
+import { githubProblem, inTurn, LIFETIME_MS, MOVING_MS, pages, pageStamp, committedStamp, type Entry, type LoadOptions } from "../lib/cache";
 import { useOnReturn } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { AgentTables } from "./AgentTables";
@@ -35,7 +35,7 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
   const options = (p: Project): LoadOptions<RepoActivity> => ({
     scope: p.path,
     stamp: pageStamp(p),
-    local: localStamp(p),
+    local: committedStamp(p),
     lifetime: p.prs.length ? MOVING_MS : LIFETIME_MS,
     read: (ask) => api.agentActivity(p, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
   });

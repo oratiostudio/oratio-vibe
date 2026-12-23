@@ -4,7 +4,7 @@ import type { Slot } from "../lib/useProjects";
 import type { Project, Timeline } from "../lib/types";
 import { api } from "../lib/api";
 import { isPrivate, privacyLabel, visibilityOf } from "../lib/org";
-import { githubProblem, LIFETIME_MS, MOVING_MS, pageStamp, localStamp } from "../lib/cache";
+import { githubProblem, LIFETIME_MS, MOVING_MS, pageStamp, committedStamp } from "../lib/cache";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { pinProject } from "../lib/timeline";
@@ -21,7 +21,7 @@ export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: R
   const { entry, refresh } = useCached<Timeline>(current ? `timeline:${useGh}:${current.path}` : null, {
     scope: current?.path ?? "",
     stamp: current ? pageStamp(current) : "",
-    local: current ? localStamp(current) : "",
+    local: current ? committedStamp(current) : "",
     lifetime: current?.prs?.length ? MOVING_MS : LIFETIME_MS,
     read: (ask) => api.timeline(current!, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
   });

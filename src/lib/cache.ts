@@ -227,6 +227,8 @@ const items = (p: Project) => (p.items ?? []).map((i) => [i.id, i.state, i.hash]
 export const pageStamp = (p: Project) => JSON.stringify([repo(p), p.dirty, p.worktrees, p.sources, items(p)]);
 /** What of a scan was read on this computer. */
 export const localStamp = (p: Project) => JSON.stringify([p.head, p.branch, p.lastCommitTs, (p.branches ?? []).map((b) => [b.name, b.lastCommitTs]), p.dirty, items(p)]);
+/** The same for pages that read only commits, branches and task items: an uncommitted file does not make their answer old. */
+export const committedStamp = (p: Project) => localStamp({ ...p, dirty: 0 });
 /** For what landed: an uncommitted file cannot change it, so it does not ask GitHub again. */
 export const landedStamp = (p: Project) => JSON.stringify([repo(p), items(p)]);
 
