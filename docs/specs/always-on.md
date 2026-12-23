@@ -75,7 +75,10 @@ The app runs it on its own thread.
   new local facts. If the address of `origin` changed they are dropped, and the visibility is unknown until it is read again.
   GitHub is read at its own pace: AO2 keeps today's questions about pull requests, issues and visibility and asks them on the
   GitHub interval below, and AO3 adds checks and the default branch.
-- An update carries a number, so an older answer cannot replace a newer one, and it is sent only when something differs.
+- Updates are sent in order, and only when something differs. Each carries a number that rises when the folder or the switch
+  changes, so an answer about the old ones is dropped.
+- Every 5 seconds the times of git's own files (HEAD, branches, worktrees) are looked at in every project. That starts no
+  program. A difference starts the cheap check at once, so a commit in a quiet project does not wait for its interval.
 - The folder is searched for new and removed projects less often than projects are checked.
 - The rescan of everything on focus goes away. Scan and Refresh stay.
 
@@ -151,11 +154,11 @@ First settings, to be tuned in use.
 
 | Project | This computer | GitHub |
 |---|---|---|
-| In motion: an open pull request, a session, a runner job, or on screen | 5 seconds | 60 seconds |
+| In motion: an open pull request, a session, a runner job, its page on screen, or a change in the last 10 minutes | 5 seconds | 60 seconds |
 | Quiet | 30 seconds | 5 minutes |
 | No change for 14 days | 5 minutes | 30 minutes |
 
-A project that changes moves up at once. If one round takes longer than its interval, the next waits for it to end, and
+The times are for the cheap check and for GitHub; sessions and runner jobs count from AO4 on. A project that changes moves up at once. If one round takes longer than its interval, the next waits for it to end, and
 the projects that were not reached go first.
 
 ## 6. The graph
@@ -248,7 +251,7 @@ approved.
 | Where | What it says today | Step |
 |---|---|---|
 | README, "Privacy and cost data" and "Project layout"; SECURITY.md; CONTRIBUTING.md; `docs/PROGRAMME_COST_DESIGN.md`; `lead-runner.md` section 3 | Sessions are listed only for, or only while showing, Hand to agent | AO4 |
-| README, "Privacy and cost data"; CONTRIBUTING.md, release check | When GitHub is asked | AO3 |
+| README, "Privacy and cost data"; CONTRIBUTING.md, release check | When GitHub is asked | AO2, and AO3 for what is asked |
 | README, the Home row | "Needs you" comes from what the scan already read | AO4 |
 | README, on what is kept and when it is read again | A return to the window reads again | AO2 |
 | `managed-program.md`, section 4 | Scans and Home cost nothing more | AO3 |

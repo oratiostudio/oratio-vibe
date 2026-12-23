@@ -10,11 +10,11 @@ export const LIFETIME_MS = 10 * 60_000;
 export const MOVING_MS = 2 * 60_000;
 /** After a failed or partial read: soon, but not on every visit, so a rate limit is not made worse. */
 export const RETRY_MS = 2 * 60_000;
-/** Local git only, so no calls are at stake: the gap the window-focus rescan already uses. */
+/** Local git only, so no calls are at stake: so soon is cheap. */
 export const LOCAL_MS = 30_000;
 export const MAX_ENTRIES = 200;
-/** How long after the window comes back before what is due is read: the focus rescan goes first, so that one read is
- *  started for what it finds and not two at once. */
+/** How long after the window comes back before what is due is read: after the computer slept the watcher looks first, so that
+ *  one read is started for what it finds and not two at once. */
 export const RETURN_MS = 3_000;
 
 export type Problem = "failed" | "partial";
@@ -223,8 +223,8 @@ export function shownWorktrees(wantLive: boolean, read: Entry<WorktreeList>, che
 const repo = (p: Project) => [p.head, p.branch, p.defaultBranch, p.lastCommitTs, p.remote, p.branches, p.prs];
 const items = (p: Project) => (p.items ?? []).map((i) => [i.id, i.state, i.hash]);
 
-/** Changes when a scan shows commits, branches, pull requests, uncommitted files or task items that differ. */
-export const pageStamp = (p: Project) => JSON.stringify([repo(p), p.dirty, p.worktrees, p.sources, items(p)]);
+/** Changes when a scan shows commits, branches, pull requests, uncommitted files, run logs or task items that differ. */
+export const pageStamp = (p: Project) => JSON.stringify([repo(p), p.dirty, p.worktrees, p.sources, p.ledgerStamp, items(p)]);
 /** What of a scan was read on this computer. */
 export const localStamp = (p: Project) => JSON.stringify([p.head, p.branch, p.lastCommitTs, (p.branches ?? []).map((b) => [b.name, b.lastCommitTs]), p.dirty, items(p)]);
 /** The same for pages that read only commits, branches and task items: an uncommitted file does not make their answer old. */

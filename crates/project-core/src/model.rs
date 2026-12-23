@@ -134,7 +134,7 @@ pub struct Project {
     /// `queue/` branch names the lead runner works on: its job worktrees, and those pushed to the remote. Claims only.
     #[serde(default)]
     pub runner_branches: Vec<String>,
-    /// ok | off | no-remote | no-gh | error: ...
+    /// ok | off | unread (on, but not asked yet) | no-remote | no-gh | error: ...
     pub gh: String,
     /// The work queue built from the items above (see `queue`).
     #[serde(default)]
@@ -145,6 +145,9 @@ pub struct Project {
     /// Run-ledger files found in the project (relative paths).
     #[serde(default)]
     pub ledgers: Vec<String>,
+    /// Changes when one of those files does, so that a page showing a run log knows to read it again.
+    #[serde(default)]
+    pub ledger_stamp: String,
     /// Per-worktree detail from `worktree-core`. Empty until a project is opened (see `worktrees`).
     #[serde(default)]
     pub worktree_detail: Vec<WorktreeInfo>,

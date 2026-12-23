@@ -34,20 +34,21 @@ fn git_bin() -> PathBuf {
     find_bin("git").unwrap_or_else(|| PathBuf::from("git"))
 }
 
+/// Long enough for a search of a very large repository, and an end for a git that hangs.
+const RUN_SECS: u64 = 120;
+
 /// Run a read-only git query in `dir`.
 pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = query_command(dir, args)
-        .stdin(Stdio::null())
-        .output()
+    let out = capture(query_command(dir, args), RUN_SECS, u64::MAX - 1)
         .map_err(|e| format!("git: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    if out.success {
+        Ok(out.stdout)
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        Err(out.stderr.trim().to_string())
     }
 }
 
-/// As [`run`], with a time limit and keeping at most `max_bytes` of standard output, for queries whose answer is as
+/// As [`run`], with its own time limit and keeping at most `max_bytes` of standard output, for queries whose answer is as
 /// large as what people wrote into the repository.
 pub(crate) fn run_limited(
     dir: &Path,
@@ -112,6 +113,12 @@ pub(crate) fn run_capture(
 }
 
 fn capture(mut command: Command, secs: u64, max_bytes: u64) -> Result<Captured, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: the app looks every few seconds, and each program would flash a console window
+        command.creation_flags(0x0800_0000);
+    }
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -133,6 +140,8 @@ fn capture(mut command: Command, secs: u64, max_bytes: u64) -> Result<Captured, 
         s
     });
     let deadline = Instant::now() + Duration::from_secs(secs);
+    // most git queries end within a few milliseconds
+    let mut pause = Duration::from_millis(1);
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
@@ -141,7 +150,10 @@ fn capture(mut command: Command, secs: u64, max_bytes: u64) -> Result<Captured, 
                 let _ = child.wait();
                 return Err("timed out".into());
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+            Ok(None) => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(40));
+            }
             Err(e) => return Err(e.to_string()),
         }
     };

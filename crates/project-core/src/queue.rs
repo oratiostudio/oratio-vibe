@@ -472,6 +472,22 @@ const SKIP_DIRS: &[&str] = &[
     "Pods",
 ];
 
+/// The approved rows that are no longer unfinished rows with the same text in the same file. Their line may differ.
+pub fn changed_rows<'a>(
+    now: &[Item],
+    approved: &'a [crate::handoff::ApprovedItem],
+) -> Vec<&'a crate::handoff::ApprovedItem> {
+    let open: std::collections::HashSet<(&str, &str, &str)> = now
+        .iter()
+        .filter(|i| matches!(i.state, State::Todo | State::Partial))
+        .map(|i| (i.file.as_str(), i.hash.as_str(), i.text.as_str()))
+        .collect();
+    approved
+        .iter()
+        .filter(|a| !open.contains(&(a.file.as_str(), a.hash.as_str(), a.text.as_str())))
+        .collect()
+}
+
 /// Find a lead / operating prompt file (for example `prompts/dev-lead.md`), nearest to the root first.
 pub fn find_lead_prompt(root: &Path) -> Option<String> {
     let mut found: Vec<(usize, String)> = Vec::new();
@@ -570,6 +586,7 @@ pub(crate) mod tests {
             queue: Queue::default(),
             lead_prompt: None,
             ledgers: vec![],
+            ledger_stamp: String::new(),
             manifest: Default::default(),
             tracked: vec![],
             no_tracker: false,

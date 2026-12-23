@@ -67,12 +67,12 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
 2. **Re-verify that the app makes no network requests of its own** before any release that touches cost data (see
    [SECURITY.md](SECURITY.md)). Run the app with a network monitor or a firewall that logs outbound connections, use Hand to
    agent and Cost with cost tracking on, an export and a hand-off preview, and confirm the app's own process opens no connection: the
-   only traffic should come from the `gh` command and, while Hand to agent is shown, `claude agents --json`. Note the result in
+   only traffic should come from the `gh` command (with "GitHub PRs" on, also by itself every 1 to 30 minutes per project; with it off, never) and, while Hand to agent is shown, `claude agents --json`. Note the result in
    the release notes.
 3. **Bump the version in every place it is written**, in one commit named `Release vX.Y.Z`:
    - `package.json` and `package-lock.json` (both version fields at the top)
    - `src-tauri/tauri.conf.json`
-   - `src-tauri/Cargo.toml`, `crates/project-core/Cargo.toml`, `crates/project-cli/Cargo.toml`, `crates/project-runner/Cargo.toml`, `crates/runner-link/Cargo.toml`
+   - `src-tauri/Cargo.toml`, `crates/project-core/Cargo.toml`, `crates/project-cli/Cargo.toml`, `crates/project-runner/Cargo.toml`, `crates/project-watch/Cargo.toml`, `crates/runner-link/Cargo.toml`
    - `Cargo.lock` (run `cargo check --workspace` so it follows)
    - the version mentioned in `docs/PROGRAMME_COST_DESIGN.md` and the README, if either names one
 

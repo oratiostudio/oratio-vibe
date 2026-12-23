@@ -30,6 +30,8 @@ export interface Project {
   worktrees: number; items: Item[]; counts: Counts; percent: number; codeTodos: Item[]; codeTodoTotal: number;
   sources: string[]; branches: Branch[]; prs: Pr[]; gh: string;
   queue: Queue; leadPrompt: string | null; ledgers: string[];
+  /** Changes when one of the run logs does. */
+  ledgerStamp?: string;
   worktreeDetail?: WorktreeInfo[];
   manifest?: ManifestState; tracked?: TrackedItem[]; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */

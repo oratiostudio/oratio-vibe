@@ -19,14 +19,17 @@ export interface Remote {
 export type RemoteState = "reading" | "failed";
 
 /** What was asked, and whether the answer came. */
-export interface Asked { local: Project[]; orgs: string[]; failed: boolean }
+export interface Asked { of: string; orgs: string[]; failed: boolean }
+
+/** What decides which repositories are asked about. Anything else in a project changes often, and does not make the answer old. */
+export const askedOf = (local: Project[]): string => JSON.stringify(local.map((p) => [p.path, p.remote, p.manifest]));
 
 /** `orgs` is null until the opted-in list is known. A running scan is reported by the scan itself. */
 export function remoteState(useGh: boolean, scanning: boolean, local: Project[], orgs: string[] | null, asked: Asked | null): RemoteState | undefined {
   if (!useGh) return undefined;
   if (orgs === null) return "reading";
   if (!orgs.length || scanning || !local.length) return undefined;
-  if (asked?.local !== local || asked.orgs !== orgs) return "reading";
+  if (asked?.of !== askedOf(local) || asked.orgs !== orgs) return "reading";
   return asked.failed ? "failed" : undefined;
 }
 
@@ -56,8 +59,8 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
     let live = true;
     if (!enabled || scanning || !local.length) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked(null); return; }
     api.remoteProjects(local, true).then(
-      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ local, orgs, failed: false }); } },
-      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ local, orgs, failed: true }); } },
+      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ of: askedOf(local), orgs, failed: false }); } },
+      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ of: askedOf(local), orgs, failed: true }); } },
     );
     return () => { live = false; };
   }, [enabled, scanning, local, orgs]);

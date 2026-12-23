@@ -12,6 +12,7 @@ import { loadConsent } from "../lib/cost";
 import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
 import { priceRunnerRows } from "../lib/runnerUsage";
 import type { RunData } from "../lib/useRunData";
+import { carryClaims, compose, composedNote, recompose, rowKeys } from "../lib/follow";
 import { CostAlertNote, CostMarker } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
@@ -148,22 +149,42 @@ export function useMoneyShare(allowed: boolean, active: boolean) {
 
 export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Project; onRefresh: () => void; masked: boolean; active?: boolean }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in Hand to agent while it is shown, and only on the desktop.
-  const [snap, setSnap] = useState<QueueData | null>(null);
+  const [snap, setSnap] = useState<{ of: Project; queue: QueueData } | null>(null);
   const readFor = useRef<Project | null>(null);
   useEffect(() => {
     if (!active || !isDesktop || !scanned.git || readFor.current === scanned) return;
     let live = true;
-    api.worktrees(scanned, true).then((r) => { if (live) { readFor.current = scanned; setSnap(r.queue); } }).catch(() => live && setSnap(null));
+    api.worktrees(scanned, true).then((r) => { if (live) { readFor.current = scanned; setSnap({ of: scanned, queue: r.queue }); } }).catch(() => live && setSnap(null));
     return () => { live = false; };
   }, [scanned, active]);
-  const p = useMemo(() => (snap ? { ...scanned, queue: mergeQueue(scanned.queue, snap) } : scanned), [scanned, snap]);
-  // by content, so a rescan that finds the same items keeps the order and ticks being composed
+  // a snapshot of the scan before this one names its rows by other ids
+  const p = useMemo(() => {
+    if (!snap) return scanned;
+    const queue = snap.of === scanned ? mergeQueue(scanned.queue, snap.queue) : carryClaims(scanned, { items: snap.of.items, queue: snap.queue });
+    return { ...scanned, queue };
+  }, [scanned, snap]);
+  // by content: an update that finds the same rows changes nothing here
   const readyKey = queueKey(p, p.queue.ready);
   const staleKey = queueKey(p, p.queue.onHold.filter((h) => h.stale));
-  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const tool = useTool(p.path);
-  const [order, setOrder] = useState<string[]>(initial);
-  const [included, setIncluded] = useState<Set<string>>(new Set(initial));
+  // What is being put together, for the rows its ids belong to. It follows an update while drawing, so that there is never a
+  // moment in which a tick stands beside another row.
+  const [composed, setComposed] = useState(() => compose(p.items, p.queue));
+  const [of, setOf] = useState(`${readyKey}\n\n${staleKey}`);
+  let current = composed;
+  if (of !== `${readyKey}\n\n${staleKey}`) {
+    current = recompose(composed, p.items, p.queue, active);
+    setOf(`${readyKey}\n\n${staleKey}`);
+    setComposed(current);
+  }
+  const { order, included } = current;
+  const change = (c: Partial<typeof composed>) => setComposed((x) => ({ ...x, touched: true, ...c }));
+  const setOrder = (o: string[]) => change({ order: o });
+  const setIncluded = (s: Set<string>) => change({ included: s });
+  /** The owner went over the whole list. */
+  const setAllIncluded = (s: Set<string>) => change({ included: s, added: 0, dropped: 0 });
+  const news = composedNote(current);
+  const keys = useMemo(() => rowKeys(p.items), [p.items]);
   const [topInput, setTopInput] = useState("5");
   const [all, setAll] = useState(false);
   const [held, setHeld] = useState(false);
@@ -175,15 +196,6 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
-
-  // a scan that changes what is ready replaces the queue
-  useEffect(() => { setOrder(initial); setIncluded(new Set(initial)); }, [initial]);
-  // a claim taken back is not in `ready`: when the claims change, only those have to be taken back again
-  useEffect(() => {
-    const ready = new Set(initial);
-    setOrder((o) => o.filter((id) => ready.has(id)));
-    setIncluded((s) => new Set([...s].filter((id) => ready.has(id))));
-  }, [staleKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
@@ -278,17 +290,18 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
         </details>
       )}
       <div className="qtools">
-        <Button onClick={() => setIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
-        <Button onClick={() => setIncluded(new Set())}>Select none</Button>
+        <Button onClick={() => setAllIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
+        <Button onClick={() => setAllIncluded(new Set())}>Select none</Button>
         <span className="topn">
           <TextInput aria-label="How many from the top" type="number" min={1} value={topInput} onChange={(e) => setTopInput(e.target.value)} style={{ width: 70 }} />
-          <Button onClick={() => setIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
+          <Button onClick={() => setAllIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
         </span>
         <span className="muted small">{chosen} of {items.length} selected</span>
       </div>
+      <p className="muted small" role="status">{news && `⚠ ${news}`}</p>
       <ol className="qlist">
         {shown.map((i, n) => (
-          <li key={i.id} className={included.has(i.id) ? "" : "off"}>
+          <li key={keys.get(i.id)} className={included.has(i.id) ? "" : "off"}>
             <Checkbox aria-label={`Include: ${masked ? `item ${n + 1}, ` : ""}${itemView(i, masked).full}`} checked={included.has(i.id)} onChange={(e) => { const s = new Set(included); if (e.target.checked) s.add(i.id); else s.delete(i.id); setIncluded(s); }} />
             <span className="qn" aria-hidden>{n + 1}</span>
             <span className="qtext">

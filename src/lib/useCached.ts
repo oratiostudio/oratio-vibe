@@ -3,7 +3,7 @@ import { later, pages, RETURN_MS, type Entry, type LoadOptions } from "./cache";
 
 const NOTHING: Entry<never> = { busy: false };
 
-/** Run `check` shortly after the window comes back, when the rescan has had its turn. */
+/** Run `check` shortly after the window comes back, when the watcher has had its turn. */
 export function useOnReturn(check: () => void) {
   const latest = useRef(check);
   latest.current = check;

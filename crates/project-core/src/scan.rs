@@ -2,6 +2,7 @@ use crate::git::{self, find_bin};
 use crate::model::*;
 use crate::parse;
 use regex::Regex;
+use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,7 +44,30 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Where the GitHub part of a scan comes from.
+pub enum Github<'a> {
+    /// GitHub lookups are off.
+    Off,
+    /// Ask now.
+    Ask,
+    /// Not asked yet: the project says so instead of "none".
+    Unread,
+    /// What an earlier [`read_github`] found. Used only while `origin` is still the repository it was read from.
+    Kept(&'a GithubFacts),
+}
+
 pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
+    scan_with(
+        path,
+        if opts.use_gh {
+            Github::Ask
+        } else {
+            Github::Off
+        },
+    )
+}
+
+pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     let root = PathBuf::from(path);
     if !root.is_dir() {
         return Err(format!("{path} is not a directory"));
@@ -84,6 +108,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         queue: Default::default(),
         lead_prompt: None,
         ledgers: vec![],
+        ledger_stamp: String::new(),
         manifest: Default::default(),
         tracked: vec![],
         no_tracker: false,
@@ -98,19 +123,63 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
         read_runner_branches(&root, &mut p, crate::exposure::data_dir().as_deref());
     }
 
+    let roadmap_found = read_trackers(&root, &mut p);
+
+    if is_git {
+        read_code_todos(&root, &mut p);
+    }
+    if is_git {
+        match github {
+            Github::Off => {}
+            Github::Ask => read_github(&root).apply(&mut p),
+            Github::Kept(facts) if facts.origin == origin_config(&root) => {
+                facts.clone().apply(&mut p)
+            }
+            _ if p.remote.is_none() => p.gh = "no-remote".into(),
+            _ => p.gh = UNREAD.into(),
+        }
+    }
+
+    // PR links: an unfinished item that cites an open PR is in flight
+    let open: Vec<u32> = p.prs.iter().map(|x| x.number).collect();
+    for it in p.items.iter_mut() {
+        if it.state == State::Todo && it.refs.iter().any(|r| open.contains(r)) {
+            it.state = State::Partial;
+        }
+    }
+    for (n, it) in p.items.iter_mut().enumerate() {
+        it.id = format!("i{n}");
+    }
+    for (n, it) in p.code_todos.iter_mut().enumerate() {
+        it.id = format!("c{n}");
+    }
+    for it in &p.items {
+        match it.state {
+            State::Done => p.counts.done += 1,
+            State::Partial => p.counts.partial += 1,
+            State::Todo => p.counts.todo += 1,
+            State::Blocked => p.counts.blocked += 1,
+        }
+    }
+    p.percent = p.counts.percent();
+    p.no_tracker = !roadmap_found && !p.items.iter().any(|i| i.kind == Kind::Issue);
+    p.queue = crate::queue::build_queue(&p);
+    p.lead_prompt = crate::queue::find_lead_prompt(&root);
+    p.ledgers = crate::ledger::find_ledgers(&root, crate::ledger::DEFAULT_PATTERNS);
+    p.ledger_stamp = crate::changes::files_stamp(&root, &p.ledgers);
+    signals.sort();
+    signals.dedup();
+    p.agentic = !signals.is_empty();
+    p.signals = signals;
+    Ok(p)
+}
+
+/// Read every tracker into `p`, and say whether a roadmap was found.
+fn read_trackers(root: &Path, p: &mut Project) -> bool {
     // trackers: files found by name, plus the ones the manifest lists. A path in the manifest wins over the name rule.
-    p.manifest = crate::manifest::read(&root);
-    let declared: Vec<crate::manifest::ManifestTracker> = match &p.manifest {
-        crate::manifest::ManifestState::Valid(m) => m.trackers.clone(),
-        _ => vec![],
-    };
-    let norm_path = |s: &str| s.trim_start_matches("./").to_string();
-    let declared_paths: Vec<String> = declared.iter().map(|t| norm_path(&t.path)).collect();
-    let mut files = Vec::new();
-    collect_trackers(&root, &root, 0, &mut files);
-    files.retain(|f| !declared_paths.contains(f));
-    files.sort();
-    files.truncate(MAX_TRACKER_FILES);
+    p.manifest = crate::manifest::read(root);
+    let declared = declared_trackers(&p.manifest);
+    let files = named_trackers(root, &declared);
     let mut roadmap_found = false;
     for rel in files {
         let full = root.join(&rel);
@@ -144,7 +213,7 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
             continue;
         }
         seen_declared.push(rel.clone());
-        let Some(full) = crate::manifest::resolve_inside(&root, &rel) else {
+        let Some(full) = crate::manifest::resolve_inside(root, &rel) else {
             continue;
         };
         let Ok(meta) = fs::metadata(&full) else {
@@ -177,52 +246,55 @@ pub fn scan_project(path: &str, opts: &ScanOptions) -> Result<Project, String> {
     for (n, t) in p.tracked.iter_mut().enumerate() {
         t.item.id = format!("t{n}");
     }
-
-    if is_git {
-        read_code_todos(&root, &mut p);
-    }
-    if is_git && opts.use_gh {
-        if p.remote.is_some() {
-            p.github_visibility = crate::visibility::origin_visibility(&root);
-        }
-        read_prs(&root, &mut p);
-        read_issues(&root, &mut p);
-    }
-
-    // PR links: an unfinished item that cites an open PR is in flight
-    let open: Vec<u32> = p.prs.iter().map(|x| x.number).collect();
-    for it in p.items.iter_mut() {
-        if it.state == State::Todo && it.refs.iter().any(|r| open.contains(r)) {
-            it.state = State::Partial;
-        }
-    }
-    for (n, it) in p.items.iter_mut().enumerate() {
-        it.id = format!("i{n}");
-    }
-    for (n, it) in p.code_todos.iter_mut().enumerate() {
-        it.id = format!("c{n}");
-    }
-    for it in &p.items {
-        match it.state {
-            State::Done => p.counts.done += 1,
-            State::Partial => p.counts.partial += 1,
-            State::Todo => p.counts.todo += 1,
-            State::Blocked => p.counts.blocked += 1,
-        }
-    }
-    p.percent = p.counts.percent();
-    p.no_tracker = !roadmap_found && !p.items.iter().any(|i| i.kind == Kind::Issue);
-    p.queue = crate::queue::build_queue(&p);
-    p.lead_prompt = crate::queue::find_lead_prompt(&root);
-    p.ledgers = crate::ledger::find_ledgers(&root, crate::ledger::DEFAULT_PATTERNS);
-    signals.sort();
-    signals.dedup();
-    p.agentic = !signals.is_empty();
-    p.signals = signals;
-    Ok(p)
+    roadmap_found
 }
 
-fn agent_file_signals(root: &Path) -> Vec<String> {
+fn norm_path(s: &str) -> String {
+    s.trim_start_matches("./").to_string()
+}
+
+fn declared_trackers(
+    manifest: &crate::manifest::ManifestState,
+) -> Vec<crate::manifest::ManifestTracker> {
+    match manifest {
+        crate::manifest::ManifestState::Valid(m) => m.trackers.clone(),
+        _ => vec![],
+    }
+}
+
+/// Trackers found by their file name, without the ones the manifest lists.
+fn named_trackers(root: &Path, declared: &[crate::manifest::ManifestTracker]) -> Vec<String> {
+    let declared: Vec<String> = declared.iter().map(|t| norm_path(&t.path)).collect();
+    let mut files = Vec::new();
+    collect_trackers(root, root, 0, &mut files);
+    files.retain(|f| !declared.contains(f));
+    files.sort();
+    files.truncate(MAX_TRACKER_FILES);
+    files
+}
+
+/// The files a scan reads tasks, runs and prompts from, relative to `root`, whether or not they exist now.
+pub(crate) fn watched_files(root: &Path) -> Vec<String> {
+    let declared = declared_trackers(&crate::manifest::read(root));
+    let mut files = named_trackers(root, &declared);
+    files.extend(declared.iter().map(|t| norm_path(&t.path)));
+    files.push(crate::manifest::MANIFEST_PATH.to_string());
+    files.extend(crate::ledger::find_ledgers(
+        root,
+        crate::ledger::DEFAULT_PATTERNS,
+    ));
+    files.extend(crate::queue::find_lead_prompt(root));
+    files
+}
+
+/// The task rows of a project as its files say now: no git, no GitHub.
+pub fn task_rows(root: &Path) -> Vec<Item> {
+    let mut p = Project::default();
+    read_trackers(root, &mut p);
+    p.items
+}
+
+pub(crate) fn agent_file_signals(root: &Path) -> Vec<String> {
     let checks: &[(&str, &str)] = &[
         ("CLAUDE.md", "CLAUDE.md"),
         ("CLAUDE.local.md", "CLAUDE.local.md"),
@@ -410,28 +482,35 @@ fn read_runner_branches(root: &Path, p: &mut Project, data_dir: Option<&Path>) {
         })
         .unwrap_or_default();
 
-    // The runner keys its folders by the lower-cased repository name.
-    let repository = p
-        .remote
-        .as_deref()
-        .and_then(crate::links::remote_slug)
-        .map(|s| s.to_ascii_lowercase());
-    if let (Some(data), Some((owner, name))) = (
-        data_dir,
-        repository.as_deref().and_then(|r| r.split_once('/')),
-    ) {
-        if ![owner, name].iter().any(|part| matches!(*part, "." | "..")) {
-            let trees = data.join("runner-worktrees").join(owner).join(name);
-            for entry in fs::read_dir(trees).into_iter().flatten().flatten() {
-                if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                    found.push(format!("queue/{}", entry.file_name().to_string_lossy()));
-                }
-            }
-        }
-    }
+    found.extend(runner_job_branches(p.remote.as_deref(), data_dir));
     found.sort();
     found.dedup();
     p.runner_branches = found;
+}
+
+/// The branches the runner has job worktrees for, by the names of their folders.
+pub(crate) fn runner_job_branches(remote: Option<&str>, data_dir: Option<&Path>) -> Vec<String> {
+    // The runner keys its folders by the lower-cased repository name.
+    let repository = remote
+        .and_then(crate::links::remote_slug)
+        .map(|s| s.to_ascii_lowercase());
+    let (Some(data), Some((owner, name))) = (
+        data_dir,
+        repository.as_deref().and_then(|r| r.split_once('/')),
+    ) else {
+        return vec![];
+    };
+    if [owner, name].iter().any(|part| matches!(*part, "." | "..")) {
+        return vec![];
+    }
+    let trees = data.join("runner-worktrees").join(owner).join(name);
+    fs::read_dir(trees)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| format!("queue/{}", e.file_name().to_string_lossy()))
+        .collect()
 }
 
 fn read_code_todos(root: &Path, p: &mut Project) {
@@ -494,18 +573,114 @@ fn read_code_todos(root: &Path, p: &mut Project) {
     }
 }
 
-fn read_prs(root: &Path, p: &mut Project) {
-    let Some(remote) = &p.remote else {
-        p.gh = "no-remote".into();
-        return;
+/// `Project::gh` while GitHub lookups are on and the first answer has not come.
+pub const UNREAD: &str = "unread";
+
+/// What GitHub said about one project. It holds titles, so it stays in memory.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct GithubFacts {
+    /// Every address `origin` had when this was read (see [`origin_config`]).
+    pub origin: String,
+    pub visibility: crate::manifest::Visibility,
+    /// As `Project::gh`.
+    pub gh: String,
+    pub prs: Vec<Pr>,
+    /// `None` when they could not be read.
+    pub issues: Option<Vec<Item>>,
+}
+
+impl GithubFacts {
+    /// Why pull requests or issues could not be read, if they could not.
+    pub fn problem(&self) -> Option<&str> {
+        if self.gh == "no-gh" {
+            Some("the gh command was not found")
+        } else if let Some(why) = self.gh.strip_prefix("error: ") {
+            Some(why)
+        } else if self.gh == "ok" && self.issues.is_none() {
+            Some("the issues could not be read")
+        } else {
+            None
+        }
+    }
+
+    /// This answer, with what could not be read now taken from `before`. The visibility is always the new one: a "public"
+    /// that could not be confirmed again does not hold.
+    pub fn or_before(mut self, before: Option<&GithubFacts>) -> Self {
+        let Some(before) = before.filter(|b| b.origin == self.origin) else {
+            return self;
+        };
+        if self.gh == "no-gh" || self.gh.starts_with("error") {
+            self.prs = before.prs.clone();
+        }
+        if self.issues.is_none() && self.gh != "no-remote" {
+            self.issues = before.issues.clone();
+        }
+        self
+    }
+
+    pub fn same(&self, other: &GithubFacts) -> bool {
+        serde_json::to_string(self).ok() == serde_json::to_string(other).ok()
+    }
+
+    fn apply(self, p: &mut Project) {
+        p.github_visibility = self.visibility;
+        p.gh = self.gh;
+        p.prs = self.prs;
+        for b in p.branches.iter_mut() {
+            b.pr = p.prs.iter().find(|x| x.branch == b.name).map(|x| x.number);
+        }
+        p.items.extend(self.issues.unwrap_or_default());
+    }
+}
+
+/// The settings that decide which repositories `origin` is: its fetch and push addresses, and rewrites of them.
+pub fn origin_config(root: &Path) -> String {
+    origin_config_within(root, 20).unwrap_or_default()
+}
+
+pub(crate) fn origin_config_within(root: &Path, secs: u64) -> Result<String, String> {
+    let args = [
+        "config",
+        "--get-regexp",
+        r"^(remote\.origin\.(url|pushurl)|url\..*)$",
+    ];
+    let out = git::run_limited(root, &args, secs, 100_000)?;
+    // git ends with an error and says nothing when no setting matches
+    if out.success || out.stderr.trim().is_empty() {
+        Ok(out.stdout)
+    } else {
+        Err(out.stderr.trim().to_string())
+    }
+}
+
+/// Ask GitHub, through `gh`, for the visibility, the open pull requests and the issues of a project.
+pub fn read_github(root: &Path) -> GithubFacts {
+    let origin = origin_config(root);
+    let remote = git::run(root, &["remote", "get-url", "origin"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let visibility = match &remote {
+        Some(_) => crate::visibility::origin_visibility(root),
+        None => Default::default(),
     };
-    if !remote.contains("github.com") {
-        p.gh = "no-remote".into();
-        return;
+    let (gh, prs) = read_prs(root, remote.as_deref());
+    let issues = read_issues(root, remote.as_deref(), &prs);
+    GithubFacts {
+        origin,
+        visibility,
+        gh,
+        prs,
+        issues,
+    }
+}
+
+fn read_prs(root: &Path, remote: Option<&str>) -> (String, Vec<Pr>) {
+    if !remote.is_some_and(|r| r.contains("github.com")) {
+        return ("no-remote".into(), vec![]);
     }
     let Some(gh) = find_bin("gh") else {
-        p.gh = "no-gh".into();
-        return;
+        return ("no-gh".into(), vec![]);
     };
     let args = [
         "pr",
@@ -517,40 +692,36 @@ fn read_prs(root: &Path, p: &mut Project) {
         "--json",
         "number,title,headRefName,isDraft,url,updatedAt,author",
     ];
-    match git::run_timeout(&gh, root, &args, 12) {
-        Ok(out) => {
-            let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
-            for x in v.as_array().cloned().unwrap_or_default() {
-                p.prs.push(Pr {
-                    number: x["number"].as_u64().unwrap_or(0) as u32,
-                    title: x["title"].as_str().unwrap_or("").to_string(),
-                    branch: x["headRefName"].as_str().unwrap_or("").to_string(),
-                    is_draft: x["isDraft"].as_bool().unwrap_or(false),
-                    url: x["url"].as_str().unwrap_or("").to_string(),
-                    updated_at: x["updatedAt"].as_str().unwrap_or("").to_string(),
-                    author: x["author"]["login"].as_str().unwrap_or("").to_string(),
-                });
-            }
-            for b in p.branches.iter_mut() {
-                b.pr = p.prs.iter().find(|x| x.branch == b.name).map(|x| x.number);
-            }
-            p.gh = "ok".into();
-        }
-        Err(e) => p.gh = format!("error: {e}"),
-    }
+    let out = match git::run_timeout(&gh, root, &args, 12) {
+        Ok(out) => out,
+        Err(e) => return (format!("error: {e}"), vec![]),
+    };
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+    let Some(list) = v.as_array() else {
+        return ("error: gh gave no list".into(), vec![]);
+    };
+    let prs = list
+        .iter()
+        .map(|x| Pr {
+            number: x["number"].as_u64().unwrap_or(0) as u32,
+            title: x["title"].as_str().unwrap_or("").to_string(),
+            branch: x["headRefName"].as_str().unwrap_or("").to_string(),
+            is_draft: x["isDraft"].as_bool().unwrap_or(false),
+            url: x["url"].as_str().unwrap_or("").to_string(),
+            updated_at: x["updatedAt"].as_str().unwrap_or("").to_string(),
+            author: x["author"]["login"].as_str().unwrap_or("").to_string(),
+        })
+        .collect();
+    ("ok".into(), prs)
 }
 
 /// GitHub issues as read-only items: open ones as to do (blocked or in progress by label, or in flight when an open pull request
-/// cites them), closed-as-completed ones as done. Closed as not planned are left out. Any failure leaves the project as it was.
-fn read_issues(root: &Path, p: &mut Project) {
-    if !p
-        .remote
-        .as_deref()
-        .is_some_and(|r| r.contains("github.com"))
-    {
-        return;
+/// cites them), closed-as-completed ones as done. Closed as not planned are left out. `None` when they could not be read.
+fn read_issues(root: &Path, remote: Option<&str>, prs: &[Pr]) -> Option<Vec<Item>> {
+    if !remote.is_some_and(|r| r.contains("github.com")) {
+        return None;
     }
-    let Some(gh) = find_bin("gh") else { return };
+    let gh = find_bin("gh")?;
     let args = [
         "issue",
         "list",
@@ -561,16 +732,16 @@ fn read_issues(root: &Path, p: &mut Project) {
         "--json",
         "number,title,state,stateReason,labels",
     ];
-    let Ok(out) = git::run_timeout(&gh, root, &args, 12) else {
-        return;
+    let out = match git::run_timeout(&gh, root, &args, 12) {
+        Ok(out) => out,
+        // an answer, not a failure: this repository has none
+        Err(e) if e.contains("disabled issues") => return Some(vec![]),
+        Err(_) => return None,
     };
-    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
-    let cited: Vec<u32> = p
-        .prs
-        .iter()
-        .flat_map(|x| parse::pr_refs(&x.title))
-        .collect();
-    p.items.extend(issue_items(&v, &cited));
+    let v: serde_json::Value = serde_json::from_str(&out).ok()?;
+    v.as_array()?;
+    let cited: Vec<u32> = prs.iter().flat_map(|x| parse::pr_refs(&x.title)).collect();
+    Some(issue_items(&v, &cited))
 }
 
 fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {

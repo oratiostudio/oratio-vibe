@@ -49,6 +49,8 @@ written to the project until you click the button.
 
 - **Scans a folder** (depth 3) for every directory with `.git` or `.github`. A linked worktree resolves to its
   main repository.
+- **Keeps itself up to date** while it is open. A commit, a new branch or worktree, or an edited task file shows by itself; see
+  [What is kept, and for how long](#what-is-kept-and-for-how-long).
 - **Detects agentic projects** from `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.claude/`, `.cursor/`,
   `.cursorrules`, Copilot instructions, `.mcp.json`, agent `Co-Authored-By` trailers in the last 100 commits,
   and agent-named branches (`claude/…`, `codex/…`). The badge's tooltip lists exactly why.
@@ -115,8 +117,26 @@ ready to hand over and to any worktree with conflicts the app has read.
 
 ## What is kept, and for how long
 
+While the app is open it looks at every project in the folder by itself, and scans one only when something in it changed:
+
+| Project | Task files and uncommitted changes | GitHub, when "GitHub PRs" is on |
+|---|---|---|
+| Its page is open, it has an open pull request, or it changed in the last 10 minutes | every 5 seconds | every minute |
+| Any other | every 30 seconds | every 5 minutes |
+| No change for 14 days | every 5 minutes | every 30 minutes |
+
+Commits, branches and worktrees are noticed within about 5 seconds in every project, from the times of git's own files. New
+and removed projects are looked for every minute. Your repositories are only read: nothing is fetched. A scan started by a
+change on your computer asks GitHub nothing and keeps the last pull requests and issues; when a look at GitHub fails, those
+stay too, and the project's page says how old they are. After failures GitHub is asked less often. A project that cannot be
+read keeps what was known and says so on its card and its page. An update leaves the item you have open, and the order and ticks
+of a queue you are putting together, as they were: a row that is new is added at the end without a tick.
+
+The folder and the "GitHub PRs" switch are kept in `settings.json` in the app's data folder. If that file is damaged or gone,
+GitHub PRs is off until you turn it on again.
+
 Timeline, Toolchain, Agents, Landed and Worktrees show what they last read at once, say how old it is, and read again in
-the background only when it is due: a scan shows that commits, branches, open pull requests, task items or uncommitted
+the background only when it is due: a scan shows that commits, branches, open pull requests, task items, run logs or uncommitted
 files changed, or the answer is older than its lifetime when you return to the view or the window. An uncommitted file
 does not make Landed read again, because it cannot change what landed.
 
@@ -137,7 +157,7 @@ e-mail addresses or tokens. A damaged file is ignored and written again. **Delet
 the saved record" in Landed, removes them; the record is not touched.
 
 Approving a run, the hand-off, cleanup, exports, the command line and MCP never use any of this: they read at the moment
-you ask. Older Landed changes you loaded stay when the newest page is refreshed in the background, unless more landed
+you ask. Approving reads the task files again, and refuses if a row you approve was edited, finished, put on hold or removed since it was shown. Older Landed changes you loaded stay when the newest page is refreshed in the background, unless more landed
 than one page holds. While Landed is read the first time, the saved record is shown, labelled as saved earlier.
 
 ## Landed: what reached the default branch
@@ -521,7 +541,7 @@ Cost tracking is optional, off for every project, and about figures that are com
 
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
-  "GitHub PRs" on, the `gh` command asks GitHub about pull requests and issues and, for a ledger with cost columns, whether
+  "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues and visibility, again every 1 to 30 minutes while the app is open (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While Hand to agent is shown, `claude agents --json` is run every 10 seconds to list live sessions
   if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
@@ -619,8 +639,9 @@ npm test                      # vitest + cargo test --workspace
 crates/project-core   scanner: discovery, agent detection, tracker parsing, git/gh queries (no I/O beyond reads)
 crates/project-cli    `scan` and `mcp` commands
 crates/project-runner the lead runner, a separate binary that is off by default
+crates/project-watch  decides when the app looks at each project again
 crates/runner-link    the local socket between the app and the runner
-src-tauri             Tauri shell: scan commands plus the VS Code / Claude / URL launchers
+src-tauri             Tauri shell: the watcher, its settings and page commands, plus the VS Code / Claude / URL launchers
 src/                  React UI (Home, Board, Flow, Detail, Live and more)
 ```
 

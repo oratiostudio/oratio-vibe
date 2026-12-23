@@ -2671,6 +2671,7 @@ name = "project-explorer"
 version = "0.2.0"
 dependencies = [
  "project-core",
+ "project-watch",
  "runner-link",
  "serde",
  "serde_json",
@@ -2700,6 +2701,16 @@ dependencies = [
  "worktree-core",
  "yaml-rust2",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "project-watch"
+version = "0.2.0"
+dependencies = [
+ "project-core",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

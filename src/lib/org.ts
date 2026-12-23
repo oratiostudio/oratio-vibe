@@ -140,9 +140,11 @@ export function pullsNote(all: Project[], useGh: boolean): string {
   if (!useGh) return "Pull requests are not counted: turn on GitHub PRs above and scan again.";
   const away = unknown.filter(isRemote).length;
   const unasked = unknown.filter((p) => !isRemote(p) && p.gh === "off").length;
-  const failed = unknown.length - away - unasked;
+  const coming = unknown.filter((p) => !isRemote(p) && p.gh === "unread").length;
+  const failed = unknown.length - away - unasked - coming;
   return [
     failed && `Pull requests could not be read for ${failed} of ${all.length}.`,
+    coming && `Pull requests are still being read for ${coming} of ${all.length}.`,
     unasked && `Pull requests were not asked for in ${unasked} of ${all.length}: scan again.`,
     away && `Pull requests are not read for the ${away} not checked out.`,
     "The total leaves these out.",

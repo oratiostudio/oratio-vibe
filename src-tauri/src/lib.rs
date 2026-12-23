@@ -12,8 +12,9 @@ use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
 use project_core::record;
 use project_core::saved::Store;
+use project_core::settings::{self, Saved};
 use project_core::starter::write_starter;
-use project_core::{discover, git::find_bin, scan_project, Found, Project, ScanOptions};
+use project_core::{git::find_bin, scan_project, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -22,21 +23,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
+mod watch;
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn discover_projects(root: String) -> Result<Vec<Found>, String> {
-    blocking(move || discover(&root)).await?
-}
-
-#[tauri::command]
-async fn scan_project_cmd(path: String, use_gh: bool) -> Result<Project, String> {
-    blocking(move || scan_project(&path, &ScanOptions { use_gh })).await?
 }
 
 /// The folder must exist and be a project (have `.git` or `.github`), so the UI cannot point these
@@ -241,18 +233,23 @@ async fn cleanup_plan_cmd(
     .await?
 }
 
-/// Run the owner's confirmed selection. Gated three ways (see `cleanup.rs`); `root` is the scan root the project must be found under.
+/// Run the owner's confirmed selection. Gated three ways (see `cleanup.rs`); the project must be found under the saved folder.
 #[tauri::command]
 async fn cleanup_run_cmd(
     app: tauri::AppHandle,
-    root: String,
     project: String,
     use_gh: bool,
     actions: Vec<cleanup::Request>,
 ) -> Result<Vec<cleanup::Outcome>, String> {
     let data = data_dir(&app)?;
-    let dir = cleanup::authorize(Some(&data), &root, std::path::Path::new(&project))?;
     blocking(move || {
+        let Saved::Read(saved) = settings::read(&data) else {
+            return Err(
+                "the folder to scan is not saved, so nothing may be removed; press Scan first"
+                    .into(),
+            );
+        };
+        let dir = cleanup::authorize(Some(&data), &saved.root, Path::new(&project))?;
         let repo = dir.to_string_lossy().into_owned();
         // a fresh scan and snapshot decide what is a candidate now, not whatever the screen showed
         let p = scan_project(&repo, &ScanOptions { use_gh })?;
@@ -645,12 +642,24 @@ fn newest_run(runs: &Path, want: &str) -> Option<RunRecord> {
     best
 }
 
+/// The task files are read again here, not taken from what the window showed: a row that was edited, finished, put on hold or
+/// removed since then was not what the owner approved.
+fn refuse_changed(dir: &Path, items: &[ApprovedItem]) -> Result<(), String> {
+    let now = project_core::scan::task_rows(dir);
+    let changed = project_core::queue::changed_rows(&now, items).len();
+    match changed {
+        0 => Ok(()),
+        1 => Err("Nothing was approved: 1 of these rows changed in its file since it was shown. Look at the list again, then approve.".into()),
+        n => Err(format!("Nothing was approved: {n} of these rows changed in their files since they were shown. Look at the list again, then approve.")),
+    }
+}
+
 /// Write the approved queue to the app's data folder (never into the project) and, when `start` is
 /// set, open a session whose prompt points at it. With `start` false only the files are written, so
 /// the UI can offer the prompt to copy.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // one flat argument per field the UI sends
-fn approve_run(
+async fn approve_run(
     app: tauri::AppHandle,
     project: String,
     items: Vec<ApprovedItem>,
@@ -661,47 +670,51 @@ fn approve_run(
     share_money: bool,
     tool: Option<String>,
 ) -> Result<Approved, String> {
-    let dir = project_dir(&project)?;
-    let (t, program) = tool_bin(tool.as_deref())?;
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let record = prepare_run(
-        &dir,
-        &runs_dir(&app)?,
-        items,
-        on_hold,
-        limits,
-        lead_prompt,
-        secs,
-        share_money,
-    )?;
-    let record_warning = data_dir(&app)
-        .and_then(|data| project_core::record::record_approval_in(&data, &dir, &record, secs))
-        .err()
-        .map(|e| format!("Not saved to the record: {e}"));
-    let prompt = handoff_prompt(
-        record.lead_prompt.as_deref(),
-        &record.handoff_file,
-        record.items.len(),
-    );
-    let (launched, command, terminal, paste_prompt) = if start {
-        let l = launch::launch(&dir, t, &program, &prompt, &find_bin)?;
-        (l.launched, l.command, l.terminal, l.paste_prompt)
-    } else {
-        (false, String::new(), None, false)
-    };
-    Ok(Approved {
-        id: record.id,
-        handoff_file: record.handoff_file,
-        prompt,
-        launched,
-        command,
-        terminal,
-        paste_prompt,
-        record_warning,
+    blocking(move || {
+        let dir = project_dir(&project)?;
+        refuse_changed(&dir, &items)?;
+        let (t, program) = tool_bin(tool.as_deref())?;
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let record = prepare_run(
+            &dir,
+            &runs_dir(&app)?,
+            items,
+            on_hold,
+            limits,
+            lead_prompt,
+            secs,
+            share_money,
+        )?;
+        let record_warning = data_dir(&app)
+            .and_then(|data| project_core::record::record_approval_in(&data, &dir, &record, secs))
+            .err()
+            .map(|e| format!("Not saved to the record: {e}"));
+        let prompt = handoff_prompt(
+            record.lead_prompt.as_deref(),
+            &record.handoff_file,
+            record.items.len(),
+        );
+        let (launched, command, terminal, paste_prompt) = if start {
+            let l = launch::launch(&dir, t, &program, &prompt, &find_bin)?;
+            (l.launched, l.command, l.terminal, l.paste_prompt)
+        } else {
+            (false, String::new(), None, false)
+        };
+        Ok(Approved {
+            id: record.id,
+            handoff_file: record.handoff_file,
+            prompt,
+            launched,
+            command,
+            terminal,
+            paste_prompt,
+            record_warning,
+        })
     })
+    .await?
 }
 
 /// Write the generic starter lead prompt to `prompts/dev-lead.md` in the project, on the owner's
@@ -1338,6 +1351,7 @@ fn home_dir() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(watch::setup)
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
             timeline_cmd,
@@ -1355,8 +1369,11 @@ pub fn run() {
             share_private_cmd,
             set_share_private_cmd,
             worktree_evidence_cmd,
-            discover_projects,
-            scan_project_cmd,
+            watch::settings_cmd,
+            watch::watch_cmd,
+            watch::watch_snapshot_cmd,
+            watch::watch_refresh_cmd,
+            watch::watch_screen_cmd,
             open_in_vscode,
             open_in_claude,
             open_worktree_in_vscode,
@@ -1411,12 +1428,14 @@ mod tests {
     /// What acts or reports must not be able to reach a cached answer (see the comment above `activity_memo`).
     #[test]
     fn what_acts_takes_no_cache() {
-        const CACHED: [&str; 5] = [
+        const CACHED: [&str; 7] = [
             "read_reusing",
             "Memo",
             "saved::",
             "page_activity",
             "activity_memo",
+            "project_watch",
+            "watch::",
         ];
         let mut sources: Vec<String> = [
             include_str!("cleanup.rs"),
@@ -1453,7 +1472,7 @@ mod tests {
         }
 
         // In this file only the page reads may: the worktree snapshot, run approval, hand-off and exports may not.
-        const MAY: [&str; 8] = [
+        const MAY: [&str; 9] = [
             "activity_memo",
             "page_activity",
             "agent_activity_cmd",
@@ -1462,6 +1481,8 @@ mod tests {
             "landed_cmd",
             "landed_files_cmd",
             "delete_saved_answers_cmd",
+            // starts the watcher and names its commands
+            "run",
         ];
         let this = include_str!("lib.rs");
         let code = &this[..this.find("mod tests {").unwrap()];
@@ -1485,6 +1506,40 @@ mod tests {
             }
         }
         assert!(seen > 0);
+    }
+
+    #[test]
+    fn a_row_that_changed_since_it_was_shown_is_not_approved() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("ROADMAP.md");
+        std::fs::write(&file, "- [ ] One\n- [~] Two\n").unwrap();
+        let shown: Vec<ApprovedItem> = project_core::scan::task_rows(t.path())
+            .into_iter()
+            .map(|i| ApprovedItem {
+                id: i.id,
+                text: i.text,
+                hash: i.hash,
+                file: i.file,
+                line: i.line,
+                section: i.section,
+            })
+            .collect();
+        assert_eq!(shown.len(), 2);
+        refuse_changed(t.path(), &shown).unwrap();
+        // a row above moves the others, but they are the same rows
+        std::fs::write(&file, "- [ ] New\n- [ ] One\n- [~] Two\n").unwrap();
+        refuse_changed(t.path(), &shown).unwrap();
+        for text in [
+            "- [ ] One, and more\n- [~] Two\n",
+            "- [x] One\n- [~] Two\n",
+            "- [~] Two\n",
+            "## On hold\n\n- [ ] One\n- [~] Two\n",
+        ] {
+            std::fs::write(&file, text).unwrap();
+            assert!(refuse_changed(t.path(), &shown).is_err(), "{text}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(refuse_changed(t.path(), &shown).is_err());
     }
 
     /// The names installed copies depend on: the identifier keys the data folder, and the upgrade code lets the MSI

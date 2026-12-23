@@ -12,15 +12,19 @@ export function MermaidView({ build, themeTick, onNode, onEdgeLabel }: { build: 
   const [err, setErr] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const box = useRef<HTMLDivElement>(null);
+  // an update that changes nothing in the drawing leaves it, and the focus in it, alone
+  const drawn = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
     const p = readPalette();
     const src = build(p);
+    const key = JSON.stringify([src, p]);
+    if (drawn.current === key) return;
     setCode(src);
     renderMermaid(src, p)
-      .then((s) => { if (live) { setSvg(s); setErr(null); } })
-      .catch((e) => { if (live) setErr(String(e?.message ?? e)); });
+      .then((s) => { if (live) { drawn.current = key; setSvg(s); setErr(null); } })
+      .catch((e) => { if (live) { drawn.current = null; setErr(String(e?.message ?? e)); } });
     return () => { live = false; };
   }, [build, themeTick]);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOCAL_MS, pages, pageStamp, shownWorktrees, worktreeKey } from "../lib/cache";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
@@ -23,12 +23,15 @@ import { CostView } from "./CostView";
 import { TimelineView } from "./TimelineView";
 import { groupOf, keepViews, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId } from "../lib/projectTabs";
 import { useRunData } from "../lib/useRunData";
+import { followItem, rowKeys } from "../lib/follow";
+import type { Note } from "../lib/watch";
+import { WatchNote } from "./WatchNote";
 import { ToolchainView } from "./ToolchainView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
-  p: Project; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
+export function ProjectView({ p, note, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
+  p: Project; /** How its last looks went. */ note?: Note; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
   const [tabs, setTabs] = useState(START);
   const tab = tabs.view;
@@ -36,6 +39,12 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   const panel = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   const [sel, setSel] = useState<Sel | null>(initialItem ? { t: "item", id: initialItem } : null);
+  // an update can give the open item another id: stay with the item, not with the id
+  const [seen, setSeen] = useState(p);
+  if (seen !== p) {
+    setSeen(p);
+    if (sel?.t === "item") { const id = followItem(seen, p, sel.id); if (id !== sel.id) setSel({ t: "item", id }); }
+  }
   const [msg, setMsg] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
@@ -93,6 +102,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
               {p.git ? <>⑂ {!p.branch ? "detached" : masked && p.branch !== p.defaultBranch ? PRIVATE_BRANCH.toLowerCase() : p.branch}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
               {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
             </p>
+            <WatchNote note={note} useGh={useGh} masked={masked} />
             {(p.queue.ready.length > 0 || conflicted > 0) && (
               <p className="small pv-waiting">
                 {p.queue.ready.length > 0 && <button type="button" className="linkbtn" onClick={() => open("run")}>{p.queue.ready.length} ready to hand to an agent</button>}
@@ -155,6 +165,8 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
   const [more, setMore] = useState<Partial<Record<State, boolean>>>({});
   const [doneOpen, setDoneOpen] = useState(false);
   const searching = query.trim() !== "";
+  // by row, not by id: a card keeps the keyboard's place when a row is added above it
+  const keys = useMemo(() => rowKeys(p.items), [p.items]);
   const lanes = LANES.map((s) => {
     const total = itemsIn(p, s);
     return { s, total: total.length, all: total.filter((i) => matchesQuery(i, query, masked)) };
@@ -178,7 +190,7 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
               <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{searching ? `${all.length} of ${total}` : total}</span></h2>
               {all.length === 0 && <p className="muted small">{searching && total > 0 ? "No matches." : "Nothing here."}</p>}
               {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
-              {list.map((i) => <Card key={i.id} i={i} p={p} masked={masked} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
+              {list.map((i) => <Card key={keys.get(i.id)} i={i} p={p} masked={masked} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
               {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
             </section>
           );
@@ -206,7 +218,7 @@ export function Git({ p, sel, onSel, masked }: { p: Project; sel: Sel | null; on
   const live = p.branches.filter((b) => !b.isDefault);
   return (
     <div>
-      {p.gh !== "ok" && <p className="muted small">Pull requests: {{ off: "turned off", "no-remote": "no GitHub remote", "no-gh": "the gh command was not found" }[p.gh] ?? errorText(p.gh, masked)}.</p>}
+      {p.gh !== "ok" && <p className="muted small">Pull requests: {{ off: "turned off", unread: "not read yet", "no-remote": "no GitHub remote", "no-gh": "the gh command was not found" }[p.gh] ?? errorText(p.gh, masked)}.</p>}
       {p.prs.length > 0 && <h2 className="h2">⑂ Open pull requests</h2>}
       <div className="list">
         {p.prs.map((x) => (

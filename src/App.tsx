@@ -49,20 +49,25 @@ export default function App() {
   }, [orgSlots, programmes.list, r.slots]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
-  const [held, setHeld] = useState<Project | null>(null);
+  // While they are worked out again after an update, the page keeps the project as it was: a held item must not look ready in between.
+  const [held, setHeld] = useState<{ p: Project; base: Project; key: string } | null>(null);
   const base = slot?.data;
   useEffect(() => {
-    setHeld(null);
-    if (!base) return;
+    if (!base) { setHeld(null); return; }
     const mates = programmes.list.filter((g) => g.projects.includes(base.path)).flatMap((g) => g.projects);
     const others = [...new Set(mates)].filter((x) => x !== base.path).flatMap((x) => (r.slots[x]?.data ? [r.slots[x].data!] : []));
-    if (!others.length) return;
+    if (!others.length) { setHeld(null); return; }
     let live = true;
-    api.crossHolds(base, others).then((h) => live && setHeld(applyHolds(base, h)), () => {});
+    api.crossHolds(base, others).then((h) => {
+      const key = JSON.stringify(h);
+      if (live) setHeld((was) => (was?.base === base && was.key === key ? was : { p: applyHolds(base, h), base, key }));
+    }, () => live && setHeld(null));
     return () => { live = false; };
   }, [base, programmes.list, r.slots]);
 
-  const commitRoot = (v: string) => { setDraft(null); if (!v) return; if (v !== r.root) pages.clear(); r.setRoot(v); setOpen(null); r.rescan(v); };
+  const commitRoot = (v: string) => { setDraft(null); if (!v) return; if (v !== r.root) pages.clear(); setOpen(null); void r.scan(v); };
+  const shown = open?.path ?? null;
+  useEffect(() => { api.watchScreen(shown).catch(() => {}); }, [shown]);
 
   return (
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
@@ -80,7 +85,7 @@ export default function App() {
               <Button variant="primary" leadingVisual={SearchIcon} disabled={r.scanning} onClick={() => commitRoot((draft ?? r.root).trim())}>{r.scanning ? "Scanning…" : "Scan"}</Button>
             </div>
             <FormControl layout="horizontal">
-              <Checkbox checked={r.useGh} onChange={(e) => { pages.clear(); r.setUseGh(e.target.checked); }} />
+              <Checkbox checked={r.useGh} disabled={!r.root} onChange={(e) => { pages.clear(); void r.setUseGh(e.target.checked); }} />
               <FormControl.Label>GitHub PRs</FormControl.Label>
             </FormControl>
             <FormControl layout="horizontal">
@@ -101,13 +106,13 @@ export default function App() {
           <main className="main">
             {r.error && <Flash variant="danger">{r.error}</Flash>}
             {open && slot?.data ? (
-              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
+              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (
               <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
             ) : view === "program" ? (
               <Programmes slots={r.slots} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
             ) : view === "projects" ? (
-              <ProjectList slots={r.slots} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onOpen={(path) => setOpen({ path })} />
+              <ProjectList slots={r.slots} notes={r.notes} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onOpen={(path) => setOpen({ path })} />
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (

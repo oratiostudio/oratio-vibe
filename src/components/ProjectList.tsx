@@ -6,14 +6,18 @@ import { activityScore, ago, hasRoadmap, looseEnds, needsAttention } from "../li
 import { AgentBadge, Bar, Pill, Ring } from "./ui";
 import { FILTERS, focusFilter, scopeOf, type Filter } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
+import { useNow } from "../lib/useNow";
+import type { Note } from "../lib/watch";
+import { watchProblem } from "./WatchNote";
 
 /** Every project in the scan, one card each; or one group's, when opened from Program. */
-export function ProjectList({ slots, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen }: {
-  slots: Record<string, Slot>; groups: Programme[]; /** Name of the group to show, or null for every project. */ group?: string | null;
+export function ProjectList({ slots, notes = {}, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen }: {
+  slots: Record<string, Slot>; /** How each project's last looks went. */ notes?: Record<string, Note>; groups: Programme[]; /** Name of the group to show, or null for every project. */ group?: string | null;
   scanning: boolean; links?: LinkReport; initialFilter?: Filter; onShowAll: () => void; onOpen: (path: string) => void;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
+  const now = useNow();
   const all = Object.entries(slots);
   // a group that was deleted or renamed shows every project
   const scope = useMemo(() => scopeOf(group === null ? null : { kind: "group", name: group }, groups, slots), [group, groups, slots]);
@@ -67,7 +71,7 @@ export function ProjectList({ slots, groups, group = null, scanning, links, init
       {scope && !scanning && missing > 0 && here.length > 0 && <p className="muted small">{missing} {missing === 1 ? "repository" : "repositories"} of {scope.name} {missing === 1 ? "is" : "are"} not checked out in this scan.</p>}
 
       <div className="grid projects">
-        {shown.map((p) => <Card key={p.path} p={p} warnings={links ? warningsFor(links, p).map((w) => w.message) : []} onOpen={() => onOpen(p.path)} />)}
+        {shown.map((p) => <Card key={p.path} p={p} warnings={[watchProblem(notes[p.path], now) ?? [], links ? warningsFor(links, p).map((w) => w.message) : []].flat()} onOpen={() => onOpen(p.path)} />)}
         {unloaded.map(([path, s]) => (
           <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
         ))}
