@@ -95,7 +95,7 @@ function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo 
         <dt>Branch</dt><dd>{w.branch ? <code>{w.branch}</code> : "detached"}{w.isMain && " (main checkout)"}</dd></>}
         <dt>Owner</dt><dd>{w.owner}</dd>
         <dt>State</dt><dd>{w.missing ? "folder missing" : `${w.dirty} uncommitted, ahead ${w.ahead}, behind ${w.behind}, last commit ${ago(w.lastCommitTs)}`}</dd>
-        <dt>Programs</dt><dd>{w.live === null ? "not checked (open the Worktrees tab)" : w.live.length ? w.live.join(", ") : "none running"}</dd>
+        <dt>Programs</dt><dd>{w.live === null ? "not checked (open Advanced, then Worktrees)" : w.live.length ? w.live.join(", ") : "none running"}</dd>
         {w.ignoredFiles.length > 0 && <><dt>Ignored files</dt><dd>{w.ignoredFiles.length} that removing it would delete</dd></>}
       </dl>
       {w.evidence && (
@@ -274,7 +274,7 @@ function LaneDetail({ p, s, onSelect, masked }: Common & { s: State | "git" }) {
       <ul className="plain">
         {items.slice(0, 60).map((i) => <li key={i.id}><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{itemTitle(i, masked)}</button></li>)}
       </ul>
-      {items.length > 60 && <p className="muted small">+{items.length - 60} more in the Board tab.</p>}
+      {items.length > 60 && <p className="muted small">+{items.length - 60} more on the board, under Plan.</p>}
     </div>
   );
 }

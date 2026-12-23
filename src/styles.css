@@ -315,6 +315,13 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .rootbox > :first-child { flex: 1; }
 .sort { display: flex; align-items: center; gap: 6px; }
 .tabs { margin: 20px 0 16px; }
+/* The second row of a tab group: quieter and enclosed, so it reads as part of the tab above, not as a second tab bar. */
+.subnav { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin: -6px 0 16px; padding: 3px; background: var(--bgColor-muted); border-radius: var(--radius-control); }
+.subnav button { min-height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-control); background: none; font: inherit; font-size: var(--font-sub); color: var(--fgColor-muted); cursor: pointer; }
+.subnav button:hover { color: var(--fgColor-default); }
+.subnav button[aria-pressed="true"] { background: var(--surface); border-color: var(--borderColor-default); color: var(--fgColor-default); font-weight: 600; }
+.viewpanel:focus:not(:focus-visible) { outline: none; }
+.pv-waiting { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; }
 .topflash, .actionflash { margin: 8px 0; }
 .actionflash { flex-basis: 100%; }
 .flash.err { padding: 8px 12px; border: 1px solid var(--borderColor-danger-muted); background: var(--bgColor-danger-muted); border-radius: 6px; }
@@ -539,7 +546,10 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ld-more .linkbtn { min-height: 32px; }
 .ld > .act { align-self: flex-start; }
 .ld-views, .ld-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ld-views .act[aria-pressed="true"], .ld-range .act[aria-pressed="true"] { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 1px var(--borderColor-accent-emphasis); }
+/* Landed's own switch sits under two tab rows, so it is the lightest of the three: words, the chosen one underlined. */
+.ld-views .act { min-height: 32px; padding: 0 2px; margin-right: 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: var(--font-sub); font-weight: 400; color: var(--fgColor-muted); }
+.ld-views .act[aria-pressed="true"] { border-bottom-color: currentColor; color: var(--fgColor-default); font-weight: 600; }
+.ld-range .act[aria-pressed="true"] { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 1px var(--borderColor-accent-emphasis); }
 .ld-record, .ld-export { overflow-wrap: anywhere; }
 .ld-record summary { cursor: pointer; color: var(--fgColor-accent); }
 .ld-record details p { max-width: 70ch; margin: 6px 0 0; }

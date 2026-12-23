@@ -42,7 +42,8 @@ pub fn authorize(data_dir: Option<&Path>, root: &str, project: &Path) -> Result<
     let dir = std::fs::canonicalize(project).map_err(|e| format!("{}: {e}", project.display()))?;
     if !exposure::cleanup_enabled(data_dir, &dir) {
         return Err(
-            "cleanup is off for this project; turn it on in the Worktrees tab first".into(),
+            "cleanup is off for this project; turn it on under Advanced, then Worktrees, first"
+                .into(),
         );
     }
     let found = discover(root)?;

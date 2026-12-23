@@ -1,6 +1,15 @@
 import type { Programme } from "./types";
 import type { Slot } from "./useProjects";
 
+export type Filter = "all" | "agentic" | "attention" | "roadmap";
+/** The card filters on Home: what each is called and what it keeps. "attention" is `needsAttention`. */
+export const FILTERS: [Filter, string, string][] = [
+  ["all", "All", "Every project in the scan."],
+  ["agentic", "🤖 Uses AI", "Projects with signs of AI coding agents."],
+  ["attention", "Loose ends", "Blocked items, uncommitted changes, or an active branch with no pull request."],
+  ["roadmap", "Has a roadmap", "Projects with items read from a task list."],
+];
+
 /** What Home is filtered to: a project group (by name) or one repository (by path). */
 export type Pick = { kind: "group"; name: string } | { kind: "repo"; path: string };
 

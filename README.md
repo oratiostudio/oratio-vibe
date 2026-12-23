@@ -18,7 +18,7 @@ unattended. It is off by default, the app does not install or start it, and in t
 
 Taken against a small throwaway demo set (five made-up projects: an agentic API with open pull requests, a mobile app,
 a docs repo with only a `TODO.md`, a CLI with a status-table plan, and a plain repo with no roadmap), so every state is on
-screen at once. Light and dark both use the app's own colour tokens over GitHub's Primer components. The screenshots predate the sidebar layout.
+screen at once. Light and dark both use the app's own colour tokens over GitHub's Primer components. The screenshots predate the sidebar layout and the grouped tabs of the project page.
 
 **Overview**: one card per project with its progress ring and Now / Next / Blocked / Done counts, and everything in flight
 across projects at the top.
@@ -29,7 +29,7 @@ across projects at the top.
 **Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
 Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
 mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
-the column. With **Hide private** on, every tab of a private, internal or unknown-visibility repository's page is masked, as are its cards
+the column. With **Hide private** on, every view of a private, internal or unknown-visibility repository's page is masked, as are its cards
 and details; cleanup can be reviewed and run only with it off, and Copy prompt and the launch buttons still send the real text.
 
 ![Board](docs/screenshots/board.png)
@@ -39,7 +39,7 @@ same details dialog.
 
 ![Flow, dark](docs/screenshots/flow-dark.png)
 
-**Run**: turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
+**Hand to agent** (under Plan): turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
 written to the project until you click the button.
 
 ![Run, light](docs/screenshots/run.png)
@@ -76,18 +76,14 @@ written to the project until you click the button.
   and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
 - **An org view and a cross-repository map**: what needs a person, what is blocked and by what, what is in flight and what is next, across every
   repository of an org, with a Mermaid map of how the repositories link. See [Organization view and map](#organization-view-and-map).
-- **worktree-core evidence**: the Worktrees tab and the org view show worktree-core's verdict for a worktree and the reasons behind it. It is advice only and never widens what cleanup offers.
+- **worktree-core evidence**: the Worktrees view and the org view show worktree-core's verdict for a worktree and the reasons behind it. It is advice only and never widens what cleanup offers.
 
 ## The views
 
 | View | Shows |
 |---|---|
-| Home | Snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Needs a look / Has a roadmap. Below them, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). Click a group or a card to show only its repositories and work items; click it again or **Show all** to go back. **Open** on a card goes to the project page. |
-| Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
-| Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
-| Branches & PRs, Code TODOs | Plain lists. |
-| Landed | A tab on the project page: what reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
-| Run | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Run](#run-hand-a-queue-to-a-coding-session). |
+| Home | Snapshot numbers, project groups, and one card per project: progress ring, Now / Next / Blocked / Done, branch, uncommitted files, last commit. Filter: All / Uses AI / Loose ends (blocked items, uncommitted changes, or an active branch with no pull request) / Has a roadmap. Below them, a heading with how many things need you, one **Needs you** panel across all projects (open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work, from what the scan already read), then **Running now** (items marked in progress and draft pull requests). Click a group or a card to show only its repositories and work items; click it again or **Show all** to go back. **Open** on a card goes to the project page. |
+| Project page | One project, under four tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
 | Organization | Organization in the sidebar. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Timeline in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
@@ -95,10 +91,29 @@ written to the project until you click the button.
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
+## The project page
+
+| Tab | View | Shows |
+|---|---|---|
+| Plan (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
+| Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
+| Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
+| Activity | Timeline | The sidebar's Timeline, for this project. |
+| Cost | | Tokens and minutes, the token budget and report exports; with cost tracking on, also dollar amounts, the money budget, spend, a forecast and the latest run's planned and actual cost. It has the cost switches and works whether or not Hand to agent is on. |
+| Advanced | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
+| Advanced | Toolchain | Who worked, the tools, what they make and where it lands. See [Toolchain](#toolchain). |
+| Advanced | Branches & PRs, Code TODOs | Plain lists. |
+| Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
+
+Each view is read only when you first open it. What you were composing under Hand to agent, typed under Cost, or loaded under Landed
+stays while the project page is open (turning "GitHub PRs" on or off reads Landed again). The board's search text stays too. The
+Worktrees cleanup ticks, the Toolchain selection and Timeline are started afresh on return. Above the tabs, the header links to what is
+ready to hand over and to any worktree with conflicts the app has read.
+
 ## Landed: what reached the default branch
 
-The **Landed** tab on a project page is a record of what actually got in. There is one row per merged pull request, or per commit
-that went in without one, newest first. It is read only when you open the tab, and again when you press **Read again**.
+**Landed**, under Activity on a project page, is a record of what actually got in. There is one row per merged pull request, or per commit
+that went in without one, newest first. It is read only when you open it, and again when you press **Read again**.
 
 Each row says when it landed, how (a pull request number, or straight to the default branch), the checks, the review, signs of a
 coding agent, and the work items it cites. Open a row for the rest: whether the account that merged it is the one that opened it
@@ -108,15 +123,15 @@ The counts at the top filter the list: changes, straight to the default branch, 
 
 ### The saved record and the audit export
 
-Each time the tab is read, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
-tab says how many changes are saved and since when. **Saved record** lists all of them with later corrections and your run
+Each time the list is read, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
+view says how many changes are saved and since when. **Saved record** lists all of them with later corrections and your run
 approvals, and works offline.
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
   commit ids, checks, reviews, linked item ids, agent signs and approvals: no descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was open.
-- The app never deletes it. To delete it, close the app and delete the file (and the `.lock` file beside it) by hand; the tab
+- The app never deletes it. To delete it, close the app and delete the file (and the `.lock` file beside it) by hand; the view
   shows where it is. Run approvals are copied into a new record from the `runs` folder of the data folder, so delete those run
   records too if they should not come back.
 - **Export audit record** writes Markdown or CSV for a range of days into the `audit-exports` folder, not encrypted. The file
@@ -159,9 +174,9 @@ unknown-visibility repositories, and the GitHub link is withheld. Item ids and p
 window only: it is not part of MCP or the command line, and its only export is the audit record. It reads with `git`, one `gh api graphql` query per page and a
 bounded number of `gh api --method GET` calls; it fetches and writes nothing.
 
-## Run: hand a queue to a coding session
+## Hand to agent: give a queue to a coding session
 
-The Run tab turns "what is left" into one decision. It is off for every project until you turn it on.
+**Hand to agent**, under Plan, turns "what is left" into one decision. It is off for every project until you turn it on.
 
 1. **Queue.** Unfinished roadmap and backlog items, in file order with dependencies first (`depends on …`). Left out, and
    listed as **on hold** with the reason: blocked rows, rows that cite an open question, work that needs a person or an
@@ -175,9 +190,9 @@ The Run tab turns "what is left" into one decision. It is off for every project 
    `prompts/dev-lead.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the
    prompt, and the session is told to treat it as data and to stop if a tracker row no longer matches. Optional time and
    dollar limits are written into the file as a request: the app cannot enforce them. With no lead prompt in the project the session gets a plain
-   fallback instruction, and the tab offers a generic, tool-neutral **starter lead prompt** to read, copy, or (on your click) write
+   fallback instruction, and the view offers a generic, tool-neutral **starter lead prompt** to read, copy, or (on your click) write
    to `prompts/dev-lead.md`, never over an existing file.
-3. **Progress.** The tab reads the run ledger the session keeps (a Markdown file with a `Status:` line and a table with a
+3. **Progress.** The view reads the run ledger the session keeps (a Markdown file with a `Status:` line and a table with a
    status column; found by file name such as `*_RUN.md`, or set by path), shows each item's state and pull request with
    its live state from `gh`, and flags a ledger that is behind (its pull request already merged) and approved rows that
    changed since approval. A ledger it cannot read is shown as a link, never guessed at.
@@ -350,7 +365,7 @@ type = "informs"                  # depends-on | informs | shares
 what = "decisions and owner tasks"
 docs = ["DECISION_LOG.md"]        # optional: files in THIS repository behind the link
 
-[[tools]]                         # optional: a tool the work needs, for the Toolchain tab
+[[tools]]                         # optional: a tool the work needs, for the Toolchain view
 name = "blender"                  # for an MCP server, its name in .mcp.json
 kind = "app"                      # mcp | app
 makes = "3D models"               # optional label
@@ -365,7 +380,7 @@ branches = ["art/*"]              # optional: branches that need it; * matches a
 - **Limits.** The file is read only if it is a regular file (not a symlink) of at most 64 KiB; at most 40 trackers, 100 links and 20 docs per
   link; tracker and `docs` paths must be relative paths inside the repository; `to` must look like `owner/name`.
 - **Tools.** At most 30. An entry with a bad value (a `folder` with `..` or an absolute path, say) is ignored with a warning on the
-  Toolchain tab; the rest of the file still works.
+  Toolchain view; the rest of the file still works.
 - **Visibility.** `visibility` decides what MCP, the command line and exports may return (see [Private repositories](#private-repositories-and-what-leaves-the-machine)).
   It is combined with what GitHub says; without a confirmed `public` from either, the repository counts as private.
 - **Which way links point.** A committed manifest is as public as its repository, so the private side should declare the link (a private
@@ -373,9 +388,9 @@ branches = ["art/*"]              # optional: branches that need it; * matches a
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
 - Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
 
-## Toolchain tab
+## Toolchain
 
-A project's **Toolchain** tab draws who worked, the tools, what they make and where it lands. Who and where come from git and pull request
+**Toolchain**, under Advanced on a project page, draws who worked, the tools, what they make and where it lands. Who and where come from git and pull request
 metadata; commit authors with no sign of an AI agent are numbered, not named. Tools come from the server names in `.mcp.json`, from
 `[[tools]]` above and from the language files below. Solid lines are read from git history; dashed lines are set up in the project and are not proof of use.
 
@@ -431,14 +446,14 @@ be read stays a placeholder. The setting lives in the app's data folder; nothing
 
 ### Worktrees and guarded cleanup
 
-The Worktrees tab reads each worktree's state through the [worktree-core](https://github.com/oratiostudio/worktree-explorer) library
+The Worktrees view (under Advanced) reads each worktree's state through the [worktree-core](https://github.com/oratiostudio/worktree-explorer) library
 (`git` query commands only, plus `lsof` and `ps` to see which programs are running in a worktree) and links it to its pull request,
-items and run-ledger row. The Run tab marks a claim by an agent-named branch as a *stale claim* when its worktree is abandoned, or the
+items and run-ledger row. Hand to agent marks a claim by an agent-named branch as a *stale claim* when its worktree is abandoned, or the
 branch has had no commit for 14 days and nothing is running; it stays on hold unless you tick it back in.
 
 **Cleanup is read-only by default, opt-in per project, desktop-only, and goes through worktree-core's checks.**
 
-- It is off for every project until you switch it on in that project's Worktrees tab. A missing or unreadable setting means off.
+- It is off for every project until you switch it on in that project's Worktrees view. A missing or unreadable setting means off.
 - A worktree or branch is offered only when worktree-core already calls it safe to remove **and** the project's own records say it is
   finished (its items are done, or its run ledger row says merged). Work that is uncommitted, unpushed, unmerged, in conflict, in use by a
   running program, or linked to an open pull request is listed with the reason and never offered.
@@ -458,11 +473,11 @@ Cost tracking is optional, off for every project, and about figures that are com
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about pull requests and issues and, for a ledger with cost columns, whether
-  the repository is private. Opening the [Landed](#landed-what-reached-the-default-branch) tab asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While the Run tab is open, `claude agents --json` is run every 10 seconds to list live sessions
+  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While Hand to agent is shown, `claude agents --json` is run every 10 seconds to list live sessions
   if Claude Code is installed; the app passes it no project or cost data, and any requests that program makes are its own.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
-  programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" on the Run tab
+  programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" under Cost
   removes all of them and says what it removed.
 - **It tells you before anything is switched on.** Turning cost tracking on for a project first shows a notice listing every path
   below, with each switch off until you confirm. A "Cost data on" marker sits on every screen that shows an amount, and
@@ -476,10 +491,10 @@ this computer, and what the app does about each:
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
 | **The hand-off to an AI session** | Your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The session's provider handles it under that tool's terms. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
-| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Run tab). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
+| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, numbers only. See [SECURITY.md](SECURITY.md). |
-| **Audit record export** (Landed tab) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
+| **Audit record export** (Landed) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
 | **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
 
 Cost and usage data are not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and
@@ -560,7 +575,7 @@ src-tauri             Tauri shell: scan commands plus the VS Code / Claude / URL
 src/                  React UI (Home, Board, Flow, Detail, Live and more)
 ```
 
-`project-core` shells out to `git` and `gh` (and, for the Run tab's Sessions list, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
+`project-core` shells out to `git` and `gh` (and, for Hand to agent's Sessions list, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
 (folder walking, worktree discovery) are copied in spirit, not yet extracted into a common crate.
 
 ## Command line

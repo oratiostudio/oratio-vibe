@@ -158,7 +158,7 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
       <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close export" : "Export audit record…"}</button>
       {open && (
         <div className="box costbox">
-          <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles are left out unless "Share this repository's item text" is on (Run tab).</p>
+          <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles are left out unless "Share this repository's item text" is on (Plan, then Hand to agent).</p>
           <div className="ld-range" role="group" aria-label="Range">
             {PRESETS.map(([r, label]) => {
               const d = presetDays(r);

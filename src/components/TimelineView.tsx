@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
-import type { Timeline } from "../lib/types";
+import type { Project, Timeline } from "../lib/types";
 import { api } from "../lib/api";
 import { isPrivate, privacyLabel, visibilityOf } from "../lib/org";
 import { latestReads } from "../lib/agents";
@@ -10,9 +10,9 @@ import { TimelineTables } from "./TimelineTables";
 
 type Read = { timeline?: Timeline; error?: string };
 
-/** Roadmap progress over time for one project. Reads only while this view is open. */
-export function TimelineView({ slots, useGh, hidePrivate }: { slots: Record<string, Slot>; useGh: boolean; hidePrivate: boolean }) {
-  const projects = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])).sort((a, b) => a.name.localeCompare(b.name)), [slots]);
+/** Roadmap progress over time for one project: picked from `slots` in the sidebar's view, or `project` on its own page. Reads only while this view is open. */
+export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: Record<string, Slot>; project?: Project; useGh: boolean; hidePrivate: boolean }) {
+  const projects = useMemo(() => (project ? [project] : Object.values(slots ?? {}).flatMap((s) => (s.data ? [s.data] : [])).sort((a, b) => a.name.localeCompare(b.name))), [slots, project]);
   const [path, setPath] = useState<string | null>(null);
   const pinned = pinProject(path, projects.map((p) => p.path));
   if (pinned !== path) setPath(pinned);
@@ -45,7 +45,7 @@ export function TimelineView({ slots, useGh, hidePrivate }: { slots: Record<stri
           <Select aria-label="Project" value={current.path} onChange={(e) => setPath(e.target.value)}>
             {projects.map((p) => <Select.Option key={p.path} value={p.path}>{p.name}</Select.Option>)}
           </Select>
-        ) : <strong>{current.name}</strong>}
+        ) : !project && <strong>{current.name}</strong>}
         {priv && <span className="muted small">🔒 {privacyLabel(visibilityOf(current))}</span>}
         <Button onClick={() => setRound((n) => n + 1)}>Read again</Button>
       </div>

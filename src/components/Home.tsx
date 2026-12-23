@@ -7,15 +7,13 @@ import { AgentBadge, Bar, PickButton, Pill, Ring } from "./ui";
 import { Programmes } from "./Programmes";
 import { NeedsYou } from "./NeedsYou";
 import { RunningNow, type FlightRow } from "./HomePanels";
-import { focusPicked, scopeOf, togglePick, type Pick } from "../lib/homeFilter";
+import { FILTERS, focusPicked, scopeOf, togglePick, type Filter, type Pick } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
 import type { RemoteState } from "../lib/useRemote";
 import type { LinkReport } from "../lib/types";
 import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
-type Filter = "all" | "agentic" | "attention" | "roadmap";
-const FILTERS: [Filter, string][] = [["all", "All"], ["agentic", "🤖 Uses AI"], ["attention", "Needs a look"], ["roadmap", "Has a roadmap"]];
 
 export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, links, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; links?: LinkReport; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -86,12 +84,14 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
 
       <div className="toolbar">
         <SegmentedControl aria-label="Filter projects" onChange={(i) => setFilter(FILTERS[i][0])}>
-          {FILTERS.map(([k, l]) => <SegmentedControl.Button key={k} selected={filter === k}>{l}</SegmentedControl.Button>)}
+          {FILTERS.map(([k, l, d]) => <SegmentedControl.Button key={k} selected={filter === k} title={d}>{l}</SegmentedControl.Button>)}
         </SegmentedControl>
         <label className="sort">Sort <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
           <Select.Option value="active">Most active</Select.Option><Select.Option value="progress">Most done</Select.Option><Select.Option value="name">Name</Select.Option>
         </Select></label>
       </div>
+
+      {filter !== "all" && <p className="muted small" role="status">{FILTERS.find(([k]) => k === filter)![2]}</p>}
 
       {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}

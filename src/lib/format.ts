@@ -17,7 +17,7 @@ export const STATE_META: Record<State, { label: string; glyph: string; lane: str
 };
 export const LANES: State[] = ["partial", "todo", "blocked", "done"];
 
-/** A project needs a look when something is blocked, changes are uncommitted, or branches wait on a PR. */
+/** Home's "Loose ends": a project has one when something is blocked, changes are uncommitted, or branches wait on a PR. */
 export function needsAttention(p: Project): boolean {
   return p.counts.blocked > 0 || p.dirty > 0 || p.branches.some((b) => b.status === "active" && b.pr === null && p.gh === "ok");
 }

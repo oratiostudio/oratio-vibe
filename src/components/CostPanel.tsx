@@ -216,6 +216,22 @@ function PriceEditor({ hidden, prices, onSaved }: { hidden: boolean; prices: Pri
   );
 }
 
+/** A pointer to Cost when a budget alert is active, for the run it concerns. The alert itself is written out there. */
+export function CostAlertNote({ projectPath, ledger, rec, combined, costOn, onCost }: { projectPath: string; ledger: Ledger | null; rec: RunRecord | null; combined: LedgerRow[]; costOn: boolean; onCost: () => void }) {
+  const rows = ledger?.parsed ? ledger.rows : [];
+  const share = getAlertShare(localStorage);
+  const budget = costOn ? getBudget(localStorage, projectPath) : null;
+  const money = costOn && alerts({ budget, spend: budgetSummary(budget, rows, rec?.actual, combined).spend, runCap: rec?.limits.runUsd ?? null, remaining: forecast(combined, rows.length ? rows : combined).remaining, medianCost: outliers(combined).median, sharePct: share }).length > 0;
+  const tokenCap = getTokenBudget(localStorage, projectPath);
+  const tokens = !!tokenAlert(tokenCap, tokenSummary(tokenCap, rows, rec?.actual, combined).spent, share);
+  if (!money && !tokens) return null;
+  return (
+    <Flash variant="warning" className="topflash">
+      A {money && tokens ? "cost and a token" : money ? "cost" : "token"} alert is active. <button type="button" className="linkbtn" onClick={onCost}>Open Cost</button>
+    </Flash>
+  );
+}
+
 /** Budget, spend and remaining for the project, with cost per merged item, a forecast range, costly items and soft alerts.
  *  Spend is what the ledger or run record reports. Every figure honours the hide-amounts switch. */
 /** `combined` is the ledger's rows with the lead runner's added (see `mergeRunner`). */
@@ -283,15 +299,17 @@ export function BudgetLine({ projectPath, ledger, rec, combined, masked }: { pro
 export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void; masked: boolean }) {
   const A = useAmounts();
   const [read_, setRead] = useState<{ u: UsageTotals; tokens: number | null } | null>(null);
-  const [on, setOn] = useState(() => usageLogsOn(localStorage, rec.project));
+  // read on each draw: "delete every cost record" takes the permission away while this stays mounted
+  const on = usageLogsOn(localStorage, rec.project);
+  const [, redraw] = useState(0);
   const [folders, setFolders] = useState<string[] | null>(null);
   const [capNote, setCapNote] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const review = async () => {
     try { const r = await api.usageFolders(rec.project, USAGE_TOOL); setFolders(r.folders); setCapNote(r.capped ? `Only the first ${r.folders.length} of ${r.total} folders are read.` : ""); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
   };
-  const allow = () => { setUsageLogs(localStorage, rec.project, true); setOn(true); setFolders(null); };
-  const off = () => { setUsageLogs(localStorage, rec.project, false); setOn(false); setMsg(null); setRead(null); };
+  const allow = () => { setUsageLogs(localStorage, rec.project, true); redraw((n) => n + 1); setFolders(null); };
+  const off = () => { setUsageLogs(localStorage, rec.project, false); redraw((n) => n + 1); setMsg(null); setRead(null); };
   const read = async () => {
     try {
       const u = await api.readUsage(rec.project, USAGE_TOOL, rec.created, new Date().toISOString());

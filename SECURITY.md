@@ -31,12 +31,12 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 
 - The points below are about the app, the command line and the MCP server unless they name the runner, which has
   [its own section](#the-lead-runner-project-runner).
-- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the Run tab's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
+- The scanner only runs `git` and `gh` query commands and reads files. The one exception is Hand to agent's Sessions list, which runs `claude agents --json` (fixed arguments, 6 s limit) and keeps only each session's folder, name, state and process id: no transcript, output or prompt. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
 - Besides cleanup (below), two buttons write into a project, each only on your click. *Append to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests.
-- **Guarded cleanup is the only other write into a repository** (Worktrees tab, desktop app only). It is off for every project until the
+- **Guarded cleanup is the only other write into a repository** (Worktrees view, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The
   Tauri commands in `src-tauri/src/cleanup.rs` refuse a project that the current scan did not find, and refuse any request that is not
   exactly one of the candidates computed right now from a fresh snapshot; a candidate needs both `worktree-core`'s verdict that it is
@@ -53,7 +53,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   Branch names, pull request titles and item text are untrusted text: they only add a reason to show a candidate and are
   shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write. Tests cover the switch, the scan
   allow-list, refusal of non-candidates, and `worktree-core` refusing dirty work even when asked.
-- Approving a run (the Run tab) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
+- Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
   text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter
   neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one

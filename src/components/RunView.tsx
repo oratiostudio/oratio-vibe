@@ -1,30 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
 import { itemView, UNLOCK } from "../lib/board";
 import { HIDDEN_TEXT, visibilityOf } from "../lib/org";
-import { sessionState, buildApproval, changedSince, hasCostColumns, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
-import type { Item, Ledger, Limits, OnHold, Project, Queue as QueueData, RunRecord, Session, LedgerRow, PriceTable } from "../lib/types";
+import { sessionState, buildApproval, changedSince, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import type { Item, Limits, OnHold, Project, Queue as QueueData, Session, LedgerRow, PriceTable } from "../lib/types";
 import { ago } from "../lib/format";
-import { exportKinds, exposureWarning, loadConsent, projectCostOn } from "../lib/cost";
+import { loadConsent } from "../lib/cost";
 import { parseTokenInput, TOKEN_LIMIT_ERROR } from "../lib/tokenBudget";
-import { latestPrice, mergeRunner, priceRunnerRows } from "../lib/runnerUsage";
-import { BudgetLine, TokenBudgetLine, CostMarker, CostSetup, ExportPanel, RunCost, RunUsage, UsageReader } from "./CostPanel";
+import { priceRunnerRows } from "../lib/runnerUsage";
+import type { RunData } from "../lib/useRunData";
+import { CostAlertNote, CostMarker } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { SharePrivateSwitch } from "./SharePrivate";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
 const ON_KEY = "pe.run.on";
-const LEDGER_KEY = "pe.run.ledger.";
 const WORKTREE_EXPLORER = "https://github.com/oratiostudio/worktree-explorer";
 const SHOWN = 40;
 
 const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
 
-export function RunView({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean; onRefresh: () => void; masked: boolean }) {
+export function RunView({ p, data, onRefresh, masked, active = true, onCost }: {
+  p: Project; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
+}) {
   const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
   const toggle = (v: boolean) => {
     const rest = loadOn().filter((x) => x !== p.path);
@@ -35,42 +37,43 @@ export function RunView({ p, useGh, onRefresh, masked }: { p: Project; useGh: bo
   if (!on) {
     return (
       <div className="box runoff">
-        <h2 className="h2" style={{ marginTop: 8 }}>Run</h2>
+        <h2 className="h2" style={{ marginTop: 8 }}>Hand to agent</h2>
         <p>
           Approve a queue of the unfinished work in <b>{p.name}</b> once, then hand it to an AI coding session that follows the project's own lead prompt.
           Nothing here changes the project: the queue is written to this app's data folder, and the session starts only when you click.
         </p>
         <p className="muted small">It is off for every project until you turn it on. {p.queue.ready.length} items are ready and {p.queue.onHold.length} are on hold.</p>
-        <Button variant="primary" onClick={() => toggle(true)}>Turn on Run for this project</Button>
+        <Button variant="primary" onClick={() => toggle(true)}>Turn on Hand to agent for this project</Button>
       </div>
     );
   }
   return (
     <div className="run">
       <div className="runbar">
-        <span className="muted small">Run is on for this project.</span>
+        <span className="muted small">Hand to agent is on for this project.</span>
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
       <ToolPicker path={p.path} />
-      <Sessions path={p.path} masked={masked} />
-      <Queue p={p} onRefresh={onRefresh} masked={masked} />
-      <Progress p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} />
+      <Sessions path={p.path} masked={masked} active={active} />
+      <Queue p={p} onRefresh={onRefresh} masked={masked} active={active} />
+      <Progress p={p} data={data} onRefresh={onRefresh} masked={masked} active={active} onCost={onCost} />
     </div>
   );
 }
 
 /** Live Claude Code sessions in this folder, from `claude agents --json`: state and process id only, nothing from the sessions themselves. */
-function Sessions({ path, masked }: { path: string; masked: boolean }) {
+function Sessions({ path, masked, active }: { path: string; masked: boolean; active: boolean }) {
   const [list, setList] = useState<{ installed: boolean; sessions: Session[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(() => {
     api.listSessions(path).then((r) => { setList(r); setErr(null); }).catch((e) => setErr(String((e as Error)?.message ?? e)));
   }, [path]);
   useEffect(() => {
+    if (!active) return;
     load();
     const t = setInterval(() => { if (!document.hidden) load(); }, 10000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, active]);
   return (
     <div className="sessions box">
       <div className="sessionsbar">
@@ -136,17 +139,20 @@ function tokenLimit(v: string): number | null {
   return typeof n === "number" && n > 0 ? n : null;
 }
 
-export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh: () => void; masked: boolean }) {
-  // Stale branch claims need a worktree snapshot with the live check, so it is read here, in the Run tab, and only on the desktop.
+export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Project; onRefresh: () => void; masked: boolean; active?: boolean }) {
+  // Stale branch claims need a worktree snapshot with the live check, so it is read here, in Hand to agent while it is shown, and only on the desktop.
   const [snap, setSnap] = useState<QueueData | null>(null);
+  const readFor = useRef<Project | null>(null);
   useEffect(() => {
-    if (!isDesktop || !scanned.git) return;
+    if (!active || !isDesktop || !scanned.git || readFor.current === scanned) return;
     let live = true;
-    api.worktrees(scanned, true).then((r) => live && setSnap(r.queue)).catch(() => live && setSnap(null));
+    api.worktrees(scanned, true).then((r) => { if (live) { readFor.current = scanned; setSnap(r.queue); } }).catch(() => live && setSnap(null));
     return () => { live = false; };
-  }, [scanned]);
+  }, [scanned, active]);
   const p = useMemo(() => (snap ? { ...scanned, queue: mergeQueue(scanned.queue, snap) } : scanned), [scanned, snap]);
-  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [p.queue]);
+  // by content, so a rescan that finds the same items keeps the order and ticks being composed
+  const readyIds = p.queue.ready.map((e) => e.id).join("\n");
+  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [readyIds]); // eslint-disable-line react-hooks/exhaustive-deps
   const tool = useTool(p.path);
   const [order, setOrder] = useState<string[]>(initial);
   const [included, setIncluded] = useState<Set<string>>(new Set(initial));
@@ -163,7 +169,7 @@ export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
 
-  // a new scan replaces the queue
+  // a scan that changes what is ready replaces the queue
   useEffect(() => { setOrder(initial); setIncluded(new Set(initial)); }, [initial]);
 
   const items = queueItems(p, order);
@@ -247,7 +253,7 @@ export function Queue({ p: scanned, onRefresh, masked }: { p: Project; onRefresh
         <details className="starter">
           <summary>View the starter lead prompt</summary>
           <p className="muted small">
-            A generic prompt that works with any AI coding tool: it reads the approved queue, works one item at a time to a reviewed pull request, keeps a run log this tab can read, and stops to ask when a decision is yours.
+            A generic prompt that works with any AI coding tool: it reads the approved queue, works one item at a time to a reviewed pull request, keeps a run log the app can read, and stops to ask when a decision is yours.
             It does not merge unless you change that line. Nothing is written to the project unless you click the button.
           </p>
           <pre className="starterbox" tabIndex={0}>{starterLead}</pre>
@@ -384,50 +390,11 @@ export function RunnerJobs({ rows, price, masked }: { rows: LedgerRow[]; price: 
   );
 }
 
-function Progress({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean; onRefresh: () => void; masked: boolean }) {
-  const [rec, setRec] = useState<RunRecord | null>(null);
-  const [ledger, setLedger] = useState<Ledger | null>(null);
-  const [runner, setRunner] = useState<Ledger | null>(null);
-  const [runnerErr, setRunnerErr] = useState<string | null>(null);
-  const [price, setPrice] = useState<PriceTable | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [path, setPath] = useState<string>(() => localStorage.getItem(LEDGER_KEY + p.path) ?? p.ledgers[0] ?? "");
-  const [busy, setBusy] = useState(false);
-  const [costTick, setCostTick] = useState(0);
-  const [visibility, setVisibility] = useState<string | null>(null);
+function Progress({ p, data, onRefresh, masked, active, onCost }: { p: Project; data: RunData; onRefresh: () => void; masked: boolean; active: boolean; onCost: () => void }) {
+  const { rec, ledger, runner, runnerErr, price, err, path, setPath, busy, load, costOn, costChanged, combined, warn } = data;
   const c = useCopy();
-  const costOn = useMemo(() => projectCostOn(localStorage, p.path), [p.path, costTick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const costCols = ledger?.parsed ? hasCostFigures(ledger.rows) : false;
-  const usageCols = ledger?.parsed ? hasCostColumns(ledger.rows) : false;
 
-  useEffect(() => {
-    if (!usageCols) { setVisibility(null); return; }
-    let live = true;
-    api.remoteVisibility(p.path, useGh).then((v) => live && setVisibility(v), () => live && setVisibility("unknown"));
-    return () => { live = false; };
-  }, [usageCols, p.path, useGh]);
-  const warn = exposureWarning(costCols, usageCols ? visibility ?? "unknown" : null, usageCols);
-
-  const load = useCallback(async () => {
-    setBusy(true); setErr(null);
-    try {
-      setRec(await api.latestRun(p.path));
-      setPrice(latestPrice(await api.priceHistory().catch(() => [])));
-      await api.runnerLedger(p.path).then(
-        (l) => { setRunner(l); setRunnerErr(null); },
-        (e) => { setRunner(null); setRunnerErr(String((e as Error)?.message ?? e)); },
-      );
-      setLedger(path ? await api.readLedger(p.path, path, useGh) : null);
-    } catch (e) {
-      setLedger(null);
-      setRunner(null);
-      setErr(String((e as Error)?.message ?? e));
-    } finally {
-      setBusy(false);
-    }
-  }, [p.path, path, useGh]);
-
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (active) load(); }, [active, load]);
   useEffect(() => { const f = () => load(); window.addEventListener("pe-run-approved", f); return () => window.removeEventListener("pe-run-approved", f); }, [load]);
 
   const changed = rec ? changedSince(p, rec) : [];
@@ -435,8 +402,6 @@ function Progress({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean;
   const A = useAmounts();
   // tokens and minutes show without cost tracking; the dollar amount only with it
   const totals = ledger ? A.usage(visibleUsage(ledgerTotals(ledger.rows), costOn)) : "";
-  // the runner's usage joins the ledger's in the budgets and forecast; it is priced only with cost tracking on
-  const combined = mergeRunner(ledger?.parsed ? ledger.rows : [], runner?.rows ?? [], costOn ? price : null);
   const anyMerged = ledger?.rows.some((r) => r.status === "merged" || r.prState === "merged");
 
   return (
@@ -447,7 +412,7 @@ function Progress({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean;
         <label className="ledgerpath">
           <span className="small">Run log file</span>
           <TextInput size="small" block value={path} placeholder="path to the run log, inside the project" spellCheck={false} list="ledger-files"
-            onChange={(e) => { setPath(e.target.value); localStorage.setItem(LEDGER_KEY + p.path, e.target.value); }} />
+            onChange={(e) => setPath(e.target.value)} />
         </label>
         <datalist id="ledger-files">{p.ledgers.map((l) => <option key={l} value={l} />)}</datalist>
         </>}
@@ -466,14 +431,10 @@ function Progress({ p, useGh, onRefresh, masked }: { p: Project; useGh: boolean;
         <p>No queue table was found in {masked ? "the run log" : <><code>{ledger.path}</code>{ledger.status ? <> (status: {ledger.status})</> : null}</>}. <button className="linkbtn" onClick={() => api.openInVscode(p.path, ledger.path).catch(() => {})}>Open it in VS Code</button>.</p>
       )}
       <SharePrivateSwitch projectPath={p.path} visibility={visibilityOf(p)} />
-      {costOn ? <p className="small"><CostMarker projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} /></p> : <CostSetup projectPath={p.path} onChange={() => setCostTick((n) => n + 1)} />}
-      {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
-      {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
-      {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} masked={masked} />}
-      {costOn && <BudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} masked={masked} />}
-      <TokenBudgetLine projectPath={p.path} ledger={ledger} rec={rec} combined={combined} />
-      {ledger?.parsed && <ExportPanel projectPath={p.path} ledgerPath={ledger.path} full={exportKinds(costOn, loadConsent(localStorage)?.allow.exports === true).full} masked={masked} useGh={useGh} />}
-      {costOn && rec && <RunCost rec={rec} ledger={ledger} onSaved={setRec} masked={masked} />}
+      {/* this view shows amounts too, so it carries the marker; mounted only while shown, so its switches are read again each time */}
+      {costOn && active && <p className="small"><CostMarker projectPath={p.path} onChange={costChanged} /></p>}
+      <p className="muted small">Budgets, usage, planned and actual cost and report exports are under <button type="button" className="linkbtn" onClick={onCost}>Cost</button>.</p>
+      <CostAlertNote projectPath={p.path} ledger={ledger} rec={rec} combined={combined} costOn={costOn} onCost={onCost} />
       {warn && <Flash variant="warning" className="topflash">{warn}</Flash>}
       {runnerErr && <p className="muted small">Could not read the background runner's figures{!masked && `: ${runnerErr}`}</p>}
       {runner?.parsed && <RunnerJobs rows={priceRunnerRows(runner.rows, costOn ? price : null)} price={costOn ? price : null} masked={masked} />}
