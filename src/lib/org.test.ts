@@ -127,6 +127,8 @@ describe("the Organization page's numbers", () => {
     expect(pullsNote([a, c], true)).toBe("");
     expect(pullsNote([a, off], false)).toMatch(/turn on GitHub PRs/);
     expect(pullsNote([a, off], true)).toBe("Pull requests were not asked for in 1 of 2: scan again. The total leaves these out.");
+    const folder = proj("folder", { git: false, gh: "off" });
+    expect([pullsNote([a, folder], true), pullsNote([a, folder], false)]).toEqual(["", ""]);
     expect(pullsNote([a, away], true)).not.toMatch(/could not/);
   });
   it("lists no items or pull requests: those are on Home and the project pages", () => {

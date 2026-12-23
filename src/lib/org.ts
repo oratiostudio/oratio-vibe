@@ -134,7 +134,8 @@ export const pullsOf = (p: Project): number | null => (p.gh === "ok" || p.gh ===
 
 /** Why some pull request counts are missing, in words; empty when all are known. */
 export function pullsNote(all: Project[], useGh: boolean): string {
-  const unknown = all.filter((p) => pullsOf(p) === null);
+  // a folder without git has no pull requests to ask for
+  const unknown = all.filter((p) => pullsOf(p) === null && (p.git || isRemote(p)));
   if (!unknown.length) return "";
   if (!useGh) return "Pull requests are not counted: turn on GitHub PRs above and scan again.";
   const away = unknown.filter(isRemote).length;

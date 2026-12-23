@@ -5,7 +5,7 @@ import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
 import { itemView, UNLOCK } from "../lib/board";
 import { HIDDEN_TEXT, visibilityOf } from "../lib/org";
-import { sessionState, buildApproval, changedSince, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, resumePrompt, topN } from "../lib/run";
+import { sessionState, buildApproval, changedSince, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, queueKey, resumePrompt, topN } from "../lib/run";
 import type { Item, Limits, OnHold, Project, Queue as QueueData, Session, LedgerRow, PriceTable } from "../lib/types";
 import { ago } from "../lib/format";
 import { loadConsent } from "../lib/cost";
@@ -158,8 +158,9 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   }, [scanned, active]);
   const p = useMemo(() => (snap ? { ...scanned, queue: mergeQueue(scanned.queue, snap) } : scanned), [scanned, snap]);
   // by content, so a rescan that finds the same items keeps the order and ticks being composed
-  const readyIds = p.queue.ready.map((e) => e.id).join("\n");
-  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [readyIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readyKey = queueKey(p, p.queue.ready);
+  const staleKey = queueKey(p, p.queue.onHold.filter((h) => h.stale));
+  const initial = useMemo(() => p.queue.ready.map((e) => e.id), [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const tool = useTool(p.path);
   const [order, setOrder] = useState<string[]>(initial);
   const [included, setIncluded] = useState<Set<string>>(new Set(initial));
@@ -177,6 +178,12 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
 
   // a scan that changes what is ready replaces the queue
   useEffect(() => { setOrder(initial); setIncluded(new Set(initial)); }, [initial]);
+  // a claim taken back is not in `ready`: when the claims change, only those have to be taken back again
+  useEffect(() => {
+    const ready = new Set(initial);
+    setOrder((o) => o.filter((id) => ready.has(id)));
+    setIncluded((s) => new Set([...s].filter((id) => ready.has(id))));
+  }, [staleKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
