@@ -10,8 +10,8 @@ const report = (o: Partial<ToolchainReport> = {}): ToolchainReport => ({
   github: "ok", more: 0, warnings: [],
   who: [{ agent: "claude", author: null, commits: 2 }, { agent: null, author: 1, commits: 1 }],
   tools: [
-    { name: "llama-paint", kind: "mcp", status: "missing", detected: true, declared: true, makes: "Llama textures", folder: 0, branches: ["llama-*"] },
-    { name: "Llama Draw", kind: "app", status: "unknown", detected: false, declared: true, makes: null, folder: null, branches: [] },
+    { name: "llama-paint", kind: "mcp", status: "missing", detected: true, declared: true, language: null, file: null, makes: "Llama textures", folder: 0, branches: ["llama-*"] },
+    { name: "Llama Draw", kind: "app", status: "unknown", detected: false, declared: true, language: null, file: null, makes: null, folder: null, branches: [] },
   ],
   folders: [{ path: "assets/llama", makes: "Llama textures", files: 3 }],
   targets: [
@@ -80,6 +80,26 @@ describe("toolchain picture", () => {
     expect(html).toContain('aria-label="MCP server llama-paint, Program not found"');
     expect(html).toContain("Toolchain as a list");
     expect(html).toContain("Agent Claude to MCP server llama-paint: set up in the project, not proof of use");
+  });
+
+  it("shows a language tool with its language and file, and no lines", () => {
+    const r = report();
+    r.tools.push({ name: "cargo", kind: "language", status: "found", detected: false, declared: false, language: "Rust", file: "llama-core/Cargo.toml", makes: null, folder: null, branches: [] });
+    const node = buildGraph(r, false).nodes.find((n) => n.id === "t2")!;
+    expect([node.kicker, node.name, node.status]).toEqual(["Language · Rust", "cargo", "Program found · llama-core/Cargo.toml"]);
+    expect(node.details).toContainEqual(["Found from", "Cargo.toml in the llama-core folder"]);
+    expect(node.details.map(([k]) => k)).not.toContain("Listed in");
+    expect(lines(r)).toEqual(lines(report()));
+    const html = render(r, true, "t2");
+    expect(html).not.toMatch(/llama|rust|cargo/i);
+    expect(html).toContain("A file in the project");
+  });
+
+  it("still offers the example when only languages were found", () => {
+    const go = { name: "go", kind: "language" as const, status: "unknown" as const, detected: false, declared: false, language: "Go", file: "go.mod", makes: null, folder: null, branches: [] };
+    const html = render(report({ tools: [go], folders: [], targets: [] }), false, "t0");
+    expect(html).toContain("Add tools to this picture");
+    expect(html).toContain("go.mod in the top folder");
   });
 
   it("explains what to add when there is nothing", () => {

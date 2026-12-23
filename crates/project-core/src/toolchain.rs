@@ -1,5 +1,5 @@
 //! What a project's work is made with: the MCP servers in `.mcp.json`, the tools declared in `.agentic/project.toml`,
-//! the asset folders they fill, and the branches and pull requests the work lands in. For the app's Toolchain tab only:
+//! the language toolchains its files point to, the asset folders they fill, and the branches and pull requests the work lands in. For the app's Toolchain tab only:
 //! nothing here is part of [`Project`], so MCP, command-line and export answers never carry it.
 //!
 //! Read-only: files, `git` query commands and the `gh` reads of [`crate::activity`]. No tool is ever run.
@@ -23,6 +23,11 @@ const MAX_MCP_BYTES: u64 = 256 * 1024;
 const MAX_SERVERS: usize = 30;
 const MAX_TOOLS: usize = 30;
 const MAX_NAME: usize = 60;
+/// How many entries of the repository root are looked at for subfolders, and how many subfolders are then checked.
+const MAX_ENTRIES: usize = 2000;
+const MAX_SUBFOLDERS: usize = 200;
+/// Subfolders that hold other people's code or build output.
+const SKIPPED_FOLDERS: &[&str] = &["build", "dist", "node_modules", "target", "vendor"];
 const MAX_PATTERNS: usize = 10;
 const MAX_TARGETS: usize = 12;
 const MAX_MERGED: usize = 4;
@@ -52,6 +57,8 @@ const RUNTIMES: &[&str] = &[
 pub enum ToolKind {
     Mcp,
     App,
+    /// A language toolchain, told from a file in the project. Never written in `[[tools]]`.
+    Language,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +80,10 @@ pub struct Tool {
     pub detected: bool,
     /// Listed in `.agentic/project.toml`.
     pub declared: bool,
+    /// The language, for [`ToolKind::Language`].
+    pub language: Option<&'static str>,
+    /// The file that revealed a language toolchain, from the repository root, with `/` between parts.
+    pub file: Option<String>,
     pub makes: Option<String>,
     /// Index into [`Toolchain::folders`].
     pub folder: Option<usize>,
@@ -431,6 +442,96 @@ fn matches(pattern: &str, name: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Language toolchains
+
+/// A program the project's files point to: its name, its language and the first file that said so.
+#[derive(Debug, PartialEq)]
+struct Toolkit {
+    program: &'static str,
+    language: &'static str,
+    file: String,
+}
+
+/// A regular file; a symlink is not followed.
+fn plain_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// The repository root ("") and its immediate subfolders, each as a prefix for a file name.
+fn project_folders(root: &Path) -> Vec<String> {
+    let mut subfolders: Vec<String> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .take(MAX_ENTRIES)
+        .flatten()
+        // the entry's own type, so a link to a folder is not one
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| label(e.file_name().to_str()?))
+        .filter(|n| !n.starts_with('.') && !SKIPPED_FOLDERS.contains(&n.as_str()))
+        .collect();
+    // the order of a folder listing differs between computers
+    subfolders.sort();
+    subfolders.truncate(MAX_SUBFOLDERS);
+    std::iter::once(String::new())
+        .chain(subfolders.into_iter().map(|n| format!("{n}/")))
+        .collect()
+}
+
+/// Told from which files exist; none is opened and nothing is run.
+fn language_toolkits(root: &Path) -> Vec<Toolkit> {
+    // (lockfile, the package manager it names)
+    const NODE_LOCKS: &[(&str, &str)] = &[
+        ("pnpm-lock.yaml", "pnpm"),
+        ("yarn.lock", "yarn"),
+        ("bun.lock", "bun"),
+        ("bun.lockb", "bun"),
+        ("package-lock.json", "npm"),
+    ];
+    let has = |prefix: &str, name: &str| plain_file(&root.join(format!("{prefix}{name}")));
+    let mut out: Vec<Toolkit> = vec![];
+    let mut add = |program, language, file: String| {
+        if !out.iter().any(|t| t.program == program) {
+            out.push(Toolkit {
+                program,
+                language,
+                file,
+            });
+        }
+    };
+    for dir in project_folders(root) {
+        let file = |name: &str| format!("{dir}{name}");
+        if has(&dir, "Cargo.toml") {
+            add("cargo", "Rust", file("Cargo.toml"));
+        }
+        if has(&dir, "package.json") {
+            add("node", "JavaScript", file("package.json"));
+            // a workspace member has no lockfile of its own: the one at the root covers it
+            let own = NODE_LOCKS.iter().any(|(lock, _)| has(&dir, lock));
+            let at = if own { dir.as_str() } else { "" };
+            for (lock, manager) in NODE_LOCKS {
+                if has(at, lock) {
+                    add(manager, "JavaScript", format!("{at}{lock}"));
+                }
+            }
+        }
+        if let Some(found) = ["pyproject.toml", "requirements.txt"]
+            .into_iter()
+            .find(|n| has(&dir, n))
+        {
+            add("python3", "Python", file(found));
+            // as above, for a uv workspace
+            if let Some(at) = [dir.as_str(), ""].into_iter().find(|at| has(at, "uv.lock")) {
+                add("uv", "Python", format!("{at}uv.lock"));
+            }
+        }
+        if has(&dir, "go.mod") {
+            add("go", "Go", file("go.mod"));
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Git history
 
 struct Commit {
@@ -726,6 +827,8 @@ fn tools_and_folders(
             ToolKind::Mcp => server.map_or(Availability::Unknown, |(_, c)| {
                 command_status(root, c.as_deref(), machine)
             }),
+            // not a kind `[[tools]]` can name
+            ToolKind::Language => Availability::Unknown,
         };
         let folder = d.folder.map(|path| {
             folders
@@ -746,6 +849,8 @@ fn tools_and_folders(
             status,
             detected: server.is_some(),
             declared: true,
+            language: None,
+            file: None,
             makes: d.makes,
             folder,
             branches: d.branches,
@@ -764,6 +869,35 @@ fn tools_and_folders(
             status: command_status(root, command.as_deref(), machine),
             detected: true,
             declared: false,
+            language: None,
+            file: None,
+            makes: None,
+            folder: None,
+            branches: vec![],
+        });
+    }
+    for kit in language_toolkits(root) {
+        // an entry the project wrote itself keeps its settings
+        if tools
+            .iter()
+            .any(|t| t.name.eq_ignore_ascii_case(kit.program))
+        {
+            continue;
+        }
+        // installers and version managers put these in many places, so not finding one says nothing
+        let status = if (machine.on_path)(kit.program) {
+            Availability::Found
+        } else {
+            Availability::Unknown
+        };
+        tools.push(Tool {
+            name: kit.program.into(),
+            kind: ToolKind::Language,
+            status,
+            detected: false,
+            declared: false,
+            language: Some(kit.language),
+            file: Some(kit.file),
             makes: None,
             folder: None,
             branches: vec![],

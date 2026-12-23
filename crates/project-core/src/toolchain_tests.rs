@@ -441,3 +441,167 @@ fn an_empty_project_has_nothing_to_show() {
     );
     assert!(out.tools.is_empty() && out.targets.is_empty() && out.warnings.is_empty());
 }
+
+fn kits(root: &Path) -> Vec<(&'static str, String)> {
+    language_toolkits(root)
+        .into_iter()
+        .map(|k| (k.program, k.file))
+        .collect()
+}
+
+fn expected(list: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
+    list.iter().map(|(p, f)| (*p, f.to_string())).collect()
+}
+
+#[test]
+fn languages_are_told_from_files_at_the_root_and_one_folder_down() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    assert!(language_toolkits(r).is_empty());
+    for f in [
+        "Cargo.toml",
+        "app/Cargo.toml",
+        "app/package.json",
+        "app/yarn.lock",
+        "api/pyproject.toml",
+        "api/uv.lock",
+        "cli/go.mod",
+        "old/requirements.txt",
+    ] {
+        put(r, f, "not read");
+    }
+    assert_eq!(
+        kits(r),
+        expected(&[
+            ("cargo", "Cargo.toml"),
+            ("python3", "api/pyproject.toml"),
+            ("uv", "api/uv.lock"),
+            ("node", "app/package.json"),
+            ("yarn", "app/yarn.lock"),
+            ("go", "cli/go.mod"),
+        ])
+    );
+}
+
+#[test]
+fn each_lockfile_names_its_package_manager() {
+    for (lock, manager) in [
+        ("pnpm-lock.yaml", "pnpm"),
+        ("yarn.lock", "yarn"),
+        ("bun.lock", "bun"),
+        ("bun.lockb", "bun"),
+        ("package-lock.json", "npm"),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), lock, "x");
+        // a lockfile alone is not a project
+        assert!(language_toolkits(t.path()).is_empty());
+        put(t.path(), "package.json", "x");
+        assert_eq!(
+            kits(t.path()),
+            expected(&[("node", "package.json"), (manager, lock)])
+        );
+    }
+}
+
+#[test]
+fn a_root_lockfile_covers_subfolders_without_their_own() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    put(r, "pnpm-lock.yaml", "x");
+    put(r, "uv.lock", "x");
+    put(r, "web/package.json", "x");
+    put(r, "tools/requirements.txt", "x");
+    assert_eq!(
+        kits(r),
+        expected(&[
+            ("python3", "tools/requirements.txt"),
+            ("uv", "uv.lock"),
+            ("node", "web/package.json"),
+            ("pnpm", "pnpm-lock.yaml"),
+        ])
+    );
+    // its own lockfile wins over the root's
+    put(r, "web/package-lock.json", "x");
+    assert!(kits(r).contains(&("npm", "web/package-lock.json".into())));
+    assert!(!kits(r).iter().any(|k| k.0 == "pnpm"));
+}
+
+#[test]
+fn other_folders_are_not_searched() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path().join("repo");
+    for d in [
+        ".hidden",
+        "node_modules",
+        "target",
+        "vendor",
+        "dist",
+        "build",
+        "a/b",
+    ] {
+        put(&r, &format!("{d}/Cargo.toml"), "x");
+    }
+    // a folder of that name is not the file
+    fs::create_dir_all(r.join("go.mod")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        put(t.path(), "outside/package.json", "x");
+        symlink(t.path().join("outside"), r.join("linked")).unwrap();
+        symlink(
+            t.path().join("outside/package.json"),
+            r.join("package.json"),
+        )
+        .unwrap();
+    }
+    assert_eq!(kits(&r), []);
+}
+
+#[test]
+fn only_so_many_subfolders_are_checked() {
+    let t = tempfile::tempdir().unwrap();
+    for i in 0..MAX_SUBFOLDERS {
+        fs::create_dir(t.path().join(format!("a{i:04}"))).unwrap();
+    }
+    put(t.path(), "zzz/go.mod", "x");
+    put(t.path(), "Cargo.toml", "x");
+    assert_eq!(kits(t.path()), expected(&[("cargo", "Cargo.toml")]));
+}
+
+#[test]
+fn a_language_tool_is_found_or_unknown_and_never_listed_twice() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    for f in ["Cargo.toml", "package.json", "go.mod", "requirements.txt"] {
+        put(r, f, "x");
+    }
+    put(
+        r,
+        manifest::MANIFEST_PATH,
+        "schema = 1\n[[tools]]\nname = \"Cargo\"\nkind = \"app\"\nbranches = [\"rust/*\"]\n",
+    );
+    put(r, ".mcp.json", r#"{"mcpServers": {"node": {}}}"#);
+    let only_go = |name: &str| name == "go";
+    let mut warnings = vec![];
+    let (tools, _) = tools_and_folders(r, &machine(&only_go, &[]), &mut warnings);
+    let got: Vec<_> = tools
+        .iter()
+        .map(|t| (t.name.as_str(), t.kind, t.status, t.detected, t.declared))
+        .collect();
+    use Availability::{Found, Unknown};
+    assert_eq!(
+        got,
+        [
+            ("Cargo", ToolKind::App, Unknown, false, true),
+            ("node", ToolKind::Mcp, Unknown, true, false),
+            ("python3", ToolKind::Language, Unknown, false, false),
+            ("go", ToolKind::Language, Found, false, false),
+        ]
+    );
+    assert_eq!(tools[0].branches, ["rust/*"]);
+    assert_eq!(
+        (tools[3].language, tools[3].file.as_deref()),
+        (Some("Go"), Some("go.mod"))
+    );
+}

@@ -25,7 +25,7 @@ function Example() {
   const c = useCopy();
   return (
     <>
-      <p className="muted small">List the tools this project needs in <code>.agentic/project.toml</code>. MCP servers in <code>.mcp.json</code> show up by themselves.</p>
+      <p className="muted small">List the tools this project needs in <code>.agentic/project.toml</code>. MCP servers in <code>.mcp.json</code> show up by themselves, and so do languages with a file such as <code>Cargo.toml</code> or <code>package.json</code>.</p>
       <pre className="starterbox" tabIndex={0}>{EXAMPLE}</pre>
       <Button size="small" onClick={() => c.copy("tools", EXAMPLE)}>{c.done === "tools" ? "Copied ✓" : "Copy example"}</Button>
     </>
@@ -96,7 +96,7 @@ export function ToolchainGraph({ report, masked, initial = null }: { report: Too
           </div>
         </section>
       )}
-      {report.tools.length === 0 && <details className="starter"><summary>Add tools to this picture</summary><Example /></details>}
+      {!report.tools.some((t) => t.detected || t.declared) && <details className="starter"><summary>Add tools to this picture</summary><Example /></details>}
       <div className="tl-sr">
         <h2>Toolchain as a list</h2>
         <ul>{g.nodes.map((n) => <li key={n.id}>{COLUMNS[n.col]}: {n.kicker} {n.name}, {n.status}</li>)}</ul>

@@ -179,7 +179,7 @@ export interface PullView {
 }
 
 /** The Toolchain tab's report. The window alone gets it; no other output carries it. */
-export interface ToolchainTool { name: string; kind: "mcp" | "app"; status: "found" | "missing" | "unknown"; detected: boolean; declared: boolean; makes: string | null; folder: number | null; branches: string[] }
+export interface ToolchainTool { name: string; kind: "mcp" | "app" | "language"; status: "found" | "missing" | "unknown"; detected: boolean; declared: boolean; language: string | null; file: string | null; makes: string | null; folder: number | null; branches: string[] }
 export interface ToolchainWork { who: number; commits: number; involvedOnly: boolean; folders: number[]; other: boolean }
 export interface ToolchainTarget { branch: string; pr: number | null; title: string | null; url: string | null; state: "open" | "merged" | "branch"; work: ToolchainWork[]; folders: number[]; needs: number[] }
 export interface ToolchainReport {

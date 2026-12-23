@@ -39,7 +39,16 @@ export function toolStatus(t: Pick<ToolchainTool, "kind" | "status" | "detected"
   return t.kind === "mcp" && !t.detected ? "Unknown: not in .mcp.json" : "Unknown from here";
 }
 
+const KIND_WORDS: Record<ToolchainTool["kind"], string> = { mcp: "MCP server", app: "App", language: "Language" };
+
+/** "Cargo.toml in the top folder": the file that revealed a language tool, in words. */
+function foundIn(file: string): string {
+  const at = file.lastIndexOf("/");
+  return at < 0 ? `${file} in the top folder` : `${file.slice(at + 1)} in the ${file.slice(0, at)} folder`;
+}
+
 function howTo(t: ToolchainTool, name: string): string {
+  if (t.kind === "language") return `Install ${name} if you do not have it. If you do, it may be somewhere this view does not look.`;
   if (t.kind === "app") return `Install ${name} in your Applications folder, then open this tab again.`;
   return t.detected
     ? `Install the program that .mcp.json starts for ${name}, then open this tab again.`
@@ -111,11 +120,16 @@ export function buildGraph(r: ToolchainReport, masked: boolean): Graph {
   for (const i of order) {
     const t = r.tools[i];
     const needed = r.targets.map((x, n) => (x.needs.includes(i) ? branchName[n] : null)).filter((x): x is string => x !== null);
+    // the language and the file's folder say what the masked name stands for, so both go with it
+    const file = masked ? null : t.file;
     add(1, {
-      id: `t${i}`, kicker: t.kind === "mcp" ? "MCP server" : "App", name: toolName[i], status: toolStatus(t), tone: t.status === "missing" ? "warn" : "plain",
+      id: `t${i}`, kicker: t.language && !masked ? `${KIND_WORDS[t.kind]} · ${t.language}` : KIND_WORDS[t.kind], name: toolName[i],
+      status: file ? `${toolStatus(t)} · ${file}` : toolStatus(t), tone: t.status === "missing" ? "warn" : "plain",
       details: [
         ["Status", toolStatus(t)],
-        ["Listed in", [t.detected ? ".mcp.json" : "", t.declared ? ".agentic/project.toml" : ""].filter(Boolean).join(" and ")],
+        t.kind === "language"
+          ? ["Found from", file ? foundIn(file) : "A file in the project"]
+          : ["Listed in", [t.detected ? ".mcp.json" : "", t.declared ? ".agentic/project.toml" : ""].filter(Boolean).join(" and ")],
         ["Fills", t.folder === null ? "No folder listed" : folderName[t.folder]],
         ["Branches that need it", listed(needed)],
         ...(t.status === "found" ? [] : [["How to set it up", howTo(t, toolName[i])] as [string, string]]),

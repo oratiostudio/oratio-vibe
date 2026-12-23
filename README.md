@@ -311,15 +311,20 @@ branches = ["art/*"]              # optional: branches that need it; * matches a
 ## Toolchain tab
 
 A project's **Toolchain** tab draws who worked, the tools, what they make and where it lands. Who and where come from git and pull request
-metadata; commit authors with no sign of an AI agent are numbered, not named. Tools come from the server names in `.mcp.json` and from
-`[[tools]]` above. Solid lines are read from git history; dashed lines are set up in the project and are not proof of use.
+metadata; commit authors with no sign of an AI agent are numbered, not named. Tools come from the server names in `.mcp.json`, from
+`[[tools]]` above and from the language files below. Solid lines are read from git history; dashed lines are set up in the project and are not proof of use.
 
+- **Languages** are told from which files exist at the top of the repository and one folder down; none is opened: `Cargo.toml` (cargo),
+  `package.json` (node, and pnpm, yarn, bun or npm from its lockfile, else the lockfile at the top), `pyproject.toml` or
+  `requirements.txt` (python3, and uv with `uv.lock`) and `go.mod` (go). Hidden folders, symlinks, `node_modules`, `target`, `vendor`,
+  `dist` and `build` are skipped, and at most 200 subfolders are checked. A language tool is **found** on the program search path or
+  **unknown**, never missing. An entry of the same name in `.mcp.json` or `[[tools]]` replaces it.
 - `.mcp.json` can hold secrets. Only each server's name is kept; its command is used to look for the program and then dropped. Arguments,
   environment values, headers and URLs are never held, shown or logged.
 - A tool is called **missing** only when files and the program search path show it (a program on `PATH`, or an app bundle on macOS). Nothing is run.
   Otherwise it is **unknown**, for example a server started with `npx`, or one set up in your own AI tool settings.
 - This report goes to the app window only: MCP, the command line and exports do not carry it. **Hide private** masks its branch names, pull
-  request titles, folder names and tool names.
+  request titles, folder names, tool names and languages.
 
 ## Organization view and map
 
