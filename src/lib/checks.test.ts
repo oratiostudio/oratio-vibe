@@ -6,7 +6,7 @@ import { Card } from "../components/ProjectList";
 import { CHECK_STATES, githubTrouble, pullChecks, type CheckState, type GithubLook } from "./checks";
 import type { Pr, Project } from "./types";
 
-const look = (o: Partial<GithubLook> = {}): GithubLook => ({ branchHead: "a", branch: "passed", pulls: [{ number: 1, head: "b", checks: "failed" }, { number: 2, head: "c", checks: "passed" }], merged: [], ...o });
+const look = (o: Partial<GithubLook> = {}): GithubLook => ({ branchHead: "a", branch: "passed", pulls: [{ number: 1, head: "b", checks: "failed" }, { number: 2, head: "c", checks: "passed" }], merged: [], whole: true, ...o });
 const prs = [1, 2, 3].map((number) => ({ number }) as Pr);
 
 describe("checks of a pull request", () => {

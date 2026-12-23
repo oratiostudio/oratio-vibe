@@ -127,8 +127,9 @@ describe("what is missing", () => {
     expect(at("error: llama", undefined, [], true)).toBe("⚠ Pull requests could not be read.");
     expect(at("ok")).toContain("Checks and merges are not read yet");
     expect(at("ok", { githubError: "x", github: {} })).toContain("could not be read again");
-    expect(at("ok", { githubError: null, github: {} })).toBe("");
-    expect(at("ok", { githubError: null, github: {} }, Array(40).fill(0))).toContain("Only the 40 newest");
+    expect(at("ok", { githubError: null, github: { whole: true } })).toBe("");
+    expect(at("ok", { githubError: null, github: { whole: false } })).toContain("Not all checks and merges were read");
+    expect(at("ok", { githubError: null, github: { whole: true } }, Array(40).fill(0))).toContain("Only the 40 newest");
   });
   it("counts what is left out", () => {
     expect(leftOut({ pieces: [], held: 1, oldBranches: 2 }).join(" ")).toMatch(/^1 item is on hold.*2 older branches are/);

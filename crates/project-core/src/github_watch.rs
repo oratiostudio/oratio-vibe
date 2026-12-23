@@ -42,10 +42,13 @@ pub struct Look {
     pub pulls: Vec<PullChecks>,
     /// Merged into the default branch, which is not known to be green with them yet.
     pub merged: Vec<MergedPull>,
+    /// Every list and check was read. Without it something above may be missing or old.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 impl Look {
-    fn of(feed: &FeedState) -> Self {
+    fn of(feed: &FeedState, whole: bool) -> Self {
         let branch = feed.branch();
         Look {
             branch_head: branch.head,
@@ -60,6 +63,7 @@ impl Look {
                 })
                 .collect(),
             merged: feed.merged().to_vec(),
+            whole,
         }
     }
 
@@ -156,7 +160,7 @@ fn checks(q: Ask, repo: Option<&str>, opts: &Options) -> Answer {
         PollStatus::RateLimited => Some(poll.next_poll_at),
         _ => graphql_low(&opts, q.now, q.go),
     };
-    answer.look = Some(Look::of(&feed));
+    answer.look = Some(Look::of(&feed, poll.complete));
     if let Some(data) = q.data_dir.filter(|_| (q.go)()) {
         if before != kept(&feed) {
             save(data, repo, &feed);
