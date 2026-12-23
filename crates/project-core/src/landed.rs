@@ -707,7 +707,7 @@ fn candidates(project: &Project) -> Vec<&Item> {
 }
 
 /// `id` stands on its own in `text`: not part of a longer word or id.
-fn names(text: &str, id: &str) -> bool {
+pub(crate) fn names(text: &str, id: &str) -> bool {
     let part = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
     !id.is_empty()
         && text.match_indices(id).any(|(at, _)| {
@@ -717,7 +717,7 @@ fn names(text: &str, id: &str) -> bool {
 }
 
 /// The item cites `number` only as part of another repository, as in `other/repo#12`.
-fn cites_elsewhere(item: &Item, own: &[&str], number: u32) -> bool {
+pub(crate) fn cites_elsewhere(item: &Item, own: &[&str], number: u32) -> bool {
     static QUALIFIED: OnceLock<Regex> = OnceLock::new();
     let qualified = QUALIFIED.get_or_init(|| {
         Regex::new(r"([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#(\d{1,6})\b")

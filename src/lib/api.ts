@@ -1,4 +1,5 @@
 import type { Ask } from "./cache";
+import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, SpotReview } from "./types";
 
@@ -98,6 +99,13 @@ export const api = {
   saveProgrammes: (programmes: Programme[]): Promise<Programme[]> => (isDesktop ? invoke<Programme[]>("save_programmes_cmd", { programmes }) : needsDesktop("Saving project groups")),
   /** Queue holds from `depends on <project>: <item>` rules. Reads nothing. */
   crossHolds: (project: Project, others: Project[]): Promise<OnHold[]> => (isDesktop ? invoke<OnHold[]>("cross_holds_cmd", { project, others }) : Promise.resolve([])),
+  /** Where the work of each of these projects stands, from what the window already has. A plain browser reads /mock/graph.json, keyed by project path. */
+  graphs: (given: Given[]): Promise<Graph[]> =>
+    isDesktop
+      ? invoke<Graph[]>("graphs_cmd", { given })
+      : fetch("/mock/graph.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, Graph>>) : Promise.reject(new Error("no mock graph data"))))
+          .then((all) => given.map((g) => all[g.project.path] ?? { pieces: [], held: 0, oldBranches: 0 })),
   /** Orgs opted in to reading repositories that are not checked out. Off for every org until the person turns it on. */
   remoteOrgs: (): Promise<string[]> => (isDesktop ? invoke<string[]>("remote_orgs_cmd") : Promise.resolve([])),
   setRemoteOrg: (org: string, on: boolean): Promise<string[]> => (isDesktop ? invoke<string[]>("set_remote_org_cmd", { org, on }) : needsDesktop("This setting")),

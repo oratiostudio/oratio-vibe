@@ -1503,6 +1503,7 @@ impl Runner<'_> {
                         number: u32::try_from(p["number"].as_u64().unwrap_or(0)).unwrap_or(0),
                         title: String::new(),
                         branch,
+                        fork: false,
                         is_draft: false,
                         url: String::new(),
                         updated_at: String::new(),

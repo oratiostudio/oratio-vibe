@@ -611,6 +611,7 @@ mod tests {
             number: 7,
             title: "CSV".into(),
             branch: "feature/csv".into(),
+            fork: false,
             is_draft: true,
             url: String::new(),
             updated_at: String::new(),

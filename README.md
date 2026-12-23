@@ -100,6 +100,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Tab | View | Shows |
 |---|---|---|
 | Plan (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
+| Plan | Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
 | Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline, for this project. |
@@ -256,6 +257,29 @@ the first-parent commits of the default branch as your clone last fetched them.
 unknown-visibility repositories, and the GitHub link is withheld. Item ids and pull request numbers stay. The view is in the app
 window only: it is not part of MCP or the command line, and its only export is the audit record. It reads with `git`, one `gh api graphql` query per page and a
 bounded number of `gh api --method GET` calls; it fetches and writes nothing.
+
+## Graph: where the work stands
+
+**Graph**, under Plan, shows five steps that stay where they are, and the project's work on them. It changes by itself when a
+branch, a pull request, its checks, a Claude Code session or a runner job does.
+
+| Step | What stands on it |
+|---|---|
+| Approve | An item that is ready to start or waits for another item, and a queued runner job |
+| Build | A branch, a session or a draft pull request, and a runner job that is launching or building |
+| Checks | An open pull request with checks running or failed |
+| Review | An open pull request whose checks passed, were all skipped, or do not exist. The app does not read whether someone approved it. |
+| Merge | Merged, and the default branch is not known to be green with it yet |
+
+- The app works a place out; nothing reports it. Each card lists what it was worked out from. When two sources disagree, the
+  one further along wins and the card names both.
+- Work is tied to an item by a pull request number in the item, by the item's id (such as `Q54`) as a whole word in a pull
+  request's title or a branch's name, or by an agent's or the runner's branch (`claude/…`, `queue/…`) named with the item's words. A session is tied through its worktree's
+  branch. A merged pull request is tied by its number alone. Everything else is under **Not linked**.
+- A pull request whose checks were not read stands between Build and Checks. A runner job that stopped does not say at which
+  step: alone it is under **Step not known**, and on a card its line says so. A runner job without a pull request is never tied to an item.
+- Lines above the graph say what is off, was not read or could not be read, and how much was left out: items on hold for
+  another reason than waiting for an item, and branches tied to no item without a commit in two weeks.
 
 ## Hand to agent: give a queue to a coding session
 

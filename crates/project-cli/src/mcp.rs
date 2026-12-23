@@ -1226,6 +1226,7 @@ mod tests {
             number: 9,
             title: title.into(),
             branch: "feature".into(),
+            fork: false,
             is_draft: false,
             url: "https://example.invalid/pull/9".into(),
             updated_at: String::new(),

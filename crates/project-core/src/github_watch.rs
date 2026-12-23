@@ -24,7 +24,7 @@ const KEEP_FREE_PERCENT: u64 = 20;
 /// The wait when a query that does not say how long is refused for the limit.
 const REFUSED_SECS: u64 = 600;
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PullChecks {
     pub number: u64,
@@ -34,7 +34,7 @@ pub struct PullChecks {
 
 /// The part that changes without the project changing. A pull request that is not in `pulls` was not read: its checks are not
 /// known.
-#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Look {
     pub branch_head: Option<String>,

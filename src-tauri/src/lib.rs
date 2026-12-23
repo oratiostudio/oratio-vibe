@@ -881,6 +881,14 @@ fn cross_holds_cmd(project: Project, others: Vec<Project>) -> Vec<project_core::
     project_core::queue::cross_project_holds(&project, &others)
 }
 
+/// Where the work of each of these projects stands, from what the window already has. Pure: reads nothing.
+#[tauri::command]
+async fn graphs_cmd(
+    given: Vec<project_core::graph::Given>,
+) -> Result<Vec<project_core::graph::Graph>, String> {
+    blocking(move || given.iter().map(project_core::graph::build).collect()).await
+}
+
 /// Declared and inferred links between the projects already read, and the link-rule warnings. Reads nothing but the
 /// existence of `docs` paths named in manifests.
 #[tauri::command]
@@ -1371,6 +1379,7 @@ pub fn run() {
             programmes_cmd,
             save_programmes_cmd,
             cross_holds_cmd,
+            graphs_cmd,
             org_links_cmd,
             remote_orgs_cmd,
             set_remote_org_cmd,
