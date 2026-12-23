@@ -157,6 +157,8 @@ fn spot_unknown_words(what: &str) -> &str {
         "checksPending" => "checks not finished",
         "files" => "changed files",
         "filesPartial" => "some changed files",
+        "after" => "checks on the merged commit",
+        "afterPending" => "checks on the merged commit not finished",
         other => other,
     }
 }
@@ -225,6 +227,7 @@ fn spot_lines(log: &Log, changes: &[Change], grouped: &[Change], redact: bool) -
                 detail: match p.why {
                     "flagged" => "picked and waiting for a spot check: flagged",
                     "unclear" => "waiting for a spot check: could not be checked in full",
+                    "regrouped" => "waiting for a spot check: part of it was checked before",
                     _ => "picked and waiting for a spot check: in the sample",
                 }
                 .into(),
@@ -309,6 +312,9 @@ fn not_checked(c: &Change) -> Vec<&'static str> {
     }
     if f.checks == "unknown" {
         out.push("checks");
+    }
+    if f.after_open.is_some() {
+        out.push("checks on the merged commit");
     }
     if f.review_people == "unknown" || f.review_bots == "unknown" {
         out.push("reviews");
@@ -412,6 +418,7 @@ fn field_words(field: &str) -> &str {
         "mergedBy" => "merged by",
         "failedAfterMerge" => "failed on the merged commit",
         "cancelledAfterMerge" => "cancelled on the merged commit",
+        "afterOpen" => "checks on the merged commit",
         "reviewPeople" => "people's review",
         "reviewBots" => "bot review",
         "items" => "linked items",
@@ -449,13 +456,14 @@ fn value_words(field: &str, v: &Value) -> String {
         }
     };
     let said = match (field, v) {
+        ("afterOpen", Value::Null) => "nothing outstanding".into(),
         (_, Value::Null) => "not known".into(),
         ("how", _) => how(
             v["kind"].as_str().unwrap_or_default(),
             v["number"].as_u64(),
             v["base"].as_str(),
         ),
-        ("checks", _) => check_words(&text(v)).to_string(),
+        ("checks" | "afterOpen", _) => check_words(&text(v)).to_string(),
         ("reviewPeople" | "reviewBots", _) => review_words(&text(v)).to_string(),
         ("mergedBy", _) => merged_by_words(&text(v)).to_string(),
         ("when", _) => v.as_i64().map(iso_utc).unwrap_or_default(),

@@ -7,7 +7,7 @@ import { ago } from "../lib/format";
 import { checksOf, howText, landedMasked, withFiles } from "../lib/landed";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { localDay, problemTexts } from "../lib/record";
-import { flagText, groups, itemOf, MAX_NOTE, noteTooLong, ratesWith, rateText, SPOT_WORD, spotHeadline, spotSummary, unknownText, unreadText } from "../lib/spot";
+import { againText, flagText, groups, itemOf, MAX_NOTE, noteTooLong, ratesWith, rateText, SPOT_WORD, spotHeadline, spotSummary, unknownText, unreadText } from "../lib/spot";
 import type { Item, Landed, Project, SpotPick, SpotReview } from "../lib/types";
 import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
@@ -29,6 +29,7 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
   // while they are off nothing is asked of GitHub
   const { key, entry, refresh } = useLanded(p, useGh, active && !!review?.on);
   const landed = entry.value;
+  const warning = review?.on ? landed?.record?.warning : null;
   const masked = landedMasked(hidePrivate, isPrivate(p), landed?.visibility);
   const head = useRef<HTMLHeadingElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -37,6 +38,8 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
   const [saves, setSaves] = useState(0);
   // where the keyboard goes once the saved answer is drawn: the change now in that place of the list, or the heading
   const place = useRef<number | null>(null);
+  // the change whose files were just read: shown open again wherever it is listed now
+  const look = useRef<string | null>(null);
 
   // read again when Landed was, here or in its own view, since each reading adds to the record
   useEffect(() => {
@@ -54,6 +57,16 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
     (box.current?.querySelectorAll<HTMLElement>(".sc-group summary")[place.current] ?? head.current)?.focus();
     place.current = null;
   }, [saves]);
+
+  useEffect(() => {
+    const sha = look.current;
+    if (!sha) return;
+    look.current = null;
+    const row = [...(box.current?.querySelectorAll<HTMLDetailsElement>("details[data-sha]") ?? [])].find((d) => d.dataset.sha === sha);
+    if (row) { row.open = true; row.querySelector("summary")?.focus(); return; }
+    setSaid("Files checked. Nothing was flagged and it is not in the sample, so it is no longer listed.");
+    head.current?.focus();
+  }, [review]);
 
   const act = (answer: Promise<SpotReview>, words: string, at: number, then?: () => void) => {
     setBusy(true); setError(null); setSaid("");
@@ -75,7 +88,9 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
     api.landedFiles(p, useGh, sha, how.kind === "pull" ? how.number : null).then(
       ({ recordWarning, ...files }) => {
         pages.update<Landed>(key, (l) => ({ ...l, rows: l.rows.map((r) => (r.sha === sha ? withFiles(r, files) : r)) }));
+        // from the record, since there may be no list of what landed to change
         if (recordWarning) setError(recordWarning);
+        else if (files.state !== "notChecked") { look.current = sha; setSaves((n) => n + 1); }
         setSaid(files.state === "notChecked" ? `The files could not be checked${files.note ? `: ${files.note}` : "."}` : "Files checked.");
       },
       (e) => { setSaid(""); setError(String(e?.message ?? e)); },
@@ -89,14 +104,15 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       <p className="muted" role="status">{!review && !unread ? "Reading the saved record…" : said}</p>
       {review?.on && <Freshness entry={entry} onRefresh={refresh} />}
       {review?.on && entry.error && <p role="alert">⚠ {masked ? "What landed could not be read." : entry.error}</p>}
-      {review && <SpotList review={review} items={p.items} branch={landed?.defaultBranch ?? null} masked={masked} busy={busy} notes={notes} head={head}
+      {warning && <p role="alert">⚠ {masked ? HIDDEN_WARNING : warning}</p>}
+      {review && <SpotList incomplete={review.on && (!landed || !!warning || !!entry.error || !!entry.problem)} review={review} items={p.items} branch={landed?.defaultBranch ?? null} masked={masked} busy={busy} notes={notes} head={head}
         onNote={(sha, note) => setNotes((n) => ({ ...n, [sha]: note }))} onSet={set} onDecide={decide} onItem={onItem} onLanded={onLanded} onFiles={useGh ? checkFiles : undefined} />}
     </div>
   );
 }
 
 interface ListProps {
-  review: SpotReview; items: Item[]; branch: string | null; masked: boolean; busy: boolean; notes: Record<string, string>;
+  review: SpotReview; /** What landed was not read, or not saved. */ incomplete?: boolean; items: Item[]; branch: string | null; masked: boolean; busy: boolean; notes: Record<string, string>;
   head?: React.Ref<HTMLHeadingElement>; onNote: (sha: string, note: string) => void; onSet: (on: boolean, rate: number) => void; onDecide: Decide;
   onItem: (id: string) => void; onLanded: () => void; onFiles?: (pick: SpotPick) => void;
 }
@@ -116,12 +132,12 @@ export function SpotList(props: ListProps) {
   return (
     <>
       <div className="ld-head">
-        <h2 ref={head} tabIndex={-1}>{review.on || review.queue.length ? spotHeadline(review) : "Spot checks are off"}</h2>
+        <h2 ref={head} tabIndex={-1}>{review.on || review.queue.length ? spotHeadline(review, props.incomplete) : "Spot checks are off"}</h2>
         {(review.passed > 0 || review.failed > 0 || review.on) && <span className="muted small">{spotSummary(review)}</span>}
       </div>
       {problemTexts(masked && status.warning ? { ...status, warning: HIDDEN_WARNING } : status).map((t) => <p key={t} role="status">⚠ {t}</p>)}
       <div className="panel sc-set">
-        {!review.on && <p>A spot check is you looking at a change that landed. When this is on, the app lists every flagged change and a fixed share of the rest, and saves your verdict to this project's record.</p>}
+        {!review.on && <p>A spot check is you looking at a change that landed. When this is on, the app lists every flagged change, any it could not read in full and a fixed share of the rest, and saves your verdict to this project's record.</p>}
         <div className="ld-range">
           {choose}
           {review.on
@@ -155,6 +171,8 @@ function Pick({ pick, items, branch, masked, busy, notes, onNote, onDecide, onIt
   const last = verdicts.at(-1);
   const note = notes[c.sha] ?? "";
   const long = noteTooLong(note);
+  // a note that cannot be seen is not saved
+  const hidden = masked && note !== "";
   const field = useId();
   return (
     <li>
@@ -163,7 +181,7 @@ function Pick({ pick, items, branch, masked, busy, notes, onNote, onDecide, onIt
           <span className="ld-title">{masked ? HIDDEN_TEXT : c.title || "(no title)"}</span>
           <span className="ld-meta">
             {last && !pick.waiting && <b data-tone={last.verdict === "pass" ? "ok" : "bad"}>{SPOT_WORD[last.verdict]}</b>}
-            {last && pick.waiting && <b data-tone="warn">⚠ Flagged since you last checked it</b>}
+            {last && pick.waiting && <b data-tone="warn">⚠ {againText(pick)}</b>}
             {flags.length > 0 && <span data-tone="warn"><span aria-hidden="true">⚠</span> {flags.map(flagText).join(", ")}</span>}
             {unknown.map((u) => <span key={u}><span aria-hidden="true">?</span> {unknownText(u)}</span>)}
             <span>{c.when === null ? "date unknown" : ago(c.when)}</span>
@@ -187,14 +205,16 @@ function Pick({ pick, items, branch, masked, busy, notes, onNote, onDecide, onIt
             </dd>
             <dt>Was it tried?</dt><dd>Run it yourself, or find proof that someone did. Passing checks are not the same as trying it.</dd>
             <dt>Anything unexpected?</dt><dd>Look for files, settings or behaviour that nobody asked for.</dd>
-            {verdicts.length > 0 && <><dt>Said before</dt><dd><SpotHistory verdicts={verdicts} masked={masked} /></dd></>}
+            {verdicts.length > 0 && <><dt>Said before</dt><dd><SpotHistory sha={c.sha} verdicts={verdicts} masked={masked} /></dd></>}
           </dl>
-          <label htmlFor={field}>Note (optional)</label>
-          <textarea id={field} rows={3} value={note} aria-invalid={long} onChange={(e) => onNote(c.sha, e.target.value)} />
+          {masked ? <p className="muted">🔒 {note ? "The note you started is hidden. " : ""}{UNLOCK} to {note ? "see it and save a verdict" : "add a note"}.</p> : <>
+            <label htmlFor={field}>Note (optional)</label>
+            <textarea id={field} rows={3} value={note} aria-invalid={long} onChange={(e) => onNote(c.sha, e.target.value)} />
+          </>}
           {long && <p role="alert">⚠ The note is longer than {MAX_NOTE} characters.</p>}
           <div className="ld-range">
-            <Button disabled={busy || long} onClick={() => onDecide(pick, "pass")}>✓ Pass</Button>
-            <Button variant="danger" disabled={busy || long} onClick={() => onDecide(pick, "fail")}>✕ Fail</Button>
+            <Button disabled={busy || long || hidden} onClick={() => onDecide(pick, "pass")}>✓ Pass</Button>
+            <Button variant="danger" disabled={busy || long || hidden} onClick={() => onDecide(pick, "fail")}>✕ Fail</Button>
             <span className="muted small">{last ? "A new verdict is added; the earlier one is kept." : "Saved on this computer only. It cannot be edited later, only followed by a new one."}</span>
           </div>
         </div>

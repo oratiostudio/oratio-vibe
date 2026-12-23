@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SavedEntry } from "../components/LandedRecord";
 import { SpotList } from "../components/SpotChecks";
-import { flagText, groups, itemOf, noteTooLong, rateText, ratesWith, spotHeadline, spotSummary, unreadText } from "./spot";
+import { againText, flagText, groups, itemOf, noteTooLong, rateText, ratesWith, spotHeadline, spotSummary, unreadText } from "./spot";
 import type { Item, RecordStatus, SpotPick, SpotReview, SpotVerdict } from "./types";
 
 // Primer imports CSS, which the node test environment cannot load
@@ -37,6 +37,8 @@ describe("what is said about spot checks", () => {
     expect(spotHeadline(review({ queue: [pick("a")] }))).toBe("1 change to check");
     expect(spotHeadline(review({ status: { ...status, truncated: true } }))).toBe("The list may be incomplete");
     expect(spotHeadline(review({ status: { ...status, warning: "locked" } }))).toBe("The list may be incomplete");
+    for (const s of [{ damaged: 1 }, { unknownKinds: 1 }]) expect(spotHeadline(review({ status: { ...status, ...s } }))).toBe("The list may be incomplete");
+    expect(spotHeadline(review(), true)).toBe("The list may be incomplete");
     expect(spotSummary(review({ passed: 2, notPicked: 4 }))).toBe("2 passed · 0 failed · 4 changes not picked and not looked at");
   });
   it("groups by why a change was picked, and leaves out empty groups", () => {
@@ -51,7 +53,7 @@ describe("what is said about spot checks", () => {
   });
   it("offers the share in force, says it in words, and measures a note as the record does", () => {
     expect(ratesWith(15)).toEqual([0, 5, 10, 15, 20, 25, 50, 100]);
-    expect([0, 10, 100].map(rateText)).toEqual(["Flagged changes only", "Flagged changes and 10% of the rest", "Every change"]);
+    expect([0, 10, 100].map(rateText)).toEqual(["Flagged changes, no sample", "Flagged changes and 10% of the rest", "Every change"]);
     expect([noteTooLong("😀".repeat(2000)), noteTooLong("x".repeat(2001))]).toEqual([false, true]);
     expect([flagText("straight"), flagText("skipped-test"), flagText("someday")]).not.toContain(undefined);
   });
@@ -71,14 +73,32 @@ describe("the list", () => {
     for (const t of ["What was asked?", "What changed?", "Was it tried?", "Anything unexpected?", "Its changed files were not checked", "Checks failed", "EX-1 llama export", "Check its files for risks", "✓ Pass", "✕ Fail"]) expect(html).toContain(t);
   });
   it("says that a checked change was flagged again, and keeps what was said before", () => {
-    const html = show(review({ queue: [pick("b", {}, [said({ verdict: "pass", note: "" }), said()])] }));
+    const sha = "b".repeat(40);
+    const html = show(review({ queue: [pick("b", {}, [said({ sha, verdict: "fail", note: "" }), said({ sha, verdict: "pass", flags: [] })])] }));
     expect(html).toContain("Flagged since you last checked it");
-    expect(html.indexOf("Spot check failed")).toBeLessThan(html.indexOf("replaced by a later one"));
+    expect(html.indexOf("Spot check passed")).toBeLessThan(html.indexOf("replaced by a later one"));
+    expect(html).toMatch(/Spot check failed, [\d-]+ \(replaced by a later one\)/);
   });
   it("hides every private word under Hide private", () => {
     const r = review({ queue: [pick("b")], done: [pick("c", { waiting: false }, [said()])], failed: 1, status: { ...status, warning: "llama is locked" } });
     expect(show(r)).toContain("llama");
     expect(show(r, true)).not.toContain("llama");
+  });
+  it("says when only part of a change was checked, and which commit that was", () => {
+    const part = pick("b", { why: "regrouped", flags: [] }, [said({ sha: "e".repeat(40) }), said({ sha: "b".repeat(40), verdict: "pass" })]);
+    expect(againText(part)).toBe("Part of it failed a spot check");
+    expect(againText({ ...part, change: { ...part.change, verdicts: [said({ sha: "e".repeat(40), verdict: "pass" })] } })).toBe("Checked before all of it was known");
+    const html = show(review({ queue: [part] }));
+    for (const t of ["Part of it was checked before (1)", "<code>eeeeeee</code>, now part of this change"]) expect(html).toContain(t);
+    expect(html).not.toContain("replaced by a later one");
+  });
+  it("hides a note being written and does not save it unseen", () => {
+    const sha = "b".repeat(40), r = review({ queue: [pick("b")] });
+    expect(show(r, false, { [sha]: "llama draft" })).toContain("llama draft");
+    const html = show(r, true, { [sha]: "llama draft" });
+    expect(html).not.toContain("llama");
+    expect(html).toContain('<button disabled="">✓ Pass</button>');
+    expect(show(r, true)).toContain("<button>✓ Pass</button>");
   });
   it("shows the verdict in the saved record, with its note masked", () => {
     const entry = (masked: boolean) => renderToStaticMarkup(createElement(SavedEntry, { e: { ...pick("b", {}, [said()]).change, kind: "change" }, branch: "main", masked }));

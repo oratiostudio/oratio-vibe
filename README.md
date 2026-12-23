@@ -108,7 +108,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Advanced | Branches & PRs, Code TODOs | Plain lists. |
 | Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
 
-A view is read when it is shown, not before (see [What is kept, and for how long](#what-is-kept-and-for-how-long)); Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost, or loaded under Landed
+A view is read when it is shown, not before (see [What is kept, and for how long](#what-is-kept-and-for-how-long)); Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost or in a spot check note, or loaded under Landed
 stays while the project page is open (turning "GitHub PRs" on or off reads Landed again). The board's search text stays too. The
 Worktrees cleanup ticks, the Toolchain selection and what was opened in Timeline are started afresh on return. Above the tabs, the header links to what is
 ready to hand over and to any worktree with conflicts the app has read.
@@ -158,8 +158,10 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 
 - The share is picked from the commit id, so reading again never changes the pick. A new share counts from when you save it.
 - A change with something unread that could have been a flag is listed as "Could not be checked in full", never as fine.
+  That includes checks on the merged commit that have not finished. It is listed whatever the share is.
 - Open a change for four short questions (what was asked, what changed, was it tried, is anything unexpected), then press
-  **Pass** or **Fail**, with a note if you like. If a new flag appears later, the change comes back.
+  **Pass** or **Fail**, with a note if you like. If a new flag appears later, or the commit turns out to be part of a larger change,
+  it comes back with what you said before.
 - Verdicts go into the saved record and its audit export. They are never edited: a new verdict is added and the earlier one
   stays. Nothing is posted to GitHub. Notes are left out of an export wherever titles are.
 - **A pass says that you looked, not that the change is correct**, and a sample misses things. The list knows only what the app

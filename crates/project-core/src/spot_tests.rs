@@ -425,3 +425,87 @@ fn an_export_lists_verdicts_and_what_still_waits_and_withholds_notes() {
         assert!(shut.contains(crate::share::WITHHELD));
     }
 }
+
+#[test]
+fn a_check_on_the_merged_commit_that_is_open_is_not_fine() {
+    let f = fix();
+    f.set(true, 0, NOW);
+    let after = |n: u32, state: &'static str| {
+        let mut r = row(n, NOW + HOUR);
+        r.merged_checks = state;
+        r.after_known = state != "unknown";
+        r.failed_after_merge = state == "failed";
+        r
+    };
+    let see = |state, now| {
+        f.save(vec![after(1, state)], now);
+        let r = f.review();
+        (
+            r.queue.first().map(|p| (p.why, p.unknown.clone())),
+            r.not_picked,
+        )
+    };
+    let unclear = |what| (Some(("unclear", vec![what])), 0);
+    assert_eq!(see("unknown", NOW + 2 * HOUR), unclear("after"));
+    assert_eq!(see("pending", NOW + 3 * HOUR), unclear("afterPending"));
+    assert_eq!(see("unknown", NOW + 4 * HOUR), unclear("afterPending"));
+    assert!(f
+        .export(Format::Markdown, true)
+        .contains("checks on the merged commit"));
+    assert_eq!(see("passed", NOW + 5 * HOUR), (None, 1));
+    // a run started again, or a page that was not read in full, takes nothing back
+    let text = f.text();
+    assert_eq!(see("pending", NOW + 6 * HOUR), (None, 1));
+    assert_eq!(see("unknown", NOW + 6 * HOUR), (None, 1));
+    assert_eq!(f.text(), text);
+    assert_eq!(
+        see("failed", NOW + 7 * HOUR),
+        (Some(("flagged", vec![])), 0)
+    );
+    // no checks on the merged commit is an answer
+    f.save(vec![after(2, "none")], NOW + 8 * HOUR);
+    assert_eq!(f.review().not_picked, 1);
+}
+
+#[test]
+fn a_verdict_on_a_commit_goes_with_the_change_it_turns_out_to_be_part_of() {
+    let f = fix();
+    f.set(true, 0, NOW);
+    let alone = |n: u32| {
+        let mut r = row(n, NOW + HOUR + i64::from(n));
+        r.how.kind = "unknown";
+        r.how.number = None;
+        r.checks = "unknown";
+        r.after_known = false;
+        r.files.state = "notChecked";
+        r
+    };
+    f.save(vec![alone(3), alone(2), alone(1)], NOW + 2 * HOUR);
+    f.decide(1, "fail", "broken", NOW + 3 * HOUR).unwrap();
+    f.decide(3, "pass", "", NOW + 4 * HOUR).unwrap();
+    let mut whole = row(3, NOW + HOUR + 3);
+    whole.shas = vec![oid(3), oid(2), oid(1)];
+    whole.commits = 3;
+    f.save(vec![whole.clone()], NOW + 5 * HOUR);
+    let r = f.review();
+    assert_eq!(why(&r.queue), [(oid(3), "regrouped")]);
+    let said: Vec<&str> = r.queue[0]
+        .change
+        .verdicts
+        .iter()
+        .map(|v| v.verdict.verdict.as_str())
+        .collect();
+    assert_eq!(said, ["fail", "pass"]);
+    assert_eq!((r.done.len(), r.not_picked), (0, 0));
+    let md = f.export(Format::Markdown, true);
+    assert!(md.contains("part of it was checked before"), "{md}");
+    assert_eq!(md.matches("note: broken").count(), 1, "{md}");
+    let r = f.decide(3, "pass", "", NOW + 6 * HOUR).unwrap();
+    assert_eq!((r.queue.len(), r.passed, r.failed), (0, 1, 0));
+    assert_eq!(r.done[0].change.verdicts.len(), 3);
+    // the flags it had when the whole was passed still count
+    whole.failed_after_merge = true;
+    whole.merged_checks = "failed";
+    f.save(vec![whole], NOW + 7 * HOUR);
+    assert_eq!(why(&f.review().queue), [(oid(3), "flagged")]);
+}

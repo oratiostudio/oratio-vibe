@@ -71,7 +71,7 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   const jump = (v: ViewId) => { jumped.current = true; open(v); };
   useEffect(() => { if (jumped.current) { jumped.current = false; panel.current?.focus(); } }, [tab]);
   const kept = useRef<Kept>({});
-  kept.current = keepViews(kept.current, tab, (v) => (v === "landed" || v === "spot" ? String(useGh) : ""));
+  kept.current = keepViews(kept.current, tab, (v) => (v === "landed" ? String(useGh) : ""));
   const mounted = (v: ViewId) => kept.current[v] !== undefined;
 
   // Previous and Next walk the board column the item sits in, as filtered by the search.

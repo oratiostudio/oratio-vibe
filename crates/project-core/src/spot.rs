@@ -13,6 +13,7 @@ use crate::model::Project;
 use crate::record::{self, Change, Log, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// The share of unflagged changes sampled when the owner has not chosen another (decided on 2026-12-23).
@@ -41,7 +42,7 @@ pub struct Verdict {
     pub note: String,
     /// The sampling rate that applied to the change.
     pub rate: u8,
-    /// Why it was picked: `flagged`, `unclear` or `sample`.
+    /// Why it was picked: `flagged`, `unclear`, `sample`, `regrouped` or `decided`.
     pub why: String,
     /// The flags it had.
     #[serde(default)]
@@ -62,12 +63,13 @@ pub struct Said {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Pick {
+    /// Its verdicts include those on commits that were later grouped into it.
     pub change: Change,
     pub why: &'static str,
     pub rate: u8,
     pub flags: Vec<String>,
     pub unknown: Vec<&'static str>,
-    /// No verdict yet, or a flag appeared after the last one.
+    /// No verdict on the whole change yet, or a flag appeared after the last one.
     pub waiting: bool,
     pub url: Option<String>,
 }
@@ -157,6 +159,11 @@ fn unknown(c: &Change) -> Vec<&'static str> {
         "pending" => out.push("checksPending"),
         _ => out.push("checks"),
     }
+    match f.after_open.as_deref() {
+        None => {}
+        Some("pending") => out.push("afterPending"),
+        Some(_) => out.push("after"),
+    }
     match &f.files {
         None => out.push("files"),
         Some(x) if x.state != "checked" => out.push("filesPartial"),
@@ -177,17 +184,67 @@ fn url(slug: Option<&str>, c: &Change) -> Option<String> {
     }
 }
 
+/// What was said about commits before they were seen to be part of one change.
+#[derive(Default)]
+struct Earlier {
+    verdicts: Vec<Said>,
+    /// When the last of its commits was grouped into it.
+    grouped: i64,
+}
+
+/// By the commit id of the change that the commits now belong to.
+fn earlier(changes: &[Change]) -> HashMap<String, Earlier> {
+    let part_of: HashMap<&str, &str> = changes
+        .iter()
+        .filter_map(|c| Some((c.facts.sha.as_str(), c.facts.part_of.as_deref()?)))
+        .collect();
+    let mut out: HashMap<String, Earlier> = HashMap::new();
+    for c in changes {
+        let mut head = c.facts.sha.as_str();
+        // the file can be edited by hand, so a ring of commits must not go on for ever
+        for _ in 0..part_of.len() {
+            match part_of.get(head) {
+                Some(next) => head = next,
+                None => break,
+            }
+        }
+        if head == c.facts.sha || part_of.contains_key(head) {
+            continue;
+        }
+        let e = out.entry(head.to_string()).or_default();
+        e.verdicts.extend(c.verdicts.iter().cloned());
+        let grouped = c
+            .corrections
+            .iter()
+            .filter(|x| x.changes.contains_key("partOf"))
+            .filter_map(|x| parse_iso(&x.at));
+        e.grouped = grouped.fold(e.grouped, i64::max);
+    }
+    out
+}
+
 /// Every change picked, newest first, and how many that landed while spot checks were on were not.
 pub(crate) fn picks(log: &Log, slug: Option<&str>) -> (Vec<Pick>, u32) {
     let settings = settings(log);
     let mut not_picked = 0;
     let mut out = Vec::new();
-    for change in record::entries(log).0 {
+    let changes = record::entries(log).0;
+    let mut earlier = earlier(&changes);
+    for mut change in changes {
         if change.facts.part_of.is_some() {
             continue;
         }
-        let last = change.verdicts.last();
-        let Some(rate) = in_force(&settings, change.time()).or(last.map(|v| v.verdict.rate)) else {
+        let before = earlier.remove(&change.facts.sha).unwrap_or_default();
+        // a verdict given before all its commits were known was not about the whole change
+        let whole = change
+            .verdicts
+            .last()
+            .filter(|v| parse_iso(&v.at).is_some_and(|t| t >= before.grouped))
+            .map(|v| v.verdict.clone());
+        change.verdicts.extend(before.verdicts);
+        change.verdicts.sort_by_key(|v| parse_iso(&v.at));
+        let last = change.verdicts.last().map(|v| v.verdict.rate);
+        let Some(rate) = in_force(&settings, change.time()).or(last) else {
             continue;
         };
         let (flags, unknown) = (flags(&change), unknown(&change));
@@ -195,6 +252,8 @@ pub(crate) fn picks(log: &Log, slug: Option<&str>) -> (Vec<Pick>, u32) {
             "flagged"
         } else if !unknown.is_empty() {
             "unclear"
+        } else if whole.is_none() && last.is_some() {
+            "regrouped"
         } else if sampled(&change.facts.sha, rate) {
             "sample"
         } else if last.is_some() {
@@ -204,7 +263,7 @@ pub(crate) fn picks(log: &Log, slug: Option<&str>) -> (Vec<Pick>, u32) {
             not_picked += 1;
             continue;
         };
-        let waiting = last.is_none_or(|v| flags.iter().any(|f| !v.verdict.flags.contains(f)));
+        let waiting = whole.is_none_or(|v| flags.iter().any(|f| !v.flags.contains(f)));
         out.push(Pick {
             url: url(slug, &change),
             change,

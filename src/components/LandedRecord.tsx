@@ -116,7 +116,7 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
           <dt>Agent signs</dt><dd>{e.agents.length ? e.agents.map((a) => `${AGENT_NAMES[a.agent]} (${a.role}, ${CONFIDENCE[a.confidence as AgentConfidence]?.word.toLowerCase() ?? a.confidence})`).join("; ") : "None seen. This does not show that a person wrote it."}</dd>
           <dt>Files</dt>
           <dd>{e.files === null ? "Not checked" : [e.files.state === "partial" ? "Partly checked" : "", ...flags.map(([k, n]) => `${FLAGS[k] ?? k} (${n} ${n === 1 ? "file" : "files"})`)].filter(Boolean).join("; ") || "No risky files or weakened tests seen"}</dd>
-          {!!e.verdicts?.length && <><dt>Spot checks</dt><dd><SpotHistory verdicts={e.verdicts} masked={masked} /></dd></>}
+          {!!e.verdicts?.length && <><dt>Spot checks</dt><dd><SpotHistory sha={e.sha} verdicts={e.verdicts} masked={masked} /></dd></>}
           {e.corrections.length > 0 && <><dt>Corrections</dt><dd><ul>{e.corrections.flatMap((c, i) => correctionLines(c, branch, masked).map((t) => <li key={`${i} ${t}`}>{day(c.at)}: {t}</li>))}</ul></dd></>}
         </dl>
       </details>

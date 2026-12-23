@@ -234,8 +234,9 @@ was asked, what changed, was it tried, is anything unexpected), then pass or fai
 change the pick. Stored in the record of step 2: verdict, date, commit id, rate then in force, note, why it was picked, its
 flags and what was not known. Only changes after the date spot checks were switched on are queued, at the rate in force when
 they landed. The rate is 10% unless changed (0 to 100). A change that was not fully read, in a way that could hide a flag
-(how it landed, checks, files), is queued as "could not be checked in full" until it is read or decided. A flag that appears
-after a verdict brings the change back, and a verdict is refused when the change has a flag the window did not show. Periods
+(how it landed, checks before or after the merge, files), is queued as "could not be checked in full" until it is read or decided. A flag that appears
+after a verdict brings the change back, and so does a commit with a verdict that turns out to be part of a larger change, with
+that verdict shown; a verdict is refused when the change has a flag the window did not show. Periods
 no read covered while spot checks were on are named. The list comes from the record; opening it reads Landed when due, and
 only while spot checks are on. The code is `spot.rs` in `project-core`. The audit export lists settings, verdicts and what
 still waits.

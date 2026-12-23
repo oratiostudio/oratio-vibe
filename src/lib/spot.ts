@@ -13,6 +13,7 @@ export const noteTooLong = (note: string) => [...note].length > MAX_NOTE;
 const UNKNOWN: Record<SpotUnknown, string> = {
   how: "How it landed was not checked", checks: "Its checks were not checked", checksPending: "Its checks were not finished",
   files: "Its changed files were not checked", filesPartial: "Its changed files were checked only in part",
+  after: "Checks on the merged commit were not checked", afterPending: "Checks on the merged commit were not finished",
 };
 export const flagText = (f: SpotFlag | string): string => (ATTENTION as Record<string, string>)[f] ?? (FLAGS as Record<string, string>)[f] ?? f;
 export const unknownText = (u: SpotUnknown | string): string => (UNKNOWN as Record<string, string>)[u] ?? u;
@@ -21,7 +22,7 @@ const changes = (n: number) => `${n} ${n === 1 ? "change" : "changes"}`;
 
 /** The rates offered, with the one in force even if it is not a usual one. */
 export const ratesWith = (rate: number) => [...new Set([...RATES, rate])].sort((a, b) => a - b);
-export const rateText = (rate: number) => (rate === 0 ? "Flagged changes only" : rate === 100 ? "Every change" : `Flagged changes and ${rate}% of the rest`);
+export const rateText = (rate: number) => (rate === 0 ? "Flagged changes, no sample" : rate === 100 ? "Every change" : `Flagged changes and ${rate}% of the rest`);
 
 /** The waiting changes under why they were picked. */
 export function groups(queue: SpotPick[]): { title: string; hint: string; picks: SpotPick[] }[] {
@@ -29,16 +30,27 @@ export function groups(queue: SpotPick[]): { title: string; hint: string; picks:
   return [
     { title: "Needs a look", hint: "Something about these was flagged.", picks: of("flagged") },
     { title: "Could not be checked in full", hint: "Something was not read, so the app cannot say whether they need a look.", picks: of("unclear") },
+    { title: "Part of it was checked before", hint: "You checked commits of these before the app knew all that landed together.", picks: of("regrouped") },
     { title: "Picked by the sample", hint: "Nothing was flagged. They were picked by their commit id, so reading again never changes the pick.", picks: of("sample") },
   ].filter((g) => g.picks.length > 0);
 }
 
 /** The sentence above the list. It never says all is well about changes that were not looked at. */
-export function spotHeadline(r: SpotReview): string {
+export function spotHeadline(r: SpotReview, incomplete = false): string {
   if (r.queue.length) return `${changes(r.queue.length)} to check`;
   // the record could not be read in full, so an empty list means nothing
-  if (r.status.warning || r.status.truncated) return "The list may be incomplete";
+  if (incomplete || r.status.warning || r.status.truncated || r.status.damaged || r.status.unknownKinds) return "The list may be incomplete";
   return "No change is waiting for a spot check";
+}
+
+/** Why a change that already has a verdict is listed again. */
+export function againText({ change, flags }: SpotPick): string {
+  const said = change.verdicts ?? [];
+  const own = said.filter((v) => v.sha === change.sha).at(-1);
+  const newest = new Map(said.map((v) => [v.sha, v.verdict]));
+  if (own && own === said.at(-1) && flags.some((f) => !own.flags.includes(f))) return "Flagged since you last checked it";
+  if ([...newest].some(([sha, v]) => sha !== change.sha && v === "fail")) return "Part of it failed a spot check";
+  return "Checked before all of it was known";
 }
 
 export function spotSummary(r: SpotReview): string {

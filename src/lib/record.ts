@@ -127,10 +127,12 @@ export function limitsText(l: RecordApproval["limits"]): string {
 const FIELDS: Record<string, string> = {
   title: "Title", when: "Landed", commits: "Commits", how: "How it landed", agents: "Agent signs", bot: "Opened by a bot",
   mergedBy: "Merge", checks: "Checks", failedAfterMerge: "Failed on the merged commit", cancelledAfterMerge: "Cancelled on the merged commit",
+  afterOpen: "Checks on the merged commit",
   reviewPeople: "Review", reviewBots: "Bot review", items: "Work items", files: "Changed files", also: "Other commits", partOf: "Part of",
 };
 
 function valueText(field: string, v: unknown, branch: string | null, masked: boolean): string {
+  if (field === "afterOpen") return v === "pending" ? "not finished" : v ? "not checked" : "nothing outstanding";
   if (v === null || v === undefined) return "not known";
   const list = <T>(say: (x: T) => string) => (v as T[]).map(say).join(", ") || "none";
   switch (field) {

@@ -100,6 +100,9 @@ pub struct Facts {
     pub checks: String,
     pub failed_after_merge: Option<bool>,
     pub cancelled_after_merge: Option<bool>,
+    /// The merged commit's checks when their result is still open: `pending` or `unknown`. `None` once they finished,
+    /// when there are none, and in lines written before this was kept.
+    pub after_open: Option<String>,
     pub review_people: String,
     pub review_bots: String,
     pub items: Vec<ItemRef>,
@@ -545,6 +548,11 @@ fn facts_of(row: &Row) -> Facts {
         checks: row.checks.to_string(),
         failed_after_merge: after.then_some(row.failed_after_merge),
         cancelled_after_merge: after.then_some(row.cancelled_after_merge),
+        // a change whose own checks failed is flagged already
+        after_open: (row.how.kind == "pull"
+            && row.checks != "failed"
+            && matches!(row.merged_checks, "pending" | "unknown"))
+        .then(|| row.merged_checks.to_string()),
         review_people: row.review.people.to_string(),
         review_bots: row.review.bots.to_string(),
         items: row
@@ -622,6 +630,14 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
     if !(unconfirmed && old.cancelled_after_merge == Some(true)) {
         next.failed_after_merge = new.failed_after_merge.or(old.failed_after_merge);
         next.cancelled_after_merge = new.cancelled_after_merge.or(old.cancelled_after_merge);
+    }
+    let finished = old.failed_after_merge.is_some();
+    match new.after_open.as_deref() {
+        None => next.after_open = None,
+        // a run started again does not take back a result, and "not read" replaces nothing
+        Some("pending") if !finished => next.after_open.clone_from(&new.after_open),
+        Some(_) if first_look => next.after_open.clone_from(&new.after_open),
+        Some(_) => {}
     }
     next.files = better_files(&old.files, new.files.clone());
     next
