@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
 import type { Project, RepoActivity } from "../lib/types";
 import { api } from "../lib/api";
 import { groupByOrg, isPrivate, visibilityOf } from "../lib/org";
-import { githubProblem, LIFETIME_MS, MOVING_MS, pages, pageStamp, type Entry, type LoadOptions } from "../lib/cache";
+import { githubProblem, inTurn, LIFETIME_MS, MOVING_MS, pages, pageStamp, localStamp, type Entry, type LoadOptions } from "../lib/cache";
 import { useOnReturn } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { AgentTables } from "./AgentTables";
@@ -35,38 +35,33 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
   const options = (p: Project): LoadOptions<RepoActivity> => ({
     scope: p.path,
     stamp: pageStamp(p),
+    local: localStamp(p),
     lifetime: p.prs.length ? MOVING_MS : LIFETIME_MS,
     read: (ask) => api.agentActivity(p, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
   });
   // raised to look again, as when the window comes back
   const [look, setLook] = useState(0);
-  const [forced, setForced] = useState(0);
   useOnReturn(() => setLook((n) => n + 1));
   const stamps = projects.map((p) => `${p.path} ${pageStamp(p)} ${pages.epochOf(p.path)}`).join("\n");
   useEffect(() => {
     let live = true;
-    void (async () => {
-      // one repository at a time; a switch of org or a new scan stops after the read that is running
-      for (const p of projects) {
-        const o = options(p);
-        if (!live) return;
-        // a read already running is waited for too, so a scan arriving does not start several at once
-        if (pages.due(keyOf(p.path), o.scope, o.stamp, o.lifetime) || pages.get(keyOf(p.path))?.busy) await pages.load(keyOf(p.path), o);
-      }
-    })();
+    // one repository at a time; a switch of org or a new scan stops after the read that is running
+    void inTurn(projects, () => live, async (p) => {
+      const o = options(p);
+      // a read already running is waited for too, so a scan arriving does not start several at once
+      if (pages.due(keyOf(p.path), o.scope, o.stamp, o.lifetime) || pages.get(keyOf(p.path))?.busy) await pages.load(keyOf(p.path), o);
+    });
     return () => { live = false; };
   }, [stamps, useGh, look]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!forced) return;
+  // Read again stops on leaving, on another organization and on the GitHub switch
+  const stop = useRef(() => {});
+  useEffect(() => () => stop.current(), [useGh, current?.[0]]);
+  const readAgain = () => {
+    stop.current();
     let live = true;
-    void (async () => {
-      for (const p of projects) {
-        if (!live) return;
-        await pages.load(keyOf(p.path), { ...options(p), force: true });
-      }
-    })();
-    return () => { live = false; };
-  }, [forced]); // eslint-disable-line react-hooks/exhaustive-deps
+    stop.current = () => { live = false; };
+    void inTurn(projects, () => live, (p) => pages.load(keyOf(p.path), { ...options(p), force: true }));
+  };
 
   if (!current) return <div className="empty">No projects scanned yet.</div>;
   const entries = projects.map((p) => pages.get<RepoActivity>(keyOf(p.path)));
@@ -76,7 +71,7 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
     <div className="orgview">
       <div className="toolbar">
         <h2 className="h2">Agents in {current[0]}</h2>
-        <Button size="small" onClick={() => setForced((n) => n + 1)}>Read again</Button>
+        <Button size="small" onClick={readAgain}>Read again</Button>
         <Freshness entry={together(entries)} />
         {orgs.length > 1 && (
           <label className="sort">Organization <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LOCAL_MS, pages, pageStamp } from "../lib/cache";
+import { LOCAL_MS, pages, pageStamp, shownWorktrees, worktreeKey } from "../lib/cache";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
@@ -42,18 +42,15 @@ export function ProjectView({ p, warnings = [], themeTick, initialItem, onBack, 
   // One snapshot when a project is opened, in the background; the live-program check runs only for the Worktrees view.
   // For display only: Hand to agent and Cleanup read their own, always now.
   const wantLive = tab === "worktrees";
-  const wtKey = (live: boolean) => `worktrees:${live}:${p.path}`;
-  const { entry: wtRead, refresh: readWorktrees } = useCached<WorktreeList>(p.git && (p.worktrees >= 2 || wantLive) ? wtKey(wantLive) : null, {
+  const held = (key: string) => pages.get<WorktreeList>(key)?.value;
+  const { entry: wtRead, refresh: readWorktrees } = useCached<WorktreeList>(worktreeKey(p, wantLive, (k) => !!held(k)), {
     scope: p.path,
     stamp: pageStamp(p),
     lifetime: LOCAL_MS,
     read: () => api.worktrees(p, wantLive).then((value) => ({ value, readAt: Date.now() })),
   });
   // until the other kind of read arrives, the one there is
-  const other = wantLive ? undefined : pages.get<WorktreeList>(wtKey(true));
-  const live = wtRead.value ? wantLive : !!other?.value;
-  const shownWts = wtRead.value ?? (other?.value || pages.get<WorktreeList>(wtKey(false))?.value);
-  const wts = shownWts ? { list: shownWts.worktrees, liveError: shownWts.liveError, live } : null;
+  const wts = shownWorktrees(wantLive, wtRead, held(`worktrees:true:${p.path}`), held(`worktrees:false:${p.path}`));
   const wtErr = wts ? null : wtRead.error ?? null;
   const none = p.items.length === 0;
 

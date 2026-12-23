@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refreshPage, addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles } from "./landed";
+import { refreshPage, addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles, landedProblem } from "./landed";
 import type { Landed, LandedRow } from "./types";
 
 const row = (o: Partial<LandedRow> = {}): LandedRow => ({
@@ -119,4 +119,9 @@ describe("refreshPage", () => {
     const out = refreshPage(page([row("a", "checked")]), page([row("a")]));
     expect(out.rows[0].files.state).toBe("checked");
   });
+});
+
+it("does not treat a computer without gh as a failed read", () => {
+  expect((["ok", "off", "noRemote", "noGh"] as const).map(landedProblem)).toEqual([undefined, undefined, undefined, undefined]);
+  expect((["partial", "notSignedIn", "rateLimited", "unreadable"] as const).map(landedProblem)).toEqual(["partial", "failed", "failed", "failed"]);
 });

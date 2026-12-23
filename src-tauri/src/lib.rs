@@ -1356,7 +1356,14 @@ mod tests {
     /// What acts or reports must not be able to reach a cached answer (see the comment above `activity_memo`).
     #[test]
     fn what_acts_takes_no_cache() {
-        for source in [
+        const CACHED: [&str; 5] = [
+            "read_reusing",
+            "Memo",
+            "saved::",
+            "page_activity",
+            "activity_memo",
+        ];
+        let mut sources: Vec<String> = [
             include_str!("cleanup.rs"),
             include_str!("launch.rs"),
             include_str!("../../crates/project-core/src/cleanup.rs"),
@@ -1366,11 +1373,63 @@ mod tests {
             include_str!("../../crates/project-core/src/worktrees.rs"),
             include_str!("../../crates/project-cli/src/main.rs"),
             include_str!("../../crates/project-cli/src/mcp.rs"),
-        ] {
-            for cached in ["read_reusing", "Memo", "saved::", "page_activity"] {
+        ]
+        .map(String::from)
+        .to_vec();
+        // every file of the runner, which acts on its own
+        let mut folders =
+            vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/project-runner/src")];
+        let before = sources.len();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    sources.push(std::fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+        assert!(sources.len() > before);
+        for source in &sources {
+            for cached in CACHED {
                 assert!(!source.contains(cached), "{cached}");
             }
         }
+
+        // In this file only the page reads may: the worktree snapshot, run approval, hand-off and exports may not.
+        const MAY: [&str; 8] = [
+            "activity_memo",
+            "page_activity",
+            "agent_activity_cmd",
+            "timeline_cmd",
+            "toolchain_cmd",
+            "landed_cmd",
+            "landed_files_cmd",
+            "delete_saved_answers_cmd",
+        ];
+        let this = include_str!("lib.rs");
+        let code = &this[..this.find("mod tests {").unwrap()];
+        let mut within = String::new();
+        let mut seen = 0;
+        for line in code.lines() {
+            let mut words = line.split_whitespace().skip_while(|w| *w != "fn");
+            if !line.starts_with(' ') && words.next().is_some() {
+                let name = words.next().unwrap_or_default();
+                within = name
+                    .split(['(', '<'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+            }
+            let skipped = line.starts_with("use ") || line.trim_start().starts_with("//");
+            // `Store {` hands the saved answers to a read; other crates have stores of their own
+            if !skipped && (line.contains("Store {") || CACHED.iter().any(|c| line.contains(c))) {
+                assert!(MAY.contains(&within.as_str()), "{within}: {line}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
     }
 
     /// The names installed copies depend on: the identifier keys the data folder, and the upgrade code lets the MSI

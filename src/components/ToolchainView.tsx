@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { buildGraph, COLUMNS, EDGE_WORDS, edgePath, EXAMPLE, litEdge, nodeX, nodeY, NODE, size, type EdgeKind } from "../lib/toolchain";
 import type { Project, ToolchainReport } from "../lib/types";
 import { useCopy } from "./ui";
-import { githubProblem, LIFETIME_MS, MOVING_MS, pageStamp } from "../lib/cache";
+import { githubProblem, LIFETIME_MS, MOVING_MS, pageStamp, localStamp } from "../lib/cache";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 
@@ -12,6 +12,7 @@ export function ToolchainView({ p, useGh, masked }: { p: Project; useGh: boolean
   const { entry, refresh } = useCached<ToolchainReport>(p.remoteOnly ? null : `toolchain:${useGh}:${p.path}`, {
     scope: p.path,
     stamp: pageStamp(p),
+    local: localStamp(p),
     lifetime: p.prs.length ? MOVING_MS : LIFETIME_MS,
     read: (ask) => api.toolchain(p, useGh, ask).then((value) => ({ value, readAt: value.readAt, problem: githubProblem(value.github) })),
   });

@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { pages, type Entry, type LoadOptions } from "./cache";
+import { later, pages, RETURN_MS, type Entry, type LoadOptions } from "./cache";
 
 const NOTHING: Entry<never> = { busy: false };
 
-/** Run `check` when the window comes back. */
+/** Run `check` shortly after the window comes back, when the rescan has had its turn. */
 export function useOnReturn(check: () => void) {
   const latest = useRef(check);
   latest.current = check;
   useEffect(() => {
-    const f = () => { if (!document.hidden) latest.current(); };
+    const soon = later(() => latest.current(), RETURN_MS);
+    const f = () => { if (!document.hidden) soon.ask(); };
     window.addEventListener("focus", f);
     document.addEventListener("visibilitychange", f);
-    return () => { window.removeEventListener("focus", f); document.removeEventListener("visibilitychange", f); };
+    return () => { soon.cancel(); window.removeEventListener("focus", f); document.removeEventListener("visibilitychange", f); };
   }, []);
 }
 

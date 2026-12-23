@@ -130,6 +130,11 @@ export function refreshPage(shown: Landed, next: Landed): Landed {
   };
 }
 
+/** What GitHub said, as a problem with the read. Lookups off, no remote and no gh command are how this computer is
+ *  set up, so the git-only list is the expected answer and is not asked for again as if it had failed. */
+export const landedProblem = (github: Landed["github"]) =>
+  github === "partial" ? ("partial" as const) : ["ok", "off", "noRemote", "noGh"].includes(github) ? undefined : ("failed" as const);
+
 /** Whether titles, branch names, item text and file names are hidden. The scan and the Landed read are both asked. */
 export function landedMasked(hidePrivate: boolean, projectPrivate: boolean, visibility: Visibility | undefined): boolean {
   return hidePrivate && (projectPrivate || visibility === "private" || visibility === "internal");

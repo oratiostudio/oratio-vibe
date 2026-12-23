@@ -3,20 +3,17 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, refreshPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
+import { addPage, refreshPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, landedProblem, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
 import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
-import { landedStamp, LIFETIME_MS, MOVING_MS, pages, type Problem } from "../lib/cache";
+import { landedStamp, localStamp, LIFETIME_MS, MOVING_MS, pages } from "../lib/cache";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 
 export const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
-
-/** What GitHub said, as a problem with the read. Lookups off and no remote are not problems. */
-const landedProblem = (github: Landed["github"]) => (github === "partial" ? "partial" : ["ok", "off", "noRemote"].includes(github) ? undefined : "failed") as Problem | undefined;
 
 /** Read when the tab is shown, then kept: see `lib/cache`. Every read saves what it saw to the record. Read-only. */
 export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean }) {
@@ -25,9 +22,12 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
   const { entry, refresh } = useCached<Landed>(key, {
     scope: p.path,
     stamp: landedStamp(p),
+    local: localStamp({ ...p, dirty: 0 }),
     lifetime: moving ? MOVING_MS : LIFETIME_MS,
     active,
     merge: refreshPage,
+    // the read was saved to the record even when its list is not shown: say what came of that
+    keep: (shown, rejected) => ({ ...shown, record: rejected.record }),
     read: (ask) => api.landed(p, useGh, null, ask.fresh).then((value) => ({ value, problem: landedProblem(value.github) })),
   });
   const landed = entry.value ?? null;
@@ -52,10 +52,12 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
   const [approved, setApproved] = useState(0);
   useEffect(() => {
     let live = true;
-    const f = () => {
-      setApproved((n) => n + 1);
+    const reread = () => {
       api.landedRecord(p, 0).then(({ status }) => { if (live) pages.update<Landed>(key, (l) => (l.record ? { ...l, record: withApprovals(l.record, status) } : l)); }, () => {});
     };
+    // a run may have been approved while this view was not there
+    if (pages.get<Landed>(key)?.value?.record) reread();
+    const f = () => { setApproved((n) => n + 1); reread(); };
     window.addEventListener("pe-run-approved", f);
     return () => { live = false; window.removeEventListener("pe-run-approved", f); };
   }, [p, key]);

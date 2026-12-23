@@ -114,16 +114,18 @@ ready to hand over and to any worktree with conflicts the app has read.
 
 Timeline, Toolchain, Agents, Landed and Worktrees show what they last read at once, say how old it is, and read again in
 the background only when it is due: a scan shows that commits, branches, open pull requests, task items or uncommitted
-files changed, or the answer is older than its lifetime when you return to the view or the window.
+files changed, or the answer is older than its lifetime when you return to the view or the window. An uncommitted file
+does not make Landed read again, because it cannot change what landed.
 
 | Kept | For how long |
 |---|---|
-| A view's last answer, in memory | 10 minutes; 2 minutes while the project has an open pull request or a check is still running; 30 seconds for Worktrees, which reads only local git |
+| A view's last answer, in memory | 10 minutes; 2 minutes while the project has an open pull request (Landed also while a listed check is still running) or after a failed read; 30 seconds for Worktrees, which reads only local git |
 | GitHub's pull request list and commits, shared by Timeline, Toolchain and Agents, in memory | The same, so the three ask once between them |
 | What was derived from a pull request's commits at one head and base commit, and the flags of a merged change's files | On disk until you delete it or newer entries push it out, because neither can change |
 
 **Refresh** and **Read again** always read fresh, and so does switching "GitHub PRs" or scanning another folder. A failed
-or partial refresh keeps the older answer on screen and says so. Everything in memory is lost when you quit.
+or partial refresh keeps the older answer on screen and says so; when a scan has seen the repository change since that
+answer (commits, branches, task items or uncommitted files), what could be read is shown instead, marked as not complete. Everything in memory is lost when you quit.
 
 The saved answers are one JSON file per repository in the `github-answers` folder of the app's data folder, readable by
 your account only, at most 2 MB and 500 entries each and 100 repositories. A file holds commit ids and times, a digest

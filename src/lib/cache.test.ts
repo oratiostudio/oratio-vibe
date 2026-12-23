@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { agoText, createCache, githubProblem, landedStamp, LIFETIME_MS, MOVING_MS, pageStamp, RETRY_MS, statusText, type Ask, type Result } from "./cache";
-import type { Project } from "./types";
+import { describe, expect, it, vi } from "vitest";
+import { agoText, createCache, githubProblem, inTurn, landedStamp, later, localStamp, shownWorktrees, worktreeKey, LIFETIME_MS, MOVING_MS, pageStamp, RETRY_MS, statusText, type Ask, type Result } from "./cache";
+import type { Project, WorktreeList } from "./types";
 
 /** A read that is answered by hand. */
 function reader() {
@@ -63,6 +63,41 @@ describe("the page cache", () => {
     s.load();
     await s.calls[2].answer({ value: "half", problem: "partial" });
     expect(s.cache.get("a")).toMatchObject({ value: "one", at, problem: "partial" });
+  });
+
+  it("shows what could be read when the repository moved, and merges nothing into it", async () => {
+    const s = setup();
+    const load = (stamp: string) => void s.cache.load("a", { scope: "p", stamp, read: s.read, merge: (a, b) => a + b });
+    load("s");
+    await s.calls[0].answer({ value: "whole" });
+    load("moved");
+    await s.calls[1].fail("offline");
+    expect(s.cache.get("a")?.value).toBe("whole");
+    load("moved");
+    await s.calls[2].answer({ value: "local", problem: "failed" });
+    expect(s.cache.get("a")).toMatchObject({ value: "local", incomplete: true, problem: "failed" });
+  });
+
+  it("takes what it is told to from an answer it does not show", async () => {
+    const s = setup();
+    const load = () => void s.cache.load("a", { scope: "p", stamp: "s", read: s.read, keep: (a, b) => a + " and " + b });
+    load();
+    await s.calls[0].answer({ value: "list" });
+    load();
+    await s.calls[1].answer({ value: "warning", problem: "partial" });
+    expect(s.cache.get("a")?.value).toBe("list and warning");
+  });
+
+  it("lets a read a button asked for finish before a background one for a newer scan", async () => {
+    const s = setup();
+    s.load("a", "s", true);
+    s.load("a", "moved");
+    s.load("a", "moved");
+    expect(s.calls.length).toBe(1);
+    await s.calls[0].answer({ value: "asked" });
+    expect(s.cache.get("a")?.value).toBe("asked");
+    expect(s.calls.length).toBe(2);
+    expect(s.calls[1].ask.fresh).toBe(false);
   });
 
   it("shows a first partial answer, and lets a later one replace it", async () => {
@@ -146,6 +181,8 @@ describe("what is said", () => {
     expect(statusText({ value: 1, busy: true })).toBe("");
     expect(statusText({ value: 1, busy: true, asked: true })).toBe("Updating…");
     expect(statusText({ value: 1, busy: false })).toBe("");
+    // a background retry says the same thing, so nothing is announced again
+    expect(statusText({ value: 1, problem: "failed", busy: true })).toBe(statusText({ value: 1, problem: "failed", busy: false }));
   });
   it("reads GitHub's own word about a read", () => {
     expect([githubProblem("ok"), githubProblem("off"), githubProblem("partial"), githubProblem("error: x")]).toEqual([undefined, undefined, "partial", "failed"]);
@@ -158,4 +195,45 @@ it("stamps what a scan saw, and nothing for an equal scan", () => {
   expect(pageStamp({ ...p, dirty: 1 })).not.toBe(pageStamp(p));
   expect(landedStamp({ ...p, dirty: 1 })).toBe(landedStamp(p));
   expect(landedStamp({ ...p, head: "b" })).not.toBe(landedStamp(p));
+  // a scan that could not reach GitHub changes no local fact
+  expect(localStamp({ ...p, prs: [{ number: 1 }] as Project["prs"] })).toBe(localStamp(p));
+  expect(localStamp({ ...p, dirty: 1 })).not.toBe(localStamp(p));
+});
+
+it("asks once, after the last return", () => {
+  vi.useFakeTimers();
+  const run = vi.fn();
+  const soon = later(run, 100);
+  soon.ask(); vi.advanceTimersByTime(60); soon.ask(); vi.advanceTimersByTime(99);
+  expect(run).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(run).toHaveBeenCalledTimes(1);
+  soon.ask(); soon.cancel(); vi.advanceTimersByTime(100);
+  expect(run).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
+});
+
+it("stops a run of reads that is no longer wanted", async () => {
+  let live = true;
+  const read: number[] = [];
+  await inTurn([1, 2, 3], () => live, async (n) => { read.push(n); live = false; });
+  expect(read).toEqual([1]);
+});
+
+describe("the worktree list of a project page", () => {
+  const p = { path: "/p", git: true, worktrees: 1 };
+  const list = (name: string) => ({ worktrees: [{ path: name }], liveError: null }) as unknown as WorktreeList;
+
+  it("reads again a list that is held for a project that lost its second worktree", () => {
+    expect(worktreeKey(p, false, () => false)).toBeNull();
+    expect(worktreeKey(p, false, (k) => k === "worktrees:true:/p")).toBe("worktrees:false:/p");
+    expect(worktreeKey({ ...p, worktrees: 2 }, false, () => false)).toBe("worktrees:false:/p");
+  });
+
+  it("says that a live read failed while the older list is shown", () => {
+    const failed = { busy: false, problem: "failed" as const, error: "timed out" };
+    expect(shownWorktrees(true, failed, undefined, list("a"))).toMatchObject({ liveError: "timed out", live: false });
+    expect(shownWorktrees(false, { busy: false }, list("checked"), list("plain"))).toMatchObject({ live: true, list: [{ path: "checked" }] });
+    expect(shownWorktrees(true, failed)).toBeNull();
+  });
 });
