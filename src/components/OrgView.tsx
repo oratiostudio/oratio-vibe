@@ -43,7 +43,7 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
       <div className="orghead">
         <h2 className="lead">{current[0] === LOCAL_ORG ? "No organization" : current[0]}</h2>
         {orgs.length > 1 && (
-          <label className="sort">Organization <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
+          <label className="sort">Organization <Select value={current[0]} onChange={(e) => setName(e.target.value)}>
             {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o === LOCAL_ORG ? "No organization" : o} ({ps.length})</Select.Option>)}
           </Select></label>
         )}
@@ -75,7 +75,7 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
               return (
                 <tr key={p.path} className={away ? undefined : "openable"} onClick={() => onOpen(p.path)}>
                   <th scope="row">
-                    {away ? <span className="repo">{p.name}</span> : <button type="button" className="pick repo" aria-label={`Open ${p.name}`} onClick={(e) => { e.stopPropagation(); onOpen(p.path); }}>{p.name}</button>}
+                    {away ? <span className="repo">{p.name}</span> : <button type="button" className="repo" aria-label={`Open ${p.name}`} onClick={(e) => { e.stopPropagation(); onOpen(p.path); }}>{p.name}</button>}
                     <span className="about">
                       {inGroups.map((g) => <button key={g.name} type="button" className="linkbtn" aria-label={`See the projects in ${g.name}`} onClick={(e) => { e.stopPropagation(); onShowGroup(g.name); }}>{g.name}</button>)}
                       {privacy && <span>{privacy}</span>}
@@ -134,7 +134,7 @@ function RepoMap({ projects, loaded, links, themeTick, hidePrivate, onOpen }: { 
   return (
     <>
       <div className="toolbar">
-        <label className="sort">Show documents for <Select size="small" value={expanded} onChange={(e) => setExpanded(e.target.value)}>
+        <label className="sort">Show documents for <Select value={expanded} onChange={(e) => setExpanded(e.target.value)}>
           <Select.Option value="">no repository</Select.Option>
           {projects.map((p) => <Select.Option key={p.path} value={p.path}>{p.name}</Select.Option>)}
         </Select></label>

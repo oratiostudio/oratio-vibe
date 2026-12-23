@@ -46,10 +46,10 @@ export function ProjectList({ slots, groups, group = null, scanning, links, init
       )}
 
       <div className="toolbar">
-        <label className="sort">Show: <Select id="project-show" size="small" value={filter} aria-describedby={filter === "all" ? undefined : "project-show-about"} onChange={(e) => setFilter(e.target.value as Filter)}>
+        <label className="sort">Show: <Select id="project-show" value={filter} aria-describedby={filter === "all" ? undefined : "project-show-about"} onChange={(e) => setFilter(e.target.value as Filter)}>
           {FILTERS.map(([k, l, d]) => <Select.Option key={k} value={k} title={d}>{l}</Select.Option>)}
         </Select></label>
-        <label className="sort">Sort <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+        <label className="sort">Sort <Select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
           <Select.Option value="active">Most active</Select.Option><Select.Option value="progress">Most done</Select.Option><Select.Option value="name">Name</Select.Option>
         </Select></label>
       </div>

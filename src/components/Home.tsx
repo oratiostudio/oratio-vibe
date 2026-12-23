@@ -47,7 +47,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
     <div className="home">
       {all.length > 0 && (
         <div className="toolbar">
-          <label className="sort">Show: <Select size="small" value={scope ? pickKey(pick) : "all"} onChange={(e) => onPick(pickOf(e.target.value))}>
+          <label className="sort">Show: <Select value={scope ? pickKey(pick) : "all"} onChange={(e) => onPick(pickOf(e.target.value))}>
             <Select.Option value="all">Everything</Select.Option>
             {prog.list.length > 0 && <Select.OptGroup label="Project groups">{prog.list.map((g) => <Select.Option key={g.name} value={pickKey({ kind: "group", name: g.name })}>{g.name}</Select.Option>)}</Select.OptGroup>}
             <Select.OptGroup label="Projects">{names.map(([path, name]) => <Select.Option key={path} value={pickKey({ kind: "repo", path })}>{name}</Select.Option>)}</Select.OptGroup>

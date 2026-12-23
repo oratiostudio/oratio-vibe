@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Checkbox, Flash, FormControl, IconButton, Label, TextInput } from "@primer/react";
+import { Button, Checkbox, Flash, FormControl, IconButton, Label, Select, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
@@ -114,15 +114,15 @@ function ToolPicker({ path }: { path: string }) {
   return (
     <div className="toolpick small">
       <label>AI tool for this project{" "}
-        <select aria-label="AI tool for this project" value={t.own ?? ""} onChange={(e) => setProjectTool(path, e.target.value === "" ? null : (e.target.value as ToolId))}>
-          <option value="">Same as the default ({toolInfo(t.global).name})</option>
-          {TOOLS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
+        <Select aria-label="AI tool for this project" value={t.own ?? ""} onChange={(e) => setProjectTool(path, e.target.value === "" ? null : (e.target.value as ToolId))}>
+          <Select.Option value="">Same as the default ({toolInfo(t.global).name})</Select.Option>
+          {TOOLS.map((x) => <Select.Option key={x.id} value={x.id}>{x.name}</Select.Option>)}
+        </Select>
       </label>
       <label>Default for every project{" "}
-        <select aria-label="Default AI tool for every project" value={t.global} onChange={(e) => setGlobalTool(e.target.value as ToolId)}>
-          {TOOLS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
+        <Select aria-label="Default AI tool for every project" value={t.global} onChange={(e) => setGlobalTool(e.target.value as ToolId)}>
+          {TOOLS.map((x) => <Select.Option key={x.id} value={x.id}>{x.name}</Select.Option>)}
+        </Select>
       </label>
       <span className="muted">The tool must be installed and on your PATH. The prompt is the same for every tool.</span>
     </div>
@@ -265,17 +265,17 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
           </p>
           <pre className="starterbox" tabIndex={0}>{starterLead}</pre>
           <div className="actions">
-            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("starter", starterLead)}>{c.done === "starter" ? "Copied ✓" : "Copy starter prompt"}</Button>
-            <Button size="small" disabled={busy} onClick={createStarter}>Create prompts/dev-lead.md in {p.name}</Button>
+            <Button leadingVisual={CopyIcon} onClick={() => c.copy("starter", starterLead)}>{c.done === "starter" ? "Copied ✓" : "Copy starter prompt"}</Button>
+            <Button disabled={busy} onClick={createStarter}>Create prompts/dev-lead.md in {p.name}</Button>
           </div>
         </details>
       )}
       <div className="qtools">
-        <Button size="small" onClick={() => setIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
-        <Button size="small" onClick={() => setIncluded(new Set())}>Select none</Button>
+        <Button onClick={() => setIncluded(new Set(items.map((i) => i.id)))}>Select all</Button>
+        <Button onClick={() => setIncluded(new Set())}>Select none</Button>
         <span className="topn">
-          <TextInput aria-label="How many from the top" size="small" type="number" min={1} value={topInput} onChange={(e) => setTopInput(e.target.value)} style={{ width: 70 }} />
-          <Button size="small" onClick={() => setIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
+          <TextInput aria-label="How many from the top" type="number" min={1} value={topInput} onChange={(e) => setTopInput(e.target.value)} style={{ width: 70 }} />
+          <Button onClick={() => setIncluded(new Set(topN(order, Number(topInput) || 0).filter((id) => items.some((i) => i.id === id))))}>Select top {Number(topInput) || 0}</Button>
         </span>
         <span className="muted small">{chosen} of {items.length} selected</span>
       </div>
@@ -288,8 +288,8 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
               <span className="itext">{itemView(i, masked).full}</span>
               <span className="imeta">{!masked && <>{i.section || i.file} · <code>{i.file}:{i.line}</code></>}{i.state === "partial" && <>{!masked && " · "}{LEDGER_META.building.glyph} part-built</>}</span>
             </span>
-            <IconButton size="small" variant="invisible" icon={ArrowUpIcon} aria-label="Move up" disabled={order[0] === i.id} onClick={() => setOrder(moveId(order, i.id, -1))} />
-            <IconButton size="small" variant="invisible" icon={ArrowDownIcon} aria-label="Move down" disabled={order[order.length - 1] === i.id} onClick={() => setOrder(moveId(order, i.id, 1))} />
+            <IconButton variant="invisible" icon={ArrowUpIcon} aria-label="Move up" disabled={order[0] === i.id} onClick={() => setOrder(moveId(order, i.id, -1))} />
+            <IconButton variant="invisible" icon={ArrowDownIcon} aria-label="Move down" disabled={order[order.length - 1] === i.id} onClick={() => setOrder(moveId(order, i.id, 1))} />
           </li>
         ))}
       </ol>
@@ -418,12 +418,12 @@ function Progress({ p, data, onRefresh, masked, active, onCost }: { p: Project; 
         {masked ? <span className="muted small">🔒 Run log file hidden. {UNLOCK} to change it.</span> : <>
         <label className="ledgerpath">
           <span className="small">Run log file</span>
-          <TextInput size="small" block value={path} placeholder="path to the run log, inside the project" spellCheck={false} list="ledger-files"
+          <TextInput block value={path} placeholder="path to the run log, inside the project" spellCheck={false} list="ledger-files"
             onChange={(e) => setPath(e.target.value)} />
         </label>
         <datalist id="ledger-files">{p.ledgers.map((l) => <option key={l} value={l} />)}</datalist>
         </>}
-        <Button size="small" leadingVisual={SyncIcon} onClick={() => { load(); onRefresh(); }} disabled={busy}>{busy ? "Reading…" : "Refresh"}</Button>
+        <Button leadingVisual={SyncIcon} onClick={() => { load(); onRefresh(); }} disabled={busy}>{busy ? "Reading…" : "Refresh"}</Button>
       </div>
       {rec && (
         <p className="muted small">
@@ -455,7 +455,7 @@ function Progress({ p, data, onRefresh, masked, active, onCost }: { p: Project; 
           </p>
           <LedgerRows rows={ledger.rows} costOn={costOn} prUrl={prUrl} masked={masked} />
           <div className="actions">
-            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("resume", resumePrompt(p.leadPrompt, ledger.path))}>{c.done === "resume" ? "Copied ✓" : "Copy resume prompt"}</Button>
+            <Button leadingVisual={CopyIcon} onClick={() => c.copy("resume", resumePrompt(p.leadPrompt, ledger.path))}>{c.done === "resume" ? "Copied ✓" : "Copy resume prompt"}</Button>
           </div>
           {anyMerged && (
             <p className="muted small">

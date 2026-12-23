@@ -41,9 +41,9 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
     <div className="orgview">
       <div className="toolbar">
         <h2 className="h2">Agents in {current[0]}</h2>
-        <Button size="small" onClick={() => setRound((n) => n + 1)}>Read again</Button>
+        <Button onClick={() => setRound((n) => n + 1)}>Read again</Button>
         {orgs.length > 1 && (
-          <label className="sort">Organization <Select size="small" value={current[0]} onChange={(e) => setName(e.target.value)}>
+          <label className="sort">Organization <Select value={current[0]} onChange={(e) => setName(e.target.value)}>
             {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}
           </Select></label>
         )}

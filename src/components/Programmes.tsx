@@ -88,8 +88,8 @@ export function Programmes({ slots, list, error, hidePrivate = false, onShow, on
               </p>
             ) : r.programme.budgetUsd ? <p className="muted small">The budget is hidden until cost tracking is on for a project in this group.</p> : null}
             <div className="actions">
-              <Button size="small" onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions and blockers (${r.log.length})`}</Button>
-              <Button size="small" onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
+              <Button onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions and blockers (${r.log.length})`}</Button>
+              <Button onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
             </div>
             {open === r.programme.name && <Log entries={maskLog(r.log, projects, hidePrivate)} onOpen={onOpen} />}
           </div>
@@ -154,9 +154,9 @@ function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
       </FormControl>
       {err && <p className="muted small">{err}</p>}
       <div className="actions">
-        <Button variant="primary" size="small" onClick={submit}>Save group</Button>
-        <Button size="small" onClick={onCancel}>Cancel</Button>
-        {onDelete && <Button size="small" variant="danger" onClick={onDelete}>Delete group</Button>}
+        <Button variant="primary" onClick={submit}>Save group</Button>
+        <Button onClick={onCancel}>Cancel</Button>
+        {onDelete && <Button variant="danger" onClick={onDelete}>Delete group</Button>}
       </div>
     </div>
   );

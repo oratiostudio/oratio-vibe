@@ -87,3 +87,20 @@ describe("theme tokens", () => {
     expect(low).toEqual([]);
   });
 });
+
+describe("control sizes", () => {
+  const sources = import.meta.glob("../{App.tsx,components/*.tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const tags = Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/<(Button|IconButton|Select|TextInput|SegmentedControl|button|select|input)\b(?:=>|[^>])*>/g)].map((m) => ({ file, name: m[1], tag: m[0] })));
+  it("uses one size for every button, menu and field", () => {
+    expect(tags.length).toBeGreaterThan(100);
+    expect(tags.filter((t) => /^[A-Z]/.test(t.name) && /\bsize=/.test(t.tag)).map((t) => `${t.file}: ${t.tag}`)).toEqual([]);
+    // a bare menu or button would fall back to the browser's own look
+    expect(tags.filter((t) => t.name === "select" || (t.name === "button" && !/className=|aria-current=|aria-pressed=/.test(t.tag))).map((t) => `${t.file}: ${t.tag}`)).toEqual([]);
+    expect(css).toMatch(/--control-medium-size: var\(--control\)/);
+    for (const c of ["TextInput", "SegmentedControl"]) expect(css).toMatch(new RegExp(`\\[data-component="${c}"\\] \\{[^}]*height: var\\(--control\\)`));
+  });
+  it("keeps a hit area that covers a card inside that card", () => {
+    // `.pick` and `.opens` stretch over the nearest positioned ancestor: without a `.pickable` card that is the whole window
+    for (const [file, text] of Object.entries(sources)) if (/className="[^"]*\b(pick|opens)\b/.test(text)) expect(text, file).toMatch(/className="[^"]*\bpickable\b/);
+  });
+});

@@ -1,3 +1,4 @@
+import { Select, TextInput } from "@primer/react";
 import { useState } from "react";
 import type { RunnerCandidate, RunnerCandidates, RunnerControl } from "../lib/types";
 import { api } from "../lib/api";
@@ -21,10 +22,10 @@ export function ApprovalConfirm({ listing, item, onConfirm, onCancel, busy }: {
         The approval covers the text above and that prompt as they are now; if either changes, the job waits for you. It queues one job. Nothing starts it yet.
       </p>
       <p className="controls">
-        <button type="button" disabled={busy || !item.digest} onClick={() => item.digest && onConfirm({ type: "approve", repository, file, itemId: item.itemId, digest: item.digest })}>
+        <button type="button" className="act" disabled={busy || !item.digest} onClick={() => item.digest && onConfirm({ type: "approve", repository, file, itemId: item.itemId, digest: item.digest })}>
           ✓ Approve and queue
         </button>
-        <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+        <button type="button" className="act" disabled={busy} onClick={onCancel}>Cancel</button>
       </p>
     </div>
   );
@@ -40,7 +41,7 @@ export function ApprovalList({ listing, onChoose, busy }: { listing: Listing; on
           <li key={item.itemId}>
             <span className="muted">line {item.line}</span> {item.text}{" "}
             {item.digest ? (
-              <button type="button" disabled={busy} aria-label={`Approve the item on line ${item.line}`} onClick={() => onChoose(item)}>Approve…</button>
+              <button type="button" className="act" disabled={busy} aria-label={`Approve the item on line ${item.line}`} onClick={() => onChoose(item)}>Approve…</button>
             ) : (
               <span className="muted">⚠ Cannot be approved: the row is longer than 240 characters or holds hidden characters.</span>
             )}
@@ -90,14 +91,14 @@ export function ApproveItem({ repositories, masked, send, busy }: {
     <section className="lane" aria-label="Approve an item">
       <p className="controls small">
         <label>Repository{" "}
-          <select value={repository} disabled={reading} onChange={(e) => { setPicked(e.target.value); forget(); }}>
-            {repositories.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          <Select value={repository} disabled={reading} onChange={(e) => { setPicked(e.target.value); forget(); }}>
+            {repositories.map((r) => <Select.Option key={r} value={r}>{r}</Select.Option>)}
+          </Select>
         </label>
         <label>Task list file{" "}
-          <input value={file} disabled={reading} onChange={(e) => { setFile(e.target.value); forget(); }} />
+          <TextInput value={file} disabled={reading} onChange={(e) => { setFile(e.target.value); forget(); }} />
         </label>
-        <button type="button" disabled={hidden || reading || busy || !file.trim()} onClick={read}>Read items</button>
+        <button type="button" className="act" disabled={hidden || reading || busy || !file.trim()} onClick={read}>Read items</button>
       </p>
       {hidden && <p className="muted small">🔒 Turn off “Hide private” to read and approve this repository's items.</p>}
       {reading && <p className="muted small">Reading the default branch…</p>}

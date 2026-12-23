@@ -318,8 +318,8 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
       </p>
       <pre className="starterbox" tabIndex={0}>{adopterSnippet}</pre>
       <div className="actions">
-        <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("adopter", adopterSnippet)}>{c.done === "adopter" ? "Copied ✓" : "Copy section"}</Button>
-        <Button size="small" disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
+        <Button leadingVisual={CopyIcon} onClick={() => c.copy("adopter", adopterSnippet)}>{c.done === "adopter" ? "Copied ✓" : "Copy section"}</Button>
+        <Button disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
@@ -330,7 +330,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         <>
           <ManifestDraft draft={draft} masked={masked} />
           <div className="actions">
-            <Button size="small" leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
+            <Button leadingVisual={CopyIcon} onClick={() => c.copy("manifest", draft)}>{c.done === "manifest" ? "Copied ✓" : "Copy draft"}</Button>
           </div>
         </>
       )}

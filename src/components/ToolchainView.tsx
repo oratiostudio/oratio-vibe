@@ -27,7 +27,7 @@ function Example() {
     <>
       <p className="muted small">List the tools this project needs in <code>.agentic/project.toml</code>. MCP servers in <code>.mcp.json</code> show up by themselves, and so do languages with a file such as <code>Cargo.toml</code> or <code>package.json</code>.</p>
       <pre className="starterbox" tabIndex={0}>{EXAMPLE}</pre>
-      <Button size="small" onClick={() => c.copy("tools", EXAMPLE)}>{c.done === "tools" ? "Copied ✓" : "Copy example"}</Button>
+      <Button onClick={() => c.copy("tools", EXAMPLE)}>{c.done === "tools" ? "Copied ✓" : "Copy example"}</Button>
     </>
   );
 }
