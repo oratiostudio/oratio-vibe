@@ -3,7 +3,7 @@ export type View = (typeof VIEWS)[number][0];
 
 /** What a count stands for, for screen readers and the tooltip. */
 const COUNTED: Partial<Record<View, [string, string]>> = {
-  home: ["thing needs you", "things need you"], org: ["project", "projects"], program: ["project group", "project groups"], projects: ["project", "projects"],
+  home: ["thing needs you", "things need you"], org: ["organization", "organizations"], program: ["project group", "project groups"], projects: ["project", "projects"],
 };
 
 interface Props {

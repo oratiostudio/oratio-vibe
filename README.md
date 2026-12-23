@@ -74,9 +74,9 @@ written to the project until you click the button.
 - A roadmap item that cites an open PR ("PR 265", "#12") is promoted from Next to Now.
 - **A committed manifest**, `.agentic/project.toml`, lets a repository name extra tracker files (such as `OWNER_ACTIONS.md`), say what kind each is,
   and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
-- **An org view and a cross-repository map**: what needs a person, what is blocked and by what, what is in flight and what is next, across every
-  repository of an org, with a Mermaid map of how the repositories link. See [Organization view and map](#organization-view-and-map).
-- **worktree-core evidence**: the Worktrees view and the org view show worktree-core's verdict for a worktree and the reasons behind it. It is advice only and never widens what cleanup offers.
+- **An org view and a cross-repository map**: the all-up numbers of an org and of each of its repositories,
+  with a Mermaid map of how the repositories link. See [Organization view and map](#organization-view-and-map).
+- **worktree-core evidence**: the Worktrees view shows worktree-core's verdict for a worktree and the reasons behind it. It is advice only and never widens what cleanup offers.
 
 ## The views
 
@@ -87,7 +87,7 @@ written to the project until you click the button.
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under four tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
-| Organization | Organization in the sidebar. One page per org: Needs you, Blocked, In progress, Next up, then the repository map. See [Organization view and map](#organization-view-and-map). |
+| Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Timeline in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
 | Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Reporting only. |
 
@@ -414,11 +414,11 @@ metadata; commit authors with no sign of an AI agent are numbered, not named. To
 **Organization** in the sidebar opens one page per org. An org is the set of scanned repositories with the same `org` value
 (the manifest's, else the owner in the remote URL; repositories with neither are grouped as "Local").
 
-- **Needs you**: open `owner` and `decisions` rows, and queue items held because a person must act, with priority, age and what each blocks.
-- **Blocked**: blocked items across repositories, grouped by what blocks them.
-- **In progress**: `in-flight` rows, partly done items, open pull requests and live sessions, with worktree-core's verdict on each worktree.
-- **Next up**: the first ready queue items per repository.
-- **Map**: a Mermaid diagram with one box per repository (role, progress, Needs you and Blocked counts) and an arrow per link. Declared links
+- **Totals and repositories**: one table. Its first row adds up the organization (progress, Now, Next, Blocked, Done, open pull requests) and each
+  row below is a repository, with its project groups and who can see it. Select a repository to open it, or a group to see its projects.
+  A pull request count that was not read shows as a dash and is left out of the total. The items themselves are on Home and the project pages.
+- **Same area**: a warning when `in-flight` rows of two repositories claim the same area.
+- **Map** (closed until you open it): a Mermaid diagram with one box per repository (role, progress, Needs you and Blocked counts) and an arrow per link. Declared links
   (from manifests) are solid; links the app inferred from what rows cite are dashed and labelled "inferred", and are never written anywhere.
   Select a box to open the project, or an arrow label to see the files and rows behind the link. Labels are escaped before they reach Mermaid.
 - **Hide private** masks item text from private repositories, for screen sharing. It changes only the screen; MCP, the command line and

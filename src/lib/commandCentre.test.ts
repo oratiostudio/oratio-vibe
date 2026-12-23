@@ -21,7 +21,7 @@ describe("sidebar", () => {
     const html = nav();
     expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Home", "Organization", "Program", "Projects", "Live", "Agents", "Timeline"]);
     expect(html).toContain('aria-label="Home, 1 thing needs you"');
-    expect(html).toContain('aria-label="Organization, 3 projects"');
+    expect(html).toContain('aria-label="Organization, 3 organizations"');
     expect(html).toContain('aria-label="Program, 1 project group"');
     expect(html).toContain('aria-label="Projects, 2 projects"');
   });

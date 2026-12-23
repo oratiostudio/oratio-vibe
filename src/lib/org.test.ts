@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Project, State, TrackedItem, TrackerKind } from "./types";
-import { privacyLabel, visibilityOf, linkText, linksFor, blockerOf, blocked, groupByOrg, inFlight, isPrivate, needsYou, nextUp, orgOf, priorityOf, shown, withEvidence } from "./org";
+import { privacyLabel, visibilityOf, linkText, blockerOf, blocked, groupByOrg, isPrivate, needsYou, orgOf, priorityOf, shown, clashes, pullsOf, tally } from "./org";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OrgView } from "../components/OrgView";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
   ({ id, text, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: id, rowId });
@@ -85,27 +88,44 @@ describe("blocked", () => {
   });
 });
 
-describe("in flight and next up", () => {
-  it("shows claims, partial items and pull requests, and flags a shared surface", () => {
-    const a = proj("a", { tracked: [tracked("in-flight", item("t0", "queue/a — parse.rs", "partial"))], items: [item("i0", "Half done", "partial")],
-      prs: [{ number: 5, title: "Add x", branch: "x", isDraft: false, url: "u", updatedAt: "", author: "me" }, { number: 6, title: "Bump", branch: "dependabot/x", isDraft: false, url: "u", updatedAt: "", author: "dependabot" }] });
-    const b = proj("b", { tracked: [tracked("in-flight", item("t0", "queue/b — Parse.rs", "partial"))] });
-    const rows = inFlight([a, b]);
-    expect(rows.map((r) => r.kind)).toEqual(["claim", "partial", "pr", "claim"]);
-    expect(rows[0].clash).toEqual(["b"]);
-    expect(rows[3].clash).toEqual(["a"]);
+describe("the Organization page's numbers", () => {
+  const pr = (number: number) => ({ number, title: "Secret title", branch: "x", isDraft: false, url: "u", updatedAt: "", author: "me" });
+  const a = proj("a", { org: "acme", counts: { done: 6, partial: 2, todo: 1, blocked: 1 }, gh: "ok", prs: [pr(1), pr(2)] });
+  const b = proj("b", { org: "acme", counts: { done: 0, partial: 0, todo: 6, blocked: 4 }, gh: "error: no" });
+  const c = proj("c", { org: "acme", counts: { done: 0, partial: 0, todo: 0, blocked: 0 }, gh: "ok" });
+
+  it("adds up the repositories, and says when pull requests are not known", () => {
+    expect(tally([a, b, c])).toEqual({ done: 6, partial: 2, todo: 7, blocked: 5, prs: 2, prsUnknown: 1, percent: 35 });
+    expect(tally([c]).percent).toBeNull();
+    expect([a, b, c].map(pullsOf)).toEqual([2, null, 0]);
   });
-  it("puts a worktree's evidence on the pull request row of its branch, and only there", () => {
-    const a = proj("a", { items: [item("i0", "Half done", "partial")],
-      prs: [{ number: 5, title: "Add x", branch: "x", isDraft: false, url: "u", updatedAt: "", author: "me" }, { number: 7, title: "Add y", branch: "y", isDraft: false, url: "u", updatedAt: "", author: "me" }] });
-    const ev = { verdict: "superseded" as const, reasons: ["content-identical: every one of the 2 file(s) the branch changed is identical in origin/main"] };
-    const rows = withEvidence(inFlight([a]), { "/r/a": [{ path: "/w/x", branch: "x", evidence: ev }], "/r/other": [{ path: "/w/y", branch: "y", evidence: ev }] });
-    expect(rows.map((r) => [r.kind, r.evidence?.verdict])).toEqual([["partial", undefined], ["pr", "superseded"], ["pr", undefined]]);
-    expect(rows[1].evidence?.reasons[0]).toMatch(/^content-identical/);
+  it("flags one area claimed in two repositories, not twice in one", () => {
+    const claim = (s: string) => tracked("in-flight", item("t0", `queue/x — ${s}`, "partial"));
+    expect(clashes([proj("a", { tracked: [claim("parse.rs"), claim("only.rs"), claim("only.rs")] }), proj("b", { tracked: [claim("Parse.rs")] })]))
+      .toEqual([{ surface: "parse.rs", projects: ["a", "b"], private: true }]);
   });
-  it("takes the first ready items per repository", () => {
-    const p = proj("a", { items: [item("i0", "One"), item("i1", "Two"), item("i2", "Three"), item("i3", "Four")], queue: { ready: ["i0", "i1", "i2", "i3"].map((id) => ({ id, hash: id })), onHold: [] } });
-    expect(nextUp([p]).map((r) => r.text)).toEqual(["One", "Two", "Three"]);
+
+  const remote = { orgs: [], setOrg: () => {}, projects: [], unreadable: 0, skipped: 0 };
+  const html = (ps: Project[], o = {}) => renderToStaticMarkup(createElement(OrgView, {
+    slots: Object.fromEntries(ps.map((p) => [p.path, { data: p, loading: false }])), groups: [{ name: "Platform", projects: [a.path] }], remote, useGh: true, scanning: false,
+    links: { links: [], warnings: [] }, themeTick: 0, hidePrivate: false, onShowGroup: () => {}, onOpen: () => {}, ...o,
+  }));
+  const cells = (h: string, row: string) => [...h.slice(h.indexOf(row)).split("</tr>")[0].matchAll(/<td class="num[^>]*>(?:<span[^>]*>)?([^<]*)/g)].map((m) => m[1]);
+  it("shows the totals over the columns they add up, and one row per repository", () => {
+    const h = html([a, b, c]);
+    expect(cells(h, "3 repositories")).toEqual(["2", "7", "5", "6", "2"]);
+    expect(cells(h, "Open a").slice(0, 5)).toEqual(["2", "1", "1", "6", "2"]);
+    expect(cells(h, "Open b").slice(0, 5)).toEqual(["0", "6", "4", "0", "–"]);
+    expect(h).toContain("No task list");
+    expect(h).toContain("See the projects in Platform");
+    expect(h).toContain("could not be read for 1 of 3");
+  });
+  it("lists no items or pull requests: those are on Home and the project pages", () => {
+    const h = html([proj("a", { org: "acme", items: [item("i0", "Secret plan", "blocked")], counts: { done: 0, partial: 0, todo: 0, blocked: 1 }, gh: "ok", prs: [pr(1)] })]);
+    expect(h).not.toMatch(/Secret/);
+  });
+  it("opens on the organization with most repositories", () => {
+    expect(html([proj("z", { org: "aaa" }), a, b])).toMatch(/<h2[^>]*>acme</);
   });
 });
 
@@ -122,12 +142,8 @@ describe("hide private", () => {
 
 describe("links", () => {
   const link = (o: Partial<import("./types").RepoLink>): import("./types").RepoLink => ({ from: "acme/decisions", to: "acme/api", fromPath: "/r/decisions", toPath: "/r/api", type: "informs", what: "decisions", inferred: false, evidence: [], ...o });
-  it("says inferred in words and lists declared links first", () => {
+  it("says inferred in words", () => {
     expect(linkText(link({}))).toBe("acme/decisions informs acme/api (decisions)");
     expect(linkText(link({ type: null, what: "", inferred: true }))).toBe("acme/decisions refers to acme/api — inferred");
-    const a = proj("decisions");
-    const report = { links: [link({ inferred: true, type: null }), link({}), link({ fromPath: "/r/elsewhere" })], warnings: [] };
-    const got = linksFor(report, [a]);
-    expect(got.map((l) => l.inferred)).toEqual([false, true]);
   });
 });

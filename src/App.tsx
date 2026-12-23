@@ -19,6 +19,7 @@ import { TimelineView } from "./components/TimelineView";
 import { LiveView } from "./components/LiveView";
 import { Sidebar, type View } from "./components/Sidebar";
 import { homeNeeds, needCount } from "./lib/needs";
+import { groupByOrg } from "./lib/org";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
 import { useRemote, withRemote } from "./lib/useRemote";
@@ -43,7 +44,7 @@ export default function App() {
   const [group, setGroup] = useState<string | null>(null);
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
-    return { home: needCount(homeNeeds(projects)), org: projects.length, program: programmes.list.length, projects: Object.keys(r.slots).length };
+    return { home: needCount(homeNeeds(projects)), org: groupByOrg(projects).length, program: programmes.list.length, projects: Object.keys(r.slots).length };
   }, [orgSlots, programmes.list, r.slots]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
@@ -101,7 +102,7 @@ export default function App() {
             {open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.path === slot.data.path ? held : slot.data} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => r.refresh(open.path)} />
             ) : view === "org" ? (
-              <OrgView slots={orgSlots} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path, item) => setOpen({ path, item })} />
+              <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
             ) : view === "program" ? (
               <Programmes slots={r.slots} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
             ) : view === "projects" ? (

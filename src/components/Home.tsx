@@ -5,6 +5,7 @@ import { Ring } from "./ui";
 import { NeedsYou } from "./NeedsYou";
 import { RunningNow, type FlightRow } from "./HomePanels";
 import { pickKey, pickOf, scopeOf, type Pick } from "../lib/homeFilter";
+import { tally } from "../lib/org";
 import type { RemoteState } from "../lib/useRemote";
 import type { useProgrammes } from "../lib/useProgrammes";
 
@@ -28,10 +29,7 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
   const names = all.map(([path, s]) => [path, s.data?.name ?? path.split("/").pop()!]).sort((a, b) => a[1].localeCompare(b[1]));
 
   const totals = useMemo(() => {
-    const t = { projects: here.length, agentic: here.filter((p) => p.agentic).length, now: 0, blocked: 0, next: 0, done: 0, prs: 0 };
-    for (const p of here) { t.now += p.counts.partial; t.blocked += p.counts.blocked; t.next += p.counts.todo; t.done += p.counts.done; t.prs += p.prs.length; }
-    const total = t.now + t.blocked + t.next + t.done;
-    return { ...t, percent: total ? Math.round(((t.done + t.now * 0.5) / total) * 100) : 0 };
+    return { ...tally(here), projects: here.length, agentic: here.filter((p) => p.agentic).length };
   }, [here]);
 
   const flight = useMemo(() => {
@@ -60,10 +58,10 @@ export function Home({ slots, needSlots = slots, useGh = true, remoteMissed = 0,
       <section className="strip" aria-label="Snapshot">
         <Stat n={totals.projects} label={totals.projects === 1 ? "project" : "projects"} />
         <Stat n={totals.agentic} label="with AI agents" />
-        <Stat n={totals.now} label="in progress" tone="now" />
+        <Stat n={totals.partial} label="in progress" tone="now" />
         <Stat n={totals.blocked} label="blocked" tone="blocked" />
         <Stat n={totals.prs} label="open PRs" />
-        <div className="stat big"><Ring percent={totals.percent} size={72} empty={totals.next + totals.done + totals.now + totals.blocked === 0} /><span>overall</span></div>
+        <div className="stat big"><Ring percent={totals.percent ?? 0} size={72} empty={totals.percent === null} /><span>overall</span></div>
       </section>
 
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}

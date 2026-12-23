@@ -435,6 +435,35 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .band .h3 { font-size: 13px; margin: 12px 0 6px; }
 .band .flight { margin: 8px 0 6px; }
 .band .flight button { gap: 2px; }
+/* Organization: the totals are the first row of the table they add up. */
+.orgview { display: flex; flex-direction: column; gap: 16px; }
+.orgview > p { margin: 0; }
+.orgview > .band { margin: 0; padding: 12px 20px; }
+.orghead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.orghead .lead { margin: 0; overflow-wrap: anywhere; }
+.orgtable { container-type: inline-size; }
+.orgtable table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.orgtable th, .orgtable td { padding: 12px 10px; text-align: left; font-weight: 400; vertical-align: middle; }
+.orgtable tr > :first-child { padding-left: 20px; } .orgtable tr > :last-child { padding-right: 20px; }
+.orgtable thead th[scope="col"] { padding-block: 16px 0; font-size: var(--font-sub); color: var(--fgColor-muted); }
+.orgtable .num { width: 1%; min-width: 64px; text-align: right; white-space: nowrap; }
+.orgtable .prog { width: 34%; }
+.orgtable .when { color: var(--fgColor-muted); font-size: var(--font-sub); }
+.orgtable .all > * { padding-block: 6px 20px; font-size: 24px; font-weight: 700; line-height: 1.2; }
+.orgtable .all > th { font-size: var(--font-row); }
+.orgtable .all .bar { height: 16px; border-radius: 8px; }
+.orgtable tbody tr { border-top: 1px solid var(--borderColor-default); }
+.orgtable .openable { cursor: pointer; }
+.orgtable .openable:hover { background: var(--bgColor-neutral-muted); }
+.orgtable .repo { font-size: var(--font-row); font-weight: 600; overflow-wrap: anywhere; }
+.orgtable .about { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: var(--font-sub); color: var(--fgColor-muted); }
+.orgtable .blocked { color: var(--fgColor-danger); font-weight: 600; }
+.orgtable [data-zero] { color: var(--fgColor-muted); font-weight: 400; }
+.progress { display: flex; align-items: center; gap: 12px; }
+.progress .bar { flex: 1; margin: 0; }
+.progress > span { flex: none; width: 64px; text-align: right; }
+@container (max-width: 820px) { .orgtable .when { display: none; } .orgtable .num:nth-last-child(2) { padding-right: 20px; } }
+@container (max-width: 640px) { .orgtable .prog { display: none; } .orgtable th, .orgtable td { padding-inline: 6px; } .orgtable .num { min-width: 0; } .orgtable thead th[scope="col"] { font-size: 12px; } .orgtable .all > .num { font-size: 18px; } }
 .links { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
 .linkbtn { background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; color: var(--fgColor-accent); }
 .linkbtn[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
