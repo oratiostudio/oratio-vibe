@@ -143,9 +143,9 @@ impl Survey {
         (words, open)
     }
 
-    fn of<'a>(events: impl Iterator<Item = &'a Event>) -> Survey {
+    fn of<'a>(events: impl Iterator<Item = &'a Event>, repo: Option<&str>) -> Survey {
         let mut s = Survey::default();
-        for e in events.filter(|e| e.kind == KIND) {
+        for e in events.filter(|e| e.kind == KIND && belongs(e, repo)) {
             let at = e.at.clone();
             match Line::deserialize(&e.data) {
                 Ok(Line::Accepted { .. }) => s.accepted = s.accepted.or(Some(at)),
@@ -167,6 +167,15 @@ impl Survey {
             }
         }
         s
+    }
+}
+
+/// The record goes by folder, which can hold another repository later: its answers are not this one's. A line from before the folder had
+/// a GitHub address counts, so that publishing a project does not lose its answers.
+fn belongs(e: &Event, repo: Option<&str>) -> bool {
+    match (e.data["repo"].as_str(), repo) {
+        (Some(then), Some(now)) => then.eq_ignore_ascii_case(now),
+        _ => true,
     }
 }
 
@@ -198,9 +207,11 @@ pub(crate) fn valid(data: &Value) -> bool {
 
 /// What the record of a checked-out project says now.
 pub fn read(data_dir: &Path, project: &Project) -> Result<Survey, String> {
-    Ok(Survey::of(
-        record::events_of(data_dir, project, KIND)?.iter(),
-    ))
+    let events = record::events_of(data_dir, project, KIND)?;
+    if events.is_empty() {
+        return Ok(Survey::default());
+    }
+    Ok(Survey::of(events.iter(), slug_of(project).as_deref()))
 }
 
 fn text_of(s: &str, what: &str) -> Result<String, String> {
@@ -225,19 +236,20 @@ fn add(
         return Err("this project is not checked out".into());
     }
     let path = record::record_file(data_dir, project);
+    let slug = slug_of(project);
     let log = record::add_line(&path, now, |log| {
         if log.truncated {
             return Err("the saved record is larger than the app reads".into());
         }
-        let line = make(&Survey::of(log.events.iter()))?;
+        let line = make(&Survey::of(log.events.iter(), slug.as_deref()))?;
         Ok(line.map(|l| {
             let mut data = json!(l);
             // the folder can hold another repository later
-            data["repo"] = json!(slug_of(project));
+            data["repo"] = json!(slug);
             (KIND, data)
         }))
     })?;
-    Ok(Survey::of(log.events.iter()))
+    Ok(Survey::of(log.events.iter(), slug.as_deref()))
 }
 
 /// Accept the notice, once per project.
@@ -314,8 +326,8 @@ pub fn set_aside(
     })
 }
 
-/// The survey's lines that `takes` puts in the range, oldest first, for the audit export. What the owner said is left
-/// out with `redact`, and where the folder held another repository than `repo` then.
+/// The survey's lines that `takes` puts in the range, oldest first, for the audit export. With `redact`, or for another repository that
+/// this folder held, neither the answer nor the question is given: some questions follow only from a certain answer.
 pub(crate) fn lines(
     log: &Log,
     takes: &dyn Fn(&str) -> bool,
@@ -326,40 +338,52 @@ pub(crate) fn lines(
         .iter()
         .filter(|e| e.kind == KIND && takes(&e.at))
         .filter_map(|e| {
-            let hide = |s: String| {
-                if redact || e.data["repo"].as_str() != repo {
-                    WITHHELD.into()
-                } else {
-                    s.replace('\n', " ")
-                }
-            };
-            let words = match Line::deserialize(&e.data).ok()? {
-                Line::Accepted { by } => format!("{by} accepted the notice about tokens"),
-                Line::Answer {
-                    question: id,
-                    choice,
-                    text,
-                    by,
-                } => match question(&id).filter(|_| fits(&id, choice.as_deref())) {
-                    Some(q) => {
-                        let at = String::new();
-                        let said = words_of(q, &Answer { choice, text, at });
-                        format!("{by} answered \"{}\": {}", q.ask, hide(said))
+            let line = Line::deserialize(&e.data).ok()?;
+            let other = !belongs(e, repo);
+            let words = if redact || other {
+                let what = match line {
+                    Line::Accepted { by } => format!("{by} accepted the notice about tokens"),
+                    Line::Answer { by, .. } => format!("{by} answered a question: {WITHHELD}"),
+                    Line::Aside { by, .. } => {
+                        format!("{by} set something aside or took that back: {WITHHELD}")
                     }
-                    None => format!("{by} answered a question of another version"),
-                },
-                Line::Aside { need, on, why, by } => {
-                    let ask = readiness::ask_of(&need).unwrap_or("a need of another version");
-                    if on {
-                        format!("{by} set aside \"{ask}\": {}", hide(why))
-                    } else {
-                        format!("{by} no longer sets aside \"{ask}\"")
-                    }
-                }
+                };
+                let why = " (for another repository in this folder)";
+                what + if other { why } else { "" }
+            } else {
+                words_of_line(line)
             };
             Some((e.at.clone(), crate::pull_view::plain_text(&words)))
         })
         .collect()
+}
+
+fn words_of_line(line: Line) -> String {
+    let one_line = |s: String| s.replace('\n', " ");
+    match line {
+        Line::Accepted { by } => format!("{by} accepted the notice about tokens"),
+        Line::Answer {
+            question: id,
+            choice,
+            text,
+            by,
+        } => match question(&id).filter(|_| fits(&id, choice.as_deref())) {
+            Some(q) => {
+                let at = String::new();
+                let said = one_line(words_of(q, &Answer { choice, text, at }));
+                format!("{by} answered \"{}\": {said}", q.ask)
+            }
+            None => format!("{by} answered a question of another version"),
+        },
+        Line::Aside { need, on, why, by } => {
+            let ask = readiness::ask_of(&need).unwrap_or("a need of another version");
+            if on {
+                format!("{by} set aside \"{ask}\": {}", one_line(why))
+            } else {
+                format!("{by} no longer sets aside \"{ask}\"")
+            }
+        }
+    }
 }
 
 #[cfg(test)]

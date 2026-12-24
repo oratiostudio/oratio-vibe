@@ -122,7 +122,7 @@ describe("Timeline on a project page", () => {
 describe("Projects filters", () => {
   it("names the attention filter Loose ends, apart from Landed's Needs a look, and describes each", () => {
     expect(FILTERS.map(([, l]) => l)).toEqual(["All projects", "🤖 Uses AI", "Loose ends", "Has a roadmap"]);
-    const html = render(ProjectList, { onShowAll: () => {}, onOpen: () => {}, scanning: false, slots: {}, groups: [] });
+    const html = render(ProjectList, { hidePrivate: false, onShowAll: () => {}, onOpen: () => {}, scanning: false, slots: {}, groups: [] });
     for (const [, , d] of FILTERS) expect(html).toContain(`title="${d}"`);
     expect(html).not.toContain("Needs a look");
   });

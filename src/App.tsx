@@ -134,7 +134,7 @@ export default function App() {
             ) : view === "program" ? (
               <Programmes useGh={r.useGh} slots={r.slots} notes={r.notes} work={r.work} links={links} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
             ) : view === "projects" ? (
-              <ProjectList slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onOpen={(path) => setOpen({ path })} />
+              <ProjectList hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onOpen={(path) => setOpen({ path })} />
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (

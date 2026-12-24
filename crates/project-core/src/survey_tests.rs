@@ -32,6 +32,15 @@ impl Fix {
     fn aside(&self, need: &str, on: bool, why: &str) -> Result<Survey, String> {
         set_aside(self.data.path(), &self.p, need, on, why, NOW)
     }
+    fn origin(&self, url: &str) {
+        for args in [vec!["init", "-q"], vec!["config", "remote.origin.url", url]] {
+            let git = std::process::Command::new("git")
+                .args(["-C", &self.p.path])
+                .args(args)
+                .status();
+            assert!(git.unwrap().success());
+        }
+    }
     fn accept(&self) -> Survey {
         accept(self.data.path(), &self.p, NOW).unwrap()
     }
@@ -234,9 +243,10 @@ fn the_audit_lines_leave_private_words_out() {
     let words = |redact| format!("{:?}", lines(&log, &|_| true, redact, None));
     assert!(words(false).contains("Secret thing") && words(false).contains("Secret reason"));
     assert!(!words(true).contains("Secret"));
-    assert!(words(true).contains("What kind of app is it?"));
-    // the folder holds another repository now
-    assert!(!format!("{:?}", lines(&log, &|_| true, false, Some("o/r"))).contains("Secret"));
+    assert!(words(false).contains("What kind of app is it?"));
+    // the question alone can tell the answer to another one
+    assert!(!words(true).contains("What kind") && !words(true).contains("risks"));
+    assert_eq!(words(true).matches("owner").count(), 3);
     assert!(lines(&log, &|_| false, false, None).is_empty());
 }
 
@@ -294,4 +304,29 @@ fn a_repository_that_is_not_shared_tells_nothing_of_the_answers() {
     });
     assert_eq!(one, other);
     assert!(!list(&|f| drop(f.aside("risks", true, "Secret"))).contains("etAside"));
+}
+
+#[test]
+fn answers_stay_with_their_repository() {
+    let f = fix();
+    f.accept();
+    f.pick("kind", "web");
+    let words = |f: &Fix| {
+        let log = record::log_of(f.data.path(), &f.p).unwrap();
+        let now = slug_of(&f.p);
+        format!("{:?}", lines(&log, &|_| true, false, now.as_deref()))
+    };
+    // answered before it was on GitHub
+    f.origin("https://github.com/o/app");
+    assert!(slug_of(&f.p).is_some());
+    assert_eq!(read(f.data.path(), &f.p).unwrap().answers.len(), 1);
+    f.say("runs", None, Some("Secret place")).unwrap();
+    f.origin("https://github.com/O/App");
+    assert_eq!(read(f.data.path(), &f.p).unwrap().answers.len(), 2);
+    assert!(words(&f).contains("Secret place"));
+    // the folder holds another repository now
+    f.origin("https://github.com/o/other");
+    let s = read(f.data.path(), &f.p).unwrap();
+    assert!(!s.answers.contains_key("runs"));
+    assert!(!words(&f).contains("Secret") && words(&f).contains("another repository"));
 }

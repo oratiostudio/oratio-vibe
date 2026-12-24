@@ -38,6 +38,7 @@ describe("readiness", () => {
   it("tells nothing of the answers under Hide private", () => {
     const all: Need[] = [{ ...need("tools", "missing", ["x"]), own: true }, need("tests", "missing", ["ci.yml"]), { ...need("dataCare", "met"), own: true }, { ...need("risks", "setAside", ["A toy"]), own: true }];
     expect(hideAnswers(all).map((n) => [n.id, n.state, n.found.length])).toEqual([["tools", "notChecked", 0], ["tests", "missing", 0], ["risks", "notChecked", 0]]);
+    expect(missingText(hideAnswers(all))).toBe("1 required thing missing");
   });
   it("does not ask for a .gitignore that is there", () => {
     expect(draw([need("secrets", "notChecked")])).not.toContain("Add .env");

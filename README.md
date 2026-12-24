@@ -284,7 +284,8 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
   generally use more tokens.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
 - Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Nothing is written
-  into the project. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden.
+  into the project. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
+  belong to the repository they were given for: a renamed one, or another one in the same folder, is asked again.
 - **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
   what Guardrails asks. It changes nothing in the project.
 - A project's card says how many required things its files show to be missing. Branch protection is not in that count: GitHub is asked only when
