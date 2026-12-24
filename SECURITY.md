@@ -79,8 +79,9 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
     can be bounded by an end time. Tested.
   - *Read-only and bounded.* Only `.jsonl` files directly in that folder are opened; symbolic links are not followed; files over
     256 MB and more than 2,000 files are skipped and counted. Nothing is written, moved or deleted.
-  - *Only numbers leave the reader.* Each line is parsed into a struct holding the usage counts, timestamp, message id and
-    working folder; message text is skipped by the parser and never stored, logged or returned. A test puts text in a log and
+  - *Only numbers and model names leave the reader.* Each line is parsed into a struct holding the usage counts, timestamp,
+    message id, working folder and the name of the model; a name is kept only when it is letters, digits and `-_.:/@[]`, at most
+    100. For the model of a running session, only the end of that session's own log is read. Message text is skipped by the parser and never stored, logged or returned. A test puts text in a log and
     checks it cannot appear in the result. Lines from a different folder that encode to the same name are ignored.
   - *Figures are labelled `measured`, and stay local.* They go into the run record in the app's data folder. They leave the
     machine only by the paths in the cost notice (committing, hand-off, MCP/CLI, export), each off by default.

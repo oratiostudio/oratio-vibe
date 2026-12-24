@@ -12,6 +12,7 @@ use crate::adapter::Tokens;
 use crate::limits::Spent;
 use crate::settings::{self, Off};
 use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State};
+use project_core::usage::is_model_name;
 use rusqlite::types::Type;
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -325,13 +326,6 @@ pub struct JobFacts {
     /// The adapter of the last turn, and the model its agent named.
     pub tool: Option<String>,
     pub model: Option<String>,
-}
-
-/// A model's name as the providers write them. Anything else is not kept: it could be any text.
-fn is_model_name(s: &str) -> bool {
-    (1..=100).contains(&s.len())
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.:/@[]".contains(&b))
 }
 
 /// The open run of a job that may have been left behind.

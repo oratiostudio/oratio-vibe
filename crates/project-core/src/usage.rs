@@ -4,22 +4,45 @@
 //! - the folders per tool are derived from the project path and the repository's own worktree list (never typed in), at most
 //!   [`MAX_FOLDERS`], and all shown to the owner before anything is read; the reader opens exactly that list and nothing else;
 //! - read-only, symbolic links are not followed, size and count limits apply;
-//! - only the usage numbers, the timestamp, the message id and the working folder are kept. Message text is never stored,
-//!   copied, logged or returned.
+//! - only the usage numbers, the timestamp, the message id, the working folder and the name of the model are kept. Message
+//!   text is never stored, copied, logged or returned, and a model's name only when it looks like one ([`is_model_name`]).
 //!
 //! Add a tool by implementing [`UsageSource`] and listing it in [`sources`].
 
 use crate::git;
+use crate::sessions::Session;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 const MAX_FILES: usize = 2000;
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// Most log folders read for one project (the main folder plus sibling worktrees). More are left out and the owner is told.
 pub const MAX_FOLDERS: usize = 20;
+/// How much of the end of a session's log is looked at for its model.
+const TAIL: u64 = 1024 * 1024;
+
+/// A model's name as the providers write them. Anything else could be any text, so it is not kept.
+pub fn is_model_name(s: &str) -> bool {
+    (1..=100).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:/@[]".contains(&b))
+}
+
+/// What one model used.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUse {
+    /// `None`: the log names none, or not in a form that is kept.
+    pub model: Option<String>,
+    pub input: u64,
+    pub output: u64,
+    pub cache_creation: u64,
+    pub cache_read: u64,
+    pub messages: u32,
+}
 
 /// What was totalled. Cache reads are kept apart because they are priced very differently from fresh tokens.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -32,6 +55,9 @@ pub struct UsageTotals {
     pub messages: u32,
     pub sessions: u32,
     pub files_skipped: u32,
+    /// The same numbers for each model, by name. Messages without any usage are left out.
+    #[serde(default)]
+    pub by_model: Vec<ModelUse>,
 }
 
 impl UsageTotals {
@@ -60,6 +86,8 @@ pub trait UsageSource: Send + Sync {
     /// reading exactly the folders [`UsageSource::folders`] lists.
     fn read(&self, project: &Path, since: &str, until: Option<&str>)
         -> Result<UsageTotals, String>;
+    /// The model of the session's last answer. `None` when its log is not in one of the listed folders or names none.
+    fn session_model(&self, project: &Path, session: &Session) -> Option<String>;
 }
 
 /// Every tool the app can read. Claude Code is the first; others are added here.
@@ -108,6 +136,7 @@ struct Usage {
 #[derive(Deserialize)]
 struct Msg {
     id: Option<String>,
+    model: Option<String>,
     usage: Option<Usage>,
 }
 
@@ -196,7 +225,7 @@ impl ClaudeCode {
         let since: String = since.chars().take(19).collect();
         let until: Option<String> = until.map(|u| u.chars().take(19).collect());
         // one message can span several lines with the same usage: count each message id once, at its largest
-        let mut by_msg: HashMap<String, Usage> = HashMap::new();
+        let mut by_msg: HashMap<String, (Usage, Option<String>)> = HashMap::new();
         let mut sessions = 0;
         let mut files = 0;
         for project in dirs.iter().take(MAX_FOLDERS) {
@@ -249,10 +278,10 @@ impl ClaudeCode {
                     }
                     let keep = by_msg
                         .get(&id)
-                        .is_none_or(|old| u.output_tokens >= old.output_tokens);
+                        .is_none_or(|(old, _)| u.output_tokens >= old.output_tokens);
                     used = true;
                     if keep {
-                        by_msg.insert(id, u);
+                        by_msg.insert(id, (u, m.model.filter(|m| is_model_name(m))));
                     }
                 }
                 if used {
@@ -260,15 +289,64 @@ impl ClaudeCode {
                 }
             }
         }
-        for u in by_msg.values() {
-            out.input += u.input_tokens;
-            out.output += u.output_tokens;
-            out.cache_creation += u.cache_creation_input_tokens;
-            out.cache_read += u.cache_read_input_tokens;
+        let mut models: BTreeMap<Option<&str>, ModelUse> = BTreeMap::new();
+        for (u, model) in by_msg.values() {
+            let [i, o, c, r] = [
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_creation_input_tokens,
+                u.cache_read_input_tokens,
+            ];
+            out.input += i;
+            out.output += o;
+            out.cache_creation += c;
+            out.cache_read += r;
+            // the tool writes such lines itself, for an error or a stop
+            if [i, o, c, r] == [0; 4] {
+                continue;
+            }
+            let of = models.entry(model.as_deref()).or_default();
+            of.input += i;
+            of.output += o;
+            of.cache_creation += c;
+            of.cache_read += r;
+            of.messages += 1;
         }
+        let named = |(model, n): (Option<&str>, ModelUse)| ModelUse {
+            model: model.map(String::from),
+            ..n
+        };
+        out.by_model = models.into_iter().map(named).collect();
         out.messages = by_msg.len() as u32;
         out.sessions = sessions;
         out
+    }
+
+    fn model_in(&self, dirs: &[PathBuf], session: &Session) -> Option<String> {
+        let id = session.session_id.as_str();
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+        if id.is_empty() || !id.bytes().all(plain) {
+            return None;
+        }
+        let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let at = real(Path::new(&session.cwd));
+        let dir = dirs.iter().take(MAX_FOLDERS).find(|d| real(d) == at)?;
+        let path = self.folder_of(dir).join(format!("{id}.jsonl"));
+        let meta = fs::symlink_metadata(&path).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let mut f = fs::File::open(&path).ok()?;
+        f.seek(SeekFrom::Start(meta.len().saturating_sub(TAIL)))
+            .ok()?;
+        let mut end = Vec::new();
+        f.take(TAIL).read_to_end(&mut end).ok()?;
+        // the first line can be cut, and is then no JSON
+        end.split(|b| *b == b'\n').rev().find_map(|line| {
+            let l = serde_json::from_slice::<Line>(line).ok()?;
+            (l.kind.as_deref() == Some("assistant")).then_some(())?;
+            l.message?.model.filter(|m| is_model_name(m))
+        })
     }
 }
 
@@ -291,6 +369,9 @@ impl UsageSource for ClaudeCode {
     ) -> Result<UsageTotals, String> {
         let (dirs, _) = working_dirs(project);
         Ok(self.read_dirs(&dirs, since, until))
+    }
+    fn session_model(&self, project: &Path, session: &Session) -> Option<String> {
+        self.model_in(&working_dirs(project).0, session)
     }
 }
 
@@ -352,6 +433,83 @@ mod tests {
         assert_eq!((t.messages, t.sessions), (2, 1));
         assert_eq!(t.billable_tokens(), 290);
         assert!(!format!("{t:?}").contains("SECRET"));
+    }
+
+    fn of_model(ts: &str, id: &str, model: &str, cwd: &str) -> String {
+        line(ts, id, 5, cwd).replace(
+            r#""message":{"#,
+            &format!(r#""message":{{"model":"{model}","#),
+        )
+    }
+
+    #[test]
+    fn the_numbers_are_split_by_model_and_other_text_is_no_name() {
+        let (_t, c, project) = setup();
+        let dir = &c.folders(&project).paths[0];
+        let ts = "2026-12-15T05:00:00.000Z";
+        let nothing = r#"{"type":"assistant","timestamp":"2026-12-15T05:00:00Z","message":{"id":"e","model":"<synthetic>","usage":{}}}"#;
+        let body = [
+            of_model(ts, "a", "claude-x", "/work/my.app"),
+            of_model(ts, "b", "claude-x", "/work/my.app"),
+            of_model(ts, "c", "claude-y[1m]", "/work/my.app"),
+            of_model(ts, "d", "a SECRET sentence", "/work/my.app"),
+            nothing.to_string(),
+        ];
+        fs::write(dir.join("s1.jsonl"), body.join("\n")).unwrap();
+        let t = c.read(&project, "2026-12-15T04:00:00Z", None).unwrap();
+        let got: Vec<_> = t
+            .by_model
+            .iter()
+            .map(|m| (m.model.as_deref(), m.output, m.messages))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (None, 5, 1),
+                (Some("claude-x"), 10, 2),
+                (Some("claude-y[1m]"), 5, 1)
+            ]
+        );
+        assert_eq!(t.by_model.iter().map(|m| m.input).sum::<u64>(), t.input);
+        assert!(!format!("{t:?}").contains("SECRET"));
+    }
+
+    #[test]
+    fn a_session_has_the_model_of_its_last_answer() {
+        let (_t, c, project) = setup();
+        let dir = &c.folders(&project).paths[0];
+        let ts = "2026-12-15T05:00:00.000Z";
+        let body = [
+            of_model(ts, "a", "claude-x", "/work/my.app"),
+            of_model(ts, "b", "claude-y", "/work/my.app"),
+            of_model(ts, "c", "<synthetic>", "/work/my.app"),
+            r#"{"type":"user","message":{"content":"claude-z"}}"#.into(),
+        ];
+        fs::write(dir.join("s-1.jsonl"), body.join("\n")).unwrap();
+        let dirs = [project];
+        let of = |id: &str, cwd: &str| {
+            let session = Session {
+                pid: 1,
+                cwd: cwd.into(),
+                name: String::new(),
+                session_id: id.into(),
+                started_at_ms: 0,
+                status: String::new(),
+                waiting_for: None,
+            };
+            c.model_in(&dirs, &session)
+        };
+        assert_eq!(of("s-1", "/work/my.app").as_deref(), Some("claude-y"));
+        // a folder that is not on the list, no such log, and ids that are no file name
+        for (id, cwd) in [
+            ("s-1", "/work/my.app/sub"),
+            ("s-1", "/work/my-app"),
+            ("s-2", "/work/my.app"),
+            ("", "/work/my.app"),
+            ("../s-1", "/work/my.app"),
+        ] {
+            assert_eq!(of(id, cwd), None, "{id} {cwd}");
+        }
     }
 
     #[test]

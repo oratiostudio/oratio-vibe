@@ -328,7 +328,7 @@ export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; p
           <p>This reads files <b>outside the project</b>, in {folders.length === 1 ? "this folder" : "these folders (this project and its git worktrees)"} only:</p>
           <ul>{folders.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
           {capNote && <p>{capNote}</p>}
-          <p>It reads only the token counts, times and message ids, never your conversations, and it never changes or copies those files. Nothing leaves this computer. You can turn it off again here.</p>
+          <p>It reads only the token counts, the names of the models, times and message ids, never your conversations, and it never changes or copies those files. Nothing leaves this computer. You can turn it off again here.</p>
           <div className="actions"><Button variant="primary" onClick={allow}>Allow reading {folders.length === 1 ? "this folder" : "these folders"}</Button><Button onClick={() => setFolders(null)}>Cancel</Button></div>
         </div>
       )}

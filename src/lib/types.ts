@@ -92,7 +92,8 @@ export type Sel =
   | { t: "worktree"; path: string }
   | { t: "lane"; s: State | "git" };
 
-export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number }
+export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number; /** Null: the log names no model. */ byModel?: ModelUse[] }
+export interface ModelUse { model: string | null; input: number; output: number; cacheCreation: number; cacheRead: number; messages: number }
 export interface UsageFolders { tool: string; folders: string[]; total?: number; capped?: boolean }
 
 /** A named set of projects with an optional shared budget (dollars). The budget is cost data. */
