@@ -308,7 +308,7 @@ pub(crate) fn models(trailers: &[Trailer]) -> Vec<String> {
         } else {
             name.strip_prefix("aider (")
                 .and_then(|n| n.strip_suffix(')'))
-                .filter(|n| crate::usage::is_model_name(n))
+                .filter(|n| known_model(n))
                 .map(String::from)
         };
         if let Some(m) = model.filter(|m| !out.contains(m)) {
@@ -316,6 +316,23 @@ pub(crate) fn models(trailers: &[Trailer]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The id of a model of a known family, with or without its provider in front. A commit's text is anyone's, so another name
+/// is not kept.
+fn known_model(name: &str) -> bool {
+    const FAMILIES: [&str; 15] = [
+        "claude", "sonnet", "opus", "haiku", "gpt", "chatgpt", "o1", "o3", "o4", "gemini",
+        "deepseek", "qwen", "llama", "mistral", "grok",
+    ];
+    let id = name.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    crate::usage::is_model_name(name)
+        && !name.contains(['@', ':'])
+        && !name.starts_with('/')
+        && FAMILIES.iter().any(|f| {
+            id.strip_prefix(f)
+                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+        })
 }
 
 /// `Claude <model family> ...`. A bare `Claude` or any other second word can be a person's name.

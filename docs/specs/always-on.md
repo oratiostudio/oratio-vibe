@@ -356,13 +356,15 @@ tokens each model used in the period.
 5.6". The permanent record keeps that name with the other facts of a change. Tokens come from the usage logs (AO13), only for
 projects where the owner allowed reading them.
 
-- Kept are the family and the version of a Claude model, and what Aider puts in brackets when it looks like a model's name. The
+- Kept are the family and the version of a Claude model, and what Aider puts in brackets when it is a model of a known
+  family. The
   rest of the line is dropped.
 - A change that names two models counts for each. One with a sign of a tool but no model has its own row. Work without a sign of
   a tool is not in this table.
 - A change saved before this step has no name until Landed reads it again; the name is then added as a correction.
-- The tokens of a model are all it used in the period, also for work that never landed. They are not the cost of the changes in
-  the same row, and the table says so. Two checkouts of one repository are read once. The lead runner's jobs are not in it.
+- The tokens of a model are what it used in the period in the project's folder and the worktrees it has now, also for work that
+  never landed. Worktrees that are gone and the lead runner's jobs are not in it. So they are not the cost of the changes in the
+  same row, and the table says so. Two checkouts of one repository are read once.
 - Tokens follow Hide amounts. There are no dollars here: the price table has one price for all models, so a cost by model would be
   wrong.
 

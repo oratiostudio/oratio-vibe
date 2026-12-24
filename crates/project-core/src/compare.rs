@@ -111,7 +111,8 @@ fn count_once(all: &mut [(Compared, Vec<Change>)]) {
     }
 }
 
-/// How much one clone's record says of a change: your verdict first, then each question it answers.
+/// How much one clone's record says of a change: your verdict first, then each question it answers,
+/// then the model.
 fn known(c: &Change) -> u8 {
     let f = &c.facts;
     let said = |s: &str| !matches!(s, "" | "unknown" | "pending");
@@ -122,7 +123,8 @@ fn known(c: &Change) -> u8 {
         said(&f.review_people),
     ];
     let n = answers.into_iter().filter(|known| *known).count() as u8;
-    n + if c.verdicts.is_empty() { 0 } else { 10 }
+    let verdict = if c.verdicts.is_empty() { 0 } else { 10 };
+    (n + verdict) * 2 + u8::from(!f.models.is_empty())
 }
 
 /// How far the record reaches, and its changes in the period.

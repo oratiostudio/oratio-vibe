@@ -90,7 +90,7 @@ export function tokenNotes(t: Tokens): string[] {
     ...(t.off ? [`${n(t.off, "project")} ${t.off === 1 ? "has" : "have"} no tokens here: reading the usage logs is not allowed. You can allow it under Cost in a project.`] : []),
     ...(t.failed ? [`The usage logs of ${n(t.failed, "project")} could not be read.`] : []),
     ...(t.skippedFiles ? [`${n(t.skippedFiles, "log file")} ${t.skippedFiles === 1 ? "was" : "were"} skipped (too large or too many).`] : []),
-    ...(t.read ? ["Tokens are all that Claude Code used in the period, also for work that never landed, so they are not the cost of the changes beside them. Cache reads are not counted."] : []),
+    ...(t.read ? ["Tokens are what the logs of the project's folder and of the worktrees it has now say, also for work that never landed, so they are not the cost of the changes beside them. Worktrees that are gone, the lead runner's jobs and cache reads are not counted."] : []),
   ];
 }
 

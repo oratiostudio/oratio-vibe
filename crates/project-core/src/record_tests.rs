@@ -986,3 +986,21 @@ fn an_export_is_for_the_owner_alone_and_follows_no_link() {
     let r = audit::export(&f.data, &f.project, Format::Csv, &all, true, "9", NOW);
     assert!(r.unwrap_err().contains("symlink"));
 }
+
+#[test]
+fn a_model_named_later_is_added_and_never_taken_away() {
+    let f = fix();
+    let offline = |models: &[&str]| {
+        let mut r = local_row(1, NOW - DAY);
+        r.models = models.iter().map(|m| m.to_string()).collect();
+        landed(vec![r], "off", None)
+    };
+    // as saved before the names were kept, then read again, by git alone each time
+    f.save(&offline(&[]), NOW);
+    f.save(&offline(&["Claude Opus 5.6"]), NOW + 60);
+    f.save(&offline(&[]), NOW + 120);
+    let c = f.changes().remove(0);
+    assert_eq!(c.facts.models, ["Claude Opus 5.6"]);
+    assert_eq!(c.corrections.len(), 1);
+    assert_eq!(c.facts.how.kind, "unknown");
+}

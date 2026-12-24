@@ -312,6 +312,10 @@ fn only_a_model_name_is_kept_of_a_trailer() {
             "Claude Sonnet",
         ),
         ("aider (gpt-4o) <aider@example.invalid>".into(), "gpt-4o"),
+        (
+            "aider (openrouter/deepseek-r1) <aider@example.invalid>".into(),
+            "openrouter/deepseek-r1",
+        ),
     ] {
         assert_eq!(named(&format!("Co-Authored-By: {name}")), [model], "{name}");
     }
@@ -319,6 +323,10 @@ fn only_a_model_name_is_kept_of_a_trailer() {
         format!("Claude {vendor}"),
         "Claude Opus 5.6 <someone@example.invalid>".into(),
         "aider (some private words) <aider@example.invalid>".into(),
+        "aider (jane@client.invalid) <aider@example.invalid>".into(),
+        "aider (/work/secret/gpt-4) <aider@example.invalid>".into(),
+        "aider (Client-acquisition) <aider@example.invalid>".into(),
+        "aider (gptsecret) <aider@example.invalid>".into(),
     ] {
         assert!(
             named(&format!("Co-Authored-By: {name}")).is_empty(),

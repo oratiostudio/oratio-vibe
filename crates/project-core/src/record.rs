@@ -587,6 +587,12 @@ fn better_files(old: &Option<FilesFact>, new: Option<FilesFact>) -> Option<Files
 /// which may be the cancelled one already recorded.
 fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
     let mut next = old.clone();
+    // only added, and git alone knows them as well as GitHub does
+    for m in &new.models {
+        if !next.models.contains(m) {
+            next.models.push(m.clone());
+        }
+    }
     // nothing is known of how it landed: what git alone says never replaces anything
     if new.how.kind == "unknown" {
         return next;
@@ -613,11 +619,6 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
     for a in &new.agents {
         if !next.agents.contains(a) {
             next.agents.push(a.clone());
-        }
-    }
-    for m in &new.models {
-        if !next.models.contains(m) {
-            next.models.push(m.clone());
         }
     }
     for i in &new.items {
