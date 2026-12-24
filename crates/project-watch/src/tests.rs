@@ -838,7 +838,7 @@ fn plain(q: &Ask) -> Answer {
 fn at_rest(w: &Watcher) -> bool {
     let st = w.0.lock();
     let busy = st.discovering || st.listening || st.looks + st.questions > 0;
-    !busy && !st.entries.values().any(Entry::waiting)
+    !busy && !st.entries.values().any(|e| e.waiting(st.paused))
 }
 
 fn commit(root: &str, name: &str) {
@@ -936,4 +936,65 @@ fn a_question_that_a_pause_breaks_off_changes_nothing() {
     assert_eq!(kept.branch, CheckState::Passed);
     w.pause(false);
     until("the next question", || asked.load(Ordering::SeqCst) == 3);
+}
+
+#[test]
+fn a_pause_in_the_first_round_leaves_the_rest_unread_until_it_ends() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let (_t, root) = folder(&names);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let open = Arc::new(AtomicUsize::new(0));
+    let (count, gate) = (asked.clone(), open.clone());
+    let github = only_github(move |q| {
+        count.fetch_add(1, Ordering::SeqCst);
+        while gate.load(Ordering::SeqCst) == 0 && (q.go)() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        plain(&q)
+    });
+    let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
+    w.watch_saved(settings(&root, true));
+    until("the first questions", || {
+        asked.load(Ordering::SeqCst) == QUESTIONS
+    });
+    w.pause(true);
+    until("rest", || at_rest(&w) && w.0.lock().looks == 0);
+    // they were told to stop, and the others are not begun
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(asked.load(Ordering::SeqCst), QUESTIONS);
+    assert!(w.snapshot().projects.iter().all(|p| !p.waiting));
+
+    open.store(1, Ordering::SeqCst);
+    w.pause(false);
+    until("all of them", || {
+        let all = w.snapshot().projects;
+        let read = |p: &Update| p.project.as_ref().is_some_and(|p| p.gh == "ok");
+        all.len() == names.len() && all.iter().all(read)
+    });
+}
+
+#[test]
+fn what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait() {
+    let (_t, root) = folder(&["a", "b", "c", "d", "e", "f"]);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    let github = only_github(move |q| {
+        let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+        Answer {
+            wait_until: first.then(|| millis() as u64 / 1000 + 2),
+            ..plain(&q)
+        }
+    });
+    let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
+    w.pause(true);
+    w.watch(settings(&root, true));
+    until("every answer", || {
+        let all = w.snapshot().projects;
+        let read = |p: &Update| p.project.as_ref().is_some_and(|p| p.gh == "ok");
+        all.len() == 6 && all.iter().all(read)
+    });
+    until("rest", || at_rest(&w));
+    let reads = asked.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(asked.load(Ordering::SeqCst), reads);
 }

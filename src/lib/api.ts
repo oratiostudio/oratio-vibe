@@ -29,7 +29,8 @@ export const api = {
   scan: (path: string): Promise<Project> => mock().then((ps) => ps.find((p) => p.path === path) ?? Promise.reject(new Error("not in mock data"))),
   settings: () => invoke<SavedSettings>("settings_cmd"),
   /** Watch this folder and keep the choice; the same again reads everything again. Resolves to why it could not be kept. */
-  watch: (root: string, useGh: boolean) => invoke<string | null>("watch_cmd", { root, useGh }),
+  /** `byItself`: nobody clicked, so a pause holds it back. */
+  watch: (root: string, useGh: boolean, byItself = false) => invoke<string | null>("watch_cmd", { root, useGh, byItself }),
   /** The number on Home, for the icon in the menu bar or tray. */
   needs: (count: number, whole: boolean): Promise<void> => (isDesktop ? invoke<void>("needs_cmd", { count, whole }) : Promise.resolve()),
   /** Resolves to why it could not be saved for next time. */

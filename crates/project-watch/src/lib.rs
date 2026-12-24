@@ -31,11 +31,25 @@ use work::{runner_status, Listed, Status, Work};
 struct Wanted {
     asked: u64,
     answered: u64,
+    /// The last of `asked` that was the owner's. Only that is read in a pause.
+    owner: u64,
 }
 
 impl Wanted {
     fn open(self) -> bool {
         self.answered < self.asked
+    }
+
+    fn ask(&mut self, owner: bool) {
+        self.asked += 1;
+        if owner {
+            self.owner = self.asked;
+        }
+    }
+
+    /// The owner waits for it.
+    fn owed(self) -> bool {
+        self.answered < self.owner
     }
 }
 
@@ -129,6 +143,8 @@ struct Entry {
     ask_wanted: Wanted,
     /// Refresh was pressed: GitHub is asked for it even in a wait.
     owner: bool,
+    /// The owner's Scan met a wait of GitHub: it is asked after that, also in a pause.
+    ask_later: bool,
     /// Raised when `origin` becomes another repository: an answer about the one before is dropped.
     origin: u64,
     facts: Option<Arc<GithubFacts>>,
@@ -149,7 +165,7 @@ struct Entry {
 }
 
 impl Entry {
-    fn new(git: bool, asks: Asks, now: Instant) -> Self {
+    fn new(git: bool, asks: Asks, now: Instant, owner: bool) -> Self {
         let mut e = Entry {
             git,
             looking: false,
@@ -163,6 +179,7 @@ impl Entry {
             look_wanted: Wanted::default(),
             ask_wanted: Wanted::default(),
             owner: false,
+            ask_later: false,
             origin: 0,
             facts: None,
             look: None,
@@ -178,39 +195,52 @@ impl Entry {
             github_at: None,
             github_error: None,
         };
-        e.want(asks, now);
+        e.want(asks, now, owner);
         e
     }
 
-    fn want(&mut self, asks: Asks, now: Instant) {
-        self.want_scan(now);
+    /// `owner`: by a click of the owner, not by itself.
+    fn want(&mut self, asks: Asks, now: Instant, owner: bool) {
+        self.want_scan(now, owner);
         self.ask_wanted.answered = self.ask_wanted.asked;
         if self.git {
-            self.want_github(asks, now);
+            self.want_github(asks, now, owner);
         }
         self.failures = 0;
         self.missed = 0;
     }
 
-    fn want_scan(&mut self, now: Instant) {
+    fn want_scan(&mut self, now: Instant, owner: bool) {
         self.scan = true;
-        self.look_wanted.asked += 1;
+        self.look_wanted.ask(owner);
         self.look_due = now;
     }
 
     /// In a wait this comes first when it is over, and nobody waits for it until then.
-    fn want_github(&mut self, asks: Asks, now: Instant) {
+    fn want_github(&mut self, asks: Asks, now: Instant, owner: bool) {
         if asks == Asks::Off {
+            self.ask_later = false;
             return;
         }
         self.ask_due = now;
         if asks == Asks::Now || self.owner {
-            self.ask_wanted.asked += 1;
+            self.ask_wanted.ask(owner);
+        } else {
+            self.ask_later |= owner;
         }
     }
 
-    fn waiting(&self) -> bool {
-        self.look_wanted.open() || self.ask_wanted.open()
+    /// Something was asked for and will come. In a pause that is only what the owner asked for.
+    fn waiting(&self, paused: bool) -> bool {
+        if paused {
+            self.look_wanted.owed() || self.ask_wanted.owed()
+        } else {
+            self.look_wanted.open() || self.ask_wanted.open()
+        }
+    }
+
+    fn owner_asks(&self) -> bool {
+        self.owner || self.ask_later || self.ask_wanted.owed()
     }
 
     fn due(&self) -> Instant {
@@ -258,8 +288,8 @@ struct State {
 
 impl State {
     /// A listing that runs already may have begun too early, so it is followed by another.
-    fn want_work(&mut self, now: Instant) {
-        self.work_wanted.asked += 1;
+    fn want_work(&mut self, now: Instant, owner: bool) {
+        self.work_wanted.ask(owner);
         self.work_due = Some(now);
     }
 
@@ -361,6 +391,16 @@ impl Watcher {
         st.paused = on;
         st.pauses += u64::from(on);
         self.0.send_list(&st);
+        // what is not going to be read is not waited for, and is again afterwards
+        let changed: Vec<String> = st
+            .entries
+            .iter()
+            .filter(|(_, e)| e.waiting(on) != e.waiting(!on))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in changed {
+            self.0.send_project(&st, &path, false);
+        }
         self.0.wake.notify_all();
     }
 
@@ -388,10 +428,11 @@ impl Watcher {
                     e.facts = None;
                     e.look = None;
                     e.owner = false;
+                    e.ask_later = false;
                     e.github_at = None;
                     e.github_error = None;
                 }
-                e.want(asks, now);
+                e.want(asks, now, owner);
             }
         } else {
             st.entries.clear();
@@ -402,7 +443,7 @@ impl Watcher {
         st.discover_due = Some(now);
         st.discover_wanted = owner;
         if owner {
-            st.want_work(now);
+            st.want_work(now, true);
         } else {
             st.work_due = Some(now);
         }
@@ -437,11 +478,13 @@ impl Watcher {
             .get_mut(path)
             .ok_or("this project is not in the watched folder")?;
         e.owner = e.git && asks != Asks::Off;
-        e.want(asks, Instant::now());
+        e.want(asks, Instant::now(), true);
         self.0.send_project(&st, path, false);
         self.0.wake.notify_all();
         loop {
-            if st.generation != generation || !st.entries.get(path).is_some_and(Entry::waiting) {
+            if st.generation != generation
+                || !st.entries.get(path).is_some_and(|e| e.waiting(st.paused))
+            {
                 return Ok(());
             }
             let left = until.saturating_duration_since(Instant::now());
@@ -456,7 +499,7 @@ impl Watcher {
     pub fn refresh_work(&self) -> Result<(), String> {
         let until = Instant::now() + REFRESH_WORK;
         let mut st = self.0.lock();
-        st.want_work(Instant::now());
+        st.want_work(Instant::now(), true);
         let mine = st.work_wanted.asked;
         self.0.wake.notify_all();
         while st.work_wanted.answered < mine {
@@ -515,7 +558,7 @@ fn update_of(st: &State, path: &str, e: &Entry, whole: bool) -> Update {
         project: if whole { e.project.clone() } else { None },
         error: e.error.clone(),
         read_at: e.read_at,
-        waiting: e.waiting(),
+        waiting: e.waiting(st.paused),
         github_at: e.github_at,
         github_error: e.github_error.clone(),
         github: e.look.clone(),
@@ -606,7 +649,7 @@ impl Shared {
                 at => next.extend(at),
             }
         }
-        let work = !paused || st.work_wanted.open();
+        let work = !paused || st.work_wanted.owed();
         if !st.listening && st.found.is_some() && work {
             match st.work_due {
                 Some(at) if at <= now => {
@@ -618,11 +661,10 @@ impl Shared {
         }
         let mut due: Vec<(Instant, String, bool)> = Vec::new();
         for (path, e) in &st.entries {
-            if !e.looking && (!paused || e.look_wanted.open()) {
+            if !e.looking && (!paused || e.look_wanted.owed()) {
                 due.push((e.due(), path.clone(), false));
             }
-            let asked = e.owner || e.ask_wanted.open();
-            if use_gh && e.git && !e.asking && (!paused || asked) {
+            if use_gh && e.git && !e.asking && (!paused || e.owner_asks()) {
                 // what the owner asks for is asked
                 let held = wait.filter(|_| !e.owner);
                 due.push((
@@ -707,15 +749,15 @@ impl Shared {
                     let e = st
                         .entries
                         .entry(f.path.clone())
-                        .or_insert_with(|| Entry::new(f.git, asks, now));
+                        .or_insert_with(|| Entry::new(f.git, asks, now, wanted));
                     if e.git != f.git {
                         e.git = f.git;
-                        e.want(asks, now);
+                        e.want(asks, now, wanted);
                     }
                 }
                 let paths = |f: &[Found]| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
                 if st.found.as_deref().map(paths) != Some(paths(&found)) {
-                    st.want_work(now);
+                    st.want_work(now, wanted);
                 }
                 st.found = Some(found);
                 st.found_error = None;
@@ -745,7 +787,7 @@ impl Shared {
         let mut st = self.lock();
         st.listening = false;
         let now = Instant::now();
-        let given_up = st.pauses != pauses && !wanted.open();
+        let given_up = st.pauses != pauses && !wanted.owed();
         if st.generation != generation || given_up {
             // it was about the folder before, or reading was paused
             st.work_due = Some(now);
@@ -805,7 +847,7 @@ impl Shared {
                 st.looks -= 1;
                 return;
             };
-            if !kept && !e.look_wanted.open() {
+            if !kept && !e.look_wanted.owed() {
                 e.looking = false;
                 st.looks -= 1;
                 return;
@@ -856,7 +898,7 @@ impl Shared {
         };
         let now = Instant::now();
         e.looking = false;
-        if !kept && !wanted.open() {
+        if !kept && !wanted.owed() {
             e.scan |= scan;
             return;
         }
@@ -890,7 +932,7 @@ impl Shared {
                     e.look = None;
                     e.feed = None;
                     e.origin += 1;
-                    e.want_github(asks, now);
+                    e.want_github(asks, now, wanted.owed());
                     e.github_at = None;
                     e.github_error = None;
                 }
@@ -936,7 +978,7 @@ impl Shared {
     }
 
     fn question(&self, generation: u64, pauses: u64, path: &str) {
-        let (before, wanted, feed, origin, owned) = {
+        let (before, wanted, feed, origin, owned, later) = {
             let mut st = self.lock();
             let current = st.generation == generation;
             let wait = st.github_wait.is_some();
@@ -945,7 +987,7 @@ impl Shared {
                 st.questions -= 1;
                 return;
             };
-            let owned = e.owner || e.ask_wanted.open();
+            let owned = e.owner_asks();
             if (wait && !e.owner) || (!kept && !owned) {
                 // it began while this one was started
                 e.asking = false;
@@ -953,7 +995,8 @@ impl Shared {
                 return;
             }
             let feed = e.feed.clone();
-            (e.facts.clone(), e.ask_wanted, feed, e.origin, owned)
+            let later = std::mem::take(&mut e.ask_later);
+            (e.facts.clone(), e.ask_wanted, feed, e.origin, owned, later)
         };
         let answer = catch_unwind(AssertUnwindSafe(|| {
             (self.sources.github)(Ask {
@@ -976,6 +1019,7 @@ impl Shared {
         }
         let screen = st.screen.as_deref() == Some(path);
         let now = Instant::now();
+        let mut waits = false;
         if let Some(until) = answer.as_ref().ok().and_then(|a| a.wait_until) {
             let left = (until as i64 * 1000 - millis()).max(0) as u64;
             let at = now + Duration::from_millis(left);
@@ -983,11 +1027,14 @@ impl Shared {
                 st.github_wait = Some((at, until as i64 * 1000));
                 self.send_list(&st);
             }
-            if left > 0 {
+            waits = left > 0;
+            if waits {
                 // nobody waits an hour for these
                 let mut ended = Vec::new();
                 for (other, e) in &mut st.entries {
                     if !e.owner && e.ask_wanted.open() {
+                        // this one is answered, as far as it was
+                        e.ask_later |= e.ask_wanted.owed() && other != path;
                         e.ask_wanted.answered = e.ask_wanted.asked;
                         ended.push(other.clone());
                     }
@@ -1008,6 +1055,7 @@ impl Shared {
         }
         if e.origin != origin {
             e.ask_due = now;
+            e.ask_later |= later;
             return;
         }
         e.ask_wanted.answered = e.ask_wanted.answered.max(wanted.asked);
@@ -1034,8 +1082,8 @@ impl Shared {
                     // shown by a scan, which joins it with what is on this computer
                     e.scan = true;
                     e.look_due = now;
-                    if wanted.open() {
-                        e.want_scan(now);
+                    if wanted.open() || owned {
+                        e.want_scan(now, owned);
                     }
                 }
                 problem
@@ -1045,6 +1093,8 @@ impl Shared {
                 Some(panicked())
             }
         };
+        // what the owner asked for and GitHub refused comes after its wait
+        e.ask_later |= waits && owned && (problem.is_some() || e.missed > 0);
         e.failures = if problem.is_some() {
             e.failures.saturating_add(1)
         } else {

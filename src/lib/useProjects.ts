@@ -34,11 +34,11 @@ export function useProjects() {
   // why the choice could not be read or kept
   const [note, setNote] = useState<string | null>(null);
 
-  const watch = useCallback(async (root: string, useGh: boolean) => {
-    send({ kind: "scan", root });
+  const watch = useCallback(async (root: string, useGh: boolean, byItself = false) => {
+    if (!byItself) send({ kind: "scan", root });
     if (!isDesktop) return readSample(root, useGh, send, 0);
     try {
-      const unsaved = await api.watch(root, useGh);
+      const unsaved = await api.watch(root, useGh, byItself);
       setNote(unsaved && `The folder and the GitHub PRs switch could not be saved for next time: ${unsaved}`);
       if (unsaved) return;
       // the folder stays here too, for when the file is damaged; the switch does not
@@ -69,7 +69,7 @@ export function useProjects() {
       if (!live) return;
       if (saved.state !== "saved") {
         const f = firstSettings(saved.state, before, home);
-        await watch(f.root, f.useGh);
+        await watch(f.root, f.useGh, true);
         if (live && f.note) setNote(f.note);
       } else localStorage.setItem(HANDED_KEY, "1");
       const known = await api.watchSnapshot();

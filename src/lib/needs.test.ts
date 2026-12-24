@@ -77,7 +77,7 @@ describe("Needs you on Home", () => {
   });
   it("says nothing needs you only when everything was read", () => {
     expect(render([proj("a")])).toContain("Nothing needs you: no open decisions");
-    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { paused: true }, { remoteMissed: 1 }]) {
+    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { paused: true }, { held: 1 }, { stale: 1 }, { projects: [{ ...proj("a"), gh: "unread" } as Project] }, { remoteMissed: 1 }]) {
       const html = render([proj("a")], over);
       expect(html).toContain("in what has been read so far");
       expect(html).not.toContain("Nothing needs you: no");

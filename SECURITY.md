@@ -62,7 +62,11 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Staying on and opening at login.** Off until the owner chooses them. Opening at login writes the system's own login entry for this
   app (a launch agent on macOS, a desktop file on Linux, a `Run` registry value on Windows), only from the icon's menu, and removes it from there. A
   second start reaches the first one through a local channel (a socket in `/tmp` on macOS, the session bus on Linux, a window
-  message on Windows). All it can do is show the window; its arguments are compared with one fixed word and not used otherwise.
+  message on Windows). All a message there can do is show the window; its arguments are compared with one fixed word and not used otherwise.
+  *Limits.* On macOS the socket has a fixed name in the shared `/tmp` folder. Another user of the same Mac could take that name first: then
+  the app does not open for you, and that user gets the folder and the arguments it was started with, which hold no project data. On
+  Windows, an app that is run as administrator when opening at login is switched on writes the entry for all users; an ordinary
+  start cannot remove it, and says so.
 - **Reading files outside the project (usage logs).** One optional feature reads files that are not in the project: the
   token-usage logs an AI tool keeps (today Claude Code, under `~/.claude/projects`). Threat model and defences:
   - *Off by default.* It has its own opt-in per project, which shows the exact folders first; it does not need cost tracking

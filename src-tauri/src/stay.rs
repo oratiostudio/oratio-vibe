@@ -59,6 +59,10 @@ enum Close {
     Quit,
 }
 
+/// Linux has desktops that take the icon and never show it. There the answer to the question is for that time only, so that
+/// Quit can always be reached; whoever ticks the entry in the menu does see the icon.
+const ICON_MAY_BE_MISSING: bool = cfg!(target_os = "linux");
+
 /// Without an icon there would be no way back to a hidden window. A second close while the question is there is no answer.
 fn on_close(keep: Option<bool>, tray: bool, asking: bool) -> Close {
     match keep {
@@ -118,6 +122,21 @@ fn template() -> Image<'static> {
         }
     }
     Image::new_owned(rgba, SIZE, SIZE)
+}
+
+/// Hidden while it fills the screen, a window on macOS leaves its black space behind: it leaves full screen first.
+fn hide(w: &tauri::WebviewWindow) {
+    if !(cfg!(target_os = "macos") && w.is_fullscreen().unwrap_or(false)) {
+        let _ = w.hide();
+        return;
+    }
+    let _ = w.set_fullscreen(false);
+    let w = w.clone();
+    std::thread::spawn(move || {
+        // the system says nothing when its animation, of about a second, has ended
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let _ = w.hide();
+    });
 }
 
 pub fn show(app: &AppHandle) {
@@ -283,8 +302,16 @@ fn chosen(app: &AppHandle, id: &str) {
             let login = app.autolaunch();
             let on = login.is_enabled().unwrap_or(false);
             let done = if on { login.disable() } else { login.enable() };
-            if let Err(e) = done {
-                tell(app, "Opening at login could not be changed.", e.to_string());
+            // an entry made for all users cannot be removed by one, and the package does not say so
+            let why = match done {
+                Err(e) => Some(e.to_string()),
+                Ok(()) if login.is_enabled().is_ok_and(|now| now == on) => {
+                    Some("the system kept it as it was".into())
+                }
+                Ok(()) => None,
+            };
+            if let Some(why) = why {
+                tell(app, "Opening at login could not be changed.", why);
             }
             let tray = app.state::<Stay>().lock().tray.clone();
             if let Some(t) = tray {
@@ -311,7 +338,9 @@ pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
         Close::Quit => app.exit(0),
         Close::Hide => {
             api.prevent_close();
-            let _ = window.hide();
+            if let Some(w) = app.get_webview_window(MAIN) {
+                hide(&w);
+            }
         }
         Close::Ask => {
             api.prevent_close();
@@ -320,9 +349,14 @@ pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
             } else {
                 "tray"
             };
+            let again = if ICON_MAY_BE_MISSING {
+                " To stop this question, tick \"Keep running when the window is closed\" in its menu."
+            } else {
+                ""
+            };
             let to = app.clone();
             app.dialog()
-                .message(format!("Oratio Vibe can go on following your projects with its window closed. Its icon in the {place} shows how many things need you, and there you can pause it or quit."))
+                .message(format!("Oratio Vibe can go on following your projects with its window closed. Its icon in the {place} shows how many things need you, and there you can pause it or quit.{again}"))
                 .title("Keep Oratio Vibe running?")
                 .buttons(MessageDialogButtons::OkCancelCustom(
                     "Keep running".into(),
@@ -335,16 +369,18 @@ pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// Only "Keep running" is kept: closing the question looks the same as "Quit", so the next close asks again.
+/// Only "Keep running" is kept, and not on Linux: closing the question looks the same as "Quit", so the next close asks again.
 fn answered(app: &AppHandle, keep: bool) {
     app.state::<Stay>().lock().asking = false;
     if !keep {
         app.exit(0);
         return;
     }
-    change_or_tell(app, |s| s.keep = Some(true));
+    if !ICON_MAY_BE_MISSING {
+        change_or_tell(app, |s| s.keep = Some(true));
+    }
     if let Some(w) = app.get_webview_window(MAIN) {
-        let _ = w.hide();
+        hide(&w);
     }
 }
 

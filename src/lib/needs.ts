@@ -66,13 +66,16 @@ export function homeNeeds(projects: Project[], work: Work | null = null): HomeNe
 /** Projects whose pull requests were asked for and could not be read, so an empty list does not mean none. */
 export const unreadPulls = (projects: Project[]): number => projects.filter((p) => p.gh === "no-gh" || p.gh.startsWith("error")).length;
 
+/** Checkouts whose pull requests GitHub was not asked for yet: it said to wait, or reading was paused. */
+export const waitingPulls = (projects: Project[]): number => projects.filter((p) => p.gh === "unread").length;
+
 /** Whether "nothing needs you" may be said: everything that could hold something was read. */
 export function allRead(o: {
-  projects: Project[]; scanning: boolean; /** Folders without an answer: being read, failed, or left out of what was read. */ missing: number;
+  projects: Project[]; scanning: boolean; /** Folders without an answer: being read, failed now or earlier, or left out of what was read. */ missing: number;
   useGh: boolean; paused: boolean; remote: boolean; work: Work | null; desktop: boolean; paths?: Set<string>;
 }): boolean {
   return !o.scanning && !o.missing && o.useGh && !o.paused && !o.remote && !o.projects.some((p) => p.remoteOnly)
-    && !unreadPulls(o.projects) && !unaskedPulls(o.projects) && (!o.desktop || (workRead(o.work) && !unknownSessions(o.work, o.paths)));
+    && !unreadPulls(o.projects) && !waitingPulls(o.projects) && !unaskedPulls(o.projects) && (!o.desktop || (workRead(o.work) && !unknownSessions(o.work, o.paths)));
 }
 
 /** Checkouts scanned while "GitHub PRs" was off: nothing was asked until the next scan. A folder without git is never asked. */

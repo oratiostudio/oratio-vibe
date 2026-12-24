@@ -6,6 +6,50 @@ const NOTHING: Entry<never> = { busy: false };
 /** Set while reading by itself is paused: a page that is opened is read, one that is only looked at again is not. */
 export const Paused = createContext(false);
 
+const onVisibility = (f: () => void) => {
+  document.addEventListener("visibilitychange", f);
+  return () => document.removeEventListener("visibilitychange", f);
+};
+
+export interface Repeat { stop: () => void; hold: (on: boolean) => void }
+
+/** Runs `read` now and `ms` after each end. While it is held only the run under way ends, and the next one follows the hold. */
+export function repeat(read: () => Promise<unknown>, ms: number, held: boolean): Repeat {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false, running = false;
+  const next = () => { if (!stopped && !held && !running) timer = setTimeout(run, ms); };
+  const run = () => { running = true; void read().catch(() => {}).finally(() => { running = false; next(); }); };
+  run();
+  return {
+    stop: () => { stopped = true; clearTimeout(timer); },
+    hold: (on) => {
+      if (on === held) return;
+      held = on;
+      clearTimeout(timer);
+      if (!on && !stopped && !running) run();
+    },
+  };
+}
+
+/**
+ * What a view asks again and again while it is open: not in a pause, and not while the window is hidden. `begin` gives the
+ * read, which has to check `live()` before it keeps an answer, or null when there is nothing to ask.
+ */
+export function useRepeat(begin: (live: () => boolean) => (() => Promise<unknown>) | null, ms: number, on: unknown[]) {
+  const paused = useContext(Paused);
+  const held = useSyncExternalStore(onVisibility, () => document.hidden, () => false) || paused;
+  const latest = useRef(held);
+  latest.current = held;
+  const loop = useRef<Repeat | null>(null);
+  useEffect(() => {
+    let live = true;
+    const read = begin(() => live);
+    loop.current = read && repeat(read, ms, latest.current);
+    return () => { live = false; loop.current?.stop(); loop.current = null; };
+  }, on); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loop.current?.hold(held); }, [held]);
+}
+
 /** Run `check` shortly after the window comes back, when the watcher has had its turn. */
 export function useOnReturn(check: () => void) {
   const latest = useRef(check);

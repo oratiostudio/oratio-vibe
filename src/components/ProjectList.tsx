@@ -7,7 +7,7 @@ import { AgentBadge, Bar, Pill, Ring } from "./ui";
 import { FILTERS, focusFilter, scopeOf, type Filter } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
 import { useNow } from "../lib/useNow";
-import type { Note } from "../lib/watch";
+import { notRead, type Note } from "../lib/watch";
 import { watchProblem } from "./WatchNote";
 import { githubTrouble } from "../lib/checks";
 import { workBadges, type Badge, type Work } from "../lib/work";
@@ -38,6 +38,7 @@ export function ProjectList({ slots, notes = {}, work = null, groups, group = nu
   }, [here, filter, sort]);
 
   const pending = unloaded.length;
+  const held = unloaded.filter(([, s]) => notRead(s)).length;
   const missing = scope ? [...scope.paths].filter((path) => !slots[path]).length : 0;
   const [, filterName, filterAbout] = FILTERS.find(([k]) => k === filter)!;
   const noMatch = filter !== "all" && shown.length === 0 && here.length > 0 && !scanning;
@@ -63,7 +64,7 @@ export function ProjectList({ slots, notes = {}, work = null, groups, group = nu
 
       {filter !== "all" && <p className="muted small about" role="status"><span id="project-show-about">{filterAbout}</span> {!noMatch && clearFilter}</p>}
 
-      {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : `${pending} could not be read`}</p>}
+      {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : [unloaded.length > held && `${unloaded.length - held} could not be read`, held > 0 && `${held} not read before the pause`].filter(Boolean).join(" · ")}</p>}
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
       {noMatch && (
         <div className="empty" role="status">No {scope ? `repository in ${scope.name}` : "project"}{pending > 0 ? " that was read" : ""} matches “{filterName}”. {clearFilter}</div>

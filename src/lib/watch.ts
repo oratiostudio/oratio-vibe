@@ -41,6 +41,9 @@ export interface Watched {
   work: Work | null;
 }
 
+/** Neither read nor going to be, nor failed: it was found just before a pause. */
+export const notRead = (s: Slot): boolean => !s.data && !s.loading && !s.error;
+
 export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null, githubWait: null, paused: false, unread: false, work: null };
 
 export type Action = WatchEvent | { kind: "scan"; root: string } | { kind: "failed"; error: string };

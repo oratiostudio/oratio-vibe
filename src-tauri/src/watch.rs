@@ -63,7 +63,9 @@ pub async fn settings_cmd(app: tauri::AppHandle) -> Result<SavedSettings, String
     .await
 }
 
-/// Watch this folder, and keep the choice. The same choice again reads everything again. Resolves to why it could not be
+/// Watch this folder, and keep the choice. The same choice again reads everything again. `by_itself`: the window hands over
+/// what it knew when nothing usable was saved, which a pause holds back as it does everything that nobody clicked.
+/// Resolves to why it could not be
 /// saved, if so; it is watched all the same.
 #[tauri::command]
 pub async fn watch_cmd(
@@ -71,13 +73,18 @@ pub async fn watch_cmd(
     watch: tauri::State<'_, Watch>,
     root: String,
     use_gh: bool,
+    by_itself: bool,
 ) -> Result<Option<String>, String> {
     let data = data_dir(&app)?;
     let watcher = watch.0.clone();
     blocking(move || {
         let chosen = Settings { root, use_gh };
         let saved = settings::write(&data, &chosen);
-        watcher.watch(chosen);
+        if by_itself {
+            watcher.watch_saved(chosen);
+        } else {
+            watcher.watch(chosen);
+        }
         saved.err()
     })
     .await

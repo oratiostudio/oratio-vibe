@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BaseStyles, Button, Checkbox, Flash, FormControl, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
 import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
@@ -38,6 +38,7 @@ export default function App() {
   const programmes = useProgrammes();
   const amounts = useAmounts();
   const hidePrivate = useHidePrivate();
+  const main = useRef<HTMLElement>(null);
   const remote = useRemote(r.slots, r.useGh, r.scanning, r.githubWait !== null || r.paused);
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
@@ -49,11 +50,11 @@ export default function App() {
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
     const whole = allRead({
-      projects, scanning: r.scanning, missing: Object.values(r.slots).filter((s) => !s.data).length + unreadable + skipped + (r.error ? 1 : 0),
+      projects, scanning: r.scanning, missing: Object.entries(r.slots).filter(([path, s]) => !s.data || r.notes[path]?.error).length + unreadable + skipped + (r.error ? 1 : 0),
       useGh: r.useGh, paused: r.paused, remote: !!remoteAsked, work: r.work, desktop: isDesktop,
     });
     return { whole, home: needCount(homeNeeds(projects, r.work)), org: groupByOrg(projects).length, program: programmes.list.length, projects: Object.keys(r.slots).length };
-  }, [orgSlots, programmes.list, r.slots, r.work, r.scanning, r.error, r.useGh, r.paused, unreadable, skipped, remoteAsked]);
+  }, [orgSlots, programmes.list, r.slots, r.notes, r.work, r.scanning, r.error, r.useGh, r.paused, unreadable, skipped, remoteAsked]);
   useEffect(() => { api.needs(counts.home, counts.whole).catch(() => {}); }, [counts.home, counts.whole]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.
@@ -111,9 +112,11 @@ export default function App() {
               <SegmentedControl.Button selected={choice === "dark"} leadingVisual={MoonIcon}>Dark</SegmentedControl.Button>
             </SegmentedControl>
           </header>
-          <main className="main">
+          <main className="main" ref={main} tabIndex={-1}>
             {r.error && <Flash variant="danger">{r.error}</Flash>}
-            {r.paused && <Flash className="paused"><span>Reading is paused: nothing here is read by itself. Scan and Refresh still work.</span><Button onClick={r.resume}>Resume</Button></Flash>}
+            <div role="status">
+              {r.paused && <Flash className="paused"><span>Reading is paused: nothing here is read by itself. Scan and Refresh still work.</span><Button onClick={() => { main.current?.focus(); void r.resume(); }}>Resume</Button></Flash>}
+            </div>
             <p className="muted small" role="status">{r.githubWait !== null && waitText(r.githubWait)}</p>
             <Paused.Provider value={r.paused}>
             {r.unread && view !== "live" ? (
@@ -129,11 +132,11 @@ export default function App() {
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
-              <LiveView paused={r.paused} slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
+              <LiveView slots={orgSlots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home paused={r.paused} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
             </Paused.Provider>
           </main>

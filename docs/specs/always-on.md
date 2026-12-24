@@ -152,7 +152,10 @@ Quit always quits.
   on clicks.
 - A second start shows the window that is already there. Without that, opening at login and then by hand would run two
   watchers. This needs a second new package beside the one for opening at login (agreed by the owner on 2026-12-23).
-- Without an icon there would be no way back to a hidden window, so closing quits there.
+- Without an icon there would be no way back to a hidden window, so closing quits there. Some Linux desktops take the icon and
+  never show it, and the app is not told. So on Linux "Keep running" holds for that time only, until it is ticked in the menu.
+- A pause also holds back what was found and not read yet. A Scan in a pause is read to its end, after a wait of GitHub too.
+- The Live view asks nothing while the window is hidden.
 - After a start in a pause nothing is read, and the window says so. A read that a pause breaks off changes nothing. A file that
   cannot be read may have said "paused", so it is taken to.
 
