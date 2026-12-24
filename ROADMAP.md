@@ -178,6 +178,17 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
 - [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
 
+## Guided start and onboarding (docs/specs/guided-start.md)
+
+Asked for by the owner on 2026-12-23. Proposed; nothing is built before the owner approves the spec.
+
+- [ ] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8
+- [ ] GS2 Survey with multiple-choice answers kept in the record, and the token disclaimer (spec 4), depends on GS1
+- [ ] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey
+- [ ] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2
+- [ ] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project
+- [ ] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
@@ -200,8 +211,10 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration
 - [x] Decide the spot check sampling rate (managed program spec 11), decided by the owner on 2026-12-23: 10%, adjustable per project
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
-- [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
+- [ ] Decide the AGENTS.md write exception for editing tracker items and creating project files (managed program spec 11); the proposed wording is in guided start spec 9
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
 - [x] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5), decided by the owner on 2026-12-23: yes
 - [x] Decide whether to build AO9 to AO14 (always-on spec 7), decided by the owner on 2026-12-23: yes, with MP4 before AO11 and AO12, then stop
-- [ ] Decide whether to build AO15 and AO16, the program lead (always-on spec 7); recommendation: after using the briefing of AO10
+- [x] Decide whether to build AO15 and AO16, the program lead (always-on spec 7), decided by the owner on 2026-12-23: both, after MP5, MP7, MP8 and MP9; a rule change they need is asked for first
+- [x] Decide where risks are kept (managed program spec 11), decided by the owner on 2026-12-23: their own `RISKS.md`
+- [ ] Decide whether to build the guided start and onboarding, and which needs are required (guided start spec 9)
