@@ -7,6 +7,8 @@ import type { Work } from "./work";
 
 // In the desktop app, where sessions are read.
 vi.mock("./api", async (real) => ({ ...(await real<object>()), isDesktop: true }));
+// It shows itself only once its settings are read, which a static render does not wait for.
+vi.mock("../components/ProgramLead", () => ({ ProgramLead: () => createElement("section", { "aria-label": "Program lead" }) }));
 
 const p = {
   path: "/r/web", name: "web", items: [], prs: [], branches: [], tracked: [], queue: { ready: [], onHold: [] }, gh: "ok", remote: null, git: true, percent: 0,
@@ -25,6 +27,12 @@ describe("Home in the desktop app", () => {
     expect(home(work())).toContain("Nothing needs you: no waiting sessions, open decisions");
     const elsewhere = { list: [], elsewhere: { ...none, unknown: 1 } };
     for (const w of [null, work({ found: elsewhere }), work({ error: "x" }), work({ found: null, readAt: null })]) expect(home(w)).not.toContain("Nothing needs you:");
+  });
+  it("has the program lead under the number cards, and what happened under what needs you", () => {
+    const html = home(work());
+    const at = ["Snapshot", "Program lead", "Needs you", "What moved", "What is stuck"].map((x) => html.indexOf(`aria-label="${x}"`));
+    expect(at.every((x) => x >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
   it("shows a waiting session also when the folder holds no project", () => {
     const html = home(work({ found: { list: [], elsewhere: { ...none, waiting: 1 } } }), {});

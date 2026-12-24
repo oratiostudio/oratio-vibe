@@ -79,15 +79,15 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
 
       {any && (
-        <NeedsYou
-          projects={needProjects} work={work} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
-          reading={unloaded.filter(([, s]) => s.loading).length} failed={unloaded.filter(([, s]) => s.error).length}
-          held={unloaded.filter(([, s]) => notRead(s)).length} stale={here.filter((p) => notes[p.path]?.error).length}
-          useGh={useGh} paused={paused} hidePrivate={hidePrivate} onOpen={onOpen}
-        />
+        <Briefing projects={here} all={loaded} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} scanning={scanning} unread={pending + missing} outside={outside} within={scope?.name} onOpen={onOpen}>
+          <NeedsYou
+            projects={needProjects} work={work} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
+            reading={unloaded.filter(([, s]) => s.loading).length} failed={unloaded.filter(([, s]) => s.error).length}
+            held={unloaded.filter(([, s]) => notRead(s)).length} stale={here.filter((p) => notes[p.path]?.error).length}
+            useGh={useGh} paused={paused} hidePrivate={hidePrivate} onOpen={onOpen}
+          />
+        </Briefing>
       )}
-
-      {any && <Briefing projects={here} all={loaded} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} scanning={scanning} unread={pending + missing} outside={outside} within={scope?.name} onOpen={onOpen} />}
       {any && <RunningNow rows={flight} notes={workNotes(work, isDesktop, !scope, now)} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );

@@ -93,7 +93,7 @@ same details dialog.
 
 | View | Shows |
 |---|---|
-| Home | Snapshot numbers, a heading with how many things need you, one **Needs you** panel across all projects (Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work), then the briefing (below), then **Running now** (sessions at work, runner jobs under way, items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
+| Home | Snapshot numbers, the [program lead](#the-program-lead), a heading with how many things need you, one **Needs you** panel across all projects (Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work), then the briefing (below), then **Running now** (sessions at work, runner jobs under way, items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Each group has one line per project: how many pieces of work stand on each step of its [graph](#graph-where-the-work-stands), how many stand on no step, and which projects of the group it depends on, declared or worked out from its task list. A count that a source could not feed reads "not known". Create and edit groups here. Click a group to see its projects. |
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
@@ -164,7 +164,7 @@ Two panels say what happened while you were away. They are put together from fac
 
 ### The program lead
 
-Under the briefing is the **Program lead**: an AI that writes a short note from those two panels, only when you ask. It is off until you turn
+At the top of Home, under the number cards, is the **Program lead**: an AI that writes a short note from those two panels, only when you ask. It is off until you turn
 it on under *Set up*, where you also tick the projects it may use, one by one, and pick a model (Haiku, Sonnet or Opus). It needs Claude
 Code, signed in.
 

@@ -60,6 +60,8 @@ describe("program lead", () => {
     expect(draw(LEAD_OFF, 0)).not.toContain("Write note");
     expect(draw(on("a"), 1)).toContain("Write note…");
     expect(draw(on("a"), 1)).toContain("You see the text before it is sent");
+    // two lines until there is a note, so that "Needs you" stays near the top
+    expect(draw(on("a"), 1).match(/<p/g)).toHaveLength(1);
     // the note is plain text, says who wrote it, and is hidden with the rest of a private project
     expect(draw(on("a"), 1, noted)).toContain("Secret &lt;i&gt;note&lt;/i&gt;");
     expect(draw(on("a"), 1, noted)).toContain("Written by Opus, 1 h ago, about 1 project and the last 7 days.");
