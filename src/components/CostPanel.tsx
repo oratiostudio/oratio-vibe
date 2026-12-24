@@ -10,7 +10,7 @@ import { getTokenBudget, parseTokenInput, setTokenBudget, tokenAlert, tokenSumma
 import type { CostFigure, Ledger, LedgerRow, PriceTable, Provenance, RunRecord, UsageTotals } from "../lib/types";
 import { confirmConsent, getAlertShare, setAlertShare, getBudget, setBudget, setUsageLogs, usageLogsOn, USAGE_TOOL, EXPOSURE_PATHS, forgetCostData, loadConsent, NO_SWITCHES, setProjectCost, type Forgotten, type SwitchId } from "../lib/cost";
 
-const NOTICE = "Cost tracking records and displays cost, budget and dollar-limit figures. These are sensitive. Token and minute counts are usage figures: they are shown without this notice, but they travel by the same paths below. This app keeps all of them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, or export a file. Choose below what is allowed.";
+const NOTICE = "Cost tracking records and displays cost, budget and dollar-limit figures. These are sensitive. Token and minute counts are usage figures: they are shown without this notice, but they travel by the same paths below. This app keeps all of them on this computer only and sends them nowhere. They can still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP server, export a file, or let the program lead read a title that has an amount in it. Choose below what is allowed.";
 
 function Paths({ allow }: { allow: Record<SwitchId, boolean> | null }) {
   return (
