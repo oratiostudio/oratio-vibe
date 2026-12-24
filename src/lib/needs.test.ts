@@ -135,8 +135,8 @@ describe("remote repository state", () => {
     expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: true })).toBe("failed");
   });
   it("is asked for in a pause only by a click", () => {
-    expect(byOwner(null, 0, orgs)).toBe(false);
-    expect(byOwner(null, 1, orgs)).toBe(true);
+    expect(byOwner({ clicks: 0, orgs }, 0, orgs)).toBe(false);
+    expect(byOwner({ clicks: 0, orgs: [] }, 0, orgs)).toBe(true);
     expect(byOwner({ clicks: 1, orgs }, 1, orgs)).toBe(false);
     expect(byOwner({ clicks: 1, orgs }, 2, orgs)).toBe(true);
     expect(byOwner({ clicks: 1, orgs }, 1, [...orgs, "other"])).toBe(true);

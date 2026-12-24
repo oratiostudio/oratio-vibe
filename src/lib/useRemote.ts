@@ -27,9 +27,9 @@ export const askedOf = (local: Project[]): string => JSON.stringify(local.map((p
   return [p.path, p.remote, p.manifest, [...new Set(cited)].sort()];
 }));
 
-/** Whether a Scan, or an org switched on, came after what was asked last. At the start nobody clicked. */
-export const byOwner = (last: { clicks: number; orgs: string[] } | null, clicks: number, orgs: string[]): boolean =>
-  last ? last.clicks !== clicks || last.orgs !== orgs : clicks > 0;
+/** Whether a Scan, or an org switched on, came after what was answered last. */
+export const byOwner = (last: { clicks: number; orgs: string[] }, clicks: number, orgs: string[]): boolean =>
+  last.clicks !== clicks || last.orgs !== orgs;
 
 /** How often the repositories are asked about again. The app keeps what it read for 10 minutes, so this is mostly cheap. */
 const AGAIN_MS = 5 * 60_000;
@@ -63,15 +63,18 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
   const [projects, setProjects] = useState<Project[]>(NONE);
   const [counts, setCounts] = useState({ unreadable: 0, skipped: 0 });
   const local = useMemo(() => Object.values(slots).flatMap((s) => (s.data && !s.data.remoteOnly ? [s.data] : [])), [slots]);
-  useEffect(() => { api.remoteOrgs().then(setOrgs, () => setOrgs([])); }, []);
   const enabled = useGh && orgs.length > 0;
   const of = useMemo(() => askedOf(local), [local]);
   const latest = useRef(local);
   latest.current = local;
   const [round, setRound] = useState(0);
   const held = waits || paused;
-  // what was asked last: in a pause only a click asks again
-  const last = useRef<{ clicks: number; orgs: string[] } | null>(null);
+  // what was answered last, at first the orgs as they were saved: in a pause only what the owner changed since is asked
+  const last = useRef({ clicks: 0, orgs: NO_ORGS });
+  useEffect(() => {
+    const start = (orgs: string[]) => { last.current = { clicks: 0, orgs }; setOrgs(orgs); };
+    api.remoteOrgs().then(start, () => start([]));
+  }, []);
   const pause = useRef(paused);
   pause.current = paused;
   const [skipped, setSkipped] = useState(false);
@@ -87,10 +90,10 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
     const mine = byOwner(last.current, clicks, orgs);
     setSkipped(pause.current && !mine);
     if (pause.current && !mine) return;
-    last.current = { clicks, orgs };
+    const answered = () => { last.current = { clicks, orgs }; };
     api.remoteProjects(local, true).then(
-      (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ of, orgs, failed: false }); } },
-      () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ of, orgs, failed: true }); } },
+      (r) => { if (live) { answered(); setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ of, orgs, failed: false }); } },
+      () => { if (live) { answered(); setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ of, orgs, failed: true }); } },
     );
     return () => { live = false; };
   }, [enabled, scanning, of, orgs, round, clicks]);
