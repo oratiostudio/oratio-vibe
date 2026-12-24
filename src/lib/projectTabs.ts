@@ -1,7 +1,7 @@
 // The project page's tabs: which views each group holds, what each group last showed, and which views stay mounted.
 
 export const VIEW_LABELS = {
-  board: "Board", graph: "Graph", run: "Hand to agent", log: "Decisions and risks",
+  board: "Board", graph: "Graph", run: "Hand to agent", goals: "Goals", log: "Decisions and risks",
   landed: "Landed", timeline: "Timeline",
   spot: "Spot checks", guardrails: "Guardrails",
   cost: "Cost",
@@ -13,7 +13,7 @@ export interface Group { id: GroupId; label: string; views: readonly ViewId[] }
 
 /** In the order shown. A group with no views is not drawn. */
 export const GROUPS: readonly Group[] = [
-  { id: "plan", label: "Plan", views: ["board", "graph", "run", "log"] },
+  { id: "plan", label: "Plan", views: ["board", "graph", "run", "goals", "log"] },
   { id: "activity", label: "Activity", views: ["landed", "timeline"] },
   { id: "safety", label: "Safety", views: ["spot", "guardrails"] },
   { id: "cost", label: "Cost", views: ["cost"] },
@@ -21,6 +21,8 @@ export const GROUPS: readonly Group[] = [
 ];
 
 export const shownGroups = (groups: readonly Group[] = GROUPS): Group[] => groups.filter((g) => g.views.length > 0);
+/** The views to offer: goals only where a project has some. */
+export const viewsOf = (g: Group, goals: boolean): ViewId[] => g.views.filter((v) => v !== "goals" || goals);
 export const groupOf = (view: ViewId): Group => GROUPS.find((g) => g.views.includes(view))!;
 
 /** The view on screen, and the one each group showed last. Lives as long as the project page. */

@@ -106,6 +106,7 @@ mod tests {
 
     fn rec(id: &str) -> RunRecord {
         RunRecord {
+            goals: vec![],
             id: id.into(),
             project: "/p".into(),
             project_name: "p".into(),

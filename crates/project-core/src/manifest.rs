@@ -23,6 +23,8 @@ pub enum TrackerKind {
     Decisions,
     /// Known risks, in the shape of decisions. They ask nothing of the owner by themselves.
     Risks,
+    /// What the work is for. Not work itself.
+    Goals,
     InFlight,
     Procedure,
 }

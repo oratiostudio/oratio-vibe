@@ -607,6 +607,7 @@ pub(crate) mod tests {
             manifest: Default::default(),
             tracked: vec![],
             log: vec![],
+            goals: Default::default(),
             no_tracker: false,
             remote_only: false,
             remote_visibility: Default::default(),

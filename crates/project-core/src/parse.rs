@@ -95,7 +95,7 @@ pub fn role_for_kind(rel: &str, kind: crate::manifest::TrackerKind) -> FileRole 
             active_only: true,
             ..base
         },
-        K::Procedure => base,
+        K::Procedure | K::Goals => base,
     }
 }
 
