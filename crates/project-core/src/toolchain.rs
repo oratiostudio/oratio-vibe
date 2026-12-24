@@ -238,8 +238,8 @@ fn command_status(root: &Path, command: Option<&str>, machine: &Machine) -> Avai
     if c.contains('$') || c.starts_with('~') {
         return Availability::Unknown;
     }
-    // looking at a network share would connect to whatever host the project names
-    if c.starts_with("\\\\") || c.starts_with("//") {
+    // looking at a network share would connect to whatever host the project names; Windows takes either slash
+    if c.chars().take_while(|x| matches!(x, '/' | '\\')).count() > 1 {
         return Availability::Unknown;
     }
     let spaced = c.chars().any(char::is_whitespace);
@@ -828,6 +828,26 @@ fn tracked_files(root: &Path, folder: &str) -> Option<u32> {
     Some(out.split('\0').filter(|f| !f.is_empty()).count() as u32)
 }
 
+fn status_of(
+    root: &Path,
+    d: &Declared,
+    servers: &[(String, Option<String>)],
+    machine: &Machine,
+) -> Availability {
+    match d.kind {
+        ToolKind::App => app_status(&d.name, machine),
+        // one that is not in .mcp.json may be set up for the user, which is not read
+        ToolKind::Mcp => servers
+            .iter()
+            .find(|(n, _)| *n == d.name)
+            .map_or(Availability::Unknown, |(_, c)| {
+                command_status(root, c.as_deref(), machine)
+            }),
+        // not a kind `[[tools]]` can name
+        ToolKind::Language => Availability::Unknown,
+    }
+}
+
 fn tools_and_folders(
     root: &Path,
     machine: &Machine,
@@ -841,15 +861,7 @@ fn tools_and_folders(
         let server = servers
             .iter()
             .find(|(n, _)| d.kind == ToolKind::Mcp && *n == d.name);
-        let status = match d.kind {
-            ToolKind::App => app_status(&d.name, machine),
-            // one that is not in .mcp.json may be set up for the user, which is not read
-            ToolKind::Mcp => server.map_or(Availability::Unknown, |(_, c)| {
-                command_status(root, c.as_deref(), machine)
-            }),
-            // not a kind `[[tools]]` can name
-            ToolKind::Language => Availability::Unknown,
-        };
+        let status = status_of(root, &d, &servers, machine);
         let folder = d.folder.map(|path| {
             folders
                 .iter()
@@ -1055,21 +1067,53 @@ fn home_bins() -> Vec<PathBuf> {
     dirs
 }
 
+/// The languages the project's files point to, each once.
+pub(crate) fn languages(root: &Path) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for t in language_toolkits(root) {
+        if !out.iter().any(|l| l == t.language) {
+            out.push(t.language.into());
+        }
+    }
+    out
+}
+
+/// The tools the project lists itself and whether each is on this computer, and whether the whole list could be read.
+pub(crate) fn declared_status(root: &Path) -> (Vec<(String, Availability)>, bool) {
+    let mut warnings = vec![];
+    let listed = declared_tools(root, &mut warnings);
+    let whole = warnings.is_empty();
+    if listed.is_empty() {
+        return (vec![], whole);
+    }
+    let servers = mcp_servers(root, &mut vec![]);
+    let all = with_machine(|machine| {
+        listed
+            .into_iter()
+            .map(|d| {
+                let status = status_of(root, &d, &servers, machine);
+                (d.name, status)
+            })
+            .collect()
+    });
+    (all, whole)
+}
+
 /// The toolchain of a checked-out project, with `activity` read for it.
 pub fn read(p: &Project, activity: &RepoActivity) -> Toolchain {
+    with_machine(|machine| build(p, activity, machine))
+}
+
+fn with_machine<T>(f: impl FnOnce(&Machine) -> T) -> T {
     let extra = home_bins();
     let on_path = |name: &str| {
         find_bin(name).is_some_and(|f| !(cfg!(windows) && store_alias(name, &f)))
             || extra.iter().any(|d| d.join(name).is_file())
     };
-    build(
-        p,
-        activity,
-        &Machine {
-            on_path: &on_path,
-            app_dirs: app_dirs(),
-        },
-    )
+    f(&Machine {
+        on_path: &on_path,
+        app_dirs: app_dirs(),
+    })
 }
 
 #[cfg(test)]

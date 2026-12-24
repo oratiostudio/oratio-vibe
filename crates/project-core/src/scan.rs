@@ -113,6 +113,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         tracked: vec![],
         log: vec![],
         goals: Default::default(),
+        readiness: vec![],
         no_tracker: false,
         remote_only: false,
         remote_visibility: Default::default(),
@@ -174,6 +175,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     signals.dedup();
     p.agentic = !signals.is_empty();
     p.signals = signals;
+    p.readiness = crate::readiness::read(&p, None);
     Ok(p)
 }
 
@@ -328,6 +330,7 @@ pub(crate) fn watched_files(root: &Path) -> Vec<String> {
         crate::ledger::DEFAULT_PATTERNS,
     ));
     files.extend(crate::queue::find_lead_prompt(root));
+    files.extend(crate::readiness::watched_files(root));
     files
 }
 

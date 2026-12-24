@@ -158,6 +158,8 @@ fn missing_is_said_only_when_it_can_be_told() {
         Some("bin/other"),
         Some(&*format!("{gone} at all")),
         Some("//server.example/share/tool"),
+        Some("\\/server.example/share/tool"),
+        Some("/\\server.example/share/tool"),
         Some(r"\\server.example\share\tool"),
     ] {
         assert_eq!(at(unsure), Availability::Unknown, "{unsure:?}");

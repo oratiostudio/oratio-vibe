@@ -1229,13 +1229,46 @@ async fn guardrails_cmd(
         project_dir(&project.path)?;
     }
     let data = data_dir(&app);
+    blocking(move || ask_guardrails(&data, &project, use_gh)).await
+}
+
+fn ask_guardrails(
+    data: &Result<std::path::PathBuf, String>,
+    project: &Project,
+    use_gh: bool,
+) -> project_core::guardrails::Guardrails {
+    let mut g = project_core::guardrails::read(project, use_gh);
+    match data {
+        Ok(data) => project_core::guardrails::save(data, project, &mut g, now_secs()),
+        Err(e) => g.warning = Some(e.clone()),
+    }
+    g
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Readiness {
+    needs: Vec<project_core::readiness::Need>,
+    /// As `Guardrails::github`; `None` when GitHub was not asked.
+    github: Option<String>,
+}
+
+/// What one checked-out project should have before new work starts, with what GitHub says about its protection (read-only: files,
+/// `git` queries, and the GET queries of `guardrails_cmd` only with `use_gh`). Window only.
+#[tauri::command]
+async fn readiness_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    use_gh: bool,
+) -> Result<Readiness, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app);
     blocking(move || {
-        let mut g = project_core::guardrails::read(&project, use_gh);
-        match &data {
-            Ok(data) => project_core::guardrails::save(data, &project, &mut g, now_secs()),
-            Err(e) => g.warning = Some(e.clone()),
+        let guard = use_gh.then(|| ask_guardrails(&data, &project, use_gh));
+        Readiness {
+            needs: project_core::readiness::read(&project, guard.as_ref()),
+            github: guard.map(|g| g.github.to_string()),
         }
-        g
     })
     .await
 }
@@ -1593,6 +1626,7 @@ pub fn run() {
             timeline_cmd,
             toolchain_cmd,
             guardrails_cmd,
+            readiness_cmd,
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,

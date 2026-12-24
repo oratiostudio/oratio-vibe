@@ -32,6 +32,7 @@ import { pullChecks, type GithubLook } from "../lib/checks";
 import { DecisionLog } from "./DecisionLog";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
+import { ReadinessView } from "./ReadinessView";
 import { GuardrailsView } from "./GuardrailsView";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
@@ -162,6 +163,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
               <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
             </div>
           )}
+          {tab === "ready" && <ReadinessView p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} />}
           {tab === "guardrails" && <GuardrailsView p={p} useGh={useGh} masked={masked} />}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}

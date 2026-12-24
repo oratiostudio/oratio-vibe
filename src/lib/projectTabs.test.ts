@@ -32,7 +32,7 @@ describe("project tabs", () => {
     const s = showView(showView(START, "run"), "cost");
     expect(showGroup(s, "plan").view).toBe("run");
     expect(showGroup(s, "cost")).toBe(s);
-    expect(showGroup(s, "safety").view).toBe("spot");
+    expect(showGroup(s, "safety").view).toBe("ready");
   });
 });
 

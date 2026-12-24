@@ -167,6 +167,9 @@ pub struct Project {
     /// What the work is for, and which items say so. Empty without a goals file.
     #[serde(default)]
     pub goals: crate::goals::Goals,
+    /// What it should have before new work starts, as far as its files say (see `readiness`). Empty when it is not checked out.
+    #[serde(default)]
+    pub readiness: Vec<crate::readiness::Need>,
     /// No roadmap tracker was found, so progress is unknown rather than 0%.
     #[serde(default)]
     pub no_tracker: bool,

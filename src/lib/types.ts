@@ -1,3 +1,5 @@
+import type { Need } from "./readiness";
+
 export type State = "done" | "partial" | "todo" | "blocked";
 export type Kind = "checkbox" | "table" | "bullet" | "codeTodo" | "issue" | "spec";
 
@@ -33,7 +35,7 @@ export interface Project {
   /** Changes when one of the run logs does. */
   ledgerStamp?: string;
   worktreeDetail?: WorktreeInfo[];
-  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; noTracker?: boolean;
+  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; /** What it should have before new work starts, as far as its files say. */ readiness?: Need[]; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
   remoteOnly?: boolean; remoteVisibility?: Visibility;
   /** What GitHub said about a checked-out repository; "unknown" when it was not asked or could not confirm. */

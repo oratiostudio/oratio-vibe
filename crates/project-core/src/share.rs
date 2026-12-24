@@ -5,7 +5,7 @@
 //! repository in the app (`exposure::share_enabled`). A missing, unreadable or malformed setting means off.
 //!
 //! What stays out for a repository that is not shared: item text, headings, pull request titles, commit subjects, hold
-//! reasons that quote a row, ledger item names and notes, and the free-text `what` of a declared link. What stays in: counts,
+//! reasons that quote a row, ledger item names and notes, the names a need of `readiness` found, and the free-text `what` of a declared link. What stays in: counts,
 //! row ids, hashes, priority, `file:line`, states, pull request numbers and branch names. Cost, token and minute figures
 //! follow their own switch and are not touched here. The long form of a row (`Item::full_text`) is for the app's own window:
 //! it never leaves, not even for a repository whose text is open.
@@ -123,6 +123,7 @@ pub fn redact(p: &Project) -> Project {
         g.text = WITHHELD.to_string();
         g.check = g.check.as_ref().map(|_| WITHHELD.to_string());
     }
+    q.readiness.iter_mut().for_each(|n| n.found.clear());
     q.worktree_detail.clear();
     if let manifest::ManifestState::Valid(m) = &mut q.manifest {
         m.links.iter_mut().for_each(|l| l.what = String::new());

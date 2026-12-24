@@ -10,6 +10,7 @@ import { useNow } from "../lib/useNow";
 import { notRead, type Note } from "../lib/watch";
 import { watchProblem } from "./WatchNote";
 import { githubTrouble } from "../lib/checks";
+import { missingText } from "../lib/readiness";
 import { workBadges, type Badge, type Work } from "../lib/work";
 
 /** Every project in the scan, one card each; or one group's, when opened from Program. */
@@ -90,6 +91,7 @@ export function Card({ p, badges = [], trouble = [], warnings, onOpen }: { p: Pr
   const ends = looseEnds(p);
   // the count row below already says how many are blocked, so that is repeated here only when it is the sole reason
   const loose = ends.length > 1 ? ends.filter((r) => !r.endsWith(" blocked")) : ends;
+  const missing = missingText(p.readiness);
   return (
     <div className="card pickable">
       <div className="card-top">
@@ -100,13 +102,14 @@ export function Card({ p, badges = [], trouble = [], warnings, onOpen }: { p: Pr
       </div>
       {/* Four parts in every card, empty or not: the grid lines each one up with its neighbours (see `.projects` in styles.css). */}
       <div className="card-status">
-        {(p.agentic || !none || badges.length > 0 || trouble.length > 0 || loose.length > 0) && (
+        {(p.agentic || !none || badges.length > 0 || trouble.length > 0 || loose.length > 0 || missing) && (
           <ul className="statuses" aria-label={`Status of ${p.name}`}>
             {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
             {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
             {badges.map((b) => <li key={b.text}><Label variant={b.variant}><span aria-hidden="true">{b.glyph}&nbsp;</span>{b.text}</Label></li>)}
             {trouble.length > 0 && <li className="loose"><Label variant="danger"><span aria-hidden="true">✕&nbsp;</span>Checks failed</Label> <span className="muted small">{trouble.join(", ")}</span></li>}
             {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
+            {missing && <li className="loose"><Label variant="secondary"><span aria-hidden="true">◔&nbsp;</span>Not ready</Label> <span className="muted small">{missing}</span></li>}
           </ul>
         )}
       </div>

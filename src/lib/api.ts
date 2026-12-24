@@ -1,5 +1,6 @@
 import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
+import type { Need } from "./readiness";
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
@@ -156,6 +157,9 @@ export const api = {
       : fetch("/mock/toolchain.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, ToolchainReport>>) : Promise.reject(new Error("no mock toolchain data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The toolchain needs the desktop app (npm run tauri dev)"))),
+  /** What the project should have before new work starts, with GitHub's part. Read-only. A plain browser has only what the scan found. */
+  readiness: (project: Project, useGh: boolean): Promise<{ needs: Need[]; github: Guardrails["github"] | null }> =>
+    isDesktop ? invoke("readiness_cmd", { project, useGh }) : Promise.resolve({ needs: project.readiness ?? [], github: null }),
   /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */
   guardrails: (project: Project, useGh: boolean): Promise<Guardrails> =>
     isDesktop ? invoke<Guardrails>("guardrails_cmd", { project, useGh })
