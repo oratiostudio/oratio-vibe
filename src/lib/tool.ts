@@ -64,15 +64,22 @@ export function useTool(path: string) {
   return { tool: own ?? global, global, own, info: toolInfo(own ?? global) };
 }
 
-/** What to tell the owner after a launch. A tool that cannot take a prompt from outside gets it on the clipboard to paste. */
-export async function afterLaunch(r: Launched, prompt: string, short: string, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
+/** A tool by the name in the record, which can be one this version does not know. */
+export const toolName = (id: string): string => TOOLS.find((t) => t.id === id)?.short ?? id;
+
+const UNSAVED = " It could not be added to the saved record.";
+
+/** What to tell the owner after a launch. A tool that cannot take a prompt from outside gets it on the clipboard to paste:
+ *  the prompt the app made, which asks for the session's line in the pull request. */
+export async function afterLaunch(r: Launched, short: string, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
+  const unsaved = r.recordWarning ? UNSAVED : "";
   if (r.pastePrompt) {
-    await copy(prompt);
-    return `Opened ${short} on the project. The prompt is copied: paste it in the new session.`;
+    await copy(r.prompt);
+    return `Opened ${short} on the project. The prompt is copied: paste it in the new session.${unsaved}`;
   }
   if (!r.launched) {
     await copy(r.command);
-    return "Launching isn't supported here: command copied";
+    return `Launching isn't supported here: command copied${unsaved && `.${unsaved}`}`;
   }
-  return `Started ${short} in Terminal`;
+  return `Started ${short} in Terminal${unsaved && `.${unsaved}`}`;
 }

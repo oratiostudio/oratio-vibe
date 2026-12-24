@@ -6,6 +6,7 @@ use project_core::exposure;
 use project_core::handoff::{
     handoff_prompt, iso_utc, render_handoff, ApprovedItem, CostFigure, HeldItem, Limits, RunRecord,
 };
+use project_core::launches::{self, Launch};
 use project_core::ledger::{read_ledger, Ledger};
 use project_core::memo::Memo;
 use project_core::prices::{self, PriceTable};
@@ -23,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
+mod start;
 mod stay;
 mod watch;
 
@@ -281,17 +283,49 @@ fn open_worktree_in_vscode(project: String, worktree: String) -> Result<String, 
     vscode(&worktree_dir(&project, &worktree)?, None, None)
 }
 
-/// Start the chosen AI tool in one worktree's folder.
+/// Start the chosen AI tool in one worktree's folder. `item` is the row the prompt is about, for the record.
 #[tauri::command]
-fn open_worktree_in_claude(
+async fn open_worktree_in_claude(
+    app: tauri::AppHandle,
     project: String,
     worktree: String,
     prompt: String,
+    item: Option<String>,
     tool: Option<String>,
 ) -> Result<Launched, String> {
-    let dir = worktree_dir(&project, &worktree)?;
-    let (t, program) = tool_bin(tool.as_deref())?;
-    launch::launch(&dir, t, &program, &prompt, &find_bin)
+    blocking(move || {
+        let dir = worktree_dir(&project, &worktree)?;
+        start_session(&app, &dir, "worktree", &prompt, item, tool.as_deref())
+    })
+    .await?
+}
+
+/// Start a session that has no hand-off. The prompt asks for the run line, and the start goes into the record.
+fn start_session(
+    app: &tauri::AppHandle,
+    dir: &Path,
+    from: &str,
+    prompt: &str,
+    item: Option<String>,
+    tool: Option<&str>,
+) -> Result<Launched, String> {
+    let (t, program) = tool_bin(tool)?;
+    let launch = Launch {
+        id: launches::new_id(),
+        from: from.into(),
+        items: item.into_iter().collect(),
+        ..Launch::default()
+    };
+    let data = data_dir(app);
+    start::start(
+        data.as_deref().map_err(Clone::clone),
+        dir,
+        (t, &program),
+        start::with_run_line(prompt, &launch.id),
+        launch,
+        now_secs(),
+        &start::open,
+    )
 }
 
 #[derive(Serialize)]
@@ -360,15 +394,21 @@ fn tool_bin(tool: Option<&str>) -> Result<(launch::Tool, String), String> {
 
 /// Start an interactive Claude Code session in the project with `prompt`, in a terminal window on
 /// macOS, Windows or Linux. When no terminal can be started the command is returned to copy.
+/// `item` is the row the prompt is about, for the record.
 #[tauri::command]
-fn open_in_claude(
+async fn open_in_claude(
+    app: tauri::AppHandle,
     project: String,
     prompt: String,
+    item: Option<String>,
     tool: Option<String>,
 ) -> Result<Launched, String> {
-    let dir = project_dir(&project)?;
-    let (t, program) = tool_bin(tool.as_deref())?;
-    launch::launch(&dir, t, &program, &prompt, &find_bin)
+    blocking(move || {
+        let dir = project_dir(&project)?;
+        let from = if item.is_some() { "item" } else { "project" };
+        start_session(&app, &dir, from, &prompt, item, tool.as_deref())
+    })
+    .await?
 }
 
 const MAX_APPROVED: usize = 200;
@@ -448,7 +488,7 @@ struct Approved {
     command: String,
     terminal: Option<String>,
     paste_prompt: bool,
-    /// Why the approval was not saved to the permanent record. The approval itself stands.
+    /// Why the approval or the start was not saved to the permanent record. Both stand.
     record_warning: Option<String>,
 }
 
@@ -510,6 +550,7 @@ fn build_record(
         limits,
         lead_prompt,
         handoff_file,
+        oratio_run: None,
         planned: None,
         actual: None,
         price_table: None,
@@ -535,7 +576,7 @@ fn prepare_run(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let md_path = runs.join(format!("{}-{secs}.md", slug(&name)));
-    let record = build_record(
+    let mut record = build_record(
         dir,
         items,
         on_hold,
@@ -544,6 +585,7 @@ fn prepare_run(
         secs,
         launch::strip_verbatim(&md_path.to_string_lossy()),
     )?;
+    record.oratio_run = Some(launches::new_id());
     std::fs::create_dir_all(runs).map_err(|e| format!("{}: {e}", runs.display()))?;
     std::fs::write(&md_path, render_handoff(&record, share_money))
         .map_err(|e| format!("{}: {e}", md_path.display()))?;
@@ -576,7 +618,7 @@ fn preview_handoff_cmd(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let record = build_record(
+    let mut record = build_record(
         &dir,
         items,
         on_hold,
@@ -585,6 +627,7 @@ fn preview_handoff_cmd(
         secs,
         "(the hand-off file, written when you approve)".into(),
     )?;
+    record.oratio_run = Some("(a new id, made when you approve)".into());
     Ok(HandoffPreview {
         handoff: render_handoff(&record, share_money),
         prompt: handoff_prompt(
@@ -666,8 +709,10 @@ async fn approve_run(
             secs,
             share_money,
         )?;
-        let record_warning = data_dir(&app)
-            .and_then(|data| project_core::record::record_approval_in(&data, &dir, &record, secs))
+        let data = data_dir(&app);
+        let data = || data.as_deref().map_err(Clone::clone);
+        let unsaved = data()
+            .and_then(|data| record::record_approval_in(data, &dir, &record, secs))
             .err()
             .map(|e| format!("Not saved to the record: {e}"));
         let prompt = handoff_prompt(
@@ -675,21 +720,47 @@ async fn approve_run(
             &record.handoff_file,
             record.items.len(),
         );
-        let (launched, command, terminal, paste_prompt) = if start {
-            let l = launch::launch(&dir, t, &program, &prompt, &find_bin)?;
-            (l.launched, l.command, l.terminal, l.paste_prompt)
+        let launch = Launch {
+            id: record.oratio_run.clone().unwrap_or_default(),
+            from: "run".into(),
+            handoff_sha256: std::fs::read_to_string(&record.handoff_file)
+                .ok()
+                .map(|text| launches::sha256(&text)),
+            run_id: Some(record.id.clone()),
+            items: record::item_ids(&record),
+            ..Launch::default()
+        };
+        let opened = if start {
+            let given = launch::clean_prompt(&prompt);
+            start::start(
+                data(),
+                &dir,
+                (t, &program),
+                given,
+                launch,
+                secs,
+                &start::open,
+            )?
         } else {
-            (false, String::new(), None, false)
+            let copied = Launch {
+                result: "copied".into(),
+                prompt_sha256: Some(launches::sha256(&prompt)),
+                ..launch
+            };
+            Launched {
+                record_warning: start::save(data(), &dir, copied, secs),
+                ..Launched::default()
+            }
         };
         Ok(Approved {
             id: record.id,
             handoff_file: record.handoff_file,
             prompt,
-            launched,
-            command,
-            terminal,
-            paste_prompt,
-            record_warning,
+            launched: opened.launched,
+            command: opened.command,
+            terminal: opened.terminal,
+            paste_prompt: opened.paste_prompt,
+            record_warning: unsaved.or(opened.record_warning),
         })
     })
     .await?
@@ -1202,6 +1273,20 @@ async fn landed_record_cmd(
     blocking(move || record::page(&data, &project, offset, now_secs())).await
 }
 
+/// The sessions started from the app for this project and the changes tied to them, from its permanent record. Offline.
+#[tauri::command]
+async fn launches_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    offset: u32,
+) -> Result<launches::Page, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    let data = data_dir(&app)?;
+    blocking(move || launches::page(&data, &project, offset)).await
+}
+
 /// What landed in each of these projects since a time, from their permanent records. Offline. Window only.
 #[tauri::command]
 async fn briefing_cmd(
@@ -1418,6 +1503,7 @@ pub fn run() {
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,
+            launches_cmd,
             briefing_cmd,
             compare_tools_cmd,
             spot_checks_cmd,
@@ -1703,7 +1789,6 @@ mod tests {
         assert!(worktree_dir("/tmp", r).is_err(), "not a project folder");
         assert!(worktree_dir(r, &format!("{r}/../r/..")).is_err());
         assert!(open_worktree_in_vscode(r.into(), "/etc".into()).is_err());
-        assert!(open_worktree_in_claude(r.into(), "/etc".into(), "hi".into(), None).is_err());
     }
 
     #[test]

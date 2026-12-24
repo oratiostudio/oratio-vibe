@@ -894,3 +894,17 @@ fn only_the_flags_of_a_wholly_read_change_are_saved() {
     assert_eq!(read(true), whole);
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 4);
 }
+
+#[test]
+fn the_session_line_is_read_from_the_pull_request_wherever_it_stands() {
+    let line = "Oratio-Run: 0123456789abcdef";
+    let with = |body: String| one(|c| pr(c)["body"] = json!(body)).runs;
+    assert_eq!(with(format!("Text\n\n{line}\n")), ["0123456789abcdef"]);
+    // past the part of a long description that is matched against work items
+    let long = "x\n".repeat(MAX_TEXT_BYTES);
+    assert_eq!(with(format!("{long}{line}")).len(), 1);
+    assert!(with(String::new()).is_empty());
+    // a commit message is not the pull request's description
+    let r = one(|c| c["message"] = json!(format!("Change\n\n{line}")));
+    assert!(r.runs.is_empty());
+}

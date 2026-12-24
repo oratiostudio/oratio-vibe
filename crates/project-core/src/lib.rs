@@ -23,6 +23,7 @@ pub mod guardrails;
 pub mod handoff;
 pub mod keep_up;
 pub mod landed;
+pub mod launches;
 pub mod ledger;
 pub mod links;
 pub mod manifest;

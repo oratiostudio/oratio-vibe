@@ -46,6 +46,7 @@ fn row(n: u32, when: i64) -> Row {
         },
         attention: vec![],
         shas: vec![oid(n)],
+        runs: vec![],
         checked_at: oid(n),
         merged_checks: "passed",
         after_known: true,
@@ -504,6 +505,7 @@ fn run_record(project: &str, id: &str) -> RunRecord {
         },
         lead_prompt: None,
         handoff_file: "h.md".into(),
+        oratio_run: None,
         planned: None,
         actual: None,
         price_table: None,
@@ -1003,4 +1005,20 @@ fn a_model_named_later_is_added_and_never_taken_away() {
     assert_eq!(c.facts.models, ["Claude Opus 5.6"]);
     assert_eq!(c.corrections.len(), 1);
     assert_eq!(c.facts.how.kind, "unknown");
+}
+
+#[test]
+fn a_session_line_found_later_is_a_correction_and_one_removed_later_stays() {
+    let f = fix();
+    let mut r = row(1, NOW - DAY);
+    f.save(&ok(vec![r.clone()]), NOW);
+    r.runs = vec!["0123456789abcdef".into()];
+    f.save(&ok(vec![r.clone()]), NOW + 10);
+    r.runs = vec![];
+    let lines = f.text().lines().count();
+    f.save(&ok(vec![r]), NOW + 20);
+    assert_eq!(f.text().lines().count(), lines);
+    let c = &entries(&f.log()).0[0];
+    assert_eq!(c.facts.runs, ["0123456789abcdef"]);
+    assert_eq!(c.corrections.len(), 1);
 }

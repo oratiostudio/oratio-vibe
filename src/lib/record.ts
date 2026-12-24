@@ -51,16 +51,17 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 /** The line that says what is saved. It never says "nothing" about a record it could not read. */
 export function savedText(s: RecordStatus, /** The list came from GitHub: only what lands there is saved by itself. */ online: boolean): string {
   const lead = "Changes are saved on this computer each time this list is read" + (online ? ", and by itself when something lands while the app runs with GitHub PRs on." : ".");
-  if (!s.changes && !s.approvals) return s.warning || s.damaged || s.truncated ? lead : `${lead} Nothing is saved yet.`;
+  const launches = s.launches ?? 0;
+  if (!s.changes && !s.approvals && !launches) return s.warning || s.damaged || s.truncated ? lead : `${lead} Nothing is saved yet.`;
   const since = s.since ? `, since ${localDay(new Date(s.since))}` : "";
-  return `${lead} ${s.truncated ? "At least " : ""}${count(s.changes, "change")} and ${count(s.approvals, "run approval")} so far${since}.`;
+  return `${lead} ${s.truncated ? "At least " : ""}${count(s.changes, "change")}${launches ? "," : " and"} ${count(s.approvals, "run approval")}${launches ? ` and ${count(launches, "session")}` : ""} so far${since}.`;
 }
 
 /** The counts after a run approval, on the status from the last reading of Landed. That reading's own warnings stay,
  *  and a record that could not be read now changes nothing. */
 export function withApprovals(shown: RecordStatus, now: RecordStatus): RecordStatus {
-  if (now.warning && !now.approvals) return shown;
-  return { ...shown, approvals: now.approvals, since: shown.since ?? now.since };
+  if (now.warning && !now.approvals && !now.launches) return shown;
+  return { ...shown, approvals: now.approvals, launches: now.launches, since: shown.since ?? now.since };
 }
 
 /** What could not be read in the record, in words. */

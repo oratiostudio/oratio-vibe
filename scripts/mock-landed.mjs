@@ -1,4 +1,4 @@
-// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json, compare.json and briefing.json,
+// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json, compare.json and briefing.json, launches.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -65,6 +65,18 @@ const page = { github: "ok", notes: [], defaultBranch: "main", visibility: "publ
 const saved = { status, entries, total: entries.length, next: null };
 const byProject = (value) => JSON.stringify(Object.fromEntries(projects.map((p) => [p.path, value])), null, 1);
 // spot checks: what the app's core would pick from the same changes, with one verdict given
+const session = (n, o = {}) => ({
+  at: iso(START - n * DAY), id: hex(n).slice(-16), from: "item", tool: "claude", result: "started", promptSha256: hex(n), handoffSha256: null, baseCommit: hex(90 - n),
+  branch: "main", sessionId: `00000000-0000-4000-8000-${hex(n).slice(-12)}`, runId: null, items: ["EX-1"], changes: [], ...o,
+});
+const tie = (r, named) => ({ sha: r.sha, title: r.title, number: r.how.number, when: r.when, named });
+const sessions = [
+  session(1, { from: "run", runId: "demo-1", items: ["EX-1", "EX-2"], changes: [tie(rows[0], true), tie(rows[2], false)] }),
+  session(2, { from: "worktree", tool: "codex", sessionId: null, branch: "claude/work" }),
+  session(3, { from: "project", tool: "claude-desktop", sessionId: null, items: [], result: "failed" }),
+  session(4, { from: "run", tool: null, sessionId: null, result: "copied" }),
+];
+writeFileSync(at("launches.json"), byProject({ status: { ...status, launches: sessions.length }, sessions, total: sessions.length, next: null, strangers: 1 }));
 const spotFlags = (c) => [...c.attention.filter((a) => a !== "riskyFiles"), ...Object.keys(c.files?.flags ?? {})];
 const spotUnknown = (c) => [
   c.how.kind === "unknown" && "how", c.checks === "unknown" && "checks", c.checks === "pending" && "checksPending",

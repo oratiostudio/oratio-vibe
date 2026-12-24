@@ -18,6 +18,7 @@ use crate::agents::{
     classify, models, roll_up, Account, Attribution, Kind as Record, Signals, Trailer,
 };
 use crate::git::{self, find_bin, run_capture};
+use crate::launches::run_ids;
 use crate::manifest::Visibility;
 use crate::model::{Item, Kind, Project, State};
 use crate::parse::pr_refs;
@@ -203,6 +204,9 @@ pub struct Row {
     /// Every commit of the change.
     #[serde(skip)]
     pub(crate) shas: Vec<String>,
+    /// The sessions of the app that its description names ([`crate::launches`]). Anyone can type them.
+    #[serde(skip)]
+    pub(crate) runs: Vec<String>,
     /// The commit `checks` was read at.
     #[serde(skip)]
     pub(crate) checked_at: String,
@@ -263,7 +267,7 @@ pub(crate) fn run_gh(bin: &Path, args: &[&str], secs: u64, max: u64) -> Option<A
 }
 
 /// A full commit id, the only form that is passed on to `git` or `gh`.
-fn valid_oid(s: &str) -> bool {
+pub(crate) fn valid_oid(s: &str) -> bool {
     (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -922,6 +926,7 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
             .iter()
             .map(|c| str_of(&c["oid"]).to_string())
             .collect(),
+        runs: pull.map_or_else(Vec::new, |p| run_ids(str_of(&p["body"]))),
         checked_at,
         merged_checks,
         after_known: merged_checks != "unknown" && checks != "failed",
@@ -1279,6 +1284,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
             s.committer_email = Some(committer.to_string());
             Some(Row {
                 shas: vec![sha.to_string()],
+                runs: vec![],
                 checked_at: sha.to_string(),
                 merged_checks: "unknown",
                 after_known: false,

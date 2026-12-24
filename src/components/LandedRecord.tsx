@@ -23,7 +23,7 @@ export function RecordLine({ status, masked, online = false }: { status: RecordS
       <details>
         <summary>About the saved record</summary>
         {status.file && (masked ? <p>The file is in the record folder of the app's data folder. Its path is hidden.</p> : <p>The file: <code>{status.file}</code></p>)}
-        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, and your spot checks with their notes. It keeps no descriptions, file contents, money or account names.</p>
+        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, sessions started from the app, and your spot checks with their notes. Of a session it keeps the tool, the commit and branch, and a hash of the prompt. It keeps no prompts, descriptions, file contents, money or account names.</p>
         <p>It is one computer's copy and is not tamper-proof: anyone who can use this computer account can edit it.</p>
         <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Run approvals are copied into a new record from the run records in the runs folder, so delete those too if they should not come back. Exported audit records are separate files in the audit-exports folder.</p>
         <DeleteSavedAnswers />
@@ -117,6 +117,7 @@ export function SavedEntry({ e, branch, masked }: { e: RecordEntry; branch: stri
           {(after || e.cancelledAfterMerge) && <><dt>After the merge</dt><dd>{after ? "A check failed on the merged commit" : "Checks on the merged commit were cancelled"}</dd></>}
           <dt>Bot review</dt><dd>{BOTS[e.reviewBots] ?? BOTS.unknown}</dd>
           <dt>Agent signs</dt><dd>{e.agents.length ? e.agents.map((a) => `${AGENT_NAMES[a.agent]} (${a.role}, ${CONFIDENCE[a.confidence as AgentConfidence]?.word.toLowerCase() ?? a.confidence})`).join("; ") : "None seen. This does not show that a person wrote it."}</dd>
+          {!!e.runs?.length && <><dt>Session</dt><dd>Its pull request names {e.runs.map((r, i) => <span key={r}>{i > 0 && ", "}<code>{r}</code></span>)}. See Sessions.</dd></>}
           <dt>Files</dt>
           <dd>{e.files === null ? "Not checked" : [e.files.state === "partial" ? "Partly checked" : "", ...flags.map(([k, n]) => `${FLAGS[k] ?? k} (${n} ${n === 1 ? "file" : "files"})`)].filter(Boolean).join("; ") || "No risky files or weakened tests seen"}</dd>
           {!!e.verdicts?.length && <><dt>Spot checks</dt><dd><SpotHistory sha={e.sha} verdicts={e.verdicts} masked={masked} /></dd></>}

@@ -59,6 +59,11 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
   no unattended session and has no write tool in its MCP server.
+- Every start from the app goes through `src-tauri/src/start.rs` and adds one line to the project's permanent record in the app's data
+  folder: the tool, the commit and branch, item ids, and SHA-256 hashes of the prompt and the hand-off, never their text. Claude Code
+  is given `--session-id` with a UUID the app makes; only that exact form is accepted, it is quoted like every other argument, and tests
+  cover both. The `Oratio-Run` line in a pull request is text anyone can write: it only ties a change to a session in the list, and
+  nothing is approved, merged or allowed because of it.
 - **Staying on and opening at login.** Off until the owner chooses them. Opening at login writes the system's own login entry for this
   app (a launch agent on macOS, a desktop file on Linux, a `Run` registry value on Windows), only from the icon's menu, and removes it from there. A
   second start reaches the first one through a local channel (a socket in `/tmp` on macOS, the session bus on Linux, a window

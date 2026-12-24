@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Launched {
     pub launched: bool,
@@ -15,6 +15,34 @@ pub struct Launched {
     pub terminal: Option<String>,
     /// True when the tool cannot be given a prompt from outside: the owner pastes it in themselves.
     pub paste_prompt: bool,
+    /// The prompt as given to the tool, for the owner to paste.
+    pub prompt: String,
+    /// Why this start was not saved to the permanent record. The start itself stands.
+    pub record_warning: Option<String>,
+}
+
+/// The id a Claude Code session is started with: only ever one the app made, in the one form that is taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionId(String);
+
+impl SessionId {
+    #[allow(clippy::new_without_default)] // each one is different
+    pub fn new() -> SessionId {
+        SessionId::parse(&project_core::launches::new_session_id()).expect("a UUID")
+    }
+
+    pub fn parse(id: &str) -> Option<SessionId> {
+        let form = id.len() == 36
+            && id.bytes().enumerate().all(|(n, b)| match n {
+                8 | 13 | 18 | 23 => b == b'-',
+                _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+            });
+        form.then(|| SessionId(id.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// One line, at most 4000 characters, and never something a CLI would read as a flag.
@@ -59,9 +87,22 @@ impl Tool {
         }
     }
 
-    /// Arguments that come before the prompt. The terminal tools take the prompt as one positional argument.
-    pub fn args(self) -> &'static [&'static str] {
-        &[]
+    /// The name used in settings and in the record.
+    pub fn id(self) -> &'static str {
+        match self {
+            Tool::Claude => "claude",
+            Tool::Codex => "codex",
+            Tool::ClaudeDesktop => "claude-desktop",
+        }
+    }
+
+    /// Arguments that come before the prompt. The terminal tools take the prompt as one positional argument, and only
+    /// Claude Code takes a session id.
+    pub fn args(self, session: Option<&SessionId>) -> Vec<&str> {
+        match (self, session) {
+            (Tool::Claude, Some(s)) => vec!["--session-id", s.as_str()],
+            _ => vec![],
+        }
     }
 }
 
@@ -93,13 +134,19 @@ pub fn strip_verbatim(p: &str) -> String {
     }
 }
 
-pub fn posix_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -> String {
+pub fn posix_command(
+    dir: &Path,
+    tool: Tool,
+    program: &str,
+    session: Option<&SessionId>,
+    prompt: &str,
+) -> String {
     let mut c = format!(
         "cd {} && {}",
         sh_quote(&dir.to_string_lossy()),
         sh_quote(program)
     );
-    for a in tool.args() {
+    for a in tool.args(session) {
         c.push(' ');
         c.push_str(&sh_quote(a));
     }
@@ -108,13 +155,19 @@ pub fn posix_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -> Str
     c
 }
 
-pub fn powershell_command(dir: &Path, tool: Tool, program: &str, prompt: &str) -> String {
+pub fn powershell_command(
+    dir: &Path,
+    tool: Tool,
+    program: &str,
+    session: Option<&SessionId>,
+    prompt: &str,
+) -> String {
     let mut c = format!(
         "Set-Location -LiteralPath {}; & {}",
         ps_quote(&strip_verbatim(&dir.to_string_lossy())),
         ps_quote(program)
     );
-    for a in tool.args() {
+    for a in tool.args(session) {
         c.push(' ');
         c.push_str(&ps_quote(a));
     }
@@ -217,6 +270,7 @@ pub fn launch(
     dir: &Path,
     tool: Tool,
     program: &str,
+    session: Option<&SessionId>,
     prompt: &str,
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Result<Launched, String> {
@@ -227,10 +281,11 @@ pub fn launch(
             command: desktop_display(dir, program),
             terminal: Some("Claude Code desktop".into()),
             paste_prompt: true,
+            ..Launched::default()
         });
     }
     if cfg!(target_os = "macos") {
-        let command = posix_command(dir, tool, program, prompt);
+        let command = posix_command(dir, tool, program, session, prompt);
         let script = format!(
             "tell application \"Terminal\"\nactivate\ndo script {}\nend tell",
             applescript_str(&command)
@@ -241,10 +296,11 @@ pub fn launch(
             command,
             terminal: Some("Terminal".into()),
             paste_prompt: false,
+            ..Launched::default()
         });
     }
     if cfg!(windows) {
-        let command = powershell_command(dir, tool, program, prompt);
+        let command = powershell_command(dir, tool, program, session, prompt);
         let shell = find("pwsh").unwrap_or_else(|| "powershell.exe".into());
         let mut c = Command::new(&shell);
         c.args([
@@ -265,9 +321,10 @@ pub fn launch(
             command,
             terminal: name,
             paste_prompt: false,
+            ..Launched::default()
         });
     }
-    let command = posix_command(dir, tool, program, prompt);
+    let command = posix_command(dir, tool, program, session, prompt);
     for (bin, prefix) in LINUX_TERMINALS {
         if let Some(path) = find(bin) {
             let mut c = Command::new(path);
@@ -278,6 +335,7 @@ pub fn launch(
                     command,
                     terminal: Some((*bin).into()),
                     paste_prompt: false,
+                    ..Launched::default()
                 });
             }
         }
@@ -287,6 +345,7 @@ pub fn launch(
         command,
         terminal: None,
         paste_prompt: false,
+        ..Launched::default()
     })
 }
 
@@ -300,6 +359,7 @@ mod tests {
             Path::new("/a b/it's"),
             Tool::Claude,
             "claude",
+            None,
             "do 'x' && rm -rf /\nnow",
         );
         assert_eq!(
@@ -314,11 +374,12 @@ mod tests {
             Path::new("/p"),
             Tool::Claude,
             "claude",
+            None,
             "--dangerously-skip-permissions"
         )
         .ends_with("'Task: --dangerously-skip-permissions'"));
         assert!(
-            powershell_command(Path::new("C:/p"), Tool::Claude, "claude", "-x")
+            powershell_command(Path::new("C:/p"), Tool::Claude, "claude", None, "-x")
                 .ends_with("'Task: -x'")
         );
     }
@@ -338,6 +399,7 @@ mod tests {
             Path::new(r"\\?\C:\my dir\it's"),
             Tool::Claude,
             r"C:\bin\claude.cmd",
+            None,
             "a; Remove-Item x",
         );
         assert_eq!(
@@ -366,7 +428,13 @@ mod tests {
 
     #[test]
     fn linux_command_is_one_argument_and_keeps_a_shell_open() {
-        let cmd = posix_command(Path::new("/p q"), Tool::Claude, "claude", "hi; rm -rf ~");
+        let cmd = posix_command(
+            Path::new("/p q"),
+            Tool::Claude,
+            "claude",
+            None,
+            "hi; rm -rf ~",
+        );
         let a = linux_args(&["--"], &cmd);
         assert_eq!(a.len(), 4);
         assert_eq!(&a[..3], ["--", "bash", "-c"]);
@@ -389,8 +457,8 @@ mod tests {
         }
         let tool = tool.to_string_lossy().into_owned();
         for script in [
-            posix_command(&dir, Tool::Codex, &tool, nasty),
-            linux_args(&[], &posix_command(&dir, Tool::Codex, &tool, nasty))[2].clone(),
+            posix_command(&dir, Tool::Codex, &tool, None, nasty),
+            linux_args(&[], &posix_command(&dir, Tool::Codex, &tool, None, nasty))[2].clone(),
         ] {
             let out = Command::new("bash")
                 .arg("-c")
@@ -411,7 +479,10 @@ mod tests {
     #[test]
     fn no_terminal_means_a_command_to_paste() {
         if cfg!(not(any(target_os = "macos", windows))) {
-            let l = launch(Path::new("/p"), Tool::Claude, "claude", "hi", &|_| None).unwrap();
+            let l = launch(Path::new("/p"), Tool::Claude, "claude", None, "hi", &|_| {
+                None
+            })
+            .unwrap();
             assert!(!l.launched && l.terminal.is_none());
             assert_eq!(l.command, "cd '/p' && 'claude' 'hi'");
         }
@@ -441,12 +512,51 @@ mod tests {
 
     #[test]
     fn each_tool_gets_its_own_program_and_the_prompt_as_one_argument() {
-        let c = posix_command(Path::new("/p"), Tool::Codex, "codex", "do it");
+        let c = posix_command(Path::new("/p"), Tool::Codex, "codex", None, "do it");
         assert_eq!(c, "cd '/p' && 'codex' 'do it'");
         assert_eq!(Tool::Claude.program(), "claude");
         assert_eq!(Tool::Codex.program(), "codex");
-        let w = powershell_command(Path::new("C:/p"), Tool::Codex, r"C:\bin\codex.cmd", "a'b");
+        let w = powershell_command(
+            Path::new("C:/p"),
+            Tool::Codex,
+            r"C:\bin\codex.cmd",
+            None,
+            "a'b",
+        );
         assert!(w.ends_with("& 'C:\\bin\\codex.cmd' 'a''b'"), "{w}");
+    }
+
+    #[test]
+    fn only_claude_code_gets_a_session_id_and_only_in_one_form() {
+        let id = SessionId::new();
+        assert_ne!(id, SessionId::new());
+        let text = id.as_str();
+        assert_eq!((text.len(), &text[14..15]), (36, "4"));
+        for bad in [
+            "",
+            "x",
+            "'; id #",
+            "--dangerously-skip-permissions",
+            &text.to_uppercase().replace('-', "A"),
+            &format!("{text} "),
+            &text.replace('-', "'"),
+        ] {
+            assert_eq!(SessionId::parse(bad), None, "{bad:?}");
+        }
+        let c = |t: Tool| posix_command(Path::new("/p"), t, "x", Some(&id), "do it");
+        assert_eq!(
+            c(Tool::Claude),
+            format!("cd '/p' && 'x' '--session-id' '{text}' 'do it'")
+        );
+        assert_eq!(c(Tool::Codex), "cd '/p' && 'x' 'do it'");
+        let w = powershell_command(Path::new("C:/p"), Tool::Claude, "x", Some(&id), "a'b");
+        assert!(
+            w.ends_with(&format!("& 'x' '--session-id' '{text}' 'a''b'")),
+            "{w}"
+        );
+        for t in [Tool::Claude, Tool::Codex, Tool::ClaudeDesktop] {
+            assert_eq!(Tool::parse(t.id()), Ok(t));
+        }
     }
 
     #[test]

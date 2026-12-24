@@ -98,6 +98,9 @@ pub struct RunRecord {
     pub limits: Limits,
     pub lead_prompt: Option<String>,
     pub handoff_file: String,
+    /// What the pull requests are asked to name ([`crate::launches`]). Kept, so that the hand-off can be written again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oratio_run: Option<String>,
     /// Planned cost, set by the owner when cost tracking is on for the project. Never written to the hand-off file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<CostFigure>,
@@ -169,6 +172,13 @@ pub fn render_handoff(r: &RunRecord, share_money: bool) -> String {
          Work the approved items in order, one at a time. Before starting an item, open its file at the line shown and check the row still\n\
          says what this queue says. If it changed, stop and ask. Do not start anything listed as on hold.\n\n"
     ));
+    if let Some(id) = &r.oratio_run {
+        o.push_str(&format!(
+            "## Pull requests\n\nMake each pull request from a branch of its own, and put this line by itself in its description, so that the owner can\n\
+             see which run it came from:\n\n    {}\n\n",
+            sanitize(&crate::launches::run_line(id))
+        ));
+    }
     let lim = [
         limit_line(
             "per item",
@@ -319,6 +329,7 @@ mod tests {
             },
             lead_prompt: Some("prompts/dev-lead.md".into()),
             handoff_file: "/data/h.md".into(),
+            oratio_run: None,
             planned: None,
             actual: None,
             price_table: None,
@@ -427,5 +438,23 @@ mod tests {
         assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso_utc(1_781_427_000), "2026-06-14T08:50:00Z");
         assert_eq!(iso_utc(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn the_hand_off_asks_for_the_session_line_only_when_there_is_an_id() {
+        let mut r = record();
+        assert!(!render_handoff(&r, false).contains("Oratio-Run"));
+        r.oratio_run = Some("0123456789abcdef".into());
+        let md = render_handoff(&r, false);
+        assert_eq!(crate::launches::run_ids(&md), ["0123456789abcdef"]);
+        let queue = md.find(OPEN).unwrap();
+        assert!(md.contains("## Pull requests") && queue > 0);
+        // an older run record has none
+        let old = serde_json::to_value(record()).unwrap();
+        assert!(old.get("oratioRun").is_none());
+        assert!(serde_json::from_value::<RunRecord>(old)
+            .unwrap()
+            .oratio_run
+            .is_none());
     }
 }

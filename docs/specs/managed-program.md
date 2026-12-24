@@ -1,7 +1,7 @@
 # Spec: a managed program for vibe coding
 
-Status: in progress. Steps 1 (the Landed view), 2 (the permanent record and audit export) and 3 (spot checks) are built, and
-step 12 in part; steps 4 to 11 are not started.
+Status: in progress. Steps 1 (the Landed view), 2 (the permanent record and audit export), 3 (spot checks), 4 (the guardrails
+card) and 5 (the launch record) are built, and step 12 in part; steps 6 to 11 are not started.
 
 ## 1. Goal
 
@@ -309,6 +309,18 @@ recorded.
 
 **Acceptance.** Each launch button writes one line; a failed launch is recorded as failed; a pull request with the line
 links to its run; one without it is never shown as linked with certainty.
+
+**As built.**
+
+- `launches.rs` keeps a `launched` line in the permanent record. `src-tauri/src/start.rs` is the one path every launch button takes. If the
+  line cannot be saved, the session still starts and the message says so.
+- The id is 16 random hexadecimal digits, made per launch. In a pull request it counts only on a line of its own.
+- The request is added after a long prompt is cut, so it is never lost. The hand-off has a "Pull requests" section instead.
+- The list is **Sessions** in Landed. It shows a named change and an inferred one differently. A change that names a session this
+  computer does not know is counted, and not guessed at. Changes by Dependabot and Renovate are never inferred.
+- Inferred means: the change names an item of the session, and that session is the last one with the item that opened before the change landed.
+- The audit export has a section with the sessions of the range, without titles.
+- Copy prompt is not a launch: nothing is recorded, and the copied text asks for no line. Approving a run without starting it is recorded as copied.
 
 **Size** M. **Depends on** steps 1 and 2.
 
