@@ -22,8 +22,12 @@ const MAX_ROWS: usize = 20;
 const MAX_GAPS: usize = 10;
 /// Characters of one row.
 const MAX_LINE: usize = 300;
-/// Characters of all facts together. Each project may use an equal share.
+/// Characters of all facts together. Each project may use an equal share of what the general rows leave.
 const MAX_FACTS: usize = 40_000;
+/// Kept free for the rows about all projects: the gaps, their heading and the count of projects left out.
+const GENERAL_ROOM: usize = MAX_GAPS * (MAX_LINE + 3) + 200;
+/// Kept free in each project for the row that says how much was cut.
+const CUT_ROOM: usize = 40;
 
 const OPEN: &str = "<<<BRIEFING-DATA";
 const CLOSE: &str = "BRIEFING-DATA>>>";
@@ -216,7 +220,7 @@ pub fn preview(data_dir: &Path, asked: &Asked, now: i64) -> Result<Preview, Stri
         })
         .collect();
     let moved = briefing::moved(data_dir, &of, now - i64::from(asked.days) * 86_400, now);
-    let share = MAX_FACTS / shown.len();
+    let share = (MAX_FACTS - GENERAL_ROOM) / shown.len();
     let mut facts = String::new();
     for (p, m) in shown.iter().zip(&moved) {
         facts.push_str(&project(p, m, share));
@@ -246,9 +250,15 @@ pub fn preview(data_dir: &Path, asked: &Asked, now: i64) -> Result<Preview, Stri
     })
 }
 
-/// The facts of one project, in at most `room` characters.
+/// The facts of one project, in at most `room` characters. The counts and what is missing come first, so that only rows are cut.
 fn project(p: &Shown, m: &Moved, room: usize) -> String {
     let mut rows: Vec<String> = Vec::new();
+    if p.online {
+        rows.push(format!("Landed: {}, needs a look: {}", m.total, m.flagged));
+        rows.extend(missing(m).map(|s| format!("Missing: {s}")));
+    } else {
+        rows.push("Landed: not known, because the project is not on GitHub.".into());
+    }
     match p.stuck.len() {
         0 => rows.push("Stuck: nothing in what was read.".into()),
         n => {
@@ -264,11 +274,8 @@ fn project(p: &Shown, m: &Moved, room: usize) -> String {
             }
         }
     }
-    if !p.online {
-        rows.push("Landed: not known, because the project is not on GitHub.".into());
-    } else {
-        rows.push(format!("Landed: {}, needs a look: {}", m.total, m.flagged));
-        rows.extend(missing(m).map(|s| format!("Missing: {s}")));
+    if p.online && !m.changes.is_empty() {
+        rows.push("What landed:".into());
         rows.extend(m.changes.iter().take(MAX_ROWS).map(landed));
         let more = (m.total as usize).saturating_sub(m.changes.len().min(MAX_ROWS));
         if more > 0 {
@@ -276,7 +283,7 @@ fn project(p: &Shown, m: &Moved, room: usize) -> String {
         }
     }
     let mut out = format!("\nProject: {}\n", line(&p.name));
-    let mut used = out.chars().count();
+    let mut used = out.chars().count() + CUT_ROOM;
     for (i, row) in rows.iter().enumerate() {
         used += row.chars().count() + 1;
         if used > room {
@@ -332,7 +339,10 @@ fn missing(m: &Moved) -> impl Iterator<Item = String> {
             out.push("part of the period was not read".into());
         }
         if !m.current {
-            out.push(format!("what landed after {}", iso_utc(to)));
+            out.push(format!(
+                "what landed after {}, if anything did",
+                iso_utc(to)
+            ));
         }
     } else {
         out.push("what landed was not read yet".into());
@@ -340,8 +350,8 @@ fn missing(m: &Moved) -> impl Iterator<Item = String> {
     out.into_iter()
 }
 
-/// Text of a repository as one row: no line breaks, nothing that cannot be seen in the preview, no amounts, and nothing that
-/// could close the data block.
+/// Text of a repository as one row: no line breaks, nothing that cannot be seen in the preview, no amounts written in a usual
+/// way, and nothing that could close the data block.
 fn line(s: &str) -> String {
     let seen: String = s
         .chars()

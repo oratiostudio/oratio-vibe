@@ -31,10 +31,14 @@ export function leadText(lead: Lead, here: number, within?: string): string {
   return `On for ${count(lead.projects.length)}, with ${name}.${here < lead.projects.length ? ` ${here || "None"} of them ${here === 1 ? "is" : "are"} shown here${within ? ` in ${within}` : ""}.` : ""}`;
 }
 
+/** A text that was made has facts of a private project. One that is no longer found counts as private. */
+export const holdsPrivate = (made: LeadPreview | null, all: Project[]): boolean =>
+  !!made?.projects.some((path) => { const p = all.find((x) => x.path === path); return !p || isPrivate(p); });
+
 export const visibilityWord = (p: Project): string => (isPrivate(p) ? "private or not known to be public" : "public");
 
 /** What the preview is asked for: only the chosen projects, with the rows "What is stuck" shows for them. */
-export function leadAsk(chosen: Project[], notes: Record<string, Note>, work: Work | null, useGh: boolean, desktop: boolean, landed: Record<string, number | null | undefined>, days: number, now: number): LeadAsked {
+export function leadAsk(chosen: Project[], notes: Record<string, Note>, work: Work | null, useGh: boolean, desktop: boolean, landed: Record<string, number | null | undefined>, days: number, now: number, /** Turned on, and not among `chosen`. */ absent = 0): LeadAsked {
   const heads = new Map(askedFor(chosen, notes, now).map((a) => [a.path, a.head]));
   const rows = stuck(chosen, notes, work, false, now, landed);
   return {
@@ -43,6 +47,9 @@ export function leadAsk(chosen: Project[], notes: Record<string, Note>, work: Wo
       path: p.path, name: p.name, head: heads.get(p.path) ?? null, online: heads.has(p.path),
       stuck: rows.filter((r) => r.path === p.path).map((r) => `${r.label}: ${r.text}`),
     })),
-    gaps: stuckGaps(chosen, notes, work, useGh, desktop),
+    gaps: [
+      ...(absent > 0 ? [`${absent} more ${absent === 1 ? "project is" : "projects are"} turned on and not in this: not shown on Home now, or not read.`] : []),
+      ...stuckGaps(chosen, notes, work, useGh, desktop),
+    ],
   };
 }

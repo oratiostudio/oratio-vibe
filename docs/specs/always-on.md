@@ -379,10 +379,10 @@ ticked projects that Home shows. Nothing is sent, and the panel says so.
 in `crates/project-core/src/program_lead.rs`, not in the window: it reads the saved record itself, takes the stuck rows from the window,
 and leaves out every project that is not ticked, whatever the window asks for. No program is started.
 
-- What a project says is data between two marks, one row for each fact. Line breaks, characters that cannot be seen, the marks
-  themselves and amounts of money, tokens and minutes are taken out.
+- What a project says is data between two marks, one row for each fact. Line breaks, characters that cannot be seen, and the marks
+  themselves are taken out. Amounts of money, tokens and minutes are replaced where they are written in a usual way; an unusual one can stay.
 - At most 50 projects, 20 changes and 20 stuck rows for each, and 40,000 characters of facts. What is left out is counted in the text.
-- What was not read is said in the text, so that a gap does not look like a quiet project.
+- What was not read is said in the text, so that a gap does not look like a quiet project, and so is the number of ticked projects that are not in it.
 - With Hide private on, a text that has facts of a private project is not shown.
 
 **Done when.** A project that is not ticked is never in the text, and the preview is the whole text.

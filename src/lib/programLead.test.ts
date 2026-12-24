@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LeadPanel, LeadSettings, LeadText } from "../components/ProgramLead";
-import { chosenOf, LEAD_OFF, leadAsk, leadText, type Lead } from "./programLead";
+import { chosenOf, holdsPrivate, LEAD_OFF, leadAsk, leadText, type Lead } from "./programLead";
 import type { Project } from "./types";
 import type { Work } from "./work";
 
@@ -38,6 +38,19 @@ describe("program lead", () => {
     ]);
     expect(asked.gaps).toEqual(["Pull requests or checks were not read in full for 1 project."]);
     expect(JSON.stringify(asked)).not.toContain("secret");
+  });
+  it("says that a project that is turned on is not in the text", () => {
+    const gaps = (absent: number) => leadAsk([project("a")], {}, null, false, false, {}, 7, NOW, absent).gaps;
+    expect(gaps(0).join()).not.toContain("turned on");
+    expect(gaps(1)[0]).toBe("1 more project is turned on and not in this: not shown on Home now, or not read.");
+    expect(gaps(2)[0]).toContain("2 more projects are turned on");
+  });
+  it("counts a made text as private when a project in it is private or gone", () => {
+    const made = { text: "", projects: ["/r/a"] };
+    expect(holdsPrivate(null, [])).toBe(false);
+    expect(holdsPrivate(made, [project("a")])).toBe(false);
+    expect(holdsPrivate(made, [project("a", "private")])).toBe(true);
+    expect(holdsPrivate(made, [])).toBe(true);
   });
   it("offers the preview only when a chosen project is shown, and says that nothing is sent", () => {
     const draw = (lead: Lead, here: number) => renderToStaticMarkup(createElement(LeadPanel, { lead, here, error: null, onSettings: none, onPreview: none }));

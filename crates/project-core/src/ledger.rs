@@ -69,13 +69,13 @@ impl Ledger {
 
 pub const AMOUNT_HIDDEN: &str = "[amount hidden]";
 
-/// Replace money amounts (`$40`, `€1,200.50`, `12.5k USD`, `40 dollars`), token counts (`1.5M tokens`) and minute amounts
+/// Replace money amounts (`$40`, `€1,200.50`, `12.5k USD`, `USD 40`, `40 €`, `40 dollars`), token counts (`1.5M tokens`, `2k input tokens`) and minute amounts
 /// (`45 minutes`, `1.5 hours`, `30 min`) with a marker. Token and time words match only straight after a number, so
 /// phrases such as "design tokens", "token budget" or "a few minutes later" are left alone.
 pub fn redact_amounts(s: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
-        Regex::new(r"(?i)[$€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?|tokens)\b|\b\d[\d,]*(?:\.\d+)?\s?(?:minutes?|mins?|hours?|hrs?)\b").unwrap()
+        Regex::new(r"(?i)(?:[$€£¥]|\b(?:usd|eur|gbp))\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?[$€£¥](?:\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?|(?:(?:input|output|cached) )?tokens)\b|\b\d[\d,]*(?:\.\d+)?\s?(?:minutes?|mins?|hours?|hrs?)\b").unwrap()
     });
     re.replace_all(s, AMOUNT_HIDDEN).into_owned()
 }
@@ -345,6 +345,13 @@ mod tests {
     fn stripping_cost_also_hides_amounts_written_in_free_text() {
         for (text, want) in [
             ("cost $40 so far.", "cost [amount hidden] so far."),
+            (
+                "USD 400 a month, 400$ now, 40 €",
+                "[amount hidden] a month, [amount hidden] now, [amount hidden]",
+            ),
+            // a number before an amount does not leave the amount behind
+            ("for PR 12 $400", "for PR [amount hidden]"),
+            ("1.2M input tokens", "[amount hidden]"),
             (
                 "spent €1,200.50 and £3k",
                 "spent [amount hidden] and [amount hidden]",

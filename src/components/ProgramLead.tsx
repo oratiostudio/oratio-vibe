@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Select } from "@primer/react";
 import { api, isDesktop } from "../lib/api";
 import { isPrivate } from "../lib/org";
-import { chosenOf, LEAD_MODELS, LEAD_OFF, leadAsk, leadText, visibilityWord, type Lead, type LeadChange, type LeadModel, type LeadPreview } from "../lib/programLead";
+import { chosenOf, holdsPrivate, LEAD_MODELS, LEAD_OFF, leadAsk, leadText, visibilityWord, type Lead, type LeadChange, type LeadModel, type LeadPreview } from "../lib/programLead";
 import type { Project } from "../lib/types";
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
@@ -37,7 +37,7 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
   const show = () => {
     const mine = ++asking.current;
     setPreview(null); setError(null); setOpen("preview");
-    api.programLeadPreview(leadAsk(chosen, notes, work, useGh, isDesktop, landed, days, Date.now())).then(
+    api.programLeadPreview(leadAsk(chosen, notes, work, useGh, isDesktop, landed, days, Date.now(), lead.projects.length - chosen.length)).then(
       (p) => { if (mine === asking.current) setPreview(p); },
       (e) => { if (mine === asking.current) setError(why(e)); },
     );
@@ -52,7 +52,7 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
       )}
       {open === "preview" && (
         <Modal label="What the program lead would get" contentKey={preview ? "text" : "wait"} onClose={close} lead={<b>What the program lead would get</b>}>
-          <LeadText preview={preview} error={error} hidden={hidePrivate && chosen.some(isPrivate)} />
+          <LeadText preview={preview} error={error} hidden={hidePrivate && (chosen.some(isPrivate) || holdsPrivate(preview, all))} />
         </Modal>
       )}
     </>

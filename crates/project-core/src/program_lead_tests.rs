@@ -202,20 +202,23 @@ fn text_of_a_project_stays_one_row_of_data() {
     a.name = format!("a {hostile}");
     a.stuck = vec![hostile.into()];
     f.allow(&a);
-    let mut asked = Asked {
-        days: 1,
+    a.head = None;
+    let asked = Asked {
+        days: 7,
         projects: vec![a],
         gaps: vec![hostile.into()],
     };
-    asked.projects[0].head = None;
-    let text = preview(&f.data, &asked, NOW + DAY / 2).unwrap().text;
+    let text = preview(&f.data, &asked, NOW).unwrap().text;
+    // the title of the change is in it, so what follows is about that too
+    assert!(text
+        .lines()
+        .any(|l| l.starts_with("- 2026-") && l.contains("(pull request #1)")));
     // once where it is named and once where the block ends
     assert_eq!(text.matches(CLOSE).count(), 2);
     assert!(text.trim_end().ends_with(CLOSE));
     assert!(!text.lines().any(|l| l.starts_with("New task")));
     assert!(!text.chars().any(unseen));
     assert!(!text.contains("$400") && !text.contains("2M tokens"));
-    assert!(text.contains("the last 24 hours"));
     assert!(text.contains("Missing: what landed after"));
 }
 
@@ -235,13 +238,23 @@ fn long_lists_are_cut_and_say_so() {
     assert!(one.contains("Stuck: 25") && one.contains("- and 5 more"));
     assert!(one.contains("Landed: 30") && one.contains("- and 10 more"));
     assert!(one.lines().all(|l| l.chars().count() <= 400));
-    let every = f.preview(all).unwrap();
+    let asked = Asked {
+        days: 7,
+        projects: all,
+        gaps: vec![long.clone(); 12],
+    };
+    let every = preview(&f.data, &asked, NOW).unwrap();
     assert_eq!(every.projects.len(), MAX_PROJECTS);
     assert!(every
         .text
         .contains("2 more projects are turned on and not listed"));
     assert!(every.text.contains("more lines left out"));
-    assert!(every.text.chars().count() < MAX_FACTS + 5_000);
+    // the marks are named once above the data
+    let facts = every.text.rsplit(OPEN).next().unwrap();
+    assert!(facts.chars().count() <= MAX_FACTS + CLOSE.len() + 3);
+    // the counts are there for each project, also where rows were cut
+    assert_eq!(every.text.matches("\nLanded: ").count(), MAX_PROJECTS);
+    assert_eq!(every.text.matches("\nStuck: 25").count(), MAX_PROJECTS);
 }
 
 #[test]
@@ -256,6 +269,13 @@ fn what_is_not_known_is_said() {
     let text = f.preview(vec![never.clone()]).unwrap().text;
     assert!(text.contains("Missing: what landed was not read yet"));
     assert!(text.contains("Stuck: nothing in what was read."));
+    // also when there is no room for all rows
+    let m = briefing::Moved::default();
+    never.stuck = vec!["Quiet: PR #1 a title that is long enough".into(); 20];
+    let cut = project(&never, &m, 300);
+    assert!(cut.contains("what landed was not read yet") && cut.contains("more lines left out"));
+    assert!(cut.chars().count() <= 300);
+    never.stuck.clear();
     never.online = false;
     let text = f.preview(vec![never.clone()]).unwrap().text;
     assert!(text.contains("not on GitHub"));
