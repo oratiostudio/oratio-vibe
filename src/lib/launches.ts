@@ -21,11 +21,30 @@ export const tiedText = (c: TiedChange): string => (c.named ? "its pull request 
 export const strangersText = (n: number): string | null =>
   n === 0 ? null : `${n} landed ${n === 1 ? "change names a session" : "changes name sessions"} that this computer has no record of.`;
 
+/** An answer that says the record could not be read: that is not an empty record. */
+const unread = (p: LaunchPage) => !!p.status.warning && !p.total;
+
 /** An older page under the newer ones. A session started meanwhile shifts the pages, so nothing is listed twice. */
 export function addSessions(shown: LaunchPage, next: LaunchPage): LaunchPage {
-  if (next.status.warning && !next.total) return { ...shown, status: { ...shown.status, warning: next.status.warning } };
+  if (unread(next)) return { ...shown, status: { ...shown.status, warning: next.status.warning } };
   const have = new Set(shown.sessions.map((s) => s.id));
   return { ...next, sessions: [...shown.sessions, ...next.sessions.filter((s) => !have.has(s.id))] };
+}
+
+/** The list read again from the newest, until at least as many sessions as were shown are there. What was shown stays when
+ *  the record cannot be read. */
+export async function readSessions(page: (offset: number) => Promise<LaunchPage>, shown: LaunchPage | null): Promise<LaunchPage> {
+  const want = shown?.sessions.length ?? 0;
+  let all = await page(0);
+  if (shown && unread(all)) return addSessions(shown, all);
+  while (all.next !== null && all.sessions.length < want) {
+    const had = all.sessions.length;
+    const next = await page(all.next);
+    if (shown && unread(next)) return addSessions(shown, next);
+    all = addSessions(all, next);
+    if (all.sessions.length === had) break;
+  }
+  return all;
 }
 
 /** How the record names a row: its id, or `#` and the hash of its text. */

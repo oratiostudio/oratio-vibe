@@ -129,7 +129,7 @@ const FIELDS: Record<string, string> = {
   title: "Title", when: "Landed", commits: "Commits", how: "How it landed", agents: "Agent signs", models: "Models named", bot: "Opened by a bot",
   mergedBy: "Merge", checks: "Checks", failedAfterMerge: "Failed on the merged commit", cancelledAfterMerge: "Cancelled on the merged commit",
   afterOpen: "Checks on the merged commit",
-  reviewPeople: "Review", reviewBots: "Bot review", items: "Work items", files: "Changed files", also: "Other commits", partOf: "Part of",
+  reviewPeople: "Review", reviewBots: "Bot review", items: "Work items", runs: "Sessions named", files: "Changed files", also: "Other commits", partOf: "Part of",
 };
 
 function valueText(field: string, v: unknown, branch: string | null, masked: boolean): string {
@@ -147,6 +147,7 @@ function valueText(field: string, v: unknown, branch: string | null, masked: boo
     case "when": return localDay(new Date((v as number) * 1000));
     case "items": return itemsText((v as { id: string }[]).map((i) => i.id)) || "none";
     case "agents": return list<{ agent: AgentName }>((a) => AGENT_NAMES[a.agent] ?? a.agent);
+    case "runs":
     case "models": return list<string>((m) => m);
     case "also": return list<string>((s) => s.slice(0, 7));
     case "partOf": return String(v).slice(0, 7);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
-import { addSessions, FROM_WORD, resultText, strangersText, tiedText } from "../lib/launches";
+import { addSessions, FROM_WORD, readSessions, resultText, strangersText, tiedText } from "../lib/launches";
 import { HIDDEN_TEXT } from "../lib/org";
 import { itemsText, localDay, problemTexts } from "../lib/record";
 import type { LaunchPage, LaunchedSession, Project } from "../lib/types";
@@ -51,10 +51,12 @@ export function SessionsList({ p, changed, masked }: { p: Project; changed: unkn
   const reading = useRef(0);
   const count = useRef<HTMLParagraphElement>(null);
   const olderButton = useRef<HTMLButtonElement>(null);
+  const last = useRef(page);
+  last.current = page;
   const read = (offset: number, onto: LaunchPage | null) => {
     const mine = ++reading.current;
     setBusy(true); setError(null);
-    api.launches(p, offset).then(
+    (onto ? api.launches(p, offset) : readSessions((from) => api.launches(p, from), last.current)).then(
       (next) => {
         if (mine !== reading.current) return;
         // the last page takes its button away: keep the keyboard's place on the count above the list

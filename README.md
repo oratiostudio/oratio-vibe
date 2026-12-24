@@ -277,7 +277,8 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 
 Every button that starts a coding session (Open in, Plan next, a worktree's button and Hand to agent) adds one line to the saved
 record: when, which tool, the commit and branch it started from, the item, and a SHA-256 of the prompt and of the hand-off. The
-prompt itself is not kept. A start that failed is recorded as failed. **Sessions** in Landed lists them, with the changes that came out of them.
+prompt itself is not kept. A start that failed is recorded as failed, also when macOS
+does not let the app open Terminal; on Windows and Linux the app sees only whether the terminal program itself started. **Sessions** in Landed lists them, with the changes that came out of them.
 
 - The prompt or hand-off asks the session to put a line such as `Oratio-Run: 0123456789abcdef` in its pull request. A landed change
   with that line is tied to the session. The id is random and says nothing about the project.

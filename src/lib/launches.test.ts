@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SessionRow } from "../components/SessionsList";
-import { addSessions, recordId, resultText, strangersText } from "./launches";
+import { addSessions, readSessions, recordId, resultText, strangersText } from "./launches";
 import type { LaunchedSession, LaunchPage, RecordStatus } from "./types";
 
 // Every piece of repository text here says "llama", so one match is one leak.
@@ -44,6 +44,19 @@ describe("the list", () => {
   it("keeps what is shown when the record cannot be read any more", () => {
     const kept = addSessions(page(["c"], { next: 1 }), page([], { total: 0, status: { ...status, warning: "no" } }));
     expect([kept.sessions.length, kept.next, kept.status.warning]).toEqual([1, 1, "no"]);
+  });
+  it("keeps older sessions on screen when it is read again, also when that fails half way", async () => {
+    const pages: Record<number, LaunchPage> = { 0: page(["d", "c"], { next: 2, total: 4 }), 2: page(["b", "a"], { total: 4 }) };
+    const shown = page(["c", "b", "a"]);
+    const ids = (p: LaunchPage) => p.sessions.map((x) => x.id).join("");
+    expect(ids(await readSessions(async (n) => pages[n], shown))).toBe("dcba");
+    expect(ids(await readSessions(async (n) => pages[n], null))).toBe("dc");
+    const no = page([], { total: 0, status: { ...status, warning: "no" } });
+    for (const bad of [0, 2]) {
+      const kept = await readSessions(async (n) => (n === bad ? no : pages[n]), shown);
+      expect([ids(kept), kept.status.warning]).toEqual(["cba", "no"]);
+    }
+    expect((await readSessions(async () => no, null)).status.warning).toBe("no");
   });
   it("names a row by its id, or by its hash", () => {
     expect([recordId({ rowId: "Q1", hash: "ab" }), recordId({ rowId: null, hash: "ab" })]).toEqual(["Q1", "#ab"]);

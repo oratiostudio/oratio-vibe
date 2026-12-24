@@ -4,6 +4,7 @@
 use serde::Serialize;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -264,6 +265,29 @@ fn spawn_quiet(c: &mut Command) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Run a helper that opens a window and then ends. An error when it says it failed; one that is still busy at `limit`,
+/// for example while the system asks the owner for permission, counts as started.
+fn run_helper(c: &mut Command, limit: Duration, failed: &str) -> Result<(), String> {
+    let mut child = c
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let end = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) if s.success() => return Ok(()),
+            Ok(Some(_)) => return Err(failed.to_string()),
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+            _ => break,
+        }
+    }
+    // leave it running, and collect it when it ends
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Start `tool` (at `program`, its resolved path) with `prompt` in `dir`, in a new terminal window.
 /// When no terminal can be started, `launched` is false and `command` is what to paste.
 pub fn launch(
@@ -275,7 +299,11 @@ pub fn launch(
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Result<Launched, String> {
     if tool == Tool::ClaudeDesktop {
-        spawn_quiet(&mut desktop_process(dir, program))?;
+        run_helper(
+            &mut desktop_process(dir, program),
+            Duration::from_secs(5),
+            "Claude Code could not open its desktop app. Is the app installed, and is Claude Code up to date?",
+        )?;
         return Ok(Launched {
             launched: true,
             command: desktop_display(dir, program),
@@ -290,7 +318,11 @@ pub fn launch(
             "tell application \"Terminal\"\nactivate\ndo script {}\nend tell",
             applescript_str(&command)
         );
-        spawn_quiet(Command::new("osascript").arg("-e").arg(script))?;
+        run_helper(
+            Command::new("osascript").arg("-e").arg(script),
+            Duration::from_secs(15),
+            "Terminal could not be opened. Allow Oratio Vibe to control Terminal in System Settings, Privacy & Security, Automation.",
+        )?;
         return Ok(Launched {
             launched: true,
             command,
@@ -524,6 +556,30 @@ mod tests {
             "a'b",
         );
         assert!(w.ends_with("& 'C:\\bin\\codex.cmd' 'a''b'"), "{w}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_fails_is_a_failed_start_and_a_busy_one_is_not() {
+        let run = |script: &str| {
+            let started = Instant::now();
+            let out = run_helper(
+                Command::new("/bin/sh").args(["-c", script]),
+                Duration::from_millis(400),
+                "no window",
+            );
+            (out, started.elapsed())
+        };
+        assert_eq!(run("exit 0").0, Ok(()));
+        assert_eq!(run("exit 1").0, Err("no window".into()));
+        let (busy, took) = run("sleep 3; exit 1");
+        assert!(busy.is_ok() && took < Duration::from_secs(2), "{took:?}");
+        let none = run_helper(
+            &mut Command::new("/no/such/helper"),
+            Duration::from_secs(1),
+            "no window",
+        );
+        assert!(none.is_err());
     }
 
     #[test]

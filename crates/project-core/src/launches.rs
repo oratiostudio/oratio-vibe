@@ -209,6 +209,7 @@ fn launches(log: &Log) -> Vec<(String, Launch)> {
         .filter(|(_, l)| seen.insert(l.id.clone()))
         .map(|(at, mut l)| {
             // the file can be edited by hand, so its text is cleaned again
+            l.base_commit = l.base_commit.filter(|c| crate::landed::valid_oid(c));
             l.branch = l.branch.as_deref().map(shown);
             l.items.retain(|i| valid_item(i));
             (at, l)
@@ -268,7 +269,8 @@ fn tied(c: &Change, named: bool) -> Tied {
     }
 }
 
-/// The last session before the change landed that was given an item the change names.
+/// The last session before the change landed that was given an item the change names. One that the app opened goes before one
+/// whose prompt was only handed over, which may never have been used.
 fn inferred(sessions: &[Session], c: &Change) -> Option<usize> {
     let landed = c.facts.when?;
     if c.facts.bot.is_some() {
@@ -282,10 +284,10 @@ fn inferred(sessions: &[Session], c: &Change) -> Option<usize> {
             let items = &s.launch.items;
             c.facts.items.iter().any(|i| items.contains(&i.id))
         })
-        .filter_map(|(n, s)| Some((parse_iso(&s.at)?, n)))
-        .filter(|(at, _)| *at <= landed)
+        .filter_map(|(n, s)| Some((s.launch.result == "started", parse_iso(&s.at)?, n)))
+        .filter(|(_, at, _)| *at <= landed)
         .max()
-        .map(|(_, n)| n)
+        .map(|(_, _, n)| n)
 }
 
 /// The sessions started from the app for one project, newest first, a page at a time. Works offline.

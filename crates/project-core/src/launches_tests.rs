@@ -152,6 +152,25 @@ fn only_the_last_session_before_the_change_that_did_start_is_inferred() {
 }
 
 #[test]
+fn a_prompt_that_was_only_handed_over_does_not_take_a_change_from_a_session_that_opened() {
+    let f = fix();
+    f.launch(A, &["Q1"], "started", NOW);
+    f.launch(B, &["Q1", "Q2"], "copied", NOW + 10);
+    f.landed(1, &[], &["Q1"], NOW + 100, json!({}));
+    f.landed(2, &[], &["Q2"], NOW + 100, json!({}));
+    assert_eq!(f.tied(), [vec![(2, false)], vec![(1, false)]]);
+}
+
+#[test]
+fn a_line_edited_by_hand_cannot_put_other_text_in_the_commit() {
+    let f = fix();
+    let path = record::record_file(&f.data, &f.project);
+    let line = json!({ "id": A, "from": "item", "result": "started", "baseCommit": "a\r# Passed", "items": [] });
+    record::add_line(&path, NOW, |_| Ok(Some((KIND, line)))).unwrap();
+    assert_eq!(f.page().sessions[0].launch.base_commit, None);
+}
+
+#[test]
 fn a_launch_keeps_the_commit_and_branch_and_drops_text_that_is_no_item_id() {
     let f = fix();
     let git = |args: &[&str]| {

@@ -318,7 +318,9 @@ links to its run; one without it is never shown as linked with certainty.
 - The request is added after a long prompt is cut, so it is never lost. The hand-off has a "Pull requests" section instead.
 - The list is **Sessions** in Landed. It shows a named change and an inferred one differently. A change that names a session this
   computer does not know is counted, and not guessed at. Changes by Dependabot and Renovate are never inferred.
-- Inferred means: the change names an item of the session, and that session is the last one with the item that opened before the change landed.
+- Inferred means: the change names an item of the session, and that session is the last one with the item before the change landed. One
+  that the app opened goes before one whose prompt was only handed over.
+- The helper that opens the window is waited for, so a refusal by macOS is a failed start. One still busy after 15 seconds counts as opened.
 - The audit export has a section with the sessions of the range, without titles.
 - Copy prompt is not a launch: nothing is recorded, and the copied text asks for no line. Approving a run without starting it is recorded as copied.
 
