@@ -38,6 +38,10 @@ describe("worth knowing", () => {
     expect(facts({ movedRead: false }).join()).not.toContain("Most of");
     expect(facts({ projects: [project("b")] }).join()).not.toContain("Most of");
   });
+  it("does not call the largest share most of it when it is not", () => {
+    for (const [a, b] of [[5, 5], [0, 0]]) expect(facts({ moved: [moved("a", a), moved("b", b)] }).join()).not.toContain("Most of");
+    expect(facts({ projects: ["a", "b", "c"].map((n) => project(n)), moved: [moved("a", 3), moved("b", 2), moved("c", 2)] }).join()).not.toContain("Most of");
+  });
   it("names the quietest project with open work", () => {
     const old = project("old", { lastCommitTs: NOW / 1000 - 40 * 86_400 });
     expect(facts({ projects: [project("a"), old], moved: [] }).at(-1)).toContain("old has open work, and nothing was seen there since");

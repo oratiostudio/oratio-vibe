@@ -81,6 +81,12 @@ describe("Needs you on Home", () => {
     const [bar] = needBars(homeNeeds([secret()]), false);
     expect(bar.parts.map((p) => p.words)).toEqual(["4 waiting for an answer", "1 to review", "1 blocked"]);
   });
+  it("keeps repositories that are no project here apart, and joins them only while names are hidden", () => {
+    const job = (project: string) => ({ ...homeNeeds([secret()]).decisions[0], path: "", project, private: true });
+    const n = { ...homeNeeds([]), jobs: [job("o/a"), job("o/b")] };
+    expect(needBars(n, false).map((b) => b.label)).toEqual(["o/a", "o/b"]);
+    expect(needBars(n, true).map((b) => b.label)).toEqual(["Private repository"]);
+  });
   it("draws eight bars at most, and says how many are left out", () => {
     const html = render(Array.from({ length: 10 }, (_, i) => proj(`p${i}`, { prs: [pr(1, "x")] })));
     expect(html.match(/class="barrow"/g)).toHaveLength(8);

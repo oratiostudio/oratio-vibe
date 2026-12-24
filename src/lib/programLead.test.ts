@@ -62,6 +62,10 @@ describe("program lead", () => {
     expect(draw(on("a"), 1)).toContain("You see the text before it is sent");
     // one line until there is a note
     expect(draw(on("a"), 1).match(/<p/g)).toHaveLength(1);
+    // the settings are not announced, and the lists are named only when there are any
+    expect(draw(on("a"), 1)).toContain('role="status"></span> On for 1 project');
+    expect(draw(on("a"), 1)).not.toContain("lists above");
+    expect(draw(on("a"), 1, idle, { facts: ["x"] })).toContain("The lists above are made without AI.");
     // the note is plain text, says who wrote it, and is hidden with the rest of a private project
     expect(draw(on("a"), 1, noted)).toContain("Secret &lt;i&gt;note&lt;/i&gt;");
     expect(draw(on("a"), 1, noted)).toContain("Written by Opus, 1 h ago, about 1 project and the last 7 days.");

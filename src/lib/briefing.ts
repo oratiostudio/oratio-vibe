@@ -116,6 +116,8 @@ export function perBin(times: number[], days: number, now: number): Bin[] {
   if (hourly) start.setMinutes(0, 0, 0); else start.setHours(0, 0, 0, 0);
   const bins: Bin[] = [];
   for (const at = start; at.getTime() <= now; hourly ? at.setTime(at.getTime() + 3_600_000) : at.setDate(at.getDate() + 1)) {
+    // where the clocks skip midnight, the days after it would keep the later start
+    if (!hourly) at.setHours(0, 0, 0, 0);
     bins.push({ from: at.getTime(), count: 0, label: hourly ? at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) });
   }
   for (const t of times) {

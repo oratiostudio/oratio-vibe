@@ -89,7 +89,7 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
   );
 }
 
-const ABOUT = 'The lists above are made without AI. An AI can write a short note from "What moved" and "What is stuck", only when you ask. You see the text before it is sent.';
+const ABOUT = 'An AI can write a short note from "What moved" and "What is stuck", only when you ask. You see the text before it is sent.';
 
 /** Facts and what to start with, both without AI, and the AI's note when one was asked for. */
 export function LeadPanel({ facts, start, onOpen, lead, status, known, here, within, error, hidePrivate, noteHidden, now, onSettings, onWrite }: {
@@ -99,7 +99,10 @@ export function LeadPanel({ facts, start, onOpen, lead, status, known, here, wit
   /** The note is about a private project, and those are hidden. */ noteHidden: boolean; now: number; onSettings: () => void; onWrite: () => void;
 }) {
   const note = lead?.on ? status.note : null;
-  const said = !lead ? "" : status.running ? "Writing a note… This can take a few minutes." : `${note && !noteHidden ? "The last note is above. " : ""}${leadText(lead, here, within)}${lead.on && known ? ` ${leftText(status)}` : ""}`;
+  const lists = start.length > 0 || facts.length > 0;
+  // only what a click changed is announced, not the settings that arrive after the page
+  const news = status.running && lead ? "Writing a note… This can take a few minutes." : note && !noteHidden ? "The last note is above." : "";
+  const set = !lead || status.running ? "" : `${leadText(lead, here, within)}${lead.on && known ? ` ${leftText(status)}` : ""}`;
   return (
     <section className="panel" aria-label="Program lead">
       <div className="ph">
@@ -113,7 +116,7 @@ export function LeadPanel({ facts, start, onOpen, lead, status, known, here, wit
       </div>
       {note && (noteHidden ? <p className="pnote">The note is about a private project. Turn off "Hide private" to see it.</p> : <p className="pnote lead-note">{note.text}</p>)}
       {note && <p className="pnote small">Written by {modelName(note.model)}, {agoText(note.at * 1000, Math.max(now, note.at * 1000)).replace(/^updated /, "")}, about {note.projects.length} {note.projects.length === 1 ? "project" : "projects"} and the {PERIODS.find((p) => p.days === note.days)?.label.toLowerCase() ?? `last ${note.days} days`}. An AI can be wrong: check before you act on it. It is gone when the app quits.</p>}
-      {(start.length > 0 || facts.length > 0) && (
+      {lists && (
         <div className="lead-cols">
           {start.length > 0 && (
             <div>
@@ -131,7 +134,7 @@ export function LeadPanel({ facts, start, onOpen, lead, status, known, here, wit
           {facts.length > 0 && <div><h3>Worth knowing</h3><ul className="lead-facts">{facts.map((f) => <li key={f}>{f}</li>)}</ul></div>}
         </div>
       )}
-      <p className="pnote small"><span role="status">{said}</span>{lead && !note && ` ${ABOUT}`}</p>
+      <p className="pnote small"><span role="status">{news}</span> {set}{lead && !note && ` ${lists ? "The lists above are made without AI. " : ""}${ABOUT}`}</p>
       {error && <p className="pnote small" role="alert">⚠ {hidePrivate ? "That did not work. Turn off \"Hide private\" to see why." : error}</p>}
     </section>
   );

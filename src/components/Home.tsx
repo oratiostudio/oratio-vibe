@@ -7,7 +7,7 @@ import { useMoved, WhatIsStuck, WhatMoved } from "./Briefing";
 import { ProgramLead } from "./ProgramLead";
 import { RunningNow, type FlightRow } from "./HomePanels";
 import { pickKey, pickOf, scopeOf, type Pick } from "../lib/homeFilter";
-import { stuck } from "../lib/briefing";
+import { movedGap, stuck } from "../lib/briefing";
 import { leadFacts, startWith } from "../lib/homeLead";
 import { homeNeeds, narrowed, needCount } from "../lib/needs";
 import { atWork, workNotes, type Work } from "../lib/work";
@@ -55,7 +55,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
   const needs = useMemo(() => (scope ? narrowed(whole, (r) => scope.paths.has(r.path)) : whole), [whole, scope]);
   const m = useMoved(here, notes, now);
   const still = stuck(here, notes, work, !scope, now, m.landed);
-  const facts = leadFacts({ projects: here, needs, moved: m.moved, movedRead: m.moved.length === m.asked && m.moved.every((x) => x.whole && !x.error), days: m.days, landed: m.landed, now });
+  const facts = leadFacts({ projects: here, needs, moved: m.moved, movedRead: m.moved.length === m.asked && m.moved.every((x) => !movedGap(x, now, true)), days: m.days, landed: m.landed, now });
   const read = {
     projects: needProjects, work, only, scanning, remoteMissed, remoteState, useGh, paused,
     reading: unloaded.filter(([, x]) => x.loading).length, failed: unloaded.filter(([, x]) => x.error).length,

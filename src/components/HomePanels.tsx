@@ -69,7 +69,7 @@ export function RunningNow({ rows, scanning, unread, within, hidePrivate, notes 
       <div className="ph"><h2>Running now</h2></div>
       {rows.length === 0 && <p className="pnote">{scanning ? "Reading projects…" : unread > 0 ? `Nothing in progress in what has been read${within ? ` of ${within}` : ""}.` : `Nothing is marked in progress${of}.`}</p>}
       {bars.length > 0 && <Bars label="By kind" rows={bars} onPick={(k) => setOpen(k as Group)} />}
-      {open && picked.length > 0 && <Modal label={title} contentKey={open} onClose={() => setOpen(null)} lead={<b>{title}</b>}><FlightList rows={picked} hidePrivate={hidePrivate} onOpen={onOpen} /></Modal>}
+      {open && <Modal label={title} contentKey={open} onClose={() => setOpen(null)} lead={<b>{title}</b>}>{picked.length > 0 ? <FlightList rows={picked} hidePrivate={hidePrivate} onOpen={onOpen} /> : <p className="pnote">Nothing is left in this list.</p>}</Modal>}
       {notes.map((t) => <p key={t} className="pnote small">{t}</p>)}
     </section>
   );

@@ -80,7 +80,7 @@ export function WhatMoved({ projects, useGh, hidePrivate, scanning, unread, outs
       </div>
       <p className="pnote" role="status">{said()}</p>
       {charted && <div className="chartbox"><LandedBars name="Changes that landed" bins={bins} /></div>}
-      {open && total > 0 && (
+      {open && (
         <Modal label="What moved" contentKey={String(days)} onClose={() => setOpen(false)} lead={<b>{said()}</b>}>
           <MovedList moved={some} projects={projects} hidePrivate={hidePrivate} now={now} onOpen={onOpen} />
         </Modal>
@@ -170,7 +170,7 @@ export function WhatIsStuck({ projects, notes, work, useGh, hidePrivate, scannin
       <div className="ph"><h2>What is stuck</h2></div>
       {rows.length === 0 && <p className="pnote">{scanning ? "Reading projects…" : gaps.length || unread ? `Nothing is stuck${place} in what was read.` : `Nothing is stuck${place}.`}</p>}
       {bars.length > 0 && <Bars label="By reason" rows={bars} onPick={(k) => setOpen(k as StuckKind)} />}
-      {open && picked.length > 0 && <Modal label={REASONS[open].label} contentKey={open} onClose={() => setOpen(null)} lead={<b>{REASONS[open].label}: {picked.length}</b>}><StuckList rows={picked} hidePrivate={hidePrivate} onOpen={onOpen} /></Modal>}
+      {open && <Modal label={REASONS[open].label} contentKey={open} onClose={() => setOpen(null)} lead={<b>{REASONS[open].label}: {picked.length}</b>}>{picked.length > 0 ? <StuckList rows={picked} hidePrivate={hidePrivate} onOpen={onOpen} /> : <p className="pnote">Nothing is left in this list.</p>}</Modal>}
       {gaps.map((t) => <p key={t} className="pnote small">{t}</p>)}
     </section>
   );

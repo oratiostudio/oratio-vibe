@@ -59,15 +59,15 @@ const PARTS: { tone: BarTone; kinds: (keyof HomeNeeds)[]; word: string }[] = [
   { tone: "stop", kinds: ["blocked"], word: "blocked" },
 ];
 const toneOf = (k: keyof HomeNeeds) => PARTS.find((p) => p.kinds.includes(k))!.tone;
-/** Rows of a private repository that is no project here share one bar, as do sessions outside every project. */
-const placeOf = (r: NeedRow) => r.path || `${r.private ? "private" : "outside"}:`;
+/** Rows of repositories that are no project here have a bar for each name, or one for all while names are hidden. */
+const placeOf = (r: NeedRow, hide: boolean) => r.path || (r.private ? `private:${hide ? "" : r.project}` : "outside:");
 const placeName = (r: NeedRow, hide: boolean) => (r.path ? r.project : r.private ? (hide ? "Private repository" : r.project || "Other repositories") : "Outside these projects");
 
 /** One bar for each project, the longest first. */
 export function needBars(n: HomeNeeds, hide: boolean): BarRow[] {
   const at = new Map<string, { label: string; rows: Record<BarTone, number> }>();
   for (const k of NEED_KINDS) for (const r of n[k]) {
-    const key = placeOf(r);
+    const key = placeOf(r, hide);
     const one = at.get(key) ?? { label: placeName(r, hide), rows: { wait: 0, review: 0, stop: 0, go: 0 } };
     one.rows[toneOf(k)]++;
     at.set(key, one);
@@ -118,7 +118,7 @@ function headline(total: number, settled: boolean, complete: boolean, name?: str
   return settled ? `Not everything${within} has been read` : `Checking what needs you${within}`;
 }
 
-type Pick = { kind: keyof HomeNeeds } | { place: string } | "all";
+type Pick = { kind: keyof HomeNeeds } | { place: string; label: string } | "all";
 
 /** What waits for the owner, across every project: the heading, a bar for each project, and the list behind each on a click. */
 export function NeedsYou({ needs: n, projects, work = null, reading, failed, stale = 0, held = 0, scanning = false, remoteMissed = 0, remoteState, useGh, paused = false, hidePrivate, onOpen, only }: Props) {
@@ -145,11 +145,11 @@ export function NeedsYou({ needs: n, projects, work = null, reading, failed, sta
     remote > 0 && <>Pull requests are not read for {remote} {remote === 1 ? "repository that is" : "repositories that are"} not checked out.</>,
     remoteMissed > 0 && <>⚠ {remoteMissed} {remoteMissed === 1 ? "repository that is" : "repositories that are"} not checked out could not be read or {remoteMissed === 1 ? "was" : "were"} left unread.</>,
   ].filter(Boolean);
-  const rows = pick === null ? null : narrowed(n, (r, k) => pick === "all" || ("kind" in pick ? k === pick.kind : placeOf(r) === pick.place));
-  const title = !pick || !rows ? "" : pick === "all" ? `${total} things that need you` : "kind" in pick ? countText(pick.kind, rows[pick.kind].length) : `${bars.find((b) => b.key === pick.place)?.label ?? "Project"}: ${needCount(rows)} ${needCount(rows) === 1 ? "thing needs" : "things need"} you`;
+  const rows = pick === null ? null : narrowed(n, (r, k) => pick === "all" || ("kind" in pick ? k === pick.kind : placeOf(r, hidePrivate) === pick.place));
+  const title = !pick || !rows ? "" : pick === "all" ? `${total} ${total === 1 ? "thing needs" : "things need"} you` : "kind" in pick ? countText(pick.kind, rows[pick.kind].length) : `${pick.label}: ${needCount(rows)} ${needCount(rows) === 1 ? "thing needs" : "things need"} you`;
   return (
     <section className="panel wide" aria-label="Needs you">
-      <div className="ph"><h2>Waiting for you, by project</h2>{total > 0 && <button type="button" className="act" onClick={() => setPick("all")}>See all {total}</button>}</div>
+      <div className="ph"><h2>Needs you, by project</h2>{total > 0 && <button type="button" className="act" onClick={() => setPick("all")}>See all {total}</button>}</div>
       {total === 0 && (
         <p className="pnote">
           {(scanning || reading) && !scoped.length ? (only ? `Reading ${only.name}…` : "Reading projects…")
@@ -162,7 +162,7 @@ export function NeedsYou({ needs: n, projects, work = null, reading, failed, sta
           <ul className="barkey" aria-label="What it is">
             {NEED_KINDS.filter((k) => n[k].length > 0).map((k) => <li key={k}><button type="button" className="keybtn" onClick={() => setPick({ kind: k })}><i className={`t-${toneOf(k)}`} aria-hidden="true" />{countText(k, n[k].length)}</button></li>)}
           </ul>
-          <Bars label="By project" rows={bars.slice(0, SHOWN)} onPick={(place) => setPick({ place })} />
+          <Bars label="By project" rows={bars.slice(0, SHOWN)} onPick={(place) => setPick({ place, label: bars.find((b) => b.key === place)!.label })} />
           {bars.length > SHOWN && <p className="pnote small">{bars.length - SHOWN} more {bars.length - SHOWN === 1 ? "project has" : "projects have"} something for you: see all.</p>}
         </>
       )}
@@ -172,9 +172,9 @@ export function NeedsYou({ needs: n, projects, work = null, reading, failed, sta
           <ul className="gaps">{notes.map((t, i) => <li key={i}>{t}</li>)}</ul>
         </details>
       )}
-      {rows && needCount(rows) > 0 && (
+      {rows && (
         <Modal label={title} contentKey={JSON.stringify(pick)} onClose={() => setPick(null)} lead={<b>{title}</b>}>
-          <NeedList needs={rows} hidePrivate={hidePrivate} onOpen={onOpen} />
+          {needCount(rows) > 0 ? <NeedList needs={rows} hidePrivate={hidePrivate} onOpen={onOpen} /> : <p className="pnote">Nothing is left in this list.</p>}
         </Modal>
       )}
     </section>

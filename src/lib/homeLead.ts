@@ -39,7 +39,7 @@ export function leadFacts(o: { projects: Project[]; needs: HomeNeeds; moved: Mov
     const total = moved.reduce((n, m) => n + m.total, 0);
     const most = [...moved].sort((a, b) => b.total - a.total)[0];
     const period = PERIODS.find((p) => p.days === o.days)!.label.toLowerCase();
-    if (total && name(most.path)) out.push(`Most of what landed in the ${period} is in ${name(most.path)}: ${most.total} of ${total}.`);
+    if (total && most.total * 2 > total && name(most.path)) out.push(`Most of what landed in the ${period} is in ${name(most.path)}: ${most.total} of ${total}.`);
   }
   const flagged = moved.reduce((n, m) => n + m.flagged, 0);
   if (flagged) out.push(`${plural(flagged, "landed change")} ${flagged === 1 ? "needs" : "need"} a look from you, under Spot checks in ${flagged === 1 ? "its project" : "their projects"}.`);

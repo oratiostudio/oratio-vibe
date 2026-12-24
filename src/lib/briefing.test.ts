@@ -148,3 +148,14 @@ describe("what is stuck", () => {
     expect(list + draw(secret, {})).not.toContain("Secret");
   });
 });
+
+describe("days where the clocks skip midnight", () => {
+  it("still start at midnight", () => {
+    vi.stubEnv("TZ", "America/Santiago");
+    try {
+      const starts = perBin([], 30, Date.parse("2026-09-20T15:00:00Z")).map((b) => new Date(b.from));
+      expect(starts.some((d) => d.getMonth() === 8 && d.getTimezoneOffset() === 180)).toBe(true);
+      expect(starts.filter((d) => d.getHours() !== 0).length).toBeLessThanOrEqual(1);
+    } finally { vi.unstubAllEnvs(); }
+  });
+});

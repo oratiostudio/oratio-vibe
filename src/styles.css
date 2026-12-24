@@ -266,7 +266,8 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .barkey { list-style: none; margin: 0; padding: 12px 20px 8px; display: flex; flex-wrap: wrap; gap: 8px; }
 .keybtn { display: inline-flex; align-items: center; gap: 8px; min-height: var(--control); padding: 0 12px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); background: none; color: var(--fgColor-default); font: inherit; font-size: var(--font-sub); cursor: pointer; }
 .keybtn i { flex: none; width: 12px; height: 12px; border-radius: 3px; }
-.t-wait { background: var(--mark-wait); } .t-review { background: var(--mark-review); } .t-stop { background: var(--mark-stop); } .t-go { background: var(--mark-go); }
+.t-wait { background: var(--mark-wait); } .t-review { background: var(--mark-review); } /* blocked is hatched too, so colour is not the only sign */
+.t-stop { background: repeating-linear-gradient(135deg, var(--mark-stop) 0 4px, color-mix(in srgb, var(--mark-stop) 60%, var(--surface)) 4px 7px); } .t-go { background: var(--mark-go); }
 @media (forced-colors: active) { .bars .track i, .keybtn i { forced-color-adjust: none; } }
 .chartbox { padding: 0 20px 14px; }
 .gaps { margin: 0; padding: 0 20px 14px 38px; display: grid; gap: 6px; font-size: var(--font-sub); color: var(--fgColor-muted); }
@@ -705,6 +706,9 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ld > p:empty { position: absolute; }
 .ld-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .ld-head h2 { font-size: var(--font-row); }
+.stat { display: flex; flex-direction: column; justify-content: center; min-width: 110px; padding: 12px 18px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); background: var(--surface); }
+.stat b { font-size: 30px; line-height: 1.1; }
+.stat span { color: var(--fgColor-muted); font-size: 12px; }
 .ld-strip { display: flex; flex-wrap: wrap; gap: 10px; }
 .ld-strip button { flex: 1 1 130px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .ld-strip button[aria-pressed="true"] { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 2px var(--borderColor-accent-emphasis); }
