@@ -1,6 +1,6 @@
 # Spec: guided start and onboarding
 
-Status: GS1 and GS2 are built. The owner approved GS1 to GS3 on 2026-12-24 (section 9). GS4 to GS6 are not approved, and no rule in AGENTS.md has
+Status: GS1 to GS3 are built. The owner approved GS1 to GS3 on 2026-12-24 (section 9). GS4 to GS6 are not approved, and no rule in AGENTS.md has
 changed.
 
 ## 1. Goal
@@ -125,6 +125,11 @@ The MCP server is read-only today and stays unable to write into a repository.
 - Text from an AI is data: cleaned, capped in length, shown as text and never run. A draft names no folder: the owner picks it.
 - At most 20 open drafts and 200 items in one; an untouched draft is offered for deletion after 30 days.
 - For a private or unknown repository the answers follow the existing share switch.
+
+**As built (GS3).** `get_project_needs`, from `project_needs.rs` in `project-core`. With a project's name it gives the needs that apply with their state,
+and only the questions that are still open; without one, every need and question. It asks GitHub nothing, so branch protection and
+alerts are "not checked" there, and it says so. For a repository whose text is withheld, file and tool names, answers and set-asides
+are left out, and all questions are listed, since a missing one would tell that it was answered. No answer can be saved over MCP: the owner gives it in the app.
 
 ## 8. Steps
 

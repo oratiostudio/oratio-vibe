@@ -923,6 +923,7 @@ Tools, all read-only (each carries `readOnlyHint`):
 | Tool | Returns |
 |---|---|
 | `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
+| `get_project_needs` | What a project needs before work starts: each need with its state, why it matters and what to do, the open questions for you with their choices, and the notice about tokens. Without a name: the list for a new project. It saves no answer and creates nothing; you answer in the app |
 | `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
 | `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason); its run ledger's progress |
 | `get_jobs` | The lead runner's jobs for a project's repository: state, pull request, tokens and agent minutes. Figures and item ids follow the same switches as a run ledger. It cannot approve, start or stop anything |

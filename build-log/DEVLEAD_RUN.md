@@ -89,7 +89,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Program lead panel at the top of Home | merged | #139 | branch queue/lead-panel-top; asked for by the owner on 2026-12-24 |
 | Home as a dashboard: charts with their lists on a click, a fuller program lead panel | merged | #141 | branch queue/home-dashboard; asked for by the owner on 2026-12-24 |
 | GS1 Is this project ready? | merged | #142 | branch queue/project-ready; approved by the owner on 2026-12-24 |
-| GS2 Survey with recorded answers | open | #143 | branch queue/survey; approved by the owner on 2026-12-24; no rule change |
+| GS2 Survey with recorded answers | merged | #143 | branch queue/survey; approved by the owner on 2026-12-24; no rule change |
+| GS3 The list of needs over MCP | open | PRGS3 | branch queue/needs-mcp; approved by the owner on 2026-12-24; read-only; no rule change |
 
 ## Decisions asked
 
