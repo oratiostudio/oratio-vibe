@@ -7,6 +7,7 @@ pub mod activity;
 pub mod adopter;
 pub mod agents;
 pub mod audit;
+pub mod briefing;
 pub mod changes;
 pub mod cleanup;
 pub mod discover;

@@ -1,3 +1,4 @@
+import type { Moved } from "./briefing";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
@@ -186,6 +187,10 @@ export const api = {
   deleteSavedAnswers: (): Promise<void> => (isDesktop ? invoke<void>("delete_saved_answers_cmd") : needsDesktop("Deleting saved answers")),
   /** Everything in the permanent record, newest first; pass the last page's `next` as `offset`. Works offline. A plain
    *  browser reads /mock/record.json, keyed by project path (one page). */
+  /** What landed since a time (in seconds), from the saved records. */
+  briefing: (projects: { path: string; head: string | null }[], since: number): Promise<Moved[]> =>
+    isDesktop ? invoke<Moved[]>("briefing_cmd", { projects, since })
+      : fetch("/mock/briefing.json").then((r) => (r.ok ? (r.json() as Promise<Moved[]>) : []), () => []),
   landedRecord: (project: Project, offset = 0): Promise<RecordPage> =>
     isDesktop
       ? invoke<RecordPage>("landed_record_cmd", { project, offset })

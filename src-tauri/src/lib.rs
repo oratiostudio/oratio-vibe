@@ -1167,6 +1167,17 @@ async fn landed_record_cmd(
     blocking(move || record::page(&data, &project, offset, now_secs())).await
 }
 
+/// What landed in each of these projects since a time, from their permanent records. Offline. Window only.
+#[tauri::command]
+async fn briefing_cmd(
+    app: tauri::AppHandle,
+    projects: Vec<project_core::briefing::Of>,
+    since: i64,
+) -> Result<Vec<project_core::briefing::Moved>, String> {
+    let data = data_dir(&app)?;
+    blocking(move || project_core::briefing::moved(&data, &projects, since, now_secs())).await
+}
+
 /// Which landed changes wait for a spot check and what was said about the others, from the permanent record. Read on
 /// demand and offline. Window only.
 #[tauri::command]
@@ -1353,6 +1364,7 @@ pub fn run() {
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,
+            briefing_cmd,
             spot_checks_cmd,
             set_spot_checks_cmd,
             spot_verdict_cmd,

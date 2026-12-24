@@ -1,4 +1,4 @@
-// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json and graph.json,
+// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json and briefing.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -110,5 +110,13 @@ const graphOf = (p) => {
 };
 writeFileSync(at("graph.json"), JSON.stringify(Object.fromEntries(projects.map((p) => [p.path, graphOf(p)])), null, 1));
 writeFileSync(at("spot.json"), byProject(spot));
+const briefed = projects.map((p, n) => {
+  const list = n % 3 === 2 ? [] : rows.slice(0, 5 - (n % 3) * 3).map(({ sha, title, when, how, attention }) => ({ sha, title, when, how, attention, verdict: null }));
+  return {
+    path: p.path, changes: list, total: list.length, flagged: list.filter((c) => c.attention.length).length, readTo: n % 4 === 3 ? null : START,
+    whole: n % 5 !== 4, current: n % 2 === 0, error: null,
+  };
+});
+writeFileSync(at("briefing.json"), JSON.stringify(briefed, null, 1));
 writeFileSync(at("landed.json"), byProject(page));
 writeFileSync(at("record.json"), byProject(saved));

@@ -84,7 +84,7 @@ written to the project until you click the button.
 
 | View | Shows |
 |---|---|
-| Home | Snapshot numbers, a heading with how many things need you, one **Needs you** panel across all projects (Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work), then **Running now** (sessions at work, runner jobs under way, items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
+| Home | Snapshot numbers, a heading with how many things need you, one **Needs you** panel across all projects (Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work), then the briefing (below), then **Running now** (sessions at work, runner jobs under way, items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Each group has one line per project: how many pieces of work stand on each step of its [graph](#graph-where-the-work-stands), how many stand on no step, and which projects of the group it depends on, declared or worked out from its task list. A count that a source could not feed reads "not known". Create and edit groups here. Click a group to see its projects. |
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
@@ -141,6 +141,16 @@ project, and pages that read GitHub while you have them open, such as Landed and
 
 An update leaves the item you have open, and the order and ticks
 of a queue you are putting together, as they were: a row that is new is added without a tick.
+
+### The briefing on Home
+
+Two panels say what happened while you were away. They are put together from facts, without AI, and ask GitHub nothing.
+
+- **What moved** lists the changes that landed in the last 24 hours, 7 days or 30 days, per project, from the saved record (see
+  [Landed](#landed-what-reached-the-default-branch)). It says which projects were not read, or not read to the end.
+- **What is stuck** lists failed checks on a default branch or an open pull request, pull requests nobody touched for 7 days, work
+  marked in progress in a project where no work was seen for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
+  a decision are under **Needs you**, and are not repeated.
 
 ### With the window closed
 
