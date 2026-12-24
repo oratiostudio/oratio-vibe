@@ -179,6 +179,8 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .header .spacer { flex: 1; }
 .rootbox { display: flex; gap: 6px; flex: 1; min-width: 260px; max-width: 640px; }
 .main { flex: 1; padding: 32px 40px 56px; min-width: 0; }
+/* it takes the focus only from a button that is gone */
+.main:focus { outline: none; }
 @media (max-width: 760px) {
   .app { flex-direction: column; }
   .side { flex: none; position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--borderColor-default); }
@@ -436,6 +438,7 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .costmarker { display: inline-block; }
 .groups { display: grid; gap: 14px; }
 .programme { text-align: left; gap: 10px; min-width: 0; }
+.paused { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .gstrip { overflow-x: auto; cursor: auto; }
 .gstrip table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .gstrip caption { text-align: left; padding: 0 0 6px; }

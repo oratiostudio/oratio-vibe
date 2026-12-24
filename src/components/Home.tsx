@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
+import { notRead, type Note } from "../lib/watch";
 import { Ring } from "./ui";
 import { NeedsYou } from "./NeedsYou";
 import { RunningNow, type FlightRow } from "./HomePanels";
@@ -15,7 +16,7 @@ import type { useProgrammes } from "../lib/useProgrammes";
 
 const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 
-export function Home({ slots, work = null, needSlots = slots, useGh = true, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, work = null, needSlots = slots, useGh = true, paused = false, notes = {}, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, onPick, onOpen }: { /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; paused?: boolean; notes?: Record<string, Note>; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
   const needProjects = useMemo(() => Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : [])), [needSlots]);
@@ -78,8 +79,9 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, remo
       {any && (
         <NeedsYou
           projects={needProjects} work={work} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
-          reading={scanning ? unloaded.filter(([, s]) => !s.error).length : 0} failed={unloaded.filter(([, s]) => s.error).length}
-          useGh={useGh} hidePrivate={hidePrivate} onOpen={onOpen}
+          reading={unloaded.filter(([, s]) => s.loading).length} failed={unloaded.filter(([, s]) => s.error).length}
+          held={unloaded.filter(([, s]) => notRead(s)).length} stale={here.filter((p) => notes[p.path]?.error).length}
+          useGh={useGh} paused={paused} hidePrivate={hidePrivate} onOpen={onOpen}
         />
       )}
 

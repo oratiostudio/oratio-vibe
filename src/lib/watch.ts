@@ -5,7 +5,7 @@ import type { Work } from "./work";
 
 export interface Slot { data?: Project; loading: boolean; error?: string }
 
-export interface WatchList { generation: number; root: string; useGh: boolean; found: Found[] | null; error: string | null; /** GitHub is not asked by itself until then. */ githubWait: number | null }
+export interface WatchList { generation: number; root: string; useGh: boolean; found: Found[] | null; error: string | null; /** GitHub is not asked by itself until then. */ githubWait: number | null; /** Nothing is read by itself. */ paused: boolean; /** The folder is searched, or will be. */ searching: boolean }
 export interface WatchUpdate {
   generation: number; path: string;
   /** Absent when it is as in the update before. */
@@ -34,11 +34,17 @@ export interface Watched {
   scanning: boolean;
   error: string | null;
   githubWait: number | null;
+  paused: boolean;
+  /** The folder was never searched, and is not going to be before the owner asks. */
+  unread: boolean;
   /** Null until it was read for this folder. */
   work: Work | null;
 }
 
-export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null, githubWait: null, work: null };
+/** Neither read nor going to be, nor failed: it was found just before a pause. */
+export const notRead = (s: Slot): boolean => !s.data && !s.loading && !s.error;
+
+export const NOTHING: Watched = { generation: 0, root: "", useGh: false, found: [], slots: {}, notes: {}, scanning: true, error: null, githubWait: null, paused: false, unread: false, work: null };
 
 export type Action = WatchEvent | { kind: "scan"; root: string } | { kind: "failed"; error: string };
 
@@ -47,9 +53,9 @@ const settled = (s: Watched): Watched => (s.scanning && !Object.values(s.slots).
 function takeList(s: Watched, l: WatchList): Watched {
   if (l.generation < s.generation) return s;
   const kept = l.root === s.root ? s : { ...s, slots: {}, notes: {}, found: [], work: null };
-  const next = { ...kept, generation: l.generation, root: l.root, useGh: l.useGh, error: l.error, githubWait: l.githubWait };
+  const next = { ...kept, generation: l.generation, root: l.root, useGh: l.useGh, error: l.error, githubWait: l.githubWait, paused: l.paused, unread: !l.found && !l.error && !l.searching };
   // not searched yet, or the search failed: what is there stays
-  if (!l.found) return l.error ? { ...next, scanning: false } : { ...next, scanning: true };
+  if (!l.found) return { ...next, scanning: !l.error && l.searching };
   const paths = l.found.map((f) => f.path);
   const same = paths.length === Object.keys(kept.slots).length && paths.every((p) => kept.slots[p]);
   const pick = <T,>(all: Record<string, T>, make?: () => T) => Object.fromEntries(paths.flatMap((p) => (all[p] ? [[p, all[p]]] : make ? [[p, make()]] : [])));
@@ -73,7 +79,7 @@ export function take(s: Watched, a: Action): Watched {
     case "work": return a.generation < s.generation ? s : { ...s, work: a };
     // said at once, before the watcher answers
     case "scan": return {
-      ...s, scanning: true, error: null,
+      ...s, scanning: true, error: null, unread: false,
       slots: a.root === s.root ? Object.fromEntries(Object.entries(s.slots).map(([p, x]) => [p, { ...x, loading: true }])) : {},
       notes: a.root === s.root ? s.notes : {},
       work: a.root === s.root ? s.work : null,

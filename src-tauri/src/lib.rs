@@ -23,6 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
+mod stay;
 mod watch;
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -1335,8 +1336,16 @@ fn home_dir() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // first, so that a second start ends before it does anything
+        .plugin(tauri_plugin_single_instance::init(stay::second_start))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(stay::HIDDEN)
+                .build(),
+        )
         .setup(watch::setup)
+        .on_window_event(stay::window_event)
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
             timeline_cmd,
@@ -1369,6 +1378,8 @@ pub fn run() {
             cleanup_run_cmd,
             worktrees_cmd,
             watch::watch_work_cmd,
+            stay::needs_cmd,
+            stay::pause_cmd,
             approve_run,
             create_starter_lead,
             latest_run,
@@ -1403,8 +1414,19 @@ pub fn run() {
             runner_control_cmd,
             runner_pull_cmd
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Oratio Vibe");
+        .build(tauri::generate_context!())
+        .expect("error while running Oratio Vibe")
+        .run(|_app, _event| {
+            // a click on the Dock icon while the window is hidden
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = _event
+            {
+                stay::show(_app);
+            }
+        });
 }
 
 #[cfg(test)]

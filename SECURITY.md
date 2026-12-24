@@ -31,7 +31,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 
 - The points below are about the app, the command line and the MCP server unless they name the runner, which has
   [its own section](#the-lead-runner-project-runner).
-- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is open it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
+- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is running and not paused it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
   AppleScript, and never let a prompt start with `-`. They have unit tests.
 - Besides cleanup (below), two buttons write into a project, each only on your click. *Append to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with
@@ -59,6 +59,14 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
   no unattended session and has no write tool in its MCP server.
+- **Staying on and opening at login.** Off until the owner chooses them. Opening at login writes the system's own login entry for this
+  app (a launch agent on macOS, a desktop file on Linux, a `Run` registry value on Windows), only from the icon's menu, and removes it from there. A
+  second start reaches the first one through a local channel (a socket in `/tmp` on macOS, the session bus on Linux, a window
+  message on Windows). All a message there can do is show the window; its arguments are compared with one fixed word and not used otherwise.
+  *Limits.* On macOS the socket has a fixed name in the shared `/tmp` folder. Another user of the same Mac could take that name first: then
+  the app does not open for you, and that user gets the folder and the arguments it was started with, which hold no project data. On
+  Windows, an app that is run as administrator when opening at login is switched on writes the entry for all users; an ordinary
+  start cannot remove it, and says so.
 - **Reading files outside the project (usage logs).** One optional feature reads files that are not in the project: the
   token-usage logs an AI tool keeps (today Claude Code, under `~/.claude/projects`). Threat model and defences:
   - *Off by default.* It has its own opt-in per project, which shows the exact folders first; it does not need cost tracking

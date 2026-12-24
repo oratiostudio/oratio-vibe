@@ -40,6 +40,7 @@ pub mod settings;
 pub mod share;
 pub mod spot;
 pub mod starter;
+pub mod staying;
 pub mod timeline;
 pub mod toolchain;
 pub mod usage;

@@ -29,7 +29,12 @@ export const api = {
   scan: (path: string): Promise<Project> => mock().then((ps) => ps.find((p) => p.path === path) ?? Promise.reject(new Error("not in mock data"))),
   settings: () => invoke<SavedSettings>("settings_cmd"),
   /** Watch this folder and keep the choice; the same again reads everything again. Resolves to why it could not be kept. */
-  watch: (root: string, useGh: boolean) => invoke<string | null>("watch_cmd", { root, useGh }),
+  /** `byItself`: nobody clicked, so a pause holds it back. */
+  watch: (root: string, useGh: boolean, byItself = false) => invoke<string | null>("watch_cmd", { root, useGh, byItself }),
+  /** The number on Home, for the icon in the menu bar or tray. */
+  needs: (count: number, whole: boolean): Promise<void> => (isDesktop ? invoke<void>("needs_cmd", { count, whole }) : Promise.resolve()),
+  /** Resolves to why it could not be saved for next time. */
+  pause: (on: boolean) => invoke<string | null>("pause_cmd", { on }),
   watchSnapshot: () => invoke<Snapshot>("watch_snapshot_cmd"),
   /** Read one project again, and resolve when what was read has been sent. */
   watchRefresh: (path: string) => invoke<void>("watch_refresh_cmd", { path }),
@@ -38,6 +43,12 @@ export const api = {
   onWatch: async (f: (e: WatchEvent) => void): Promise<() => void> => {
     const { listen } = await import("@tauri-apps/api/event");
     return listen<WatchEvent>("watch", (e) => f(e.payload));
+  },
+  /** The window was hidden (false) or shown again. */
+  onShown: async (f: (on: boolean) => void): Promise<() => void> => {
+    if (!isDesktop) return () => {};
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<boolean>("shown", (e) => f(e.payload));
   },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),

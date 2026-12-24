@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Checkbox, FormControl, Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
+import { notRead } from "../lib/watch";
 import type { Remote } from "../lib/useRemote";
 import type { Counts, LinkReport, Programme, Project } from "../lib/types";
 import { ago, LANES, STATE_META } from "../lib/format";
@@ -24,6 +25,8 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
   const onOpen = useCallback((path: string) => { if (!isRemote({ path })) open(path); }, [open]);
   const loaded = useMemo(() => Object.values(slots).flatMap((s) => (s.data ? [s.data] : [])), [slots]);
   const unread = Object.values(slots).filter((s) => !s.data).length;
+  const coming = Object.values(slots).filter((s) => !s.data && s.loading).length;
+  const held = Object.values(slots).filter(notRead).length;
   const orgs = useMemo(() => groupByOrg(loaded), [loaded]);
   const [name, setName] = useState<string | null>(null);
   // the one with most repositories until another is chosen
@@ -50,7 +53,7 @@ export function OrgView({ slots, groups, remote, useGh, scanning, links, themeTi
         )}
       </div>
 
-      {unread > 0 && <p className="muted small" role="status">{scanning ? `Reading ${unread} more, so these numbers may still change.` : `${unread} of the scanned folders could not be read and ${unread === 1 ? "is" : "are"} not counted.`}</p>}
+      {unread > 0 && <p className="muted small" role="status">{coming > 0 ? `Reading ${coming} more, so these numbers may still change.` : `${unread} of the scanned folders ${held === unread ? "were not read before the pause" : "could not be read"} and ${unread === 1 ? "is" : "are"} not counted.`}</p>}
       {shared.map((c) => <p key={c.surface} className="small" role="alert">⚠ {c.projects.join(" and ")} are both marked as working on {hidePrivate && c.private ? "the same area" : <b>{c.surface}</b>}.</p>)}
       {warnings.map((w, i) => <p key={i} className="small" role="alert">⚠ <b>{projects.find((p) => p.path === w.project)?.name}</b>: {w.message}</p>)}
 

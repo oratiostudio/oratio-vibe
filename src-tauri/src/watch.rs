@@ -12,16 +12,24 @@ pub const EVENT: &str = "watch";
 
 pub struct Watch(Arc<Watcher>);
 
+impl Watch {
+    pub fn pause(&self, on: bool) {
+        self.0.pause(on);
+    }
+}
+
 /// Start watching what is saved. Without a usable file nothing is read until the window says what to watch.
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let staying = crate::stay::setup(app.handle())?;
     let data = data_dir(app.handle())?;
     let to = app.handle().clone();
     let watcher = Watcher::start(Some(data.clone()), move |event| {
         // a window that is gone needs no news
         let _ = to.emit(EVENT, event);
     })?;
+    watcher.pause(staying.paused);
     if let Saved::Read(saved) = settings::read(&data) {
-        watcher.watch(saved);
+        watcher.watch_saved(saved);
     }
     app.manage(Watch(Arc::new(watcher)));
     Ok(())
@@ -55,7 +63,9 @@ pub async fn settings_cmd(app: tauri::AppHandle) -> Result<SavedSettings, String
     .await
 }
 
-/// Watch this folder, and keep the choice. The same choice again reads everything again. Resolves to why it could not be
+/// Watch this folder, and keep the choice. The same choice again reads everything again. `by_itself`: the window hands over
+/// what it knew when nothing usable was saved, which a pause holds back as it does everything that nobody clicked.
+/// Resolves to why it could not be
 /// saved, if so; it is watched all the same.
 #[tauri::command]
 pub async fn watch_cmd(
@@ -63,13 +73,18 @@ pub async fn watch_cmd(
     watch: tauri::State<'_, Watch>,
     root: String,
     use_gh: bool,
+    by_itself: bool,
 ) -> Result<Option<String>, String> {
     let data = data_dir(&app)?;
     let watcher = watch.0.clone();
     blocking(move || {
         let chosen = Settings { root, use_gh };
         let saved = settings::write(&data, &chosen);
-        watcher.watch(chosen);
+        if by_itself {
+            watcher.watch_saved(chosen);
+        } else {
+            watcher.watch(chosen);
+        }
         saved.err()
     })
     .await

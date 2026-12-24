@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYou } from "../components/NeedsYou";
 import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
-import { remoteState, askedOf } from "./useRemote";
+import { byOwner, remoteState, askedOf } from "./useRemote";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
@@ -77,7 +77,7 @@ describe("Needs you on Home", () => {
   });
   it("says nothing needs you only when everything was read", () => {
     expect(render([proj("a")])).toContain("Nothing needs you: no open decisions");
-    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) {
+    for (const over of [{ reading: 2 }, { scanning: true }, { failed: 1 }, { useGh: false }, { paused: true }, { held: 1 }, { stale: 1 }, { projects: [{ ...proj("a"), gh: "unread" } as Project] }, { remoteMissed: 1 }]) {
       const html = render([proj("a")], over);
       expect(html).toContain("in what has been read so far");
       expect(html).not.toContain("Nothing needs you: no");
@@ -109,7 +109,7 @@ describe("Home heading", () => {
       expect(heading(render([proj("a")], over))).toBe("Checking what needs you");
       expect(heading(render([prs(2)], over))).toBe("2 things need you so far");
     }
-    for (const over of [{ failed: 1 }, { useGh: false }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
+    for (const over of [{ failed: 1 }, { useGh: false }, { paused: true }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
     expect(heading(render([proj("a", { gh: "error: x" })]))).toBe("Not everything has been read");
   });
   it("gives each row one action named after its item", () => {
@@ -133,6 +133,13 @@ describe("remote repository state", () => {
     expect(remoteState(true, false, local, orgs, { of: askedOf([proj("other")]), orgs, failed: false })).toBe("reading");
     expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: false })).toBeUndefined();
     expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: true })).toBe("failed");
+  });
+  it("is asked for in a pause only by a click", () => {
+    expect(byOwner({ clicks: 0, orgs }, 0, orgs)).toBe(false);
+    expect(byOwner({ clicks: 0, orgs: [] }, 0, orgs)).toBe(true);
+    expect(byOwner({ clicks: 1, orgs }, 1, orgs)).toBe(false);
+    expect(byOwner({ clicks: 1, orgs }, 2, orgs)).toBe(true);
+    expect(byOwner({ clicks: 1, orgs }, 1, [...orgs, "other"])).toBe(true);
   });
   it("has nothing to wait for when nothing is asked", () => {
     expect(remoteState(false, false, local, orgs, null)).toBeUndefined();

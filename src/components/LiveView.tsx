@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Slot } from "../lib/useProjects";
 import type { RunnerAudit, RunnerControl, RunnerLive } from "../lib/types";
 import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
+import { useRepeat } from "../lib/useCached";
 import { doneNote, emptyNote, privateRepository, pullKey, refusedNote, settled, type PullRead } from "../lib/live";
 import { LiveLanes, RunnerControls } from "./LiveLanes";
 import { AuditLog } from "./AuditLog";
@@ -26,20 +27,14 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<RunnerControl | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const read = () => Promise.all([
+  useRepeat((live) => () => Promise.all([
       api.runnerLive().then(
-        (r) => { if (live) { setReply(r); setError(null); } },
-        (e) => { if (live) { setReply(null); setError(e instanceof Error ? e.message : String(e)); } },
+        (r) => { if (live()) { setReply(r); setError(null); } },
+        (e) => { if (live()) { setReply(null); setError(e instanceof Error ? e.message : String(e)); } },
       ),
       // An older runner refuses this one; the jobs still show.
-      api.runnerAudit().then((r) => { if (live) setAudit(r); }, () => { if (live) setAudit(null); }),
-    ]).finally(() => { if (live) { setNow(Date.now() / 1000); timer = setTimeout(read, POLL_MS); } });
-    read();
-    return () => { live = false; clearTimeout(timer); };
-  }, [sent]);
+      api.runnerAudit().then((r) => { if (live()) setAudit(r); }, () => { if (live()) setAudit(null); }),
+    ]).finally(() => { if (live()) setNow(Date.now() / 1000); }), POLL_MS, [sent]);
 
   const send = (control: RunnerControl) => {
     setBusy(true);
@@ -56,24 +51,16 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
   const final = useRef(new Set<string>());
   const jobs = reply?.type === "live" ? reply.jobs : [];
   const wanted = jobs.flatMap((j) => (pullKey(j) ? [pullKey(j)!] : [])).join(" ");
-  useEffect(() => {
-    if (!useGh || !wanted) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const read = async () => {
+  useRepeat((live) => (!useGh || !wanted ? null : async () => {
       for (const key of wanted.split(" ")) {
         if (final.current.has(key)) continue;
         const [repository, number] = key.split("#");
         const got: PullRead = await api.runnerPull(repository, Number(number)).then((view) => ({ view }), (e) => ({ error: String(e) }));
-        if (!live) return;
+        if (!live()) return;
         setPulls((m) => ({ ...m, [key]: got }));
         if (got.view && settled(got.view)) final.current.add(key);
       }
-      timer = setTimeout(read, PULL_MS);
-    };
-    read();
-    return () => { live = false; clearTimeout(timer); };
-  }, [useGh, wanted]);
+    }), PULL_MS, [useGh, wanted]);
 
   const note = reply && emptyNote(reply);
   const confirmed = doneNote(done, reply);

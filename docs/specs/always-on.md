@@ -1,7 +1,7 @@
 # Spec: pages that update themselves, and a live graph of the work
 
-Status: in progress. AO1 to AO8 were approved by the owner on 2026-12-23, and AO1 is this spec. AO9 to AO16 are ideas that are not
-approved. AO5 also waits for the owner's word on a second package (section 5).
+Status: in progress. The owner approved AO1 to AO8, the second package of AO5, and AO9 to AO14 on 2026-12-23. AO1 is this spec.
+AO15 and AO16 are ideas that are not approved.
 
 ## 1. Goal
 
@@ -151,8 +151,13 @@ Quit always quits.
   beside the icon, so it is in the icon's menu there. On Linux the menu holds everything, because some desktops do not pass
   on clicks.
 - A second start shows the window that is already there. Without that, opening at login and then by hand would run two
-  watchers. The plan named one new package, for opening at login. This needs a second one, so AO5 starts only once the owner
-  has agreed to it ("Decide whether AO5 may add a second package" in `ROADMAP.md`).
+  watchers. This needs a second new package beside the one for opening at login (agreed by the owner on 2026-12-23).
+- Without an icon there would be no way back to a hidden window, so closing quits there. Some Linux desktops take the icon and
+  never show it, and the app is not told. So on Linux "Keep running" holds for that time only, until it is ticked in the menu.
+- A pause also holds back what was found and not read yet. A Scan in a pause is read to its end, after a wait of GitHub too.
+- The Live view asks nothing while the window is hidden.
+- After a start in a pause nothing is read, and the window says so. A read that a pause breaks off changes nothing. A file that
+  cannot be read may have said "paused", so it is taken to.
 
 **Done when.** The number matches Home. Pausing stops every read the app makes by itself. Checked by hand on a Mac after
 sleep and with the window hidden for an hour. Windows and Linux are built and tested in CI, and the pull request says that
@@ -228,8 +233,7 @@ with which model.
 | Tool | "Not known": the runner does not report it yet | Claude Code |
 | Model | The name its agent reported, if there is a report | "Not known": the app does not read it |
 
-A job's own attempts and limits, a stopped job's step, and model names from usage logs need AO12 and AO13, which are not
-approved. The tool chosen for launching is a preference, not a record of what ran, so it is not shown as a fact. Tokens
+A job's own attempts and limits, a stopped job's step, and model names from usage logs need AO12 and AO13. The tool chosen for launching is a preference, not a record of what ran, so it is not shown as a fact. Tokens
 follow Hide amounts, and dollars stay behind the cost switches.
 
 **Done when.** Every step opens a panel, and a fact the app does not have reads "not known".
@@ -251,15 +255,16 @@ between the same two projects hides one that was worked out.
 
 **Done when.** The counts match each project's graph, and Hide private masks the names.
 
-## 7. Not approved: AO9 to AO16
+## 7. AO9 to AO16
 
-They are rows in `ROADMAP.md` so that nothing is lost, and each is held by the row "Decide whether to build AO9 to AO16".
-No wording for them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
+The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
+landed changes while the page is closed (AO9), and may read model names from the usage logs (AO13). Each gets its own
+section here in its pull request. A rule change that this does not name is asked for first.
 
-The order among them is written in the rows as "after", which the app does not read, so it has to be set when they are
-approved.
+AO15 and AO16 are not approved, and are held by the row "Decide whether to build AO15 and AO16" in `ROADMAP.md`. No wording for
+them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
 
-| Step | In a few words | What has to be decided |
+| Step | In a few words | What had to be decided |
 |---|---|---|
 | AO9 | Landed changes saved while you are away | Whether the record may be written when no page was opened |
 | AO10 | A briefing without AI: what moved, what is stuck, what needs you | Whether it is wanted after using the graph |
@@ -295,12 +300,12 @@ the window hidden once AO5 is built.
 ## 10. Phasing
 
 The order of work and the state of each step are the rows AO1 to AO16 in `ROADMAP.md`, under "Always-on graph". They are not
-listed again here, so that the app counts each step once. Each step is one pull request. AO5 waits for AO3 as well as for
-the decision on its package. The app reads one dependency per row, so that decision is ticked only once AO3 is done, and AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be built side by side.
+listed again here, so that the app counts each step once. Each step is one pull request. The app reads one
+dependency per row, so AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be built side by side.
 
 ## 11. Choices made in this spec
 
-- Only AO1 to AO8 are built now (decided by the owner on 2026-12-23).
+- AO1 to AO14 are built, and then the work stops (decided by the owner on 2026-12-23).
 - The graph sits in each project's Plan tab and as a strip on Program, with no new entry in the sidebar (decided by the owner
   on 2026-12-23).
 - The watcher runs inside the app (decided by the owner on 2026-12-23).

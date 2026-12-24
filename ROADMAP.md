@@ -165,18 +165,18 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec (PR #113)
 - [x] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes
 - [x] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes
-- [ ] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3
+- [x] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3
 - [x] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO4 Sessions and runner jobs
 - [x] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph
 - [x] AO8 Graph strip on Program (spec 6), depends on AO6 Live graph
-- [ ] AO9 Landed changes saved while the page is closed (spec 7), depends on Decide whether to build AO9 to AO16, and after AO5
-- [ ] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on Decide whether to build AO9 to AO16, and after AO3 and AO4
-- [ ] AO11 Harness view comparing the tools (spec 7), depends on Decide whether to build AO9 to AO16, and after MP4
-- [ ] AO12 Runner keeps harness, model and step (spec 7), depends on Decide whether to build AO9 to AO16, and after AO6 and MP4
-- [ ] AO13 Model names from usage logs (spec 7), depends on Decide whether to build AO9 to AO16
-- [ ] AO14 Model view with tokens and results by model (spec 7), depends on Decide whether to build AO9 to AO16, and after AO13
-- [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO9 to AO16, and after AO10
-- [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO9 to AO16, and after AO15
+- [ ] AO9 Landed changes saved while the page is closed (spec 7), depends on AO5 The app stays on
+- [ ] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on AO4 Sessions and runner jobs
+- [ ] AO11 Harness view comparing the tools (spec 7), depends on MP4 Guardrails card
+- [ ] AO12 Runner keeps harness, model and step (spec 7), depends on MP4 Guardrails card, and after AO6
+- [ ] AO13 Model names from usage logs (spec 7)
+- [ ] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
+- [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
+- [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
 
 ## Related work and follow-ups
 
@@ -201,5 +201,6 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [ ] Decide the AGENTS.md write exception for editing tracker items (managed program spec 11); recommendation: after MP1 to MP4
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
-- [ ] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5); recommendation: yes; tick it only once AO3 is done
-- [ ] Decide whether to build AO9 to AO16 (always-on spec 7); recommendation: after using the graph of AO1 to AO8
+- [x] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5), decided by the owner on 2026-12-23: yes
+- [x] Decide whether to build AO9 to AO14 (always-on spec 7), decided by the owner on 2026-12-23: yes, with MP4 before AO11 and AO12, then stop
+- [ ] Decide whether to build AO15 and AO16, the program lead (always-on spec 7); recommendation: after using the briefing of AO10

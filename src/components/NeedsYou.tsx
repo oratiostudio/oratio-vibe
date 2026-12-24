@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { homeNeeds, needCount, unaskedPulls, unreadPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
+import { allRead, homeNeeds, needCount, unaskedPulls, unreadPulls, waitingPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
 import { isRemote, privacyLabel, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 import type { RemoteState } from "../lib/useRemote";
-import { unknownSessions, workRead, type Work } from "../lib/work";
+import { unknownSessions, type Work } from "../lib/work";
 import { isDesktop } from "../lib/api";
 
 const SHOWN = 5;
@@ -12,6 +12,10 @@ interface Props {
   projects: Project[];
   /** Folders still being read, and folders that could not be read. */
   reading: number; failed: number;
+  /** Projects shown from an earlier read, because the last one failed. */
+  stale?: number;
+  /** Folders that are not going to be read before a pause ends. */
+  held?: number;
   /** A scan is running, also while it is still looking for folders and none is counted yet. */
   scanning?: boolean;
   /** Repositories not checked out that could not be read, or were left over the limit. */
@@ -21,6 +25,8 @@ interface Props {
   /** Sessions and runner jobs. Leave it out where they cannot be read. */
   work?: Work | null;
   useGh: boolean; hidePrivate: boolean;
+  /** Nothing is read by itself, so what is shown can be old. */
+  paused?: boolean;
   onOpen: (path: string, itemId?: string) => void;
   /**
    * Set while Home is filtered to a group or a repository: only its rows are listed and the words speak about it.
@@ -86,7 +92,7 @@ function headline(total: number, settled: boolean, complete: boolean, name?: str
 }
 
 /** What waits for the owner, across every project. Built from the scan and the list of sessions: it asks nothing of the network itself. */
-export function NeedsYou({ projects, work = null, reading, failed, scanning = false, remoteMissed = 0, remoteState, useGh, hidePrivate, onOpen, only }: Props) {
+export function NeedsYou({ projects, work = null, reading, failed, stale = 0, held = 0, scanning = false, remoteMissed = 0, remoteState, useGh, paused = false, hidePrivate, onOpen, only }: Props) {
   // Rows are worked out across every project, then narrowed, so what an item blocks elsewhere is still counted.
   const whole = useMemo(() => homeNeeds(projects, work), [projects, work]);
   const n = useMemo(() => {
@@ -97,6 +103,7 @@ export function NeedsYou({ projects, work = null, reading, failed, scanning = fa
   const scoped = only ? projects.filter((p) => only.paths.has(p.path)) : projects;
   const total = needCount(n);
   const unread = useGh ? unreadPulls(scoped) : 0;
+  const coming = useGh ? waitingPulls(scoped) : 0;
   const unasked = useGh ? unaskedPulls(scoped) : 0;
   // only items and links are read for these, never pull requests
   const remote = scoped.filter((p) => p.remoteOnly).length;
@@ -104,7 +111,7 @@ export function NeedsYou({ projects, work = null, reading, failed, scanning = fa
   const unknown = unknownSessions(work, only?.paths);
   // A selection has its own count of unread members, so other repositories that are not checked out do not hold it back.
   const waiting = only ? undefined : remoteState;
-  const complete = !scanning && !reading && !failed && !unread && !unasked && !remote && !missing && !(only ? 0 : remoteMissed) && !waiting && useGh && (!isDesktop || (workRead(work) && !unknown));
+  const complete = allRead({ projects: scoped, scanning, missing: reading + failed + stale + held + missing + (only ? 0 : remoteMissed), useGh, paused, remote: !!waiting, work, desktop: isDesktop, paths: only?.paths });
   const counts = ORDER.filter((k) => n[k].length > 0).map((k) => `${n[k].length} ${n[k].length === 1 ? KINDS[k].one : KINDS[k].many}`);
   return (
     <section aria-label="Needs you">
@@ -124,11 +131,15 @@ export function NeedsYou({ projects, work = null, reading, failed, scanning = fa
       {only && !scanning && missing > 0 && <p className="muted small">⚠ {missing} {missing === 1 ? "repository" : "repositories"} in {only.name} {missing === 1 ? "is" : "are"} not in what was read.</p>}
       {reading > 0 && <p className="muted small">Still reading {reading} {reading === 1 ? "project" : "projects"}.</p>}
       {failed > 0 && <p className="muted small">⚠ {failed} {failed === 1 ? "folder" : "folders"} could not be read.</p>}
+      {held > 0 && <p className="muted small">{held} {held === 1 ? "project was" : "projects were"} not read before the pause.</p>}
+      {stale > 0 && <p className="muted small">⚠ {stale} {stale === 1 ? "project" : "projects"} could not be read again, so what is shown of {stale === 1 ? "it" : "them"} is from before.</p>}
       {remoteState === "reading" && <p className="muted small">Still reading repositories that are not checked out.</p>}
       {remoteState === "failed" && <p className="muted small">⚠ Repositories that are not checked out could not be read.</p>}
       {unknown > 0 && <p className="muted small">{unknown} {unknown === 1 ? "session is in a state" : "sessions are in a state"} the app does not know, and may wait for you.</p>}
+      {paused && <p className="muted small">Reading is paused, so this can be old.</p>}
       {!useGh && <p className="muted small">Pull requests are not read: GitHub PRs is off.</p>}
       {unread > 0 && <p className="muted small">⚠ Pull requests could not be read for {unread} {unread === 1 ? "project" : "projects"}.</p>}
+      {coming > 0 && <p className="muted small">GitHub was not asked yet about {coming} {coming === 1 ? "project" : "projects"}.</p>}
       {unasked > 0 && <p className="muted small">Pull requests are not read yet for {unasked} {unasked === 1 ? "project" : "projects"}: scan again.</p>}
       {remote > 0 && <p className="muted small">Pull requests are not read for {remote} {remote === 1 ? "repository that is" : "repositories that are"} not checked out.</p>}
       {remoteMissed > 0 && <p className="muted small">⚠ {remoteMissed} {remoteMissed === 1 ? "repository that is" : "repositories that are"} not checked out could not be read or {remoteMissed === 1 ? "was" : "were"} left unread.</p>}

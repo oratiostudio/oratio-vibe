@@ -118,7 +118,7 @@ ready to hand over and to any worktree with conflicts the app has read.
 
 ## What is kept, and for how long
 
-While the app is open it looks at every project in the folder by itself, and scans one only when something in it changed:
+While the app is running and not paused, it looks at every project in the folder by itself, and scans one only when something in it changed:
 
 | Project | Task files and uncommitted changes | GitHub, when "GitHub PRs" is on |
 |---|---|---|
@@ -142,13 +142,32 @@ project, and pages that read GitHub while you have them open, such as Landed and
 An update leaves the item you have open, and the order and ticks
 of a queue you are putting together, as they were: a row that is new is added without a tick.
 
+### With the window closed
+
+An icon in the menu bar (the tray on Windows and Linux) shows how many things need you: the number on Home for all
+projects. A plus after it, or the words "so far" in its menu, mean that not everything was read. Windows has no room beside the icon, so the number is in the
+menu and in the icon's tooltip there.
+
+- The first time you close the window, the app asks whether to keep running. If you close the question, or choose Quit, it
+  quits, and asks again the next time. "Keep running when the window is closed" in the icon's menu changes it later.
+- **Pause reading by itself** stops the watcher, the list of sessions and the timers of the Live view, until you resume, also after a restart. A
+  read under way ends early. What you open or click still reads: Scan, Refresh, Read again, or opening a view.
+- **Open at login** is off until you switch it on, and opens the app without its window.
+- **Quit** in the menu always quits. Starting the app a second time shows the window that is already there.
+- Where the system has no place for the icon, closing the window quits the app. Some Linux desktops take the icon and do not show
+  it, so on Linux the question comes at every close until you tick "Keep running when the window is closed" in the menu.
+- The Live view asks nothing while the window is hidden.
+
+The pause and the answer about closing are kept in `staying.json` in the app's data folder. If that file is damaged, reading
+is paused until you resume.
+
 The folder and the "GitHub PRs" switch are kept in `settings.json` in the app's data folder. If that file is damaged or gone,
 GitHub PRs is off until you turn it on again.
 
 What was seen of each repository's pull requests and default branch is kept in the `github-watch` folder beside it, one JSON
 file per repository and at most 200, so that an unchanged answer is not sent again and a merge made while the app was closed is noticed. A
 file holds the repository's name, pull request numbers, times, commit ids and GitHub's answer tags: no titles, branch names or
-people. You can delete the folder while the app is closed.
+people. You can delete the folder after you quit the app.
 
 Timeline, Toolchain, Agents, Landed and Worktrees show what they last read at once, say how old it is, and read again in
 the background only when it is due: a scan shows that commits, branches, open pull requests, task items, run logs or uncommitted
@@ -214,8 +233,8 @@ your run approvals, and works offline.
   commit ids, checks, reviews, linked item ids, agent signs, approvals and your spot checks with their notes:
   no descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
-  was read while the app was open.
-- The app never deletes it. To delete it, close the app and delete the file (and the `.lock` file beside it) by hand; the view
+  was read while the app was running.
+- The app never deletes it. To delete it, quit the app and delete the file (and the `.lock` file beside it) by hand; the view
   shows where it is. Run approvals are copied into a new record from the `runs` folder of the data folder, so delete those run
   records too if they should not come back.
 - **Export audit record** writes Markdown or CSV for a range of days into the `audit-exports` folder, not encrypted. The file
@@ -583,9 +602,10 @@ Cost tracking is optional, off for every project, and about figures that are com
 
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
-  "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is open (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
-  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While the app is open, `claude agents --json` is run about every 15 seconds to list live sessions
-  if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own.
+  "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is running, also with its window closed if you let it stay on (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
+  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
+  if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).
+  To show the window that is already there, a second start of the app talks to the first one on this computer only.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" under Cost

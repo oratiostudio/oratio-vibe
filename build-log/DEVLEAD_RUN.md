@@ -65,7 +65,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO4 Sessions and runner jobs on Home and project cards | merged | #115 | branch queue/live-sessions; one list for all projects every 15 seconds; runner jobs not tried in the running app |
 | AO6 Live graph for a project | merged | #116 | branch queue/live-graph; built before AO5, which waits for a decision on its package; two rounds of AI review, the last one-line fix not reviewed; runner jobs not tried in the running app |
 | AO7 Step panel | merged | #117 | branch queue/graph-panel; two rounds of AI review, the last text fix not reviewed; not tried in the running app |
-| AO8 Graph on Program | open | #118 | branch queue/graph-program; two rounds of AI review, the last fix to what counts as fully read not reviewed again; not tried in the running app |
+| AO8 Graph on Program | merged | #118 | branch queue/graph-program; two rounds of AI review, the last fix to what counts as fully read not reviewed again; not tried in the running app |
+| AO5 The app stays on after the window closes | open | #119 | branch queue/stay-on; owner approved the second package on 2026-12-23; tried by hand on a Mac, nobody has looked on Windows or Linux |
 
 ## Decisions asked
 
