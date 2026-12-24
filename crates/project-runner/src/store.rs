@@ -4,14 +4,14 @@
 //!   state, events and audit entry can never disagree.
 //! - `audit`, `job_events` and `approvals` refuse update and delete (triggers). This stops mistakes,
 //!   not a program that edits the file: the log is evidence, not tamper-proof.
-//! - Only fixed codes, ids, hashes, a repository name, a tracker path and the name of the tool and the model
-//!   of a turn are stored: no item text, no prompt, no agent output, no file contents, no credentials.
+//! - Only fixed codes, ids, hashes, a repository name, a tracker path and, for each agent turn, its
+//!   step and the names of its tool and model are stored: no item text, no prompt, no agent output, no file contents, no credentials.
 //! - A database that is corrupt, altered, foreign or newer than this build is refused.
 
 use crate::adapter::Tokens;
 use crate::limits::Spent;
 use crate::settings::{self, Off};
-use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State};
+use crate::state::{next, Event, Facts, FailReason, Illegal, PullRequest, State, TurnStep};
 use project_core::usage::is_model_name;
 use rusqlite::types::Type;
 use rusqlite::{
@@ -151,6 +151,22 @@ ALTER TABLE marks_new RENAME TO marks;
     r#"
 ALTER TABLE runs ADD COLUMN tool TEXT;
 ALTER TABLE runs ADD COLUMN model TEXT;
+"#,
+    // One line per agent turn, in place of the two columns above. `step` is NULL where only those were kept.
+    r#"
+CREATE TABLE turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES runs(id),
+  started_at INTEGER NOT NULL,
+  step TEXT,
+  tool TEXT NOT NULL,
+  model TEXT
+);
+CREATE INDEX turns_by_run ON turns (run_id);
+INSERT INTO turns (run_id, started_at, tool, model)
+  SELECT id, started_at, tool, model FROM runs WHERE tool IS NOT NULL ORDER BY id;
+ALTER TABLE runs DROP COLUMN tool;
+ALTER TABLE runs DROP COLUMN model;
 "#,
 ];
 
@@ -316,6 +332,19 @@ pub struct JobUsage {
     pub seconds: Option<u64>,
 }
 
+/// One agent turn of a job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    pub attempt: u32,
+    pub started_at: i64,
+    /// `None` for a turn from before the step was kept.
+    pub step: Option<TurnStep>,
+    /// The adapter it was started with.
+    pub tool: String,
+    /// `None` until the agent names a model, and when it never did.
+    pub model: Option<String>,
+}
+
 /// What the records say of a job besides the job itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobFacts {
@@ -323,7 +352,7 @@ pub struct JobFacts {
     pub stopped_at: Option<State>,
     /// Turns on its open pull request, beside its attempts.
     pub further_turns: u32,
-    /// The adapter of the last turn, and the model its agent named.
+    /// The adapter of the last turn, and the model its agent named so far.
     pub tool: Option<String>,
     pub model: Option<String>,
 }
@@ -1306,26 +1335,55 @@ impl Store {
         Ok(())
     }
 
-    /// The tool a turn of the run starts with. The model stays until this turn names one, if the tool is the same.
-    pub(crate) fn set_tool(&mut self, run_id: i64, tool: &str) -> Result<()> {
+    /// Writes down that an agent turn of the run starts. The id is for [`Store::name_model`].
+    pub(crate) fn begin_turn(
+        &mut self,
+        run_id: i64,
+        step: TurnStep,
+        tool: &str,
+        now: i64,
+    ) -> Result<i64> {
         self.conn.execute(
-            "UPDATE runs SET model = CASE WHEN tool = ?2 THEN model END, tool = ?2 WHERE id = ?1",
-            params![run_id, tool],
+            "INSERT INTO turns (run_id, started_at, step, tool) VALUES (?1,?2,?3,?4)",
+            params![run_id, now, step.code(), tool],
         )?;
-        Ok(())
+        Ok(self.conn.last_insert_rowid())
     }
 
-    /// The model the agent named, or none when that is not a model's name.
-    pub(crate) fn set_model(&mut self, run_id: i64, model: &str) -> Result<()> {
+    /// The model the turn's agent named, or none when that is not a model's name.
+    pub(crate) fn name_model(&mut self, turn_id: i64, model: &str) -> Result<()> {
         let model = Some(model).filter(|m| is_model_name(m));
         self.conn.execute(
-            "UPDATE runs SET model = ?2 WHERE id = ?1",
-            params![run_id, model],
+            "UPDATE turns SET model = ?2 WHERE id = ?1",
+            params![turn_id, model],
         )?;
         Ok(())
     }
 
-    /// What the events and runs say of each job that has any.
+    /// Every agent turn of a job, oldest first. A step this version does not know is an error.
+    pub fn turns(&self, job_id: i64) -> Result<Vec<Turn>> {
+        let mut q = self.conn.prepare(
+            "SELECT r.attempt, t.started_at, t.step, t.tool, t.model
+             FROM turns t JOIN runs r ON r.id = t.run_id WHERE r.job_id = ?1 ORDER BY t.id",
+        )?;
+        let rows = q.query_map([job_id], |r| {
+            let step = r.get::<_, Option<String>>(2)?.map(|code| {
+                TurnStep::from_code(&code).ok_or_else(|| {
+                    rusqlite::Error::FromSqlConversionFailure(2, Type::Text, "turn step".into())
+                })
+            });
+            Ok(Turn {
+                attempt: r.get(0)?,
+                started_at: r.get(1)?,
+                step: step.transpose()?,
+                tool: r.get(3)?,
+                model: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What the events and turns say of each job that has any.
     pub fn facts(&self) -> Result<BTreeMap<i64, JobFacts>> {
         let mut all: BTreeMap<i64, JobFacts> = BTreeMap::new();
         let mut q = self
@@ -1345,7 +1403,7 @@ impl Store {
             }
         }
         let mut q = self.conn.prepare(
-            "SELECT job_id, tool, model FROM runs WHERE tool IS NOT NULL ORDER BY attempt",
+            "SELECT r.job_id, t.tool, t.model FROM turns t JOIN runs r ON r.id = t.run_id ORDER BY t.id",
         )?;
         let mut rows = q.query([])?;
         while let Some(r) = rows.next()? {
@@ -1603,22 +1661,74 @@ mod tests {
             let f = store.facts().unwrap()[&1].clone();
             (f.tool.unwrap_or_default(), f.model)
         };
-        store.set_tool(1, "codex").unwrap();
-        store.set_model(1, "gpt-x").unwrap();
+        let begin =
+            |store: &mut Store, run, step, tool| store.begin_turn(run, step, tool, 5).unwrap();
+        let first = begin(&mut store, 1, TurnStep::Build, "codex");
+        store.name_model(first, "gpt-x").unwrap();
         assert_eq!(ran(&store), ("codex".into(), Some("gpt-x".into())));
-        // the last attempt counts, and a further turn with the same tool keeps the name
-        store.set_tool(2, "claude-code").unwrap();
+        // the last turn counts, and has no model until its agent names one
+        let second = begin(&mut store, 2, TurnStep::Build, "claude-code");
         assert_eq!(ran(&store), ("claude-code".into(), None));
-        store.set_model(2, "claude-x[1m]").unwrap();
-        store.set_tool(2, "claude-code").unwrap();
-        assert_eq!(ran(&store).1.as_deref(), Some("claude-x[1m]"));
-        store.set_tool(2, "codex").unwrap();
+        store.name_model(second, "claude-x[1m]").unwrap();
+        let third = begin(&mut store, 2, TurnStep::FixChecks, "claude-code");
         assert_eq!(ran(&store).1, None);
         for odd in ["", "two words", "a\u{202e}b", &"x".repeat(101)] {
-            store.set_model(2, "m").unwrap();
-            store.set_model(2, odd).unwrap();
+            store.name_model(third, "m").unwrap();
+            store.name_model(third, odd).unwrap();
             assert_eq!(ran(&store).1, None, "{odd}");
         }
+        store.name_model(third, "claude-y").unwrap();
+        // each turn keeps its own line
+        let turn = |attempt, step, tool: &str, model: &str| Turn {
+            attempt,
+            started_at: 5,
+            step: Some(step),
+            tool: tool.into(),
+            model: Some(model.into()),
+        };
+        assert_eq!(
+            store.turns(1).unwrap(),
+            [
+                turn(1, TurnStep::Build, "codex", "gpt-x"),
+                turn(2, TurnStep::Build, "claude-code", "claude-x[1m]"),
+                turn(2, TurnStep::FixChecks, "claude-code", "claude-y"),
+            ]
+        );
+        assert!(store.turns(2).unwrap().is_empty());
+        // a step from a newer version is not taken for one of these
+        store
+            .conn
+            .execute("UPDATE turns SET step = 'other' WHERE id = ?1", [third])
+            .unwrap();
+        assert!(store.turns(1).is_err());
+    }
+
+    #[test]
+    fn what_a_run_kept_of_its_last_turn_becomes_a_turn() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for m in &MIGRATIONS[..5] {
+            conn.execute_batch(m).unwrap();
+        }
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=5;
+             INSERT INTO jobs (repo, item_id, state, created_at, updated_at) VALUES ('o/a','i1','building',1,1);
+             INSERT INTO runs (job_id, attempt, holder, started_at, heartbeat_at, tool, model)
+             VALUES (1,1,'h',3,3,NULL,NULL), (1,2,'h',4,4,'claude-code','claude-x');"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let store = Store::new(conn, Path::new(""));
+        let kept = Turn {
+            attempt: 2,
+            started_at: 4,
+            step: None,
+            tool: "claude-code".into(),
+            model: Some("claude-x".into()),
+        };
+        assert_eq!(store.turns(1).unwrap(), [kept]);
+        let facts = store.facts().unwrap()[&1].clone();
+        assert_eq!(facts.tool.as_deref(), Some("claude-code"));
+        assert_eq!(facts.model.as_deref(), Some("claude-x"));
     }
 
     #[test]

@@ -265,7 +265,7 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
     let mut tally = Tally::default();
     tally.seen.unpriced_turns = 1;
     tally.write(store, run, now())?;
-    store.set_tool(run, adapter.name())?;
+    let turn_id = store.begin_turn(run, spec.step, adapter.name(), now())?;
 
     let why: OnceLock<Why> = OnceLock::new();
     let stop_flag = StopFlag::default();
@@ -346,7 +346,7 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
                     tally.write(store, run, at)?;
                     if let Some((id, model)) = &named {
                         store.set_session(run, id)?;
-                        store.set_model(run, model)?;
+                        store.name_model(turn_id, model)?;
                         if state == State::Launching {
                             state = store.apply(job_id, Event::AgentStarted, at)?.state;
                         }

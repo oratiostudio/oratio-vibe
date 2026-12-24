@@ -143,6 +143,7 @@ fn spec() -> JobSpec {
         item_text: "one".into(),
         tracker_file: "ROADMAP.md".into(),
         lead_prompt: "prompt".into(),
+        step: project_runner::state::TurnStep::Build,
         feedback: None,
         model: None,
         shell: true,
@@ -252,6 +253,12 @@ fn a_turn_within_limits_is_counted_and_left_to_the_caller() {
         (ledger.rows[0].tokens, ledger.rows[0].cost),
         (Some(60), None)
     );
+    let turns = s.turns(id).unwrap();
+    let kept: Vec<_> = turns
+        .iter()
+        .map(|t| (t.tool.as_str(), t.model.as_deref()))
+        .collect();
+    assert_eq!(kept, [("scripted", Some("fake")); 2]);
     let facts = s.facts().unwrap()[&id].clone();
     assert_eq!(facts.tool.as_deref(), Some("scripted"));
     assert_eq!(facts.model.as_deref(), Some("fake"));
