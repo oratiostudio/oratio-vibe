@@ -31,6 +31,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
   const missing = scope ? [...scope.paths].filter((path) => !needSlots[path]).length : 0;
   // Running now lists checkouts only, so a selected repository that is not checked out counts as unread there.
   const elsewhere = scope ? [...scope.paths].filter((path) => needSlots[path]?.data?.remoteOnly).length : 0;
+  const outside = scope ? elsewhere : Object.values(needSlots).filter((s) => s.data?.remoteOnly).length + remoteMissed;
   const only = useMemo(() => (scope ? { ...scope, missing } : undefined), [scope, missing]);
   const names = all.map(([path, s]) => [path, s.data?.name ?? path.split("/").pop()!]).sort((a, b) => a[1].localeCompare(b[1]));
 
@@ -86,7 +87,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
         />
       )}
 
-      {any && <Briefing projects={here} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} unread={pending + missing + elsewhere} within={scope?.name} onOpen={onOpen} />}
+      {any && <Briefing projects={here} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} scanning={scanning} unread={pending + missing} outside={outside} within={scope?.name} onOpen={onOpen} />}
       {any && <RunningNow rows={flight} notes={workNotes(work, isDesktop, !scope, now)} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );

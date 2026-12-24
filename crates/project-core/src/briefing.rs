@@ -43,6 +43,8 @@ pub struct Moved {
     pub flagged: u32,
     /// The last time GitHub was read, in seconds; `None` when it never was.
     pub read_to: Option<i64>,
+    /// When the newest recorded change landed, also before the period.
+    pub newest: Option<i64>,
     /// Nothing between the start of the period and `read_to` is missing.
     pub whole: bool,
     /// The record holds the newest commit there is.
@@ -77,6 +79,7 @@ fn of_log(p: &Of, log: &Log, since: i64, now: i64) -> Moved {
         all.iter()
             .any(|c| c.facts.sha == *h || c.facts.also.contains(h))
     });
+    let newest = all.iter().filter_map(|c| c.facts.when).max();
     let mut changes: Vec<Brief> = all
         .into_iter()
         .filter(|c| c.facts.part_of.is_none())
@@ -109,6 +112,7 @@ fn of_log(p: &Of, log: &Log, since: i64, now: i64) -> Moved {
         total,
         flagged,
         read_to: last.map(|s| s.to),
+        newest: newest.map(|t| t.min(now)),
         whole: last.is_some_and(|s| s.from <= since) && !log.truncated && log.damaged.is_empty(),
         current,
         error: None,

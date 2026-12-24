@@ -104,6 +104,8 @@ fn only_what_landed_in_the_period_is_listed_newest_first() {
     assert_eq!(titles, ["change 3", "change 2"]);
     assert_eq!((m.total, m.flagged), (2, 1));
     assert_eq!(m.read_to, Some(NOW - 3600));
+    // also when the period holds none
+    assert_eq!(f.since(0, None).newest, Some(NOW - DAY));
     assert!(m.whole && m.current);
     // before the oldest change on the page nothing was read
     assert!(!f.since(30, Some(3)).whole);

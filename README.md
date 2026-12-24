@@ -149,7 +149,7 @@ Two panels say what happened while you were away. They are put together from fac
 - **What moved** lists the changes that landed in the last 24 hours, 7 days or 30 days, per project, from the saved record (see
   [Landed](#landed-what-reached-the-default-branch)). It says which projects were not read, or not read to the end.
 - **What is stuck** lists failed checks on a default branch or an open pull request, pull requests nobody touched for 7 days, work
-  marked in progress in a project without a commit for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
+  marked in progress in a project where no work was seen for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
   a decision are under **Needs you**, and are not repeated.
 
 ### With the window closed
