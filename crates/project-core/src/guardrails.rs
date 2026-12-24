@@ -41,6 +41,8 @@ pub struct Answer {
     pub state: &'static str,
     /// In fixed words.
     pub detail: String,
+    /// What the usual steps do not fit: `classic` (classic protection), `noRules`, `plan`, or empty.
+    pub cause: &'static str,
 }
 
 /// An answer that was another one the last time it was known.
@@ -185,17 +187,30 @@ fn read_with(gh: &Gh, slug: &str) -> Result<Guardrails, &'static str> {
 const ONLY_ADMINS: &str = "GitHub did not say; it tells only administrators";
 const UNREAD: &str = "The branch rules could not be read";
 const NOT_OFFERED: &str = "GitHub does not offer branch rules for this repository on its plan";
+const STILL_OPEN: &str =
+    "There are rules, but whoever can write can still push to it and rewrite it";
 const NO_RULES: &str = "There are no rules to get around";
 
 impl Guardrails {
     fn say(&mut self, id: &'static str, state: &'static str, detail: impl Into<String>) {
         let detail = detail.into();
-        self.answers.push(Answer { id, state, detail });
+        self.answers.push(Answer {
+            id,
+            state,
+            detail,
+            cause: "",
+        });
+    }
+    fn because(&mut self, cause: &'static str) {
+        if let Some(a) = self.answers.last_mut() {
+            a.cause = cause;
+        }
     }
 }
 
 /// Rules that stop something being done to the branch. Others, as an automatic review, protect nothing.
 const GUARDS: &[&str] = &[
+    "code_scanning",
     "deletion",
     "merge_queue",
     "non_fast_forward",
@@ -205,6 +220,17 @@ const GUARDS: &[&str] = &[
     "required_signatures",
     "required_status_checks",
     "update",
+    "workflows",
+];
+/// Those of them without which anyone who can write may still push to the branch and rewrite it.
+const STOPS_PUSHES: &[&str] = &[
+    "code_scanning",
+    "merge_queue",
+    "non_fast_forward",
+    "pull_request",
+    "required_status_checks",
+    "update",
+    "workflows",
 ];
 
 fn protection(gh: &Gh, slug: &str, branch: &str, admin: Option<bool>, out: &mut Guardrails) {
@@ -222,6 +248,7 @@ fn protection(gh: &Gh, slug: &str, branch: &str, admin: Option<bool>, out: &mut 
         Got::NotOffered if info["protected"] == false => {
             for id in &QUESTIONS[..4] {
                 out.say(id, "no", NOT_OFFERED);
+                out.because("plan");
             }
             return;
         }
@@ -273,10 +300,23 @@ fn protection(gh: &Gh, slug: &str, branch: &str, admin: Option<bool>, out: &mut 
             [] => String::new(),
             held => format!("Blocks {}", held.join(" and ")),
         };
-        out.say("protected", "yes", detail);
+        let has = |key: &str| classic.as_ref().is_some_and(|c| c[key].is_object());
+        let stops = kinds.iter().any(|k| STOPS_PUSHES.contains(k))
+            || !found.required.is_empty()
+            || held.contains(&"force pushes")
+            || has("required_pull_request_reviews")
+            || has("restrictions");
+        match (stops, &classic) {
+            (true, _) => out.say("protected", "yes", detail),
+            (false, None) => out.say("protected", "unknown", ONLY_ADMINS),
+            (false, Some(_)) => out.say("protected", "no", STILL_OPEN),
+        }
     }
     match classic_says("required_pull_request_reviews") {
-        _ if kinds.contains("pull_request") => out.say("pullRequest", "yes", ""),
+        // a queue takes only pull requests
+        _ if kinds.contains("pull_request") || kinds.contains("merge_queue") => {
+            out.say("pullRequest", "yes", "")
+        }
         Some(true) => out.say("pullRequest", "yes", ""),
         Some(false) => out.say("pullRequest", "no", ""),
         None => out.say("pullRequest", "unknown", ONLY_ADMINS),
@@ -284,7 +324,13 @@ fn protection(gh: &Gh, slug: &str, branch: &str, admin: Option<bool>, out: &mut 
     out.checks = found.required.iter().map(|(c, _)| plain_text(c)).collect();
     let hidden =
         !told || found.classic && !info["protection"]["required_status_checks"].is_object();
+    let runs = match (kinds.contains("workflows"), kinds.contains("code_scanning")) {
+        (true, _) => "Required workflows have to pass",
+        (_, true) => "Code scanning has to pass",
+        _ => "",
+    };
     match found.required.len() {
+        0 if !runs.is_empty() => out.say("checks", "yes", runs),
         0 if hidden => out.say("checks", "unknown", ONLY_ADMINS),
         0 => out.say("checks", "no", ""),
         1 => out.say("checks", "yes", "1 check"),
@@ -297,6 +343,7 @@ fn protection(gh: &Gh, slug: &str, branch: &str, admin: Option<bool>, out: &mut 
             ("unknown", UNREAD)
         };
         out.say("noBypass", state, why);
+        out.because(if told { "noRules" } else { "" });
         return;
     }
     bypass(gh, slug, &rules, &found, classic.as_ref(), admin, out);
@@ -398,6 +445,9 @@ fn bypass(
         _ => "unknown",
     };
     out.say("noBypass", state, detail);
+    if found.classic {
+        out.because("classic");
+    }
 }
 
 /// Without a name: teams and apps are the organization's own.
@@ -428,18 +478,41 @@ pub(crate) fn valid(data: &Value) -> bool {
     })
 }
 
+/// The answers in the record so far. A line about another repository than the one before starts over: the folder's
+/// remote can be changed.
+#[derive(Default)]
+struct Known {
+    repo: String,
+    answers: States,
+}
+
+impl Known {
+    /// Whether the line is about another repository than the one before it.
+    fn turn(&mut self, data: &Value) -> bool {
+        let repo = data["repo"].as_str().unwrap_or_default();
+        let other = !self.repo.is_empty() && self.repo != repo;
+        if other {
+            self.answers.clear();
+        }
+        self.repo = repo.to_string();
+        other
+    }
+}
+
 /// What each line in the record changed, oldest first. The first answer to a question is no change.
 pub(crate) fn changes(log: &record::Log) -> Vec<Change> {
-    let mut now = States::new();
+    let mut now = Known::default();
     let mut out = Vec::new();
     for e in log.events.iter().filter(|e| e.kind == KIND) {
+        now.turn(&e.data);
         for (id, to) in e.data["answers"].as_object().into_iter().flatten() {
             let to = to.as_str().unwrap_or_default().to_string();
             // a question of another version is kept and not shown
             if !QUESTIONS.contains(&id.as_str()) {
                 continue;
             }
-            if let Some(from) = now.insert(id.clone(), to.clone()).filter(|f| *f != to) {
+            let before = now.answers.insert(id.clone(), to.clone());
+            if let Some(from) = before.filter(|f| *f != to) {
                 out.push(Change {
                     at: e.at.clone(),
                     id: id.clone(),
@@ -452,8 +525,9 @@ pub(crate) fn changes(log: &record::Log) -> Vec<Change> {
     out
 }
 
-/// Every line about guardrails, oldest first, in fixed words.
-pub(crate) fn lines(log: &record::Log) -> Vec<(String, String)> {
+/// The lines about guardrails that `holds` takes, oldest first, in fixed words, and before them what was known when the
+/// first one was still to come.
+pub(crate) fn lines(log: &record::Log, holds: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
     let said = |id: &str| match id {
         "protected" => "default branch protected",
         "pullRequest" => "pull request required",
@@ -464,18 +538,33 @@ pub(crate) fn lines(log: &record::Log) -> Vec<(String, String)> {
         "dependencyAlerts" => "dependency alerts",
         _ => "a question of another version",
     };
-    log.events
-        .iter()
-        .filter(|e| e.kind == KIND)
-        .map(|e| {
-            let answers = e.data["answers"].as_object();
-            let each = answers.into_iter().flatten();
-            let words: Vec<String> = each
-                .map(|(id, v)| format!("{}: {}", said(id), v.as_str().unwrap_or("unknown")))
-                .collect();
-            (e.at.clone(), words.join(", "))
-        })
-        .collect()
+    let words = |answers: &States| {
+        let each = answers.iter().map(|(id, v)| format!("{}: {v}", said(id)));
+        each.collect::<Vec<_>>().join(", ")
+    };
+    let mut now = Known::default();
+    let mut earlier = None;
+    let mut out: Vec<(String, String)> = Vec::new();
+    for e in log.events.iter().filter(|e| e.kind == KIND) {
+        let other = now.turn(&e.data);
+        let new: States = e.data["answers"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(id, v)| (id.clone(), v.as_str().unwrap_or("unknown").to_string()))
+            .collect();
+        now.answers.extend(new.clone());
+        if holds(&e.at) {
+            let of = if other { "another repository: " } else { "" };
+            out.push((e.at.clone(), format!("{of}{}", words(&new))));
+        } else if out.is_empty() {
+            earlier = Some((
+                e.at.clone(),
+                format!("(known before the range) {}", words(&now.answers)),
+            ));
+        }
+    }
+    earlier.into_iter().chain(out).collect()
 }
 
 /// Add a line when a known answer is not what the record says, and give the card the latest changes. An answer that is
@@ -492,7 +581,7 @@ pub fn save(data_dir: &Path, project: &Project, g: &mut Guardrails, now: i64) {
         // nothing was learnt: only what the record says
         record::log_of(data_dir, project)
     } else {
-        add(&path, known, now)
+        add(&path, g.slug.as_deref().unwrap_or_default(), known, now)
     };
     match log {
         Ok(log) => g.changes = changes(&log).into_iter().rev().take(MAX_CHANGES).collect(),
@@ -500,19 +589,22 @@ pub fn save(data_dir: &Path, project: &Project, g: &mut Guardrails, now: i64) {
     }
 }
 
-fn add(path: &Path, known: States, now: i64) -> Result<record::Log, String> {
+fn add(path: &Path, repo: &str, known: States, now: i64) -> Result<record::Log, String> {
     record::add_line(path, now, |log| {
-        let mut last = States::new();
+        let mut last = Known::default();
         for e in log.events.iter().filter(|e| e.kind == KIND) {
+            last.turn(&e.data);
             for (id, state) in e.data["answers"].as_object().into_iter().flatten() {
-                last.insert(id.clone(), state.as_str().unwrap_or_default().into());
+                let state = state.as_str().unwrap_or_default().to_string();
+                last.answers.insert(id.clone(), state);
             }
         }
+        last.turn(&json!({ "repo": repo }));
         let new: States = known
             .into_iter()
-            .filter(|(id, state)| last.get(id) != Some(state))
+            .filter(|(id, state)| last.answers.get(id) != Some(state))
             .collect();
-        Ok((!new.is_empty()).then(|| (KIND, json!({ "answers": new }))))
+        Ok((!new.is_empty()).then(|| (KIND, json!({ "repo": repo, "answers": new }))))
     })
 }
 

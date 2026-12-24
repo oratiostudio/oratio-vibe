@@ -283,8 +283,10 @@ first; runner behaviour and its tests are unchanged by the move.
 **As built.** Under Safety, beside Spot checks; `guardrails.rs` and `branch_rules.rs` in `project-core`, `src/lib/guardrails.ts`. The
 questions are asked so that "yes" is the safe answer. It asks when the view is opened, at most once in 10 minutes unless refreshed:
 the repository, the branch rules, the branch, classic protection when that is on, each ruleset (20 at most) and the dependency
-alerts. Rules that protect nothing, such as an automatic review, do not count as protection. People, teams and apps in a bypass list
-are named by kind only. The record keeps only yes and no: an answer that becomes unknown adds no line.
+alerts. Rules that protect nothing, such as an automatic review, do not count as protection, and a branch
+that can still be pushed to and rewritten is not called protected. People, teams and apps in a bypass list
+are named by kind only. The record keeps only yes and no: an answer that becomes unknown adds no line, and
+a line names the repository, so that another remote starts over.
 
 **Size** M. **Depends on** nothing to read and show; recording changes needs step 2.
 

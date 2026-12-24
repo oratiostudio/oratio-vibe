@@ -2,7 +2,7 @@ import { Button, Flash } from "@primer/react";
 import { api } from "../lib/api";
 import { pageStamp } from "../lib/cache";
 import { ago } from "../lib/format";
-import { guardProblem, headline, loginText, QUESTIONS, settingsUrl, STATE_MARK, type GuardAnswer, type Guardrails } from "../lib/guardrails";
+import { guardProblem, headline, loginText, QUESTIONS, settingsUrl, STATE_MARK, stepsOf, type GuardAnswer, type Guardrails } from "../lib/guardrails";
 import type { Project } from "../lib/types";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
@@ -54,7 +54,7 @@ export function GuardrailsCard({ g, masked }: { g: Guardrails; masked: boolean }
 
 function Row({ g, a, masked }: { g: Guardrails; a: GuardAnswer; masked: boolean }) {
   const q = QUESTIONS[a.id], mark = STATE_MARK[a.state];
-  const url = settingsUrl(g, a.id);
+  const url = settingsUrl(g, a);
   const checks = a.id === "checks" && !masked && g.checks.length > 0 ? `: ${g.checks.join(", ")}` : "";
   return (
     <li className="hrow">
@@ -63,7 +63,7 @@ function Row({ g, a, masked }: { g: Guardrails; a: GuardAnswer; masked: boolean 
         <span className="htitle">{q.ask}</span>
         {(a.detail || a.state === "unknown") && <span className="hsub">{a.detail || "GitHub did not say"}{checks}.</span>}
         {a.state === "no" && <span className="hsub">{q.why}</span>}
-        {a.state !== "yes" && <span className="hsub">{a.state === "unknown" ? "See it in the settings. If it is off: " : "To fix it: "}{q.steps}</span>}
+        {a.state !== "yes" && <span className="hsub">{a.state === "unknown" ? "See it in the settings. If it is off: " : "To fix it: "}{stepsOf(a).steps}</span>}
       </div>
       {a.state !== "yes" && url && <Button aria-label={`Open the settings on GitHub: ${q.ask}`} onClick={() => api.openUrl(url)}>Open settings</Button>}
     </li>

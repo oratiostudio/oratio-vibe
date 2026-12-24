@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { GuardrailsCard } from "../components/GuardrailsView";
-import { guardProblem, headline, loginText, QUESTIONS, settingsUrl, type Answered, type Guardrails } from "./guardrails";
+import { guardProblem, headline, loginText, QUESTIONS, settingsUrl, stepsOf, type Answered, type Guardrails } from "./guardrails";
 
 const IDS = Object.keys(QUESTIONS);
 const card = (state: (id: string) => Answered, o: Partial<Guardrails> = {}): Guardrails => ({
@@ -34,8 +34,16 @@ describe("guardrails", () => {
     expect(unknown).not.toContain(QUESTIONS.checks.why);
   });
   it("links only to the repository on GitHub", () => {
-    expect(settingsUrl(card(() => "no"), "protected")).toBe("https://github.com/o/app/settings/rules");
-    expect(settingsUrl(card(() => "no", { slug: null }), "protected")).toBeNull();
+    const a = { id: "protected", state: "no", detail: "" } as const;
+    expect(settingsUrl(card(() => "no"), a)).toBe("https://github.com/o/app/settings/rules");
+    expect(settingsUrl(card(() => "no", { slug: null }), a)).toBeNull();
+  });
+  it("gives other steps where the usual ones do not fit", () => {
+    const of = (cause: string) => stepsOf({ id: "noBypass", state: "no", detail: "", cause });
+    expect(of("classic")).toMatchObject({ page: "settings/branches" });
+    expect(of("plan").steps).toContain("paid plan");
+    expect(of("noRules").steps).toContain("First add a ruleset");
+    expect(of("").steps).toBe(QUESTIONS.noBypass.steps);
   });
   it("says why nothing was read", () => {
     const g = card(() => "yes", { github: "notSignedIn", note: "Not checked: gh is not signed in to GitHub", answers: [] });

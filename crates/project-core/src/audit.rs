@@ -697,8 +697,11 @@ fn markdown(r: &Report) -> String {
         &mut o,
         "Guardrails",
         &guardrails,
-        "No answer about the protection on GitHub was recorded in the range.",
+        "No answer about the protection on GitHub was recorded.",
     );
+    if !guardrails.is_empty() {
+        o.push_str("\nAn answer is recorded when it is first known and when it changes, not each time it is read.\n");
+    }
     list(
         &mut o,
         "Damaged or unread lines",
@@ -877,10 +880,7 @@ pub fn export(
         generated: iso_utc(now),
         range: range.words(),
         spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
-        guardrails: guardrails::lines(&log)
-            .into_iter()
-            .filter(|(at, _)| range.holds(parse_iso(at).unwrap_or(0)))
-            .collect(),
+        guardrails: guardrails::lines(&log, &|at| range.holds(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,
         approvals,

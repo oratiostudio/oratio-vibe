@@ -2,7 +2,7 @@
 import type { Problem } from "./cache";
 
 export type Answered = "yes" | "no" | "unknown";
-export interface GuardAnswer { id: string; state: Answered; detail: string }
+export interface GuardAnswer { id: string; state: Answered; detail: string; /** Set where the usual steps do not fit. */ cause?: string }
 export interface GuardChange { at: string; id: string; from: string; to: string }
 export interface Guardrails {
   /** `ok`, or why nothing was read. */ github: string; note: string | null;
@@ -25,11 +25,11 @@ export const QUESTIONS: Record<string, Question> = {
   },
   pullRequest: {
     ask: "Is a pull request required?", why: "Work can land without a pull request, so without a place to look at it first.",
-    steps: "In the ruleset for the default branch, turn on “Require a pull request before merging”.", page: RULES,
+    steps: "In a ruleset for the default branch, turn on “Require a pull request before merging”.", page: RULES,
   },
   checks: {
     ask: "Are checks required?", why: "A change can land while its tests fail, or before they ran.",
-    steps: "In the same ruleset, turn on “Require status checks to pass” and add the checks that have to pass.", page: RULES,
+    steps: "In a ruleset for the default branch, turn on “Require status checks to pass” and add the checks that have to pass.", page: RULES,
   },
   noBypass: {
     ask: "Is nobody allowed around the rules?", why: "Someone, or an agent that uses their login, can land work without meeting the rules.",
@@ -71,5 +71,15 @@ export function headline(g: Guardrails): string {
 
 export const guardProblem = (g: Guardrails): Problem | undefined => (["notSignedIn", "rateLimited", "unreadable"].includes(g.github) ? "failed" : undefined);
 
+const PLAN = "GitHub offers this for a private repository only on a paid plan. Upgrade, or make the repository public if it may be.";
+/** What to do, and on which settings page. */
+export function stepsOf(a: GuardAnswer): { steps: string; page: string } {
+  const q = QUESTIONS[a.id];
+  if (a.cause === "plan") return { steps: PLAN, page: q.page };
+  if (a.cause === "noRules") return { steps: "First add a ruleset, as under the first question.", page: q.page };
+  if (a.cause === "classic") return { steps: "In the branch protection rule, turn on “Do not allow bypassing the above settings” and empty the list of who may skip the pull request. If there are rulesets too, empty their bypass lists.", page: "settings/branches" };
+  return { steps: q.steps, page: q.page };
+}
+
 /** A settings page on github.com, or null when the repository is not known. */
-export const settingsUrl = (g: Guardrails, id: string): string | null => (g.slug && QUESTIONS[id] ? `https://github.com/${g.slug}/${QUESTIONS[id].page}` : null);
+export const settingsUrl = (g: Guardrails, a: GuardAnswer): string | null => (g.slug && QUESTIONS[a.id] ? `https://github.com/${g.slug}/${stepsOf(a).page}` : null);

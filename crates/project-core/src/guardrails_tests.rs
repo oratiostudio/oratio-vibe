@@ -127,6 +127,25 @@ fn nothing_on_is_no() {
 }
 
 #[test]
+fn rules_that_run_something_count_as_checks_and_a_queue_takes_only_pull_requests() {
+    let mut h = good();
+    h.set(RULES, json!([rule("workflows", 7, json!({}))]));
+    assert_eq!(h.states()[..4], ["yes", "no", "yes", "yes"]);
+    h.set(RULES, json!([rule("merge_queue", 7, json!({}))]));
+    assert_eq!(h.states()[..4], ["yes", "yes", "no", "yes"]);
+}
+
+#[test]
+fn rules_that_leave_the_branch_open_do_not_protect_it() {
+    for weak in ["required_linear_history", "required_signatures", "deletion"] {
+        let mut h = good();
+        h.set(RULES, json!([rule(weak, 7, json!({}))]));
+        assert_eq!(h.of("protected").state, "no", "{weak}");
+        assert_eq!(h.of("protected").detail, STILL_OPEN);
+    }
+}
+
+#[test]
 fn a_refused_or_strange_answer_is_never_yes_or_no() {
     for broken in [RULES, BRANCH] {
         for said in ["gh: Bad gateway (HTTP 502)", "gh: Not Found (HTTP 404)"] {
@@ -221,6 +240,7 @@ fn classic_protection_counts_too() {
     classic(&mut h, Some(loose));
     assert_eq!(h.states()[..4], ["yes", "no", "yes", "no"]);
     assert_eq!(h.read().unwrap().you_bypass, Some(true));
+    assert_eq!(h.of("noBypass").cause, "classic");
     let skips = json!({"required_pull_request_reviews": {"bypass_pull_request_allowances": {"users": [{"login": "x"}], "teams": []}}, "enforce_admins": {"enabled": true}});
     classic(&mut h, Some(skips));
     assert_eq!(h.of("noBypass").state, "no");
@@ -244,6 +264,7 @@ fn a_plan_without_rules_is_no() {
     h.set(BRANCH, json!({"protected": false}));
     assert_eq!(h.states()[..4], ["no"; 4]);
     assert_eq!(h.of("protected").detail, NOT_OFFERED);
+    assert_eq!(h.of("noBypass").cause, "plan");
     // another refusal with the same number says nothing
     h.refuse(RULES, "gh: Resource not accessible (HTTP 403)");
     assert_eq!(h.states()[..4], ["unknown"; 4]);
@@ -273,7 +294,10 @@ fn only_a_known_answer_that_changed_is_recorded() {
     };
     let lines = || record::log_of(&data, &project).unwrap().events.len();
     let say = |answers: &[(&'static str, &'static str)], now: i64| {
-        let mut g = Guardrails::default();
+        let mut g = Guardrails {
+            slug: Some("o/app".into()),
+            ..Default::default()
+        };
         for (id, state) in answers {
             g.say(id, state, "");
         }
@@ -303,7 +327,26 @@ fn only_a_known_answer_that_changed_is_recorded() {
     // it stays listed when nothing can be asked
     assert_eq!(say(&[], 500), changes);
     let log = record::log_of(&data, &project).unwrap();
-    assert_eq!(super::lines(&log)[1].1, "default branch protected: no");
+    let all = super::lines(&log, &|_| true);
+    assert_eq!(all[1].1, "default branch protected: no");
+    // a range in which nothing changed still says how things stood
+    let none = super::lines(&log, &|_| false);
+    assert_eq!(none.len(), 1);
+    assert_eq!(
+        none[0].1,
+        "(known before the range) checks required: yes, default branch protected: no"
+    );
+    // the folder points to another repository now: no answer of it changed
+    let mut other = Guardrails {
+        slug: Some("o/other".into()),
+        ..Default::default()
+    };
+    other.say("protected", "yes", "");
+    save(&data, &project, &mut other, 600);
+    assert_eq!(other.changes, changes);
+    let log = record::log_of(&data, &project).unwrap();
+    let last = super::lines(&log, &|_| true).pop().unwrap().1;
+    assert_eq!(last, "another repository: default branch protected: yes");
     assert!(log.damaged.is_empty());
 }
 
