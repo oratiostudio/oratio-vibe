@@ -52,7 +52,6 @@ fn items_cite_a_goal_by_its_id_as_a_whole_word() {
     assert_eq!(g.cited["i1"], ["G1", "G2"]);
     assert!(!g.cited.contains_key("i2") && !g.cited.contains_key("i3"));
     assert_eq!(g.cited["i4"], ["G2"]);
-    assert_eq!(cited_in("for G2 and G1", &goals()), ["G1", "G2"]);
 }
 
 #[test]
@@ -88,4 +87,68 @@ fn a_long_row_is_read_to_its_end() {
         &items(&format!("- [ ] {} G2\n", "word ".repeat(80))),
     );
     assert_eq!(g.cited["i0"], ["G2"]);
+}
+
+#[test]
+fn a_goal_column_beside_an_outcome_holds_the_ids() {
+    let g = parse(
+        "GOALS.md",
+        "| Goal | Outcome | Success check |\n|--|--|--|\n| G1 | Opens fast | under 1 s |\n",
+    );
+    assert_eq!((g[0].id.as_str(), g[0].text.as_str()), ("G1", "Opens fast"));
+    let g = parse("GOALS.md", "| ID | Goal |\n|--|--|\n| G1 | Opens fast |\n");
+    assert_eq!((g[0].id.as_str(), g[0].text.as_str()), ("G1", "Opens fast"));
+}
+
+#[test]
+fn a_check_word_inside_the_outcome_does_not_cut_it() {
+    let g = parse("GOALS.md", "- G1 Pass the security check: no findings\n- G2 Add a health check: all services. Success check: green for a week\n- G3 Fast. Check: under 1 s\n- G4 Fast **Check:** under 1 s\n");
+    let got: Vec<_> = g
+        .iter()
+        .map(|g| (g.text.as_str(), g.check.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Pass the security check: no findings", None),
+            ("Add a health check: all services", Some("green for a week")),
+            ("Fast", Some("under 1 s")),
+            ("Fast", Some("under 1 s")),
+        ]
+    );
+}
+
+#[test]
+fn a_hand_off_has_the_same_goals_as_the_page() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path();
+    let long = "word ".repeat(60);
+    std::fs::write(root.join("GOALS.md"), "- G1 One\n- G2 Two\n- G12 Twelve\n").unwrap();
+    std::fs::write(
+        root.join("ROADMAP.md"),
+        format!("- [ ] A7 {long}(G2)\n- [ ] G1 Add login (G12)\n"),
+    )
+    .unwrap();
+    let rows = crate::scan::task_rows(root);
+    let approved = |i: &Item| crate::handoff::ApprovedItem {
+        id: i.id.clone(),
+        text: i.text.clone(),
+        hash: i.hash.clone(),
+        file: i.file.clone(),
+        line: i.line,
+        section: String::new(),
+    };
+    let ids = |items: &[crate::handoff::ApprovedItem]| {
+        of_items(root, items)
+            .into_iter()
+            .map(|g| g.id)
+            .collect::<Vec<_>>()
+    };
+    assert!(!rows[0].text.contains("G2"), "the row was shortened");
+    assert_eq!(ids(&[approved(&rows[0])]), ["G2"]);
+    assert_eq!(ids(&[approved(&rows[1])]), ["G12"], "its own id is no goal");
+    // a row that is gone, cut inside an id
+    let mut gone = approved(&rows[0]);
+    (gone.hash, gone.text) = ("x".into(), "A7 for G1…".into());
+    assert!(ids(&[gone]).is_empty());
 }

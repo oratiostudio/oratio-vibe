@@ -478,7 +478,7 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .goals > li + li { border-top: 1px solid var(--borderColor-default); }
 .goals h3, .goals p { margin: 0; font-size: inherit; }
 .goals progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--fgColor-accent); }
-.goals summary { min-height: var(--target); display: flex; align-items: center; cursor: pointer; }
+.goals summary { min-height: var(--target); line-height: var(--target); cursor: pointer; }
 .goalitems { margin: 0; padding-left: 18px; }
 .pickable .declog, .pickable .act { position: relative; z-index: 1; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }
