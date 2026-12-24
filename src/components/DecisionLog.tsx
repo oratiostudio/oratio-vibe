@@ -38,7 +38,9 @@ export function DecisionLog({ p, hidePrivate }: { p: Project; hidePrivate: boole
       <div className="ph"><h2>Decisions and risks</h2></div>
       <p className="pnote">Read from the project's own files. It holds what was written down: a decision made in a chat and never recorded is not here.</p>
       {(p.log?.length ?? 0) >= 500 && <p className="pnote" role="note">⚠ Only the first 500 rows are read.</p>}
-      {rows.length ? <DecisionRows rows={rows} /> : (
+      {rows.length ? <DecisionRows rows={rows} /> : p.remoteOnly ? (
+        <p className="pnote">Nothing was read. This repository is not checked out here, so only files that its <code>.agentic/project.toml</code> lists as <code>decisions</code> or <code>risks</code> are read.</p>
+      ) : (
         <p className="pnote">Nothing is written down yet. Add a <code>DECISIONS.md</code> or a <code>RISKS.md</code> with a table, for example <code>| Date | Risk | Mitigation | Owner | Status |</code>, and it shows here.</p>
       )}
     </section>

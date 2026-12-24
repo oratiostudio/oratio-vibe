@@ -137,6 +137,36 @@ fn one_column_can_hold_the_decision_and_its_date() {
 }
 
 #[test]
+fn words_that_only_look_like_a_decision_do_not_make_one() {
+    let e = dec(
+        "- [ ] Pricing: to be decided on 2027-01-15\n- [ ] Name, not yet decided on 2026-01-01\n",
+    );
+    assert_eq!(
+        (e[0].text.as_str(), e[0].state, &e[0].date),
+        (
+            "Pricing: to be decided on 2027-01-15",
+            LogState::Open,
+            &None
+        )
+    );
+    assert_eq!((e[1].state, &e[1].date), (LogState::Open, &None));
+    assert!(dec("- Pricing: to be decided on 2027-01-15\n").is_empty());
+    let e = dec("| Question | Raised by | Status |\n|--|--|--|\n| A? | sam | No decision yet |\n| B? | | Deprecated |\n| C? | | No |\n");
+    assert_eq!(
+        e.iter().map(|x| x.state).collect::<Vec<_>>(),
+        [LogState::Open, LogState::Withdrawn, LogState::Closed]
+    );
+    assert_eq!(e[0].by, None, "who asks does not decide");
+    let e = dec("- **2026-03-01**: Use Rust\n- **2026-03-02:** Use Tauri\n");
+    assert_eq!(
+        e.iter()
+            .map(|x| (x.text.as_str(), s(&x.date)))
+            .collect::<Vec<_>>(),
+        [("Use Rust", "2026-03-01"), ("Use Tauri", "2026-03-02")]
+    );
+}
+
+#[test]
 fn what_is_no_log_row_is_left_out() {
     let e = dec("Intro\n\n| Name | Size |\n|--|--|\n| a | 2 |\n\n```\n- [ ] in code\n```\n<!--\n- [ ] in a comment\n-->\n- [ ] real\n");
     assert_eq!(

@@ -64,6 +64,8 @@ export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LI
 
   const found = (r: Rollup) => [...new Set(r.programme.projects)].flatMap((path) => (projects[path] ? [projects[path]] : []));
   const written = (r: Rollup) => logRows(found(r), hidePrivate);
+  /** Run logs and the projects' own logs: the two do not share rows. */
+  const asked = (r: Rollup) => r.decisions + written(r).filter((x) => x.e.kind === "decision" && x.e.state === "open").length;
   const risks = (r: Rollup) => openRisks(found(r));
   const persist = async (next: Programme[]) => { if (await onSave(next)) { setEditing(null); setTick((n) => n + 1); } };
 
@@ -91,7 +93,7 @@ export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LI
               {r.missing.length > 0 && <span className="muted"> (not in this scan: {hidePrivate ? r.missing.length : r.missing.map((m) => m.split("/").pop()).join(", ")})</span>}
             </p>
             <p className="small">
-              <b>{r.stuck}</b> stuck · <b>{r.decisions}</b> {r.decisions === 1 ? "decision" : "decisions"} open · <b>{risks(r)}</b> open {risks(r) === 1 ? "risk" : "risks"}
+              <b>{r.stuck}</b> stuck · <b>{asked(r)}</b> {asked(r) === 1 ? "decision" : "decisions"} open · <b>{risks(r)}</b> open {risks(r) === 1 ? "risk" : "risks"}
               {r.oldestDecisionSecs !== null && <> (oldest: run log unchanged {fmtAge(r.oldestDecisionSecs)})</>}
             </p>
             {r.costProjects > 0 && consent ? (
@@ -106,7 +108,7 @@ export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LI
               <Button onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions, risks and blockers (${r.log.length + written(r).length})`}</Button>
               <Button onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
             </div>
-            {open === r.programme.name && <Log entries={maskLog(r.log, projects, hidePrivate)} onOpen={onOpen} />}
+            {open === r.programme.name && (r.log.length > 0 || written(r).length === 0) && <Log entries={maskLog(r.log, projects, hidePrivate)} onOpen={onOpen} />}
             {open === r.programme.name && written(r).length > 0 && <><h4>Written down in the projects</h4><DecisionRows rows={written(r)} onOpen={onOpen} /></>}
           </div>
         ))}

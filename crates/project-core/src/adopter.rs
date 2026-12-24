@@ -94,6 +94,10 @@ fn kind_of(rel: &str) -> TrackerKind {
         .replace(['_', '-'], " ");
     if n.contains("in flight") || n.contains("inflight") {
         TrackerKind::InFlight
+    } else if n == "decisions.md" {
+        TrackerKind::Decisions
+    } else if n == "risks.md" {
+        TrackerKind::Risks
     } else {
         TrackerKind::Roadmap
     }
@@ -149,7 +153,7 @@ pub fn manifest_starter(p: &Project, visibility: &str) -> String {
         ));
     }
     if seen.is_empty() {
-        out.push_str("\n# No tracker file was found. Add one with a path and a kind:\n# [[trackers]]\n# path = \"ROADMAP.md\"\n# kind = \"roadmap\"   # roadmap | owner | decisions | in-flight | procedure\n");
+        out.push_str("\n# No tracker file was found. Add one with a path and a kind:\n# [[trackers]]\n# path = \"ROADMAP.md\"\n# kind = \"roadmap\"   # roadmap | owner | decisions | risks | in-flight | procedure\n");
     }
     out
 }
@@ -375,6 +379,28 @@ mod tests {
         assert_eq!(
             m.trackers[0].path, "ok \"quoted\".md",
             "quotes are escaped, not injected"
+        );
+    }
+
+    #[test]
+    fn the_draft_never_turns_a_log_into_work() {
+        let p = Project {
+            sources: ["ROADMAP.md", "docs/DECISIONS.md", "RISKS.md"]
+                .map(String::from)
+                .to_vec(),
+            ..Project::default()
+        };
+        let ManifestState::Valid(m) = parse(&manifest_starter(&p, "private")) else {
+            panic!("the draft is valid");
+        };
+        let kinds: Vec<_> = m.trackers.iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                TrackerKind::Roadmap,
+                TrackerKind::Decisions,
+                TrackerKind::Risks
+            ]
         );
     }
 }

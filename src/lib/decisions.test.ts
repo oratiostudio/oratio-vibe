@@ -34,6 +34,7 @@ describe("the log of decisions and risks", () => {
   });
   it("says how to begin when there is nothing", () => {
     expect(html(p([]), false)).toContain("RISKS.md");
+    expect(html(p([], { remoteOnly: true }), false)).toContain("not checked out here");
     expect(openRisks([p([e({ kind: "risk", state: "open" }), e({ kind: "risk" }), e({ state: "open" })])])).toBe(1);
   });
 });

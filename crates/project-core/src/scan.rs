@@ -309,6 +309,7 @@ pub(crate) fn watched_files(root: &Path) -> Vec<String> {
     let declared = declared_trackers(&crate::manifest::read(root));
     let mut files = named_trackers(root, &declared);
     files.extend(declared.iter().map(|t| norm_path(&t.path)));
+    files.extend(crate::decisions::NAMED.map(|(f, _)| f.to_string()));
     files.push(crate::manifest::MANIFEST_PATH.to_string());
     files.extend(crate::ledger::find_ledgers(
         root,
@@ -1272,6 +1273,7 @@ mod tests {
         .unwrap();
         let p = scan_with(&root.to_string_lossy(), Github::Off).unwrap();
         assert_eq!((p.items.len(), p.tracked.len(), p.log.len()), (1, 0, 3));
+        assert!(watched_files(&root).contains(&"RISKS.md".to_string()));
         assert!(p.sources.contains(&"RISKS.md".to_string()));
 
         // declared: the open decision is also something the owner has to do, the open risk is not

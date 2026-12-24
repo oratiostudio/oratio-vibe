@@ -115,6 +115,7 @@ fn state_of(status: &str) -> LogState {
         "replaced",
         "retired",
         "abandoned",
+        "deprecated",
     ]) {
         LogState::Withdrawn
     } else if first(&[
@@ -129,9 +130,8 @@ fn state_of(status: &str) -> LogState {
         "mitigated",
         "settled",
         "agreed",
-        "yes",
-        "no",
-    ]) || status_state(status) == Some(State::Done)
+    ]) || matches!(n.trim(), "yes" | "no")
+        || status_state(status) == Some(State::Done)
     {
         LogState::Closed
     } else {
@@ -221,7 +221,7 @@ impl Columns {
                 }),
             text,
             answer,
-            by: is(&["by", "who", "owner", "decider", "decided by", "raised by"]),
+            by: is(&["by", "who", "owner", "decider", "decided by"]),
             status: is(&["status", "state"]),
             items: is(&[
                 "item",
@@ -285,7 +285,10 @@ fn from_list(
     let by = BY.get_or_init(|| {
         Regex::new(r"(?i)[\s,;(.]*\b(?:decided|closed|accepted|mitigated)(?:\s+by\s+(.{1,60}?))?\s+on\s+(\d{4}-\d{2}-\d{2})\)?\s*(?:[:.,;]\s*(.*))?$").unwrap()
     });
-    let lead = LEAD.get_or_init(|| Regex::new(r"^\(?(\d{4}-\d{2}-\d{2})\)?\s*[:–—-]?\s+").unwrap());
+    let lead = LEAD.get_or_init(|| {
+        Regex::new(r"^(?:\*\*|__)?\(?(\d{4}-\d{2}-\d{2})\)?(?:[:.]?(?:\*\*|__))?\s*[:–—-]?\s+")
+            .unwrap()
+    });
     let mut body = body.trim();
     let mut date = None;
     if let Some(c) = lead.captures(body) {
@@ -293,7 +296,22 @@ fn from_list(
         body = &body[c[0].len()..];
     }
     let (mut text, mut who, mut answer) = (body, None, None);
-    if let Some(c) = by.captures(body) {
+    // "to be decided on" names a day to come, not a decision
+    let taken = by.captures(body).filter(|c| {
+        let before = norm(&body[..c.get(0).unwrap().start()]);
+        ![
+            "to be",
+            "will be",
+            "not",
+            "not yet",
+            "never",
+            "must be",
+            "should be",
+        ]
+        .iter()
+        .any(|w| before.ends_with(&format!(" {w} ")))
+    });
+    if let Some(c) = taken {
         text = &body[..c.get(0).unwrap().start()];
         who = c.get(1).and_then(|m| said(m.as_str()));
         date = date_in(&c[2]).or(date);
