@@ -10,7 +10,7 @@ use crate::links::visibility_of;
 use crate::manifest::{resolve_inside, Visibility};
 use crate::toolchain::{self, Availability};
 use crate::visibility::github_repo;
-use crate::{git, Project};
+use crate::{decisions, git, goals, Project};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -18,8 +18,10 @@ use std::sync::OnceLock;
 
 const MAX_BYTES: u64 = 600_000;
 /// Entries of one folder that are looked at.
-const MAX_ENTRIES: usize = 2000;
+const MAX_ENTRIES: usize = 5000;
 const MAX_WORKFLOWS: usize = 50;
+/// Names given for one need.
+const MAX_FOUND: usize = 5;
 const WORKFLOWS: &str = ".github/workflows";
 /// Names a design document has, in the root or in `docs`, in any letter case.
 const DESIGNS: [&str; 4] = ["design.md", "prd.md", "spec.md", "product.md"];
@@ -82,7 +84,7 @@ pub fn read(p: &Project, guard: Option<&Guardrails>) -> Vec<Need> {
         })
     };
     add("purpose", purpose(root));
-    add("success", success(p));
+    add("success", success(root));
     add("kind", kind(root));
     add("tools", tools(root));
     add("data", said(NotChecked, "Nobody was asked yet"));
@@ -92,8 +94,8 @@ pub fn read(p: &Project, guard: Option<&Guardrails>) -> Vec<Need> {
     if on_github {
         add("protected", protected(guard));
     }
-    add("risks", logged(p, LogKind::Risk));
-    add("decisions", logged(p, LogKind::Decision));
+    add("risks", logged(root, p, LogKind::Risk));
+    add("decisions", logged(root, p, LogKind::Decision));
     if on_github {
         add("reviewers", reviewers(root));
         add("alerts", alerts(guard));
@@ -111,8 +113,8 @@ pub fn read(p: &Project, guard: Option<&Guardrails>) -> Vec<Need> {
 
 /// The files the list is read from, so that a scan notices when one changes.
 pub(crate) fn watched_files(root: &Path) -> Vec<String> {
-    let mut files = design_files(root);
-    files.extend(workflow_files(root));
+    let mut files = design_files(root).0;
+    files.extend(workflow_files(root).0);
     files.extend(
         [".gitignore", "AGENTS.md"]
             .into_iter()
@@ -120,29 +122,38 @@ pub(crate) fn watched_files(root: &Path) -> Vec<String> {
             .chain(CODEOWNERS)
             .map(String::from),
     );
-    files.extend(licence_files(root));
+    files.extend(licence_files(root).0);
     files
 }
 
-/// Names in one folder of the project, sorted. A folder that a link leads out of the project is not looked at.
-fn names(root: &Path, dir: &str) -> Vec<String> {
+const UNLISTED: &str = "A folder could not be read in full";
+
+/// Names in one folder of the project, sorted, and whether that is all of them. A folder that a link leads out of the project
+/// is not looked at.
+fn names(root: &Path, dir: &str) -> (Vec<String>, bool) {
     let at = root.join(dir);
     let inside = match (std::fs::canonicalize(root), std::fs::canonicalize(&at)) {
-        (Ok(base), Ok(real)) => real.starts_with(base),
+        (Ok(base), Ok(real)) => real.starts_with(base) && real.is_dir(),
         _ => false,
     };
     if !inside {
-        return vec![];
+        return (vec![], true);
     }
-    let mut all: Vec<String> = std::fs::read_dir(at)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .take(MAX_ENTRIES)
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
+    let Ok(entries) = std::fs::read_dir(at) else {
+        return (vec![], false);
+    };
+    let (mut all, mut whole) = (vec![], true);
+    for (n, e) in entries.enumerate() {
+        match e {
+            Ok(e) if n < MAX_ENTRIES => all.extend(e.file_name().into_string().ok()),
+            _ => {
+                whole = false;
+                break;
+            }
+        }
+    }
     all.sort();
-    all
+    (all, whole)
 }
 
 /// The text of a file inside the project. `None` when it is absent, too long or not text.
@@ -154,10 +165,12 @@ fn text(root: &Path, rel: &str) -> Option<String> {
     std::fs::read_to_string(full).ok()
 }
 
-fn design_files(root: &Path) -> Vec<String> {
-    let mut out = vec![];
+fn design_files(root: &Path) -> (Vec<String>, bool) {
+    let (mut out, mut whole) = (vec![], true);
     for dir in ["", "docs"] {
-        for n in names(root, dir) {
+        let (all, complete) = names(root, dir);
+        whole &= complete;
+        for n in all {
             if DESIGNS.contains(&n.to_lowercase().as_str()) {
                 out.push(if dir.is_empty() {
                     n
@@ -167,7 +180,7 @@ fn design_files(root: &Path) -> Vec<String> {
             }
         }
     }
-    out
+    (out, whole)
 }
 
 /// The headings of a Markdown text in lower case, without those inside code blocks.
@@ -189,12 +202,19 @@ fn headings(md: &str) -> Vec<String> {
 
 /// What the headings of a design document do not cover, in fixed words.
 fn uncovered(md: &str) -> Vec<&'static str> {
-    static R: OnceLock<[Regex; 3]> = OnceLock::new();
-    let [not, purpose, who] = R.get_or_init(|| {
+    static R: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [not, case, purpose, who] = R.get_or_init(|| {
+        let no = r"(?:will not|won['’]t|does not|doesn['’]t|do not|don['’]t|is not|isn['’]t)";
+        let start = r"^#+[\s\d.):-]*";
         [
-            r"\bnon[- ]?goals?\b|\bout of scope\b|\bnot in scope\b|\b(will|does|do|would) not\b|\bwon['’]t\b|\bdoesn['’]t\b|\bnot do(ing)?\b|\blimits\b",
+            &format!(
+                r"\bnon[- ]?goals?\b|\b(?:out of|not in) scope\b|{start}(?:known )?limit(?:s|ations)\W*$|\bwhat (?:the )?(?:[\w-]+ ){{1,2}}{no}\b|{start}(?:it|this|we) {no}\b"
+            ),
+            // "When sync does not start" is about a fault
+            r"\b(?:when|if)\b",
             r"\bgoals?\b|\bpurpose\b|\bwhat (it is|it's|it does|this is)\b|\bwhy\b|\boverview\b|\bproblem\b|\bvision\b|\bsummary\b|\babout\b|\bintroduction\b",
-            r"\bwho\b|\busers?\b|\baudience\b|\bcustomers?\b|\bpersonas?\b",
+            // not "User interface" or "Users table"
+            r"\bwho\b|\busers?\W*$|\busers? (?:and|or)\b|\baudience\b|\bcustomers?\W*$|\bpersonas?\b",
         ]
         .map(|r| Regex::new(r).unwrap())
     });
@@ -211,20 +231,21 @@ fn uncovered(md: &str) -> Vec<&'static str> {
     if !rest.iter().any(|h| who.is_match(h)) {
         out.push("who uses it");
     }
-    if !all.iter().any(|h| not.is_match(h)) {
+    if !all.iter().any(|h| not.is_match(h) && !case.is_match(h)) {
         out.push("what it will not do");
     }
     out
 }
 
 fn purpose(root: &Path) -> Said {
-    let files = design_files(root);
+    let (files, whole) = design_files(root);
     let best = files
         .iter()
         .filter_map(|f| Some((uncovered(&text(root, f)?), f)))
         .min_by_key(|(gaps, _)| gaps.len());
     match best {
-        None if files.is_empty() => said(Missing, "No design document was found"),
+        None if files.is_empty() && whole => said(Missing, "No design document was found"),
+        None if files.is_empty() => said(NotChecked, UNLISTED),
         None => (
             NotChecked,
             "The design document could not be read".into(),
@@ -236,7 +257,7 @@ fn purpose(root: &Path) -> Said {
             vec![f.clone()],
         ),
         Some((gaps, f)) => (
-            Missing,
+            if whole { Missing } else { NotChecked },
             format!(
                 "The design document has no heading on {}",
                 gaps.join(", or on ")
@@ -246,26 +267,33 @@ fn purpose(root: &Path) -> Said {
     }
 }
 
-fn success(p: &Project) -> Said {
-    let all = p.goals.list.len();
-    let open = p.goals.list.iter().filter(|g| g.check.is_none()).count();
-    match (all, open) {
-        (0, _) => said(Missing, "No goals were found"),
-        (_, 0) => (
-            Met,
-            format!("{} with a success check", plural(all, "goal", "goals")),
-            vec![],
-        ),
-        _ => (
-            Missing,
-            format!(
-                "{open} of {} {} no success check",
-                plural(all, "goal", "goals"),
-                if open == 1 { "has" } else { "have" }
-            ),
-            vec![],
-        ),
+fn success(root: &Path) -> Said {
+    let seen = goals::look(root);
+    let all = seen.goals.len();
+    let open = seen.goals.iter().filter(|g| g.check.is_none()).count();
+    if open > 0 {
+        let detail = format!(
+            "{open} of {} {} no success check",
+            plural(all, "goal", "goals"),
+            if open == 1 { "has" } else { "have" }
+        );
+        return (Missing, detail, vec![]);
     }
+    if seen.unread {
+        return said(NotChecked, "A goals file could not be read");
+    }
+    if seen.unnamed > 0 {
+        let detail = format!(
+            "{} no id, such as G1, so it cannot be told whether that is a goal",
+            plural(seen.unnamed, "row has", "rows have")
+        );
+        return (NotChecked, detail, vec![]);
+    }
+    if all == 0 {
+        return said(Missing, "No goals were found");
+    }
+    let detail = format!("{} with a success check", plural(all, "goal", "goals"));
+    (Met, detail, vec![])
 }
 
 fn kind(root: &Path) -> Said {
@@ -338,12 +366,25 @@ fn secrets(root: &Path, is_git: bool) -> Said {
     if !is_git {
         return said(NotChecked, "There is no Git here");
     }
-    let mut args = vec!["ls-files", "--"];
-    args.extend(SECRET_FILES);
-    let (Ok(kept), Ok(safe)) = (git::run(root, &args), ignored(root, &SECRET_FILES)) else {
+    // in any folder
+    let anywhere = SECRET_FILES.map(|f| format!(":(glob)**/{f}"));
+    let mut args = vec!["ls-files", "-z", "--"];
+    args.extend(anywhere.iter().map(String::as_str));
+    let kept = git::run_limited(root, &args, 20, 1_000_000);
+    let (Ok(out), Ok(safe)) = (kept, ignored(root, &SECRET_FILES)) else {
         return said(NotChecked, "Git could not say");
     };
-    let kept: Vec<String> = kept.lines().map(String::from).collect();
+    // a folder of that name, such as a Python environment, is not such a file
+    let kept: Vec<String> = out
+        .stdout
+        .split('\0')
+        .filter(|f| SECRET_FILES.contains(&f.rsplit('/').next().unwrap_or(f)))
+        .take(MAX_FOUND)
+        .map(|f| f.replace(char::is_control, "?"))
+        .collect();
+    if kept.is_empty() && (!out.success || out.truncated) {
+        return said(NotChecked, "Git could not say");
+    }
     if !kept.is_empty() {
         let detail = "A file that usually holds secrets is in the repository";
         return (Missing, detail.into(), kept);
@@ -354,7 +395,7 @@ fn secrets(root: &Path, is_git: bool) -> Said {
     }
     said(
         NotChecked,
-        ".gitignore covers the usual files, but nobody was asked yet where secrets are kept",
+        ".gitignore covers the usual files. Where secrets are kept will be a question in the survey, which is not built yet",
     )
 }
 
@@ -375,22 +416,27 @@ fn blank(root: &Path, rel: &str) -> bool {
     text(root, rel).is_some_and(|t| t.trim().is_empty())
 }
 
-fn workflow_files(root: &Path) -> Vec<String> {
-    names(root, WORKFLOWS)
+fn workflow_files(root: &Path) -> (Vec<String>, bool) {
+    let (all, whole) = names(root, WORKFLOWS);
+    let mut files: Vec<String> = all
         .into_iter()
         .filter(|n| n.ends_with(".yml") || n.ends_with(".yaml"))
-        .take(MAX_WORKFLOWS)
         .map(|n| format!("{WORKFLOWS}/{n}"))
-        .collect()
+        .collect();
+    let whole = whole && files.len() <= MAX_WORKFLOWS;
+    files.truncate(MAX_WORKFLOWS);
+    (files, whole)
 }
 
 /// Whether a workflow runs on pull requests, and whether its jobs mention tests. Told from its lines: nothing is run.
 fn workflow(yaml: &str) -> (bool, bool) {
-    static R: OnceLock<[Regex; 3]> = OnceLock::new();
-    let [on, pull, test] = R.get_or_init(|| {
+    static R: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [on, pull, shell, test] = R.get_or_init(|| {
         [
             r#"^["']?on["']?\s*:"#,
             r"\bpull_request\b",
+            // the shell's own `test`, and what is only printed
+            r#"(?:^\s*(?:-\s+)?(?:run:\s*)?["']?|[;&|(!]\s*|\b(?:if|elif|while|until|then|do)\s+)test\s+[-!"'$(]|\b(?:echo|printf)\b[^;&|]*"#,
             r"(?i)\b(tests?|pytest|vitest|jest|rspec|phpunit|tox|nox|playwright|cypress|ctest|unittest)\b",
         ]
         .map(|r| Regex::new(r).unwrap())
@@ -412,14 +458,14 @@ fn workflow(yaml: &str) -> (bool, bool) {
         if in_on {
             pulls |= pull.is_match(line);
         } else {
-            tests |= test.is_match(line);
+            tests |= test.is_match(&shell.replace_all(line, " "));
         }
     }
     (pulls, tests)
 }
 
 fn pull_tests(root: &Path) -> Said {
-    let files = workflow_files(root);
+    let (files, whole) = workflow_files(root);
     let read: Vec<(&String, (bool, bool))> = files
         .iter()
         .filter_map(|f| Some((f, workflow(&text(root, f)?))))
@@ -445,6 +491,9 @@ fn pull_tests(root: &Path) -> Said {
     }
     if read.len() < files.len() {
         return (NotChecked, "A workflow could not be read".into(), files);
+    }
+    if !whole {
+        return said(NotChecked, "Not every workflow was looked at");
     }
     if files.is_empty() && resolve_inside(root, ".gitlab-ci.yml").is_some() {
         return said(NotChecked, "Only GitHub workflows are read");
@@ -492,8 +541,16 @@ fn alerts(guard: Option<&Guardrails>) -> Said {
     said(NotChecked, UNASKED)
 }
 
-fn logged(p: &Project, kind: LogKind) -> Said {
+fn logged(root: &Path, p: &Project, kind: LogKind) -> Said {
+    let unread = || {
+        decisions::NAMED.iter().any(|(f, k)| {
+            decisions::kind_of(*k) == Some(kind)
+                && resolve_inside(root, f).is_some()
+                && text(root, f).is_none()
+        })
+    };
     match p.log.iter().filter(|e| e.kind == kind).count() {
+        0 if unread() => said(NotChecked, "The file for them could not be read"),
         0 => said(Missing, "None were found"),
         n => (Met, format!("{n} written down"), vec![]),
     }
@@ -513,7 +570,11 @@ fn reviewers(root: &Path) -> Said {
     let Some(t) = text(root, file) else {
         return said(NotChecked, "The CODEOWNERS file could not be read");
     };
-    let rule = |l: &str| !l.trim().is_empty() && !l.trim_start().starts_with('#');
+    // a path without an owner assigns nobody
+    let rule = |l: &str| {
+        let mut words = l.split_whitespace().take_while(|w| !w.starts_with('#'));
+        words.next().is_some() && words.any(|w| w.contains('@'))
+    };
     if t.lines().any(rule) {
         said(Met, "Found a CODEOWNERS file")
     } else {
@@ -521,27 +582,49 @@ fn reviewers(root: &Path) -> Said {
     }
 }
 
-fn licence_files(root: &Path) -> Vec<String> {
-    let named = |n: &String| {
+fn licence_files(root: &Path) -> (Vec<String>, bool) {
+    const WORDS: [&str; 2] = ["license", "licence"];
+    let named = |n: &str| {
         let n = n.to_lowercase();
-        ["license", "licence", "copying"]
+        let base = [".md", ".txt", ".rst", ".html"]
             .iter()
-            .any(|w| n == *w || n.starts_with(&format!("{w}.")) || n.starts_with(&format!("{w}-")))
+            .find_map(|x| n.strip_suffix(x))
+            .unwrap_or(&n);
+        // "LICENSE-APACHE-2.0", but not "license-header.js"
+        let kind = base
+            .rsplit_once('.')
+            .is_none_or(|(_, x)| x.chars().all(|c| c.is_ascii_digit()));
+        ["copying", "unlicense", "unlicence"].contains(&base)
+            || WORDS.iter().any(|w| {
+                base == *w
+                    || kind
+                        && !base.contains("header")
+                        && (base.starts_with(&format!("{w}-")) || base.ends_with(&format!("-{w}")))
+            })
     };
-    names(root, "")
+    let (all, whole) = names(root, "");
+    // the REUSE way: a folder with the text of each
+    let folder = all.iter().any(|n| n == "LICENSES") && !names(root, "LICENSES").0.is_empty();
+    let mut out: Vec<String> = all
         .into_iter()
         .filter(|n| named(n) && resolve_inside(root, n).is_some())
-        .collect()
+        .take(MAX_FOUND)
+        .collect();
+    if folder {
+        out.push("LICENSES".into());
+    }
+    (out, whole)
 }
 
 fn licence(root: &Path, p: &Project) -> Said {
-    let files = licence_files(root);
+    let (files, whole) = licence_files(root);
     match (visibility_of(p), files.is_empty()) {
         (Visibility::Unknown, _) => (
             NotChecked,
             "It is not known whether it is public".into(),
             files,
         ),
+        (Visibility::Public, true) if !whole => said(NotChecked, UNLISTED),
         (Visibility::Public, true) => said(Missing, "It is public and has no licence file"),
         (Visibility::Public, false) => (Met, "It is public, with a licence file".into(), files),
         _ => (Met, "It is not public, so a licence can wait".into(), files),

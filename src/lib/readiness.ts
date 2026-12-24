@@ -18,6 +18,10 @@ const ORDER: NeedState[] = ["missing", "notChecked", "met"];
 export const needsOf = (all: Need[], required: boolean): Need[] =>
   ORDER.flatMap((s) => all.filter((n) => n.state === s && NEED_QUESTIONS[n.id]?.required === required));
 
+/** After a failed read of GitHub: what the files say now, with what GitHub said before. */
+export const keepGithub = (old: Need[], now: Need[]): Need[] =>
+  now.map((n) => ((n.id === "protected" || n.id === "alerts") && n.state === "notChecked" && old.find((o) => o.id === n.id)) || n);
+
 const count = (all: Need[], s: NeedState) => all.filter((n) => n.state === s).length;
 
 /** Only "every … is met" when each one was seen. */

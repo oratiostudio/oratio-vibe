@@ -1,6 +1,6 @@
 [
   { "id": "purpose", "required": true, "ask": "Is it written down what it is for?", "why": "Without it, an AI fills the gaps with its own guesses.", "fix": "Write docs/DESIGN.md with headings for what it is for, who uses it and what it will not do." },
-  { "id": "success", "required": true, "ask": "Does every goal say how you know it works?", "why": "Without a check, nobody can tell whether the work is finished.", "fix": "List the goals in GOALS.md, each with a success check." },
+  { "id": "success", "required": true, "ask": "Does every goal say how you know it works?", "why": "Without a check, nobody can tell whether the work is finished.", "fix": "List the goals in GOALS.md, each with an id such as G1 and a success check." },
   { "id": "kind", "required": true, "ask": "Is it decided what kind of app it is, and where it runs?", "why": "It decides the language, the tools and how it reaches people.", "fix": "This will be a question in the survey, which is not built yet." },
   { "id": "tools", "required": true, "ask": "Are the tools it depends on listed and installed?", "why": "Work stops half way when a tool is missing.", "fix": "List them under [[tools]] in .agentic/project.toml, and install those that are missing." },
   { "id": "data", "required": true, "ask": "Is it decided what data it keeps, and whether any is personal or about payments?", "why": "Personal and payment data need protection from the first day.", "fix": "This will be a question in the survey, which is not built yet." },

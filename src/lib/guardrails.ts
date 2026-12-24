@@ -69,7 +69,7 @@ export function headline(g: Guardrails): string {
   return [no ? `${no} of ${g.answers.length} ${no === 1 ? "is" : "are"} off` : "", unknown ? `${unknown} ${unknown === 1 ? "is" : "are"} not known` : ""].filter(Boolean).join(", ") + ".";
 }
 
-export const guardProblem = (g: Guardrails): Problem | undefined => (["notSignedIn", "rateLimited", "unreadable"].includes(g.github) ? "failed" : undefined);
+export const guardProblem = (g: Pick<Guardrails, "github">): Problem | undefined => (["notSignedIn", "rateLimited", "unreadable"].includes(g.github) ? "failed" : undefined);
 
 const PLAN = "GitHub offers this for a private repository only on a paid plan. Upgrade, or make the repository public if it may be.";
 /** What to do, and on which settings page. */

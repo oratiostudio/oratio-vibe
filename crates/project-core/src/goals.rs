@@ -85,14 +85,25 @@ fn split_check(body: &str) -> (String, Option<String>) {
 
 /// Every goal of a goals file that has an id: table rows by the names of the columns, and list rows that begin with an id.
 pub fn parse(file: &str, text: &str) -> Vec<Goal> {
+    parse_all(file, text).0
+}
+
+/// As [`parse`], and how many rows have no id, so that it cannot be told whether they are goals.
+fn parse_all(file: &str, text: &str) -> (Vec<Goal>, usize) {
     static ROW: OnceLock<Regex> = OnceLock::new();
     let row = ROW.get_or_init(|| {
         Regex::new(r"^ ?(?:[-*+]|\d+[.)])\s+(?:\[([ xX~/\-])\]\s+)?(.*\S)\s*$").unwrap()
     });
     let mut out: Vec<Goal> = vec![];
+    let mut unnamed = 0;
     let mut add = |id: Option<String>, text: Option<String>, check: Option<String>, line: usize| {
-        let (Some(id), Some(text)) = (id, text) else {
-            return;
+        let (id, text) = match (id, text) {
+            (Some(id), Some(text)) => (id, text),
+            (None, Some(_)) => {
+                unnamed += 1;
+                return;
+            }
+            _ => return,
         };
         // the first goal with an id has it
         if out.len() < MAX_GOALS && !out.iter().any(|g| g.id == id) {
@@ -166,6 +177,7 @@ pub fn parse(file: &str, text: &str) -> Vec<Goal> {
         let (text, check) = split_check(&c[2]);
         let text = clean(&text);
         let Some(id) = row_id(&text) else {
+            add(None, said(&text), check, i + 1);
             continue;
         };
         let rest = text
@@ -176,17 +188,37 @@ pub fn parse(file: &str, text: &str) -> Vec<Goal> {
             .to_string();
         add(Some(id), said(&rest), check, i + 1);
     }
-    out
+    (out, unnamed)
 }
 
 /// The goals a project's files hold now, from the files its manifest lists or else from the usual names.
 pub fn read(root: &Path) -> Vec<Goal> {
-    let mut out: Vec<Goal> = vec![];
+    look(root).goals
+}
+
+/// What the goals files hold, and what keeps it from being the whole answer.
+#[derive(Default)]
+pub(crate) struct Look {
+    pub goals: Vec<Goal>,
+    /// Rows without an id.
+    pub unnamed: usize,
+    /// A file is there and could not be read.
+    pub unread: bool,
+}
+
+pub(crate) fn look(root: &Path) -> Look {
+    let mut out = Look::default();
     for rel in files(&crate::manifest::read(root)) {
-        let text = crate::manifest::resolve_inside(root, &rel)
+        let Some(file) = crate::manifest::resolve_inside(root, &rel) else {
+            continue;
+        };
+        let text = Some(file)
             .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
             .and_then(|f| std::fs::read_to_string(f).ok());
-        add(&mut out, parse(&rel, &text.unwrap_or_default()));
+        out.unread |= text.is_none();
+        let (goals, unnamed) = parse_all(&rel, &text.unwrap_or_default());
+        add(&mut out.goals, goals);
+        out.unnamed += unnamed;
     }
     out
 }

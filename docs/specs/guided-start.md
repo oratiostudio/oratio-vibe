@@ -96,7 +96,7 @@ what is missing on the project's card. It works for every project the app lists,
 - Work in progress goes on. Missing needs hold back new items only, and the owner can set that aside per project.
 
 **As built (GS1).** Safety, Readiness. A scan reads the files' part, so the card can count what is missing; the page adds GitHub's part while "GitHub PRs"
-is on. Only required needs known to be missing are counted on the card. Until the survey exists (GS2), what only an answer can meet is
+is on. Only required needs that the files show to be missing are counted on the card, so not an unprotected branch. Until the survey exists (GS2), what only an answer can meet is
 "not checked": the kind of app, the data it keeps and where secrets are kept. Secrets are "missing" when a file such as `.env` is committed or not
 covered by `.gitignore`. A design document is told from its headings, and tests from a workflow that runs on pull requests and mentions them.
 What only a repository on GitHub can have is left out for others. "Set aside" comes with GS2.

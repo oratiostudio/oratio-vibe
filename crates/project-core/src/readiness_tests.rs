@@ -112,23 +112,26 @@ fn a_design_document_needs_a_heading_for_each_part() {
 
 #[test]
 fn every_goal_needs_its_check() {
-    let goal = |check: Option<&str>| crate::goals::Goal {
-        id: "G1".into(),
-        text: "x".into(),
-        check: check.map(String::from),
-        file: "GOALS.md".into(),
-        line: 1,
-    };
     let f = Fix::new();
-    let mut p = f.project();
-    p.goals.list = vec![goal(Some("it opens")), goal(None)];
-    let n = one(&read(&p, None), "success");
+    assert_eq!(f.need("success").state, Missing);
+    f.put("GOALS.md", "- G1: Fast. Success check: 1 s\n- G2: Nice\n");
+    let n = f.need("success");
     assert_eq!(
         (n.state, n.detail.as_str()),
         (Missing, "1 of 2 goals has no success check")
     );
-    p.goals.list.pop();
-    assert_eq!(one(&read(&p, None), "success").state, Met);
+    // a row without an id may be a goal, so it is not left out in silence
+    f.put(
+        "GOALS.md",
+        "- G1: Fast. Success check: 1 s\n- Nice\n- Small\n",
+    );
+    let n = f.need("success");
+    assert_eq!(n.state, NotChecked);
+    assert!(n.detail.starts_with("2 rows have no id"));
+    f.put("GOALS.md", "- G1: Fast. Success check: 1 s\n");
+    assert_eq!(f.need("success").state, Met);
+    f.put("GOALS.md", &"x".repeat(MAX_BYTES as usize + 1));
+    assert_eq!(f.need("success").state, NotChecked);
 }
 
 #[test]
@@ -286,6 +289,8 @@ fn reviewers_come_from_the_file_github_uses() {
     assert_eq!(state(), Met);
     f.put(".github/CODEOWNERS", "# nobody yet\n");
     assert_eq!(state(), Missing);
+    f.put(".github/CODEOWNERS", "* # @o later\n/docs/\n");
+    assert_eq!(state(), Missing);
 }
 
 #[cfg(unix)]
@@ -318,5 +323,102 @@ fn a_scan_has_the_list_sees_its_files_change_and_shares_no_names() {
     let watched = crate::scan::watched_files(&f.root());
     for w in ["PRD.md", ".gitignore", "AGENTS.md"] {
         assert!(watched.contains(&w.to_string()));
+    }
+}
+
+#[test]
+fn headings_about_other_things_do_not_count() {
+    let gaps = |rest: &str| uncovered(&format!("# Overview\n{rest}"));
+    let all = vec!["who uses it", "what it will not do"];
+    assert_eq!(
+        gaps("## User interface\n## API rate limits\n## When sync does not start\n## What to do if it does not start\n"),
+        all
+    );
+    for not in [
+        "## 4. Non-goals",
+        "## Out of scope",
+        "## Limits",
+        "## What the app won't do",
+        "## What it is not",
+        "## We will not",
+    ] {
+        assert_eq!(gaps(&format!("## Target users\n{not}\n")), [""; 0], "{not}");
+    }
+}
+
+#[test]
+fn only_a_mention_of_tests_is_one() {
+    let says = |run: &str| {
+        workflow(&format!(
+            "on: pull_request\njobs:\n  a:\n    steps:\n      - run: {run}\n"
+        ))
+        .1
+    };
+    for no in [
+        "test -z \"$(gofmt -l .)\"",
+        "npm run build && test -f dist/index.html",
+        "if test -n \"$A\"; then make; fi",
+        "echo \"no tests yet\"",
+    ] {
+        assert!(!says(no), "{no}");
+    }
+    for yes in [
+        "cargo test --workspace",
+        "npm test -- --run",
+        "go test -v ./...",
+        "echo start && pytest",
+        "make test",
+    ] {
+        assert!(says(yes), "{yes}");
+    }
+}
+
+#[test]
+fn a_secret_file_in_a_subfolder_is_found_and_a_folder_of_that_name_is_not_one() {
+    let f = Fix::new();
+    f.put(".gitignore", ".env\n.env.*\n");
+    f.put(".env/bin/python", "");
+    f.git(&["add", "-f", "."]);
+    assert_eq!(f.need("secrets").state, NotChecked);
+    f.put("server/.env.local", "KEY=1\n");
+    f.git(&["add", "-f", "server"]);
+    let n = f.need("secrets");
+    assert_eq!(
+        (n.state, n.found),
+        (Missing, vec!["server/.env.local".to_string()])
+    );
+}
+
+#[test]
+fn a_cut_list_is_never_missing() {
+    let f = Fix::new();
+    for n in 0..=MAX_WORKFLOWS {
+        f.put(&format!(".github/workflows/{n}.yml"), "on: push\n");
+    }
+    assert_eq!(f.need("tests").state, NotChecked);
+    std::fs::remove_file(f.root().join(".github/workflows/0.yml")).unwrap();
+    assert_eq!(f.need("tests").state, Missing);
+    for n in 0..MAX_ENTRIES {
+        f.put(&format!("docs/{n}"), "");
+    }
+    assert_eq!(f.need("purpose").state, Missing);
+    f.put("docs/more", "");
+    assert_eq!(f.need("purpose").state, NotChecked);
+}
+
+#[test]
+fn licence_files_go_by_their_usual_names() {
+    for (name, is) in [
+        ("LICENSE-APACHE-2.0", true),
+        ("MIT-LICENSE.txt", true),
+        ("UNLICENSE", true),
+        ("LICENSES/MIT.txt", true),
+        ("license-header.js", false),
+        ("license.config.js", false),
+        ("license-header.txt", false),
+    ] {
+        let f = Fix::new();
+        f.put(name, "x");
+        assert_eq!(!licence_files(&f.root()).0.is_empty(), is, "{name}");
     }
 }

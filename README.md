@@ -281,7 +281,8 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
   for that is not built yet.
 - **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
   what Guardrails asks. It changes nothing.
-- A project's card says how many required things are missing.
+- A project's card says how many required things its files show to be missing. Branch protection is not in that count: GitHub is asked only when
+  you open the view.
 
 ### Guardrails
 

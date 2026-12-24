@@ -1245,6 +1245,14 @@ fn ask_guardrails(
     g
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Readiness {
+    needs: Vec<project_core::readiness::Need>,
+    /// As `Guardrails::github`; `None` when GitHub was not asked.
+    github: Option<String>,
+}
+
 /// What one checked-out project should have before new work starts, with what GitHub says about its protection (read-only: files,
 /// `git` queries, and the GET queries of `guardrails_cmd` only with `use_gh`). Window only.
 #[tauri::command]
@@ -1252,12 +1260,15 @@ async fn readiness_cmd(
     app: tauri::AppHandle,
     project: Project,
     use_gh: bool,
-) -> Result<Vec<project_core::readiness::Need>, String> {
+) -> Result<Readiness, String> {
     project_dir(&project.path)?;
     let data = data_dir(&app);
     blocking(move || {
         let guard = use_gh.then(|| ask_guardrails(&data, &project, use_gh));
-        project_core::readiness::read(&project, guard.as_ref())
+        Readiness {
+            needs: project_core::readiness::read(&project, guard.as_ref()),
+            github: guard.map(|g| g.github.to_string()),
+        }
     })
     .await
 }

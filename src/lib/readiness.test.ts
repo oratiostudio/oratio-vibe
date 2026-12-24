@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReadinessCard } from "../components/ReadinessView";
-import { missingText, NEED_QUESTIONS, needsOf, readyText, type Need, type NeedState } from "./readiness";
+import { keepGithub, missingText, NEED_QUESTIONS, needsOf, readyText, type Need, type NeedState } from "./readiness";
 
 const need = (id: string, state: NeedState, found: string[] = []): Need => ({ id, state, detail: "Looked", found });
 const draw = (needs: Need[], more: { masked?: boolean; useGh?: boolean } = {}) =>
@@ -28,6 +28,15 @@ describe("readiness", () => {
     expect(missingText(undefined)).toBe("");
     expect(missingText([need("risks", "missing"), need("kind", "notChecked")])).toBe("");
     expect(missingText([need("tests", "missing"), need("secrets", "missing")])).toBe("2 required things missing");
+  });
+  it("keeps what GitHub said when it cannot be read again, and nothing older from the files", () => {
+    const old = [need("protected", "met"), need("tests", "missing")];
+    expect(keepGithub(old, [need("protected", "notChecked"), need("tests", "met")])).toEqual([need("protected", "met"), need("tests", "met")]);
+    expect(keepGithub(old, [need("protected", "missing")])).toEqual([need("protected", "missing")]);
+  });
+  it("does not ask for a .gitignore that is there", () => {
+    expect(draw([need("secrets", "notChecked")])).not.toContain("Add .env");
+    expect(draw([need("secrets", "missing")])).toContain("Add .env");
   });
   it("hides names under Hide private, and keeps the finding", () => {
     const needs = [need("tools", "missing", ["secret-tool"])];

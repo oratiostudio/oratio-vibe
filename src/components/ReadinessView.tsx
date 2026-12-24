@@ -1,7 +1,8 @@
 import { Button, Flash } from "@primer/react";
 import { api } from "../lib/api";
 import { pageStamp } from "../lib/cache";
-import { NEED_MARK, NEED_QUESTIONS, needsOf, readyText, type Need } from "../lib/readiness";
+import { guardProblem } from "../lib/guardrails";
+import { keepGithub, NEED_MARK, NEED_QUESTIONS, needsOf, readyText, type Need } from "../lib/readiness";
 import type { Project } from "../lib/types";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
@@ -11,7 +12,8 @@ export function ReadinessView({ p, useGh, masked, onGuardrails }: { p: Project; 
   const { entry, refresh } = useCached<Need[]>(`readiness:${useGh}:${p.path}`, {
     scope: p.path,
     stamp: `${pageStamp(p)} ${JSON.stringify(p.readiness ?? [])}`,
-    read: () => api.readiness(p, useGh).then((value) => ({ value, readAt: Date.now() })),
+    read: () => api.readiness(p, useGh).then(({ needs, github }) => ({ value: needs, readAt: Date.now(), problem: github ? guardProblem({ github }) : undefined })),
+    keep: keepGithub,
   });
   const needs = entry.value ?? p.readiness ?? [];
   return (
@@ -48,7 +50,8 @@ function Row({ n, masked, onGuardrails }: { n: Need; masked: boolean; onGuardrai
         <span className="htitle">{q.ask}</span>
         <span className="hsub">{n.detail}{!masked && n.found.length > 0 && `: ${n.found.join(", ")}`}.</span>
         {n.state === "missing" && <span className="hsub">{q.why}</span>}
-        {n.state !== "met" && <span className="hsub">{q.fix}</span>}
+        {/* where secrets are kept is asked only once .gitignore is right, so its fix is done by then */}
+        {(n.state === "missing" || (n.state === "notChecked" && n.id !== "secrets")) && <span className="hsub">{q.fix}</span>}
       </div>
       {(n.id === "protected" || n.id === "alerts") && n.state !== "met" && <Button aria-label={`See Guardrails: ${q.ask}`} onClick={onGuardrails}>See Guardrails</Button>}
     </li>
