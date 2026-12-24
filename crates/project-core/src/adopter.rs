@@ -104,6 +104,7 @@ fn kind_name(k: TrackerKind) -> &'static str {
         TrackerKind::Roadmap => "roadmap",
         TrackerKind::Owner => "owner",
         TrackerKind::Decisions => "decisions",
+        TrackerKind::Risks => "risks",
         TrackerKind::InFlight => "in-flight",
         TrackerKind::Procedure => "procedure",
     }

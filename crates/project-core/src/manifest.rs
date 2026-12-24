@@ -21,6 +21,8 @@ pub enum TrackerKind {
     Roadmap,
     Owner,
     Decisions,
+    /// Known risks, in the shape of decisions. They ask nothing of the owner by themselves.
+    Risks,
     InFlight,
     Procedure,
 }

@@ -606,6 +606,7 @@ pub(crate) mod tests {
             ledger_stamp: String::new(),
             manifest: Default::default(),
             tracked: vec![],
+            log: vec![],
             no_tracker: false,
             remote_only: false,
             remote_visibility: Default::default(),

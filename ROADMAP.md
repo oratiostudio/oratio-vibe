@@ -153,7 +153,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [ ] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record
 - [ ] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record
 - [ ] MP7 Goals tracker kind with progress per goal (spec 6.1), depends on MP1 Landed view
-- [ ] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2)
+- [x] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2)
 - [ ] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks
 - [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
 - [ ] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception

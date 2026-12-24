@@ -469,6 +469,12 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .showing .linkbtn { min-height: var(--target); }
 .proglog { padding-left: 18px; margin: 8px 0; }
 .proglog li { margin-bottom: 4px; }
+.declog > li { padding: 12px 20px; overflow-wrap: anywhere; }
+.declog > li + li { border-top: 1px solid var(--borderColor-default); }
+.declog p { margin: 0; }
+.declog p + p { margin-top: 4px; }
+.declog-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.pickable .declog, .pickable .act { position: relative; z-index: 1; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }
 
 .wtglyph { width: 1.2em; text-align: center; font-weight: 600; }
