@@ -58,7 +58,26 @@ pub struct Need {
     pub detail: String,
     /// File, tool and language names, and what the owner answered. As private as an item's text.
     pub found: Vec<String>,
+    /// The state rests on what the owner answered or set aside, which is as private.
+    #[serde(default)]
+    pub own: bool,
 }
+
+/// The list as it may leave, or be shown, without telling what the owner answered: whether a need is there only because of an answer
+/// is told by neither its state nor its presence.
+pub(crate) fn hide_answers(needs: &mut Vec<Need>) {
+    needs.retain(|n| !BY_ANSWER.contains(&n.id.as_str()));
+    for n in needs {
+        n.found.clear();
+        if n.own {
+            n.state = NotChecked;
+            n.detail = "It depends on an answer that is not shown".into();
+        }
+    }
+}
+
+/// Asked for only after a certain answer.
+const BY_ANSWER: [&str; 2] = ["dataCare", "dataAccess"];
 
 #[derive(Deserialize)]
 struct Asked {
@@ -104,8 +123,17 @@ pub fn read(p: &Project, guard: Option<&Guardrails>, survey: Option<&Survey>) ->
     let on_github = p.remote.as_deref().and_then(github_repo).is_some();
     let mut out: Vec<Need> = vec![];
     let mut add = |id: &str, (mut state, mut detail, mut found): Said| {
+        let mut own = survey.is_some_and(|s| match id {
+            // the files settle these two unless the detail says that the owner did
+            "tools" | "secrets" => {
+                s.answers.contains_key(id)
+                    && (detail.contains("you said") || detail.contains("You "))
+            }
+            _ => !s.said(id).0.is_empty(),
+        });
         let aside = survey.and_then(|s| s.aside.get(id));
         if let Some(a) = aside.filter(|_| state != Met && can_set_aside(id)) {
+            own = true;
             (state, detail, found) = (SetAside, "You set this aside".into(), vec![a.why.clone()]);
         }
         out.push(Need {
@@ -113,15 +141,16 @@ pub fn read(p: &Project, guard: Option<&Guardrails>, survey: Option<&Survey>) ->
             state,
             detail,
             found,
+            own,
         })
     };
     add("purpose", purpose(root));
     add("success", success(root));
     add("kind", kind(root, survey));
     add("tools", tools(root, survey));
-    for id in ["data", "dataCare", "dataAccess"] {
-        // the last two only when it keeps such data
-        if id == "data" || survey.is_some_and(|s| s.asks(id)) {
+    add("data", answered(survey, "data"));
+    for id in BY_ANSWER {
+        if survey.is_some_and(|s| s.asks(id)) {
             add(id, answered(survey, id));
         }
     }
@@ -333,6 +362,9 @@ fn success(root: &Path) -> Said {
     (Met, detail, vec![])
 }
 
+/// They can say anything, "in the code" included.
+const OWN_WORDS: &str =
+    "You answered in your own words, which the app cannot judge. Choose one of the answers if one fits";
 const UNREAD: &str = "The saved answers could not be read";
 
 /// What the owner decided, for a need that no file can meet.
@@ -394,7 +426,11 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
             Some(a) if a.choice.as_deref() == Some("none") => {
                 said(Met, "None are listed, and you said it needs none")
             }
-            Some(_) => said(Missing, "You said it needs some, but none are listed"),
+            Some(a) => match &a.text {
+                // the words may say yes or no
+                Some(t) => (NotChecked, OWN_WORDS.into(), vec![t.clone()]),
+                None => said(Missing, "You said it needs some, but none are listed"),
+            },
         };
     }
     if !unsure.is_empty() {
@@ -458,6 +494,12 @@ fn secrets(root: &Path, is_git: bool, survey: Option<&Survey>) -> Said {
     if safe.len() < SECRET_FILES.len() {
         let detail = ".gitignore does not cover the files that usually hold secrets";
         return said(Missing, detail);
+    }
+    let own_words = survey
+        .and_then(|s| s.answers.get("secrets"))
+        .and_then(|a| a.text.clone());
+    if let Some(t) = own_words {
+        return (NotChecked, OWN_WORDS.into(), vec![t]);
     }
     match answered(survey, "secrets") {
         (Met, _, words) => {

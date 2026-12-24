@@ -23,7 +23,7 @@ export function RecordLine({ status, masked, online = false }: { status: RecordS
       <details>
         <summary>About the saved record</summary>
         {status.file && (masked ? <p>The file is in the record folder of the app's data folder. Its path is hidden.</p> : <p>The file: <code>{status.file}</code></p>)}
-        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, sessions started from the app, and your spot checks with their notes. Of a session it keeps the tool, the commit and branch, and a hash of the prompt. It keeps no prompts, descriptions, file contents, money or account names.</p>
+        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, sessions started from the app, your answers about the project and why you set something aside, and your spot checks with their notes. Of a session it keeps the tool, the commit and branch, and a hash of the prompt. It keeps no prompts, descriptions, file contents, money or account names.</p>
         <p>It is one computer's copy and is not tamper-proof: anyone who can use this computer account can edit it.</p>
         <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Run approvals are copied into a new record from the run records in the runs folder, so delete those too if they should not come back. Exported audit records are separate files in the audit-exports folder.</p>
         <DeleteSavedAnswers />
@@ -217,7 +217,7 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
       <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close export" : "Export audit record…"}</button>
       {open && (
         <div className="box costbox">
-          <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles are left out unless "Share this repository's item text" is on (Plan, then Hand to agent).</p>
+          <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles and your answers in words are left out unless "Share this repository's item text" is on (Plan, then Hand to agent).</p>
           <RangeFields days={days} onPick={set} />
           {backwards && <p role="alert">⚠ The first day is after the last.</p>}
           <div className="ld-range">
@@ -227,7 +227,7 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
           <div role="status">
             {done && <>
               <p>{masked ? "Saved in the audit-exports folder of the app's data folder. The path is hidden." : <>Saved: <code>{done.path}</code></>}</p>
-              <p>Range: {done.range}. {done.changes} changes, {done.approvals} run approvals, {done.gaps} noted gaps{done.damaged > 0 && `, ${done.damaged} damaged lines`}.{done.redacted && " Titles were left out."}</p>
+              <p>Range: {done.range}. {done.changes} changes, {done.approvals} run approvals, {done.gaps} noted gaps{done.damaged > 0 && `, ${done.damaged} damaged lines`}.{done.redacted && " Titles and your answers in words were left out."}</p>
             </>}
           </div>
           {error && <p role="alert">⚠ {masked ? "The record could not be exported." : error}</p>}

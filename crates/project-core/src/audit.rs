@@ -967,6 +967,7 @@ pub fn export(
             &log,
             &|at| range.holds(parse_iso(at).unwrap_or(0)),
             withheld.is_some(),
+            crate::landed::slug_of(project).as_deref(),
         ),
         guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,

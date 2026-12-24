@@ -231,9 +231,67 @@ fn the_audit_lines_leave_private_words_out() {
     f.aside("risks", true, "Secret reason").unwrap();
     let log = record::log_of(f.data.path(), &f.p).unwrap();
     assert_eq!((log.unknown, log.damaged.len()), (0, 0));
-    let words = |redact| format!("{:?}", lines(&log, &|_| true, redact));
+    let words = |redact| format!("{:?}", lines(&log, &|_| true, redact, None));
     assert!(words(false).contains("Secret thing") && words(false).contains("Secret reason"));
     assert!(!words(true).contains("Secret"));
     assert!(words(true).contains("What kind of app is it?"));
-    assert!(lines(&log, &|_| false, false).is_empty());
+    // the folder holds another repository now
+    assert!(!format!("{:?}", lines(&log, &|_| true, false, Some("o/r"))).contains("Secret"));
+    assert!(lines(&log, &|_| false, false, None).is_empty());
+}
+
+#[test]
+fn own_words_about_tools_and_secrets_are_not_judged() {
+    let f = fix();
+    f.accept();
+    f.say("tools", None, Some("No, just crates")).unwrap();
+    let n = f.need("tools");
+    assert_eq!((n.state, n.own), (NeedState::NotChecked, true));
+    let git = std::process::Command::new("git")
+        .args(["init", "-q", &f.p.path])
+        .status();
+    assert!(git.unwrap().success());
+    std::fs::write(Path::new(&f.p.path).join(".gitignore"), ".env*\n").unwrap();
+    let state = || {
+        let p = Project {
+            git: true,
+            ..f.p.clone()
+        };
+        let s = read(f.data.path(), &p).unwrap();
+        let all = readiness::read(&p, None, Some(&s));
+        all.iter().find(|n| n.id == "secrets").unwrap().state
+    };
+    f.say("secrets", None, Some("In config.js")).unwrap();
+    assert_eq!(state(), NeedState::NotChecked);
+    f.pick("secrets", "manager");
+    assert_eq!(state(), NeedState::Met);
+}
+
+#[test]
+fn a_repository_that_is_not_shared_tells_nothing_of_the_answers() {
+    let list = |say: &dyn Fn(&Fix)| {
+        let f = fix();
+        f.accept();
+        say(&f);
+        let s = read(f.data.path(), &f.p).unwrap();
+        let p = Project {
+            readiness: readiness::read(&f.p, None, Some(&s)),
+            ..f.p.clone()
+        };
+        let out = crate::share::for_output(&p).readiness;
+        serde_json::to_string(&out).unwrap()
+    };
+    let one = list(&|f| {
+        f.pick("data", "none");
+        f.pick("tools", "none");
+        f.pick("kind", "web");
+    });
+    let other = list(&|f| {
+        f.pick("data", "both");
+        f.pick("dataCare", "provider");
+        f.pick("tools", "some");
+        f.say("kind", None, Some("Secret")).unwrap();
+    });
+    assert_eq!(one, other);
+    assert!(!list(&|f| drop(f.aside("risks", true, "Secret"))).contains("etAside"));
 }

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReadinessCard } from "../components/ReadinessView";
 import type { Survey } from "./survey";
-import { keepGithub, missingText, NEED_QUESTIONS, needsOf, readyText, type Need, type NeedState } from "./readiness";
+import { hideAnswers, keepGithub, missingText, NEED_QUESTIONS, needsOf, readyText, type Need, type NeedState } from "./readiness";
 
 const need = (id: string, state: NeedState, found: string[] = []): Need => ({ id, state, detail: "Looked", found });
 const draw = (needs: Need[], more: { masked?: boolean; useGh?: boolean; survey?: Survey | null } = {}) =>
@@ -34,6 +34,10 @@ describe("readiness", () => {
     const old = [need("protected", "met"), need("tests", "missing")];
     expect(keepGithub(old, [need("protected", "notChecked"), need("tests", "met")])).toEqual([need("protected", "met"), need("tests", "met")]);
     expect(keepGithub(old, [need("protected", "missing")])).toEqual([need("protected", "missing")]);
+  });
+  it("tells nothing of the answers under Hide private", () => {
+    const all: Need[] = [{ ...need("tools", "missing", ["x"]), own: true }, need("tests", "missing", ["ci.yml"]), { ...need("dataCare", "met"), own: true }, { ...need("risks", "setAside", ["A toy"]), own: true }];
+    expect(hideAnswers(all).map((n) => [n.id, n.state, n.found.length])).toEqual([["tools", "notChecked", 0], ["tests", "missing", 0], ["risks", "notChecked", 0]]);
   });
   it("does not ask for a .gitignore that is there", () => {
     expect(draw([need("secrets", "notChecked")])).not.toContain("Add .env");

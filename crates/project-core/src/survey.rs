@@ -6,6 +6,7 @@
 //!
 //! Answers can be private text: they leave the app only as an item's text would.
 
+use crate::landed::slug_of;
 use crate::readiness;
 use crate::record::{self, Event, Log};
 use crate::share::WITHHELD;
@@ -60,7 +61,7 @@ pub(crate) fn questions() -> &'static [Question] {
 
 /// One line of the record.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "what", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(tag = "what", rename_all = "camelCase")]
 enum Line {
     /// The notice that such projects use more tokens.
     Accepted { by: String },
@@ -228,7 +229,13 @@ fn add(
         if log.truncated {
             return Err("the saved record is larger than the app reads".into());
         }
-        Ok(make(&Survey::of(log.events.iter()))?.map(|l| (KIND, json!(l))))
+        let line = make(&Survey::of(log.events.iter()))?;
+        Ok(line.map(|l| {
+            let mut data = json!(l);
+            // the folder can hold another repository later
+            data["repo"] = json!(slug_of(project));
+            (KIND, data)
+        }))
     })?;
     Ok(Survey::of(log.events.iter()))
 }
@@ -307,23 +314,25 @@ pub fn set_aside(
     })
 }
 
-/// The survey's lines that `takes` puts in the range, oldest first, for the audit export. With `redact`, what the owner said is left out.
+/// The survey's lines that `takes` puts in the range, oldest first, for the audit export. What the owner said is left
+/// out with `redact`, and where the folder held another repository than `repo` then.
 pub(crate) fn lines(
     log: &Log,
     takes: &dyn Fn(&str) -> bool,
     redact: bool,
+    repo: Option<&str>,
 ) -> Vec<(String, String)> {
-    let hide = |s: String| {
-        if redact {
-            WITHHELD.into()
-        } else {
-            s.replace('\n', " ")
-        }
-    };
     log.events
         .iter()
         .filter(|e| e.kind == KIND && takes(&e.at))
         .filter_map(|e| {
+            let hide = |s: String| {
+                if redact || e.data["repo"].as_str() != repo {
+                    WITHHELD.into()
+                } else {
+                    s.replace('\n', " ")
+                }
+            };
             let words = match Line::deserialize(&e.data).ok()? {
                 Line::Accepted { by } => format!("{by} accepted the notice about tokens"),
                 Line::Answer {

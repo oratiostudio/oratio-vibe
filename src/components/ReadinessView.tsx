@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { pageStamp } from "../lib/cache";
 import { guardProblem } from "../lib/guardrails";
-import { keepGithub, NEED_MARK, NEED_QUESTIONS, needsOf, readyText, type Need } from "../lib/readiness";
+import { hideAnswers, keepGithub, NEED_MARK, NEED_QUESTIONS, needsOf, readyText, type Need } from "../lib/readiness";
 import { MAX_ANSWER, startLabel, startText, type Survey } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { useCached } from "../lib/useCached";
@@ -24,6 +24,10 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p
   const [unread, setUnread] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const saved = useRef(false);
+  // whether the questions are still open when an answer has been saved
+  const open = useRef(false);
+  open.current = asking;
+  useEffect(() => () => { open.current = false; }, []);
   useEffect(() => {
     let live = true;
     setSurvey(null); setUnread(null);
@@ -34,14 +38,15 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p
   useEffect(() => { if (masked) setAsking(false); }, [masked]);
   const again = () => { refresh(); onChanged(); };
   const setAside: Aside = async (need, on, why) => { setSurvey(await api.setNeedAside(p, need, on, why)); again(); };
-  const needs = entry.value ?? p.readiness ?? [];
+  const all = entry.value ?? p.readiness ?? [];
+  const needs = masked ? hideAnswers(all) : all;
   return (
     <>
       <Freshness entry={entry} onRefresh={refresh} />
       {entry.error && <Flash variant="danger">{masked ? "The list could not be read again." : entry.error}</Flash>}
       {unread && <p role="alert">⚠ {masked ? "Your saved answers could not be read." : `Your saved answers could not be read: ${unread}`}</p>}
       {needs.length > 0 && <ReadinessCard needs={needs} survey={survey} useGh={useGh} masked={masked} onGuardrails={onGuardrails} onAsk={() => setAsking(true)} onAside={setAside} />}
-      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { saved.current = true; setSurvey(s); }} onClose={() => { setAsking(false); if (saved.current) { saved.current = false; again(); } }} />}
+      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={() => { setAsking(false); if (saved.current) { saved.current = false; again(); } }} />}
     </>
   );
 }
@@ -73,26 +78,28 @@ function Row({ n, masked, canSave, onGuardrails, onAside }: { n: Need; masked: b
   const [why, setWhy] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // the button that was used goes away: the keyboard stays on the row
+  const row = useRef<HTMLLIElement>(null);
   const save = (on: boolean) => {
     setBusy(true); setError(null);
-    onAside(n.id, on, on ? why ?? "" : "").then(() => setWhy(null), (e) => setError(String(e?.message ?? e))).finally(() => setBusy(false));
+    onAside(n.id, on, on ? why ?? "" : "").then(() => { setWhy(null); row.current?.focus(); }, (e) => setError(String(e?.message ?? e))).finally(() => setBusy(false));
   };
   const long = [...(why ?? "")].length > MAX_ANSWER;
   const open = n.state === "missing" || n.state === "notChecked";
   return (
-    <li className="hrow">
+    <li className="hrow" ref={row} tabIndex={-1}>
       <span className={`kind ${mark.tone}`}><span aria-hidden="true">{mark.glyph}</span> {mark.word}</span>
       <div className="hbody">
         <span className="htitle">{q.ask}</span>
         <span className="hsub">{n.detail}{!masked && n.found.length > 0 && `: ${n.found.join(", ")}`}.</span>
         {n.state === "missing" && <span className="hsub">{q.why}</span>}
-        {/* where secrets are kept is asked only once .gitignore is right, so its fix is done by then */}
+        {/* secrets are "not checked" only once .gitignore is right, and its fix is about that file */}
         {(n.state === "missing" || (n.state === "notChecked" && n.id !== "secrets")) && <span className="hsub">{q.fix}</span>}
         {canSave && why !== null && open && (
           <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (why.trim() && !long && !busy) save(true); }}>
             <label><span>Why is this not needed?</span><textarea rows={2} autoFocus value={why} onChange={(e) => setWhy(e.target.value)} /></label>
             {long && <span role="alert">⚠ At most {MAX_ANSWER} characters can be saved.</span>}
-            <div className="survey-acts"><Button type="submit" variant="primary" disabled={!why.trim() || long || busy}>Set aside</Button><Button type="button" onClick={() => { setWhy(null); setError(null); }}>Cancel</Button></div>
+            <div className="survey-acts"><Button type="submit" variant="primary" disabled={!why.trim() || long || busy}>Set aside</Button><Button type="button" onClick={() => { setWhy(null); setError(null); row.current?.focus(); }}>Cancel</Button></div>
           </form>
         )}
         {error && !masked && <span className="hsub" role="alert">⚠ That could not be saved: {error}</span>}

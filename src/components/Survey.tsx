@@ -92,8 +92,8 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
       {error && <p role="alert">⚠ The answer could not be saved: {error}</p>}
       <div className="survey-acts">
         <Button type="submit" variant="primary" disabled={!ready || busy}>{busy ? "Saving…" : "Save"}</Button>
-        <Button type="button" onClick={onSkip}>{old ? "Next" : "Skip"}</Button>
-        {onBack && <Button type="button" onClick={onBack}>Back</Button>}
+        <Button type="button" disabled={busy} onClick={onSkip}>{old ? "Next" : "Skip"}</Button>
+        {onBack && <Button type="button" disabled={busy} onClick={onBack}>Back</Button>}
       </div>
     </form>
   );
