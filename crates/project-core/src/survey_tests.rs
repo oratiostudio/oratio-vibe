@@ -329,4 +329,8 @@ fn answers_stay_with_their_repository() {
     let s = read(f.data.path(), &f.p).unwrap();
     assert!(!s.answers.contains_key("runs"));
     assert!(!words(&f).contains("Secret") && words(&f).contains("another repository"));
+    // also one that is not on GitHub
+    f.origin("https://gitlab.com/o/app.git");
+    let s = read(f.data.path(), &f.p).unwrap();
+    assert!(!s.answers.contains_key("runs") && !words(&f).contains("Secret"));
 }

@@ -175,7 +175,8 @@ impl Survey {
 fn belongs(e: &Event, repo: Option<&str>) -> bool {
     match (e.data["repo"].as_str(), repo) {
         (Some(then), Some(now)) => then.eq_ignore_ascii_case(now),
-        _ => true,
+        (Some(_), None) => false,
+        (None, _) => true,
     }
 }
 
