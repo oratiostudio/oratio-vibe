@@ -188,6 +188,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
 - [x] Format the Rust code with cargo fmt and check the formatting in CI (PR #87)
+- [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done. Left for the owner: the live check of connections, the tag, the draft and publishing
 
 ## On hold: decisions needed
 

@@ -64,7 +64,7 @@ jobs:
           releaseName: Oratio Vibe ${{ github.ref_name }}
           releaseBody: |
             Unsigned builds — see the README for first-launch steps on macOS and Windows.
-            Every file carries a GitHub build-provenance attestation: see "Verify a download" in the README.
+            The installers and CLI archives carry a GitHub build-provenance attestation: see "Verify a download" in the README.
             `project-explorer-cli-*` archives hold the command-line tool and MCP server (with `.sha256` checksums).
           releaseDraft: true
           prerelease: false
