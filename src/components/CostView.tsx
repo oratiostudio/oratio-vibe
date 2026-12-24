@@ -32,8 +32,7 @@ export function CostView({ path, data, useGh, masked, active = true, onHand }: {
       {costOn ? <p className="small">{active && <CostMarker projectPath={path} onChange={costChanged} />}</p> : <CostSetup projectPath={path} onChange={costChanged} />}
       {!costOn && rec && (rec.planned || rec.actual) && <RunUsage rec={rec} />}
       {/* the reader has its own opt-in and works without cost tracking: it saves measured tokens only, with no price table and no amount */}
-      {!costOn && rec && <UsageReader rec={rec} price={null} onSaved={setRec} masked={masked} />}
-      {!rec && <p className="muted small">After a run is approved, you can also let the app total the tokens Claude Code recorded for this project. That has its own permission.</p>}
+      {(!costOn || !rec) && <UsageReader key={path} path={path} rec={rec} price={null} onSaved={setRec} masked={masked} />}
       {costOn && <BudgetLine projectPath={path} ledger={ledger} rec={rec} combined={combined} masked={masked} />}
       <TokenBudgetLine projectPath={path} ledger={ledger} rec={rec} combined={combined} />
       {ledger?.parsed

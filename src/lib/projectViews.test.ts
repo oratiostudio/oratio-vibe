@@ -95,7 +95,7 @@ describe("Cost view", () => {
   const view = (d: RunData) => render(CostView, { path: "/r/a", data: d, useGh: false, masked: false, onHand: () => {} });
   it("says what it shows and how to turn it on when there is nothing yet", () => {
     const html = view(data);
-    for (const t of ["What this project", "Cost tracking is off", "Turn on cost tracking…", "nothing to total yet", "Hand to agent", "Token budget", "needs a run log", "its own permission"]) expect(html).toContain(t);
+    for (const t of ["What this project", "Cost tracking is off", "Turn on cost tracking…", "nothing to total yet", "Hand to agent", "Token budget", "needs a run log", "Review and allow…"]) expect(html).toContain(t);
     expect(view({ ...data, loaded: false })).not.toContain("nothing to total yet");
     const jobs = { parsed: true, rows: [{}] } as unknown as RunData["runner"];
     expect(view({ ...data, runner: jobs })).not.toContain("nothing to total yet");

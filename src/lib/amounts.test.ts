@@ -25,6 +25,9 @@ describe("hide amounts: usage-read message and price line", () => {
     expect(usageReadText({ ...u, filesSkipped: 0 }, 1, true)).toBe("Usage read.");
     const split = { ...u, input: 111, output: 222, cacheCreation: 333 };
     expect(usageReadText(split, 666, false)).toContain("input 111, output 222, cache creation 333");
+    const m = (model: string | null, input: number) => ({ model, input, output: 1, cacheCreation: 1, cacheRead: 9, messages: 1 });
+    expect(usageReadText({ ...split, byModel: [m(null, 8), m("claude-x", 98)] }, 666, false)).toContain("By model: claude-x 100, no name 10.");
+    expect(usageReadText({ ...split, byModel: [m("claude-x", 98)] }, 666, true)).not.toContain("claude-x");
     expect(usageReadText(split, 666, true)).toBe("Usage read. Some files were skipped (too large or too many).");
   });
   it("masks the price table line and the prices", () => {

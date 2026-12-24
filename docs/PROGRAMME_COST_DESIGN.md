@@ -41,7 +41,7 @@ These are the real exposure paths, and the user must be told about each:
 | **Hand-off file given to an AI session.** It carries the owner's limits (and, in future, the budget). | Budget and limits | The AI tool and its provider, under that tool's terms | Budget figures are optional in the hand-off and off by default; show exactly what the hand-off contains before the session starts |
 | **MCP server and CLI.** They return project data, including cost data once added, to the calling program. | Everything the query returns | The calling AI client, and so its model provider | Cost fields are excluded from MCP and CLI output unless explicitly enabled; the setting is per project and shown in the UI |
 | **Exports** (CSV, Markdown). | The report contents | Wherever the owner puts the file | The export dialog states it is unencrypted and names the file path; no automatic export |
-| **Usage logs the app reads** (section 5.2). | Nothing leaves, but the app reads files outside the project | Stays local | Explicit opt-in naming the folders read; read-only; never copied or displayed beyond the aggregate |
+| **Usage logs the app reads** (section 5.2). | Nothing leaves, but the app reads files outside the project | Stays local | Explicit opt-in naming the folders read; read-only; never copied or displayed beyond the aggregate and the names of the models |
 | **Screens and screenshots.** | What is on screen | Wherever it is shared | A "hide amounts" toggle for presenting or screen sharing |
 
 ## 4. Telling the user (required, not optional)

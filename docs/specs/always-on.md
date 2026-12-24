@@ -231,9 +231,9 @@ with which model.
 |---|---|---|
 | Loop | The runner's fixed rules, and what the job used of its attempts, turns, tokens and minutes (AO12) | "Set by the dev-lead prompt", with a link to it |
 | Tool | The one the runner kept for the job's last turn (AO12) | Claude Code |
-| Model | The name that turn's agent reported | "Not known": the app does not read it |
+| Model | The name that turn's agent reported | From its usage log, once the owner allows it for the project (AO13) |
 
-Model names from usage logs need AO13. The tool chosen for launching is a preference, not a record of what ran, so it is not shown as a fact. Tokens
+The tool chosen for launching is a preference, not a record of what ran, so it is not shown as a fact. Tokens
 follow Hide amounts, and dollars stay behind the cost switches.
 
 **Done when.** Every step opens a panel, and a fact the app does not have reads "not known".
@@ -332,6 +332,21 @@ job stopped, its further turns and what it used were in the database already and
 
 **Done when.** A job of the runner shows tool, model and use after a turn, and a stopped job shows its step.
 
+### AO13: the names of the models
+
+**Sees.** Under Cost, the tokens read from Claude Code's usage logs are also split by model. The panel of a session names its model.
+
+**How.** The reader in `usage.rs` takes one more field from each line, the model's name, and nothing else. For a session's panel
+the app lists the sessions once more, finds the session by its process id, and reads the end of its own log.
+
+- The opt-in per project stays, and its text now names the models. A permission given before does not cover them, so the app
+  asks once again.
+- Only something that looks like a model's name is kept, as in AO12. Lines the tool writes itself without any usage are left out.
+- A log is read only in the folders the opt-in shows. A session started in another folder, such as a subfolder, has no model here.
+- The app keeps no model name in this step: it shows what it read.
+
+**Done when.** The split adds up to the total, and a session's panel names its model or says why not.
+
 ### What was approved
 
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
@@ -343,7 +358,7 @@ them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has d
 
 | Step | In a few words | What had to be decided |
 |---|---|---|
-| AO13, AO14 | Model names from usage logs, and results by model | Whether a name may leave a reader that gives only numbers |
+| AO14 | Tokens and results by model | Where the model of a landed change comes from |
 | AO15, AO16 | A program lead: an AI that writes a note from the briefing's facts | Whether it may run by itself, what it may read, its model and daily limit |
 
 ## 8. Sentences that become untrue

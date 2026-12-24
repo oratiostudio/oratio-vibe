@@ -102,8 +102,10 @@ export const api = {
     isDesktop ? invoke<RunRecord>("set_run_cost_cmd", { runId, planned, actual }) : needsDesktop("Saving a cost"),
   /** The exact folders a usage-log reader would open for this project. Reads nothing. */
   usageFolders: (project: string, tool: string): Promise<UsageFolders> => (isDesktop ? invoke<UsageFolders>("usage_folders_cmd", { project, tool }) : needsDesktop("Usage logs")),
-  /** Token usage a tool recorded for the project from an ISO time to an optional end ISO time. Only the numbers come back. */
+  /** Token usage a tool recorded for the project from an ISO time to an optional end ISO time. Only the numbers and the names of the models come back. */
   readUsage: (project: string, tool: string, since: string, until?: string): Promise<UsageTotals> => (isDesktop ? invoke<UsageTotals>("read_usage_cmd", { project, tool, since, until: until ?? null }) : needsDesktop("Usage logs")),
+  /** The model of a running session's last answer, from its usage log. Null when the log names none. */
+  sessionModel: (project: string, tool: string, pid: number): Promise<string | null> => (isDesktop ? invoke<string | null>("session_model_cmd", { project, tool, pid }) : needsDesktop("Usage logs")),
   /** Every price-table version, oldest first. */
   priceHistory: (): Promise<PriceTable[]> => (isDesktop ? invoke<PriceTable[]>("price_history_cmd") : Promise.resolve([])),
   addPriceVersion: (perMillionTokens: number, perHour: number, classes: { perMillionInput?: number | null; perMillionOutput?: number | null; perMillionCacheCreation?: number | null; perMillionCacheRead?: number | null } = {}): Promise<PriceTable> =>

@@ -175,7 +175,7 @@ export function RunCost({ rec, ledger, onSaved, masked }: { rec: RunRecord; ledg
         <Button disabled={!fromLedger} onClick={() => fromLedger && save(null, fromLedger)}>Record actual from run log (reported)</Button>
       </div>
       {msg && <p className="muted small">{msg}</p>}
-      <UsageReader rec={rec} price={price} onSaved={onSaved} masked={masked} />
+      <UsageReader path={rec.project} rec={rec} price={price} onSaved={onSaved} masked={masked} />
       <PriceEditor hidden={A.hidden} prices={prices} onSaved={(t) => setPrices([...prices, t])} />
       {rec.priceTable && <p className="muted small">{priceUsedText(rec.priceTable, A.hidden)}{newerPriceNote(rec.priceTable, latest, A.hidden) && <> {newerPriceNote(rec.priceTable, latest, A.hidden)}</>}</p>}
     </div>
@@ -295,24 +295,25 @@ export function BudgetLine({ projectPath, ledger, rec, combined, masked }: { pro
   );
 }
 
-/** Optional: total the tokens Claude Code recorded for this project since the run was approved. Its own opt-in, naming the folder it reads. */
-export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; price: PriceTable | null; onSaved: (r: RunRecord) => void; masked: boolean }) {
+/** The permission to read what Claude Code recorded for this project, naming the folders. With an approved run, also totals the tokens since then. */
+export function UsageReader({ path, rec, price, onSaved, masked }: { path: string; rec: RunRecord | null; price: PriceTable | null; onSaved: (r: RunRecord) => void; masked: boolean }) {
   const A = useAmounts();
   const [read_, setRead] = useState<{ u: UsageTotals; tokens: number | null } | null>(null);
   // read on each draw: "delete every cost record" takes the permission away while this stays mounted
-  const on = usageLogsOn(localStorage, rec.project);
+  const on = usageLogsOn(localStorage, path);
   const [, redraw] = useState(0);
   const [folders, setFolders] = useState<string[] | null>(null);
   const [capNote, setCapNote] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const review = async () => {
-    try { const r = await api.usageFolders(rec.project, USAGE_TOOL); setFolders(r.folders); setCapNote(r.capped ? `Only the first ${r.folders.length} of ${r.total} folders are read.` : ""); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
+    try { const r = await api.usageFolders(path, USAGE_TOOL); setFolders(r.folders); setCapNote(r.capped ? `Only the first ${r.folders.length} of ${r.total} folders are read.` : ""); setMsg(null); } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
   };
-  const allow = () => { setUsageLogs(localStorage, rec.project, true); redraw((n) => n + 1); setFolders(null); };
-  const off = () => { setUsageLogs(localStorage, rec.project, false); redraw((n) => n + 1); setMsg(null); setRead(null); };
+  const allow = () => { setUsageLogs(localStorage, path, true); redraw((n) => n + 1); setFolders(null); };
+  const off = () => { setUsageLogs(localStorage, path, false); redraw((n) => n + 1); setMsg(null); setRead(null); };
   const read = async () => {
+    if (!rec) return;
     try {
-      const u = await api.readUsage(rec.project, USAGE_TOOL, rec.created, new Date().toISOString());
+      const u = await api.readUsage(path, USAGE_TOOL, rec.created, new Date().toISOString());
       const f = actualFromUsage(u, price);
       if (!f) { setMsg(`No Claude Code usage found for this project since ${rec.created.slice(0, 16).replace("T", " ")} UTC.`); return; }
       onSaved(await api.setRunCost(rec.id, null, f));
@@ -321,18 +322,18 @@ export function UsageReader({ rec, price, onSaved, masked }: { rec: RunRecord; p
   };
   return (
     <div className="muted small">
-      {!on && !folders && <>Measured usage: the app can total the tokens Claude Code recorded for this project. <button className="linkbtn" onClick={review}>Review and allow…</button></>}
+      {!on && !folders && <>Measured usage: the app can read the tokens and the names of the models that Claude Code recorded for this project. <button className="linkbtn" onClick={review}>Review and allow…</button></>}
       {!on && folders && masked && <p>🔒 {UNLOCK} to review the folders before allowing this.</p>}
       {!on && folders && !masked && (
         <div className="box costbox">
           <p>This reads files <b>outside the project</b>, in {folders.length === 1 ? "this folder" : "these folders (this project and its git worktrees)"} only:</p>
           <ul>{folders.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
           {capNote && <p>{capNote}</p>}
-          <p>It reads only the token counts, times and message ids, never your conversations, and it never changes or copies those files. Nothing leaves this computer. You can turn it off again here.</p>
+          <p>It reads only the token counts, the names of the models, times and message ids, never your conversations, and it never changes or copies those files. Nothing leaves this computer. You can turn it off again here.</p>
           <div className="actions"><Button variant="primary" onClick={allow}>Allow reading {folders.length === 1 ? "this folder" : "these folders"}</Button><Button onClick={() => setFolders(null)}>Cancel</Button></div>
         </div>
       )}
-      {on && <>Claude Code usage logs: allowed. <Button onClick={read}>Read usage since this run was approved</Button> <button className="linkbtn" onClick={off}>Turn off</button></>}
+      {on && <>Claude Code usage logs: allowed. {rec ? <Button onClick={read}>Read usage since this run was approved</Button> : "Once a run is approved, its usage can be read here."} <button className="linkbtn" onClick={off}>Turn off</button></>}
       {msg && <p>{masked ? "The usage could not be read, or none was found." : msg}</p>}
       {!msg && read_ && <p>{usageReadText(read_.u, read_.tokens, A.hidden)}</p>}
     </div>

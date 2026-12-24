@@ -3,8 +3,9 @@ import { Button } from "@primer/react";
 import { api } from "../lib/api";
 import { useAmounts } from "../lib/amounts";
 import { errorText, UNLOCK } from "../lib/board";
+import { usageLogsOn, USAGE_TOOL } from "../lib/cost";
 import { pieceView, signLine, type Graph, type Piece } from "../lib/graph";
-import { NOT_STARTED, placeText, runnerFacts, sessionFacts, stepOf, tiedBy, workersOf, type Fact, type Reports, type StepId } from "../lib/step";
+import { NOT_STARTED, placeText, runnerFacts, sessionFacts, stepOf, tiedBy, workersOf, type Fact, type Reports, type SessionModels, type StepId } from "../lib/step";
 import type { Project, Sel } from "../lib/types";
 import { Modal } from "./Modal";
 
@@ -15,7 +16,7 @@ const OPEN: Record<Sel["t"], string> = { item: "Open the item", pr: "Open the pu
 /** The panel of a step or of a piece of work. It follows the graph while it is open. */
 export function StepPanel({ panel, onClose, returnTo, ...rest }: {
   panel: Panel; onClose: () => void; returnTo: () => HTMLElement | null;
-} & Omit<Parameters<typeof PanelBody>[0], "panel" | "live">) {
+} & Omit<Parameters<typeof PanelBody>[0], "panel" | "live" | "models">) {
   const x = panel.t === "piece" ? rest.graph.pieces.find((y) => y.key === panel.key) : undefined;
   const jobs = (x?.signs ?? []).flatMap((s) => (s.from === "job" ? [`${s.id} ${s.state}`] : [])).join();
   const [live, setLive] = useState<Reports>(undefined);
@@ -26,19 +27,32 @@ export function StepPanel({ panel, onClose, returnTo, ...rest }: {
     api.runnerLive().then((r) => { if (current) setLive(r); }, () => { if (current) setLive(null); });
     return () => { current = false; };
   }, [jobs]);
+  const pids = (x?.signs ?? []).flatMap((s) => (s.from === "session" ? [s.pid] : [])).join();
+  const [models, setModels] = useState<SessionModels>({});
+  const path = rest.p.path;
+  useEffect(() => {
+    if (!usageLogsOn(localStorage, path)) { setModels("off"); return; }
+    setModels({});
+    let current = true;
+    for (const pid of pids ? pids.split(",").map(Number) : []) {
+      const got = (m: string | null) => { if (current) setModels((had) => (had === "off" ? had : { ...had, [pid]: m })); };
+      api.sessionModel(path, USAGE_TOOL, pid).then(got, () => got(null));
+    }
+    return () => { current = false; };
+  }, [pids, path]);
   return (
     <Modal label={panel.t === "step" ? `The step ${stepOf(panel.id).label}` : "A piece of work"} contentKey={JSON.stringify(panel)} onClose={onClose} returnTo={returnTo}>
-      <PanelBody panel={panel} live={live} {...rest} />
+      <PanelBody panel={panel} live={live} models={models} {...rest} />
     </Modal>
   );
 }
 
-export function PanelBody({ panel, p, graph, live, masked, onOpen }: {
-  panel: Panel; /** The scan the graph was made from. */ p: Project; graph: Graph; live: Reports; masked: boolean; onOpen: (s: Sel) => void;
+export function PanelBody({ panel, p, graph, live, models, masked, onOpen }: {
+  panel: Panel; /** The scan the graph was made from. */ p: Project; graph: Graph; live: Reports; models?: SessionModels; masked: boolean; onOpen: (s: Sel) => void;
 }) {
   if (panel.t === "step") return <StepBody id={panel.id} p={p} count={graph.pieces.filter((x) => x.place === panel.id).length} masked={masked} />;
   const x = graph.pieces.find((y) => y.key === panel.key);
-  return x ? <PieceBody x={x} p={p} live={live} masked={masked} onOpen={onOpen} /> : <p className="muted">This work is not on the graph any more, or stands on it under another name.</p>;
+  return x ? <PieceBody x={x} p={p} live={live} models={models} masked={masked} onOpen={onOpen} /> : <p className="muted">This work is not on the graph any more, or stands on it under another name.</p>;
 }
 
 function StepBody({ id, p, count, masked }: { id: StepId; p: Project; count: number; masked: boolean }) {
@@ -58,10 +72,10 @@ function StepBody({ id, p, count, masked }: { id: StepId; p: Project; count: num
   );
 }
 
-function PieceBody({ x, p, live, masked, onOpen }: { x: Piece; p: Project; live: Reports; masked: boolean; onOpen: (s: Sel) => void }) {
+function PieceBody({ x, p, live, models, masked, onOpen }: { x: Piece; p: Project; live: Reports; models?: SessionModels; masked: boolean; onOpen: (s: Sel) => void }) {
   const { hidden } = useAmounts();
   const v = pieceView(p, x, masked);
-  const workers = workersOf(x, p, live, masked, hidden);
+  const workers = workersOf(x, p, live, masked, hidden, models);
   const session = x.signs.some((s) => s.from === "session");
   return (
     <div>

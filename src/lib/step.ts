@@ -42,10 +42,19 @@ export const runnerFacts = (at: Place, hidden: boolean): Fact => ({
 });
 
 /** `prompt`: the project has a lead prompt file. */
-export function sessionFacts(at: Place, prompt: boolean): Fact {
+export function sessionFacts(at: Place, prompt: boolean, model = "The panel of a session says which, once you allow reading its usage log."): Fact {
   const loop = prompt ? "Set by the dev-lead prompt, when the session was started with it." : "Not known: this project has no dev-lead prompt.";
   if (at === "approve") return { loop: "Nothing repeats. Work starts when you approve it under Hand to agent, or start a session yourself.", tool: NO_AGENT, model: NO_AGENT };
-  return { loop, tool: "Claude Code", model: "Not known: the app does not read it." };
+  return { loop, tool: "Claude Code", model };
+}
+
+/** The model of each session by its process id: null when its log names none. A session not in it is still being asked. "off": the owner did not
+ *  allow reading this project's usage logs. */
+export type SessionModels = "off" | Record<number, string | null>;
+export function sessionModelText(models: SessionModels, pid: number): string {
+  if (models === "off") return "Not known: the app may not read this project's usage logs. You can allow it under Cost.";
+  if (!(pid in models)) return "Asking its usage log…";
+  return models[pid] ?? "Not known: its usage log could not be read, or names none.";
 }
 
 /** What the runner said about its jobs, `undefined` while it is being asked, `null` when it could not be. */
@@ -120,12 +129,12 @@ const ranBefore = (live: Reports, id: number): boolean =>
   live?.type === "live" && (live.jobs.find((x) => x.job.id === id)?.used?.attempts ?? 0) > 0;
 
 /** Who works on a piece, with what is known of each. */
-export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Reports, masked: boolean, hidden: boolean): Worker[] {
+export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Reports, masked: boolean, hidden: boolean, models: SessionModels = "off"): Worker[] {
   return x.signs.flatMap((s, n): Worker[] => {
     if (s.from !== "job" && s.from !== "session") return [];
     const l = signLine(s, x.place, masked);
     const title = `${l.what}: ${l.word}`;
-    if (s.from === "session") return [{ key: `s${s.pid}-${n}`, title, facts: sessionFacts(x.place ?? "build", !!p.leadPrompt), tokens: null }];
+    if (s.from === "session") return [{ key: `s${s.pid}-${n}`, title, facts: sessionFacts(x.place ?? "build", !!p.leadPrompt, sessionModelText(models, s.pid)), tokens: null }];
     if (s.place === "approve" && !s.stoppedAt && !ranBefore(live, s.id)) return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
     // no agent works on a merged job either, but one did
     const { tool, model, tokens, used } = reported(live, s.id, hidden);

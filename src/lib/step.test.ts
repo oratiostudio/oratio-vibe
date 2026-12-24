@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PanelBody, type Panel } from "../components/StepPanel";
 import { STEPS, type Piece, type Place, type Sign } from "./graph";
-import { placeText, reported, runnerFacts, sessionFacts, tiedBy, workersOf, type Reports } from "./step";
+import { placeText, reported, runnerFacts, sessionFacts, sessionModelText, tiedBy, workersOf, type Reports } from "./step";
 import type { Project } from "./types";
 
 const p = {
@@ -32,7 +32,7 @@ describe("the panel of a step", () => {
   it("does not claim a tool for the runner, or a model for a session", () => {
     for (const at of ["build", "checks", "review"] as const) {
       expect(runnerFacts(at, false).tool).toContain("The panel of a job says");
-      expect(sessionFacts(at, true)).toMatchObject({ tool: "Claude Code", model: expect.stringMatching(/^Not known/) });
+      expect(sessionFacts(at, true)).toMatchObject({ tool: "Claude Code", model: expect.stringContaining("once you allow") });
     }
   });
   it("names no dollar amount, and hides the token limit with the amounts", () => {
@@ -68,6 +68,13 @@ describe("the panel of a piece", () => {
   it("keeps what the agent of a merged job reported", () => {
     const [w] = workersOf(piece("merge", [job("merged", "merge")]), p, live({ model: "claude-x", tokens }), false, false);
     expect(w.facts).toMatchObject({ model: "claude-x", tool: expect.stringMatching(/^Not known/), loop: expect.stringMatching(/^Nothing repeats/) });
+  });
+  it("gives a session's model only from a usage log that may be read", () => {
+    expect(sessionModelText("off", 5)).toContain("allow it under Cost");
+    expect(sessionModelText({}, 5)).toContain("Asking");
+    expect(sessionModelText({ 5: null }, 5)).toMatch(/^Not known/);
+    const [w] = workersOf(piece("build", [session]), p, null, false, false, { 5: "claude-x" });
+    expect(w.facts.model).toBe("claude-x");
   });
   it("does not say that the runner works through its jobs today", () => {
     expect(runnerFacts("approve", false).loop).toContain("nothing starts jobs yet");

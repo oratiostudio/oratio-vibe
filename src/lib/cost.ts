@@ -122,7 +122,7 @@ export function setBudget(s: Store, path: string, usd: number | null): boolean {
 
 // v2: the reader also covers the project's git worktree folders (design 5.2). An opt-in given before that named one folder only, so it lapses
 // and the owner is shown the full list again before anything more is read.
-const USAGE_KEY = COST_PREFIX + "usagelogs.v2";
+const USAGE_KEY = COST_PREFIX + "usagelogs.v3";
 /** The tool the usage-log reader supports today. Others are added in the Rust `usage::sources` list and here. */
 export const USAGE_TOOL = "claude-code";
 

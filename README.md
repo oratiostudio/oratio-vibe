@@ -322,8 +322,8 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
 
 - Click a step's name for what repeats there, what stops it, which tool does the work and with which model, for the lead
   runner and for a session you started. Click a card for the same about that work, where the app has it from, and a button to
-  its item, pull request or branch. A runner job's panel also says what it used of its attempts, turns, tokens and minutes. A session's model is not
-  read. What the app does not have reads "not known".
+  its item, pull request or branch. A runner job's panel also says what it used of its attempts, turns, tokens and minutes. A session's model
+  comes from its usage log, once you allow that for the project under Cost. What the app does not have reads "not known".
 - The app works a place out; nothing reports it. Each card lists what it was worked out from. When two sources disagree, the
   one further along wins and the card names both.
 - Work is tied to an item by a pull request number in the item, by the item's id (such as `Q54`) as a whole word in a pull
@@ -654,7 +654,7 @@ this computer, and what the app does about each:
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
 | **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
-| **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, numbers only. See [SECURITY.md](SECURITY.md). |
+| **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, only numbers and the names of the models. See [SECURITY.md](SECURITY.md). |
 | **Audit record export** (Landed) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
 | **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
 

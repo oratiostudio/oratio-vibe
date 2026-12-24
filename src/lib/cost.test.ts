@@ -89,6 +89,9 @@ describe("usage-log opt-in", () => {
   it("an opt-in given before the reader covered git worktree folders no longer counts", () => {
     s.setItem("pe.cost.usagelogs", JSON.stringify(["/a"]));
     expect(usageLogsOn(s, "/a")).toBe(false);
+    // nor does one given before it read the names of models
+    s.setItem("pe.cost.usagelogs.v2", JSON.stringify(["/a"]));
+    expect(usageLogsOn(s, "/a")).toBe(false);
     expect(setUsageLogs(s, "/a", true)).toBe(true);
     expect(usageLogsOn(s, "/a")).toBe(true);
   });

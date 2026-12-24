@@ -1336,7 +1336,7 @@ fn usage_folders_cmd(project: String, tool: String) -> Result<UsageFolders, Stri
     })
 }
 
-/// Total a tool's recorded token usage for the project from `since` to `until` (or to now when none; read-only; only usage numbers are returned).
+/// Total a tool's recorded token usage for the project from `since` to `until` (or to now when none; read-only; only usage numbers and model names are returned).
 #[tauri::command]
 async fn read_usage_cmd(
     project: String,
@@ -1347,6 +1347,24 @@ async fn read_usage_cmd(
     let dir = project_dir(&project)?;
     let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
     blocking(move || src.read(&dir, &since, until.as_deref())).await?
+}
+
+/// The model of a running session's last answer, from the tool's usage log. The session is found by its process id in a
+/// new list of sessions, so the window names no file. Asked only for a project whose usage logs may be read.
+#[tauri::command]
+async fn session_model_cmd(
+    project: String,
+    tool: String,
+    pid: u32,
+) -> Result<Option<String>, String> {
+    let dir = project_dir(&project)?;
+    let src = project_core::usage::source(&tool).ok_or("unknown tool")?;
+    blocking(move || {
+        let all = project_core::sessions::list()?.unwrap_or_default();
+        let session = all.into_iter().find(|s| s.pid == pid);
+        Ok(session.and_then(|s| src.session_model(&dir, &s)))
+    })
+    .await?
 }
 
 /// Open a GitHub pull request page in the default browser. Only github.com https links are accepted.
@@ -1452,6 +1470,7 @@ pub fn run() {
             exports_dir_cmd,
             usage_folders_cmd,
             read_usage_cmd,
+            session_model_cmd,
             remote_visibility_cmd,
             open_url,
             home_dir,
