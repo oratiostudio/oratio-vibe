@@ -190,7 +190,7 @@ mod signals {
         };
         unsafe extern "system" fn on_event(event: u32) -> i32 {
             raise();
-            eprint!("{STOPPING}");
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), STOPPING.as_bytes());
             // A closed window or a shutdown ends the process when this returns, so the loop gets the time Windows allows.
             if event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT {
                 std::thread::sleep(std::time::Duration::from_secs(30));

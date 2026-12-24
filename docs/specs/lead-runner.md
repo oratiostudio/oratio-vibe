@@ -308,7 +308,8 @@ laptop catches up.
 
 `project-runner::merge_loop` is this flow as a library. `project-runner run` runs it ([agent-roles.md](agent-roles.md), AR2): a pass about every 30
 seconds between jobs, the app's socket answered from the same program, and Ctrl-C handled as a stop of the caller's, which parks a running job.
-Calls to `gh` and `git` are in process groups of their own, so that Ctrl-C does not cut off a write.
+Its own calls to `gh` and `git` are in process groups of their own, so that Ctrl-C does not cut off a write. The cleanup of a merged job
+through `worktree-core` is not: Ctrl-C during it can leave a finished worktree behind.
 
 - Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
   recorded in the live feed (D2). The loop adds no usage of its own.

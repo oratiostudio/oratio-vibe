@@ -894,7 +894,11 @@ impl Runner<'_> {
                 pass.enabled = enabled
             }
             _ => {
-                pass.note(name, None, "no longer on the runner's list");
+                pass.note(
+                    name,
+                    None,
+                    "the settings changed, so nothing more is done with the old ones",
+                );
                 return Ok(());
             }
         }

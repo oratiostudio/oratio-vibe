@@ -485,7 +485,7 @@ job to start; they are your barrier against an agent that is not contained.
 | `turn_minutes` | Optional, 60 by default: the longest one agent turn may take. The limits of the job hold as well |
 
 It also needs a stored token, `gh` signed in, and Claude Code signed in; the agent's work counts toward your Claude usage. Between two
-jobs it asks GitHub for news of each repository about once a minute, and picks up what you approve or pause within about half a minute. While an agent works it does nothing else, except that it
+jobs it asks GitHub for news of each repository about once a minute, and picks up what you approve within a minute or two. While an agent works it does nothing else, except that it
 answers the app like `serve`. It prints each step of a job. Only one of `run` and `serve` can run at a time. The computer has to stay awake.
 
 **Ctrl-C** ends a running agent, parks its job and then ends the command. A clone or push that is under way is finished first, which can take
