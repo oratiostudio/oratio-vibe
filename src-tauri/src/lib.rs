@@ -1299,6 +1299,41 @@ async fn export_audit_cmd(
     .await?
 }
 
+/// Write a status report on one project or a group into the exports folder. `projects` is what the window last read.
+#[tauri::command]
+async fn export_status_cmd(
+    app: tauri::AppHandle,
+    projects: Vec<Project>,
+    asked: project_core::status_report::Asked,
+    use_gh: bool,
+) -> Result<project_core::status_report::Reported, String> {
+    let mut members = Vec::new();
+    for project in projects {
+        let dir = if project.remote_only {
+            None
+        } else {
+            Some(project_dir(&project.path)?)
+        };
+        members.push((project, dir));
+    }
+    let data = data_dir(&app)?;
+    let version = app.package_info().version.to_string();
+    blocking(move || {
+        let members: Vec<_> = members
+            .into_iter()
+            .map(|(project, dir)| project_core::status_report::Member {
+                text_open: match &dir {
+                    Some(root) => project_core::share::root_text_open(root, Some(&data), use_gh),
+                    None => project_core::share::remote_text_open(&project, use_gh),
+                },
+                project,
+            })
+            .collect();
+        project_core::status_report::export(&data, &members, &asked, &version, now_secs())
+    })
+    .await?
+}
+
 /// Read a run ledger (read-only). `path` is relative to the project, or absolute.
 #[tauri::command]
 async fn read_ledger_cmd(project: String, path: String, use_gh: bool) -> Result<Ledger, String> {
@@ -1430,6 +1465,7 @@ pub fn run() {
             spot_verdict_cmd,
             delete_saved_answers_cmd,
             export_audit_cmd,
+            export_status_cmd,
             append_adopter_snippet,
             manifest_starter_cmd,
             share_private_cmd,

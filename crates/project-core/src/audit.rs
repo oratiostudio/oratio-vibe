@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 pub const WHAT_IT_IS: &str = "This is the record one computer kept of what the app read while it was open. It is not tamper-proof: anyone who can use this computer account can edit it. It is not proof that nothing else happened, and it is not a review of the changes. Checks and reviews are as GitHub showed them when they were read.";
 /// Said beside spot checks.
 const WHAT_A_PASS_IS: &str = "A spot check that passed records that someone using this computer looked at the change, not that it is correct. Changes that were not picked were not looked at.";
-const NOT_ENCRYPTED: &str =
+pub(crate) const NOT_ENCRYPTED: &str =
     "This file is not encrypted. Anyone who can read it, or who you send it to, can read what is in it.";
 
 /// The days asked for, in the owner's own time zone. The window turns the local days into instants, so that a change
@@ -71,7 +71,7 @@ impl Range {
         }
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let zone = &self.time_zone;
         if zone.is_empty()
             || zone.len() > 64
@@ -96,11 +96,11 @@ impl Range {
         Ok(())
     }
 
-    fn holds(&self, t: i64) -> bool {
+    pub(crate) fn holds(&self, t: i64) -> bool {
         self.from_secs.is_none_or(|a| t >= a) && self.to_secs.is_none_or(|b| t < b)
     }
 
-    fn words(&self) -> String {
+    pub(crate) fn words(&self) -> String {
         if self.from_day.is_none() && self.to_day.is_none() {
             return format!("everything recorded, time zone {}", self.time_zone);
         }
@@ -260,7 +260,7 @@ const NESTED: &str = "Titles are withheld: this folder is part of a larger repos
 const OTHER_REPO: &str = "Titles are withheld: the record holds reads of a different repository address than this folder has now.";
 
 /// Why titles must be left out although the caller's check of the project may say they are open.
-fn withheld(
+pub(crate) fn withheld(
     data_dir: &Path,
     project: &Project,
     log: &Log,
@@ -285,7 +285,7 @@ fn withheld(
 }
 
 /// The parts of the range that no read covered.
-fn gaps(log: &Log, range: &Range, now: i64) -> Vec<String> {
+pub(crate) fn gaps(log: &Log, range: &Range, now: i64) -> Vec<String> {
     let spans = record::coverage(log, false, now);
     let end = range.to_secs.map_or(now, |t| t.min(now));
     let start = range.from_secs.unwrap_or(i64::MIN);
@@ -360,7 +360,7 @@ fn how(kind: &str, number: Option<u64>, base: Option<&str>) -> String {
     }
 }
 
-fn how_of(c: &Change) -> String {
+pub(crate) fn how_of(c: &Change) -> String {
     let h = &c.facts.how;
     how(&h.kind, h.number.map(u64::from), h.base.as_deref())
 }
@@ -415,7 +415,7 @@ fn agents_of(c: &Change) -> String {
     }
 }
 
-fn flags_of(c: &Change) -> String {
+pub(crate) fn flags_of(c: &Change) -> String {
     let mut out: Vec<String> = c
         .attention
         .iter()
@@ -593,7 +593,7 @@ fn damaged_words(log: &Log) -> Vec<String> {
     out
 }
 
-fn md(s: &str) -> String {
+pub(crate) fn md(s: &str) -> String {
     md_cell(&s.replace('\\', "\\\\"))
         .replace('<', "&lt;")
         .replace('[', "\\[")
@@ -841,6 +841,29 @@ pub fn audit_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("audit-exports")
 }
 
+/// Write a new file into `dir`, kept as the record is: the owner's alone, and no link followed. Never overwrites.
+pub(crate) fn write_new(
+    dir: &Path,
+    stem: &str,
+    format: Format,
+    body: &str,
+) -> Result<String, String> {
+    let name = (1..100)
+        .map(|n| match n {
+            1 => format!("{stem}.{}", format.ext()),
+            n => format!("{stem}-{n}.{}", format.ext()),
+        })
+        .find(|name| !dir.join(name).exists())
+        .ok_or("too many exports at once")?;
+    record::make_dir(dir)?;
+    let path = dir.join(name);
+    record::open(&path, OpenOptions::new().write(true).create_new(true))?
+        .write_all(body.as_bytes())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let path = path.to_string_lossy();
+    Ok(path.strip_prefix(r"\\?\").unwrap_or(&path).to_string())
+}
+
 /// Write the audit record of `project` for `range` and return where it went. `text_open` is what
 /// [`crate::share::root_text_open`] says now; when false, titles are withheld.
 #[allow(clippy::too_many_arguments)] // one flat argument per input the report is built from
@@ -906,24 +929,10 @@ pub fn export(
         Format::Markdown => markdown(&report),
         Format::Csv => csv(&report),
     };
-    let dir = audit_dir(data_dir);
     let stem = format!("{}-audit-{now}", export::slug(&project.name));
-    let name = (1..100)
-        .map(|n| match n {
-            1 => format!("{stem}.{}", format.ext()),
-            n => format!("{stem}-{n}.{}", format.ext()),
-        })
-        .find(|name| !dir.join(name).exists())
-        .ok_or("too many exports at once")?;
-    // as the record is kept: the owner's alone, and no link followed
-    record::make_dir(&dir)?;
-    let path = dir.join(name);
-    record::open(&path, OpenOptions::new().write(true).create_new(true))?
-        .write_all(body.as_bytes())
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let path = path.to_string_lossy();
+    let path = write_new(&audit_dir(data_dir), &stem, format, &body)?;
     Ok(Exported {
-        path: path.strip_prefix(r"\\?\").unwrap_or(&path).to_string(),
+        path,
         changes: report.changes.len() as u32,
         approvals: report.approvals.len() as u32,
         gaps: report.gaps.len() as u32,
