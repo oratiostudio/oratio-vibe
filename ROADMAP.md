@@ -174,7 +174,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] AO11 Harness view comparing the tools (spec 7), depends on MP4 Guardrails card
 - [x] AO12 Runner keeps harness, model and step (spec 7), depends on MP4 Guardrails card, and after AO6
 - [x] AO13 Model names from usage logs (spec 7)
-- [ ] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
+- [x] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
 - [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
 - [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
 

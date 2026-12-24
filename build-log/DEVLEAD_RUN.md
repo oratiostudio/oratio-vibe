@@ -73,6 +73,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO11 Comparing the tools | merged | #123 | branch queue/compare-tools; approved by the owner on 2026-12-23; counts from the saved record, no ranking |
 | AO12 What the runner keeps | merged | #124 | branch queue/runner-facts; approved by the owner on 2026-12-23; no rule change |
 | AO13 Model names from usage logs | open | #125 | branch queue/model-names; approved by the owner on 2026-12-23; the opt-in asks again |
+| AO14 Tokens and results by model | open | AO14PR | branch queue/by-model; approved by the owner on 2026-12-23; the last step approved, AO15 and AO16 wait for the owner |
 
 ## Decisions asked
 

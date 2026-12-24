@@ -288,9 +288,45 @@ fn agents_are_read_from_the_pull_request_and_its_commits() {
     });
     assert_eq!(r.agents.len(), 1);
     assert_eq!(r.agents[0].agent, Agent::Claude);
+    assert_eq!(r.models, ["Claude Opus"]);
     let r = one(|c| pr(c)["author"] = actor_json("copilot-swe-agent", "Bot"));
     assert_eq!(r.agents[0].agent, Agent::Copilot);
     assert!(one(|_| {}).agents.is_empty());
+}
+
+#[test]
+fn only_a_model_name_is_kept_of_a_trailer() {
+    let named = |lines: &str| {
+        let message = format!("w\n\n{lines}");
+        one(|c| c["message"] = json!(message)).models
+    };
+    let vendor = "<noreply@anthropic.com>";
+    for (name, model) in [
+        (format!("Claude Opus 5.6 {vendor}"), "Claude Opus 5.6"),
+        (
+            format!("Claude Opus 5.6 (private words) {vendor}"),
+            "Claude Opus 5.6",
+        ),
+        (
+            format!("Claude Sonnet private words {vendor}"),
+            "Claude Sonnet",
+        ),
+        ("aider (gpt-4o) <aider@example.invalid>".into(), "gpt-4o"),
+    ] {
+        assert_eq!(named(&format!("Co-Authored-By: {name}")), [model], "{name}");
+    }
+    for name in [
+        format!("Claude {vendor}"),
+        "Claude Opus 5.6 <someone@example.invalid>".into(),
+        "aider (some private words) <aider@example.invalid>".into(),
+    ] {
+        assert!(
+            named(&format!("Co-Authored-By: {name}")).is_empty(),
+            "{name}"
+        );
+    }
+    let twice = format!("Co-Authored-By: Claude Opus 5.6 {vendor}\nCo-Authored-By: Claude Opus 5.6 {vendor}\nCo-Authored-By: Claude Haiku 5.5 {vendor}");
+    assert_eq!(named(&twice), ["Claude Opus 5.6", "Claude Haiku 5.5"]);
 }
 
 fn item(id: &str, row_id: Option<&str>, refs: Vec<u32>) -> Item {
