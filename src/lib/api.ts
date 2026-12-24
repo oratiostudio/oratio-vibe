@@ -1,3 +1,4 @@
+import type { Guardrails } from "./guardrails";
 import type { Moved } from "./briefing";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
@@ -147,6 +148,10 @@ export const api = {
       : fetch("/mock/toolchain.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, ToolchainReport>>) : Promise.reject(new Error("no mock toolchain data"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The toolchain needs the desktop app (npm run tauri dev)"))),
+  /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */
+  guardrails: (project: Project, useGh: boolean): Promise<Guardrails> =>
+    isDesktop ? invoke<Guardrails>("guardrails_cmd", { project, useGh })
+      : fetch("/mock/guardrails.json").then((r) => (r.ok ? (r.json() as Promise<Guardrails>) : Promise.reject(new Error("The guardrails need the desktop app (npm run tauri dev)")))),
   /** The lead runner's jobs and what their agents reported. Read-only. A plain browser reads /mock/live.json. */
   runnerLive: (): Promise<RunnerLive> =>
     isDesktop

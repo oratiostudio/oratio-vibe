@@ -280,6 +280,12 @@ an administrator's `gh` login may be able to bypass or change the rules; the car
 **Acceptance.** A refused or unreadable answer is never shown as on or off; a bypass for the current login is shown
 first; runner behaviour and its tests are unchanged by the move.
 
+**As built.** Under Safety, beside Spot checks; `guardrails.rs` and `branch_rules.rs` in `project-core`, `src/lib/guardrails.ts`. The
+questions are asked so that "yes" is the safe answer. It asks when the view is opened, at most once in 10 minutes unless refreshed:
+the repository, the branch rules, the branch, classic protection when that is on, each ruleset (20 at most) and the dependency
+alerts. Rules that protect nothing, such as an automatic review, do not count as protection. People, teams and apps in a bypass list
+are named by kind only. The record keeps only yes and no: an answer that becomes unknown adds no line.
+
 **Size** M. **Depends on** nothing to read and show; recording changes needs step 2.
 
 ### 5.4 Step 5: launch record
@@ -415,7 +421,7 @@ switch, outside `project-core`, hash check, diff preview, symlink refusal, tests
 
 **Brought forward in part by the owner on 2026-12-23.** The project page now has four of these as tabs: Plan (Board, and Run
 renamed "Hand to agent"), Activity (Landed, Timeline), Cost, and Advanced (Flow, Toolchain, Branches & PRs, Worktrees, Code
-TODOs). Safety was added with spot checks as its first view. Live is not yet hidden.
+TODOs). Safety holds Spot checks and Guardrails. Live is not yet hidden.
 
 **Sees.** By default: Home, Activity, Plan, Safety, Cost. Everything else sits under Advanced. Live is hidden unless the
 runner is on. Proposed grouping: Activity is Landed and Timeline; Plan is Board and Run; Safety is spot checks and

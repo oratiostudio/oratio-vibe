@@ -3,7 +3,7 @@
 export const VIEW_LABELS = {
   board: "Board", graph: "Graph", run: "Hand to agent",
   landed: "Landed", timeline: "Timeline",
-  spot: "Spot checks",
+  spot: "Spot checks", guardrails: "Guardrails",
   cost: "Cost",
   flow: "Flow", toolchain: "Toolchain", git: "Branches & PRs", worktrees: "Worktrees", code: "Code TODOs",
 } as const;
@@ -15,7 +15,7 @@ export interface Group { id: GroupId; label: string; views: readonly ViewId[] }
 export const GROUPS: readonly Group[] = [
   { id: "plan", label: "Plan", views: ["board", "graph", "run"] },
   { id: "activity", label: "Activity", views: ["landed", "timeline"] },
-  { id: "safety", label: "Safety", views: ["spot"] },
+  { id: "safety", label: "Safety", views: ["spot", "guardrails"] },
   { id: "cost", label: "Cost", views: ["cost"] },
   { id: "advanced", label: "Advanced", views: ["flow", "toolchain", "git", "worktrees", "code"] },
 ];

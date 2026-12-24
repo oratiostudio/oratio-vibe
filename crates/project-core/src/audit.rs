@@ -8,6 +8,7 @@
 
 use crate::activity::parse_iso;
 use crate::export::{self, csv_cell, md_cell, Format};
+use crate::guardrails;
 use crate::handoff::iso_utc;
 use crate::model::Project;
 use crate::record::{self, Approval, Change, Correction, Log};
@@ -128,6 +129,7 @@ struct Report<'a> {
     gaps: Vec<String>,
     unchecked: Vec<(String, String)>,
     spot_checks: Vec<SpotLine>,
+    guardrails: Vec<(String, String)>,
     log: &'a Log,
     /// Why titles are left out.
     withheld: Option<&'static str>,
@@ -686,6 +688,17 @@ fn markdown(r: &Report) -> String {
     if !spot_checks.is_empty() {
         o.push_str(&format!("\n{WHAT_A_PASS_IS}\n"));
     }
+    let guardrails: Vec<String> = r
+        .guardrails
+        .iter()
+        .map(|(at, detail)| format!("{at} {detail}"))
+        .collect();
+    list(
+        &mut o,
+        "Guardrails",
+        &guardrails,
+        "No answer about the protection on GitHub was recorded in the range.",
+    );
     list(
         &mut o,
         "Damaged or unread lines",
@@ -793,6 +806,9 @@ fn csv(r: &Report) -> String {
     if !r.spot_checks.is_empty() {
         note(&mut line, "about", "", "", WHAT_A_PASS_IS);
     }
+    for (at, detail) in &r.guardrails {
+        note(&mut line, "guardrails", at, "", detail);
+    }
     for s in &r.spot_checks {
         note(&mut line, "spot-check", &s.at, &s.sha, &s.detail);
     }
@@ -861,6 +877,10 @@ pub fn export(
         generated: iso_utc(now),
         range: range.words(),
         spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
+        guardrails: guardrails::lines(&log)
+            .into_iter()
+            .filter(|(at, _)| range.holds(parse_iso(at).unwrap_or(0)))
+            .collect(),
         changes,
         grouped,
         approvals,

@@ -29,6 +29,7 @@ import type { Work } from "../lib/work";
 import { WatchNote } from "./WatchNote";
 import { BranchChecks, Checks } from "./Checks";
 import { pullChecks, type GithubLook } from "../lib/checks";
+import { GuardrailsView } from "./GuardrailsView";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
 import { MermaidView } from "./MermaidView";
@@ -156,6 +157,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
               <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
             </div>
           )}
+          {tab === "guardrails" && <GuardrailsView p={p} useGh={useGh} masked={masked} />}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
           {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
