@@ -308,7 +308,7 @@ pub(crate) fn models(trailers: &[Trailer]) -> Vec<String> {
         } else {
             name.strip_prefix("aider (")
                 .and_then(|n| n.strip_suffix(')'))
-                .filter(|n| known_model(n))
+                .and_then(known_model)
                 .map(String::from)
         };
         if let Some(m) = model.filter(|m| !out.contains(m)) {
@@ -318,21 +318,84 @@ pub(crate) fn models(trailers: &[Trailer]) -> Vec<String> {
     out
 }
 
-/// The id of a model of a known family, with or without its provider in front. A commit's text is anyone's, so another name
-/// is not kept.
-fn known_model(name: &str) -> bool {
-    const FAMILIES: [&str; 15] = [
-        "claude", "sonnet", "opus", "haiku", "gpt", "chatgpt", "o1", "o3", "o4", "gemini",
-        "deepseek", "qwen", "llama", "mistral", "grok",
+/// The id of a model of a known family, without the provider's path in front. A commit's text is anyone's, so every word of
+/// the id has to be one that such ids are made of.
+fn known_model(name: &str) -> Option<&str> {
+    const FAMILIES: [&str; 18] = [
+        "claude",
+        "sonnet",
+        "opus",
+        "haiku",
+        "fable",
+        "gpt",
+        "chatgpt",
+        "o",
+        "gemini",
+        "gemma",
+        "deepseek",
+        "qwen",
+        "llama",
+        "mistral",
+        "mixtral",
+        "codestral",
+        "devstral",
+        "grok",
     ];
-    let id = name.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-    crate::usage::is_model_name(name)
-        && !name.contains(['@', ':'])
-        && !name.starts_with('/')
-        && FAMILIES.iter().any(|f| {
-            id.strip_prefix(f)
-                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()))
-        })
+    const WORDS: [&str; 34] = [
+        "us",
+        "eu",
+        "anthropic",
+        "meta",
+        "openai",
+        "google",
+        "mini",
+        "nano",
+        "micro",
+        "small",
+        "medium",
+        "large",
+        "max",
+        "plus",
+        "pro",
+        "ultra",
+        "turbo",
+        "fast",
+        "flash",
+        "lite",
+        "high",
+        "low",
+        "chat",
+        "code",
+        "codex",
+        "coder",
+        "instruct",
+        "reasoner",
+        "reasoning",
+        "thinking",
+        "preview",
+        "latest",
+        "exp",
+        "free",
+    ];
+    let id = name.rsplit('/').next().filter(|id| id.len() <= 80)?;
+    let lower = id.to_ascii_lowercase();
+    let mut family = false;
+    for word in lower.split(['-', '.', ':', '@', '_']) {
+        if !word.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return None;
+        }
+        let letters = word.trim_matches(|c: char| c.is_ascii_digit());
+        let numbered = letters.len() < word.len();
+        let is_family =
+            FAMILIES.contains(&letters) && (letters != "o" || word.starts_with('o') && numbered);
+        // a version or a size: `v2`, `r1`, `4o`, `30b`, `20241022`
+        let is_number = numbered && letters.len() <= 1;
+        if !(is_family || is_number || WORDS.contains(&word)) {
+            return None;
+        }
+        family |= is_family;
+    }
+    family.then_some(id)
 }
 
 /// `Claude <model family> ...`. A bare `Claude` or any other second word can be a person's name.

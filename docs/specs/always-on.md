@@ -356,9 +356,8 @@ tokens each model used in the period.
 5.6". The permanent record keeps that name with the other facts of a change. Tokens come from the usage logs (AO13), only for
 projects where the owner allowed reading them.
 
-- Kept are the family and the version of a Claude model, and what Aider puts in brackets when it is a model of a known
-  family. The
-  rest of the line is dropped.
+- Kept are the family and the version of a Claude model, and the id of a model that Aider puts in brackets, without the
+  provider's path, when it is of a known family and made only of words such ids use. The rest of the line is dropped.
 - A change that names two models counts for each. One with a sign of a tool but no model has its own row. Work without a sign of
   a tool is not in this table.
 - A change saved before this step has no name until Landed reads it again; the name is then added as a correction.
