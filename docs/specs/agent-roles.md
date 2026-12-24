@@ -190,19 +190,23 @@ The owner asked for this workflow as a template. In the terms of section 5 it is
 | 1 | Choose | Owner | the approved item | The kind of asset and the engine are picked. They set the route and the file format |
 | 2 | Make | A person, in Krita, Inkscape or Blender. The builder, where a model can be described by a Blender script | 1 | The master file, or the script, is in the job's branch |
 | 3 | Export | A fixed command in a sandbox, without a window | 2 | The engine's format is written |
-| 4 | Check the file (locked) | Fixed checks, no AI | 3 | The file opens, and passes the list above and the item's limits, such as size and number of polygons |
+| 4 | Checks (locked) | The required checks of section 4 on the pushed version, with one for the asset. No AI | 3 | They pass. The one for the asset: the file opens, and passes the list above and the item's limits, such as size and number of polygons |
 | 5 | Preview | A fixed command: the asset loaded in the engine | 4 | Pictures from set angles exist |
 | 6 | Review the scripts | Code reviewer, then security reviewer | 5 | Neither has a must-fix finding. Left out when the change has no script |
 | 7 | Approve (locked) | Owner | 6 | The owner has judged the look, and merges |
 
 - A failed check, a must-fix finding or a "no" to the look goes back to node 2. The limit on rounds is locked, as in every flow.
 - No AI judges the look.
-- When a person makes the asset, the job waits at node 2 and uses no agent. The runner has no such wait today: it is new work for this template.
+- The export runs a script before anyone has reviewed it, so the sandbox is not optional.
+- When a person makes the asset, as for all 2D art, the job waits at node 2 and uses no agent. The wait, giving the person the job's branch and taking their files back
+  are new work: today that branch is in the runner's own copy, where only an agent works.
 
 It needs first:
 
 - A sandbox. A Blender script can do whatever the account that runs it can do. It would run on GitHub's machines with no secret, or in a container.
 - Saved flows (AR7), the read-only reviewers and their loop (AR8, AR9) and the template picker (AR11).
+- New wording in AGENTS.md, brought to the owner first (section 8): the runner may not run an export or a preview today, commit what they make, or take a
+  person's files into a job.
 - A place for large files, such as Git LFS, set up before the first commit of one. Masters, models and textures do not belong in plain git.
 
 What was looked up on 2026-12-24, and not tried: Krita, Inkscape and Blender each document a way to run without a window. Whether Krita's export
