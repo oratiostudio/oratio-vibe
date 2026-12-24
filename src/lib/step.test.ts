@@ -104,7 +104,7 @@ describe("the panel of a piece", () => {
     const says = (s: Sign) => workersOf(piece("build", [s]), p, live(null, { used }), false, false)[0].facts.loop;
     expect(says(stopped("failed", "build", "building"))).toContain("tries it again while it has an attempt left");
     expect(says(stopped("needs decision", "checks", "checks pending", 7))).toContain("when its pull request is merged");
-    expect(says(stopped("needs decision", "merge", "merged", 7))).toContain("Stopped at Merge. It is done when the default branch is green again. Attempt");
+    expect(says(stopped("needs decision", "merge", "merged", 7))).toContain("Stopped at Merge. It is done when the default branch and the required checks of its pull request are green. Attempt");
     // set aside before anything ran
     const [q] = workersOf(piece("approve", [stopped("parked", "approve", "queued")]), p, live(null, { used: { ...used, attempts: 0 } }), false, false);
     expect(q.facts).toEqual({ loop: "Stopped at Approve. It goes on only when you queue it again. No attempt yet.", tool: "None: no agent has run for this job.", model: "None: no agent has run for this job." });

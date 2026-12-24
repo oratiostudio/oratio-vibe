@@ -86,7 +86,7 @@ export function reported(live: Reports, id: number, hidden: boolean): { tool: st
 
 /** What a stopped job waits for. */
 function goesOn(s: Extract<Sign, { from: "job" }>): string {
-  if (s.stoppedAt === "merged") return "It is done when the default branch is green again.";
+  if (s.stoppedAt === "merged") return "It is done when the default branch and the required checks of its pull request are green.";
   if (s.pr !== null) return "It goes on when its pull request is merged. Once that is closed, you can queue it again.";
   if (s.state === "failed") return "The runner tries it again while it has an attempt left. After that, it goes on only when you queue it again.";
   return "It goes on only when you queue it again.";
