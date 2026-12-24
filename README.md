@@ -16,17 +16,18 @@ unattended. It is off by default, the app does not install or start it, and in t
 
 ## Screenshots
 
-Taken against a small throwaway demo set (five made-up projects: an agentic API with open pull requests, a mobile app,
-a docs repo with only a `TODO.md`, a CLI with a status-table plan, and a plain repo with no roadmap), so every state is on
-screen at once. Light and dark both use the app's own colour tokens over GitHub's Primer components. The screenshots predate the sidebar layout and the grouped tabs of the project page.
+Taken with five made-up projects and made-up pull requests, in a browser. Session lists show only in the desktop app.
 
-**Overview**: one card per project with its progress ring and Now / Next / Blocked / Done counts, and everything in flight
-across projects at the top.
+**Home**: what needs you across all projects, and what moved in the last 7 days (or 24 hours, or 30 days).
 
-![Overview, light](docs/screenshots/overview.png)
-![Overview, dark](docs/screenshots/overview-dark.png)
+![Home, light](docs/screenshots/overview.png)
+![Home, dark](docs/screenshots/overview-dark.png)
 
-**Board**: the same project as four lanes of compact cards, with a search box that filters them by id, title and section.
+**Projects**: one card per project with its progress ring and Now / Next / Blocked / Done counts.
+
+![Projects](docs/screenshots/projects.png)
+
+**Board** (under Plan): one project as four lanes of compact cards, with a search box that filters them by id, title and section.
 Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
 mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
 the column. With **Hide private** on, every view of a private, internal or unknown-visibility repository's page is masked, as are its cards
@@ -34,16 +35,24 @@ and details; cleanup can be reviewed and run only with it off, and Copy prompt a
 
 ![Board](docs/screenshots/board.png)
 
-**Flow**: the project as a Mermaid diagram (lanes, items, the pull requests they cite). Every box is clickable and opens the
-same details dialog.
+**Graph** (under Plan): where each piece of work stands, from approval to merge, with its branch, session, checks and pull request.
 
-![Flow, dark](docs/screenshots/flow-dark.png)
+![Graph, dark](docs/screenshots/graph-dark.png)
 
 **Hand to agent** (under Plan): turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
 written to the project until you click the button.
 
 ![Hand to agent, light](docs/screenshots/run.png)
 ![Hand to agent, dark](docs/screenshots/run-dark.png)
+
+**Landed** (under Activity): what reached the default branch and how, and what needs a look.
+
+![Landed](docs/screenshots/landed.png)
+
+**Flow** (under Advanced): the project as a Mermaid diagram (lanes, items, the pull requests they cite). Every box is clickable and opens the
+same details dialog.
+
+![Flow, dark](docs/screenshots/flow-dark.png)
 
 ## Features
 
@@ -762,7 +771,7 @@ app data unticked.
 
 ### Verify a download
 
-Unsigned does not have to mean unverifiable. Every release file has a GitHub **build-provenance attestation**: a signed
+Unsigned does not have to mean unverifiable. Every installer and every CLI archive has a GitHub **build-provenance attestation** (the `.app.tar.gz` and `.sha256` files do not): a signed
 record that this exact file was built from this repository by its release workflow. With the
 [GitHub CLI](https://cli.github.com):
 

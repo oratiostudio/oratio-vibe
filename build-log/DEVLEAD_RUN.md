@@ -74,10 +74,11 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO12 What the runner keeps | merged | #124 | branch queue/runner-facts; approved by the owner on 2026-12-23; no rule change |
 | AO13 Model names from usage logs | merged | #125 | branch queue/model-names; approved by the owner on 2026-12-23; the opt-in asks again |
 | AO14 Tokens and results by model | merged | #126 | branch queue/by-model; approved by the owner on 2026-12-23; the last step approved, AO15 and AO16 wait for the owner |
-| MP5 Launch record | open | #128 | branch queue/launch-record; approved by the owner on 2026-12-23 |
+| MP5 Launch record | merged | #128 | branch queue/launch-record; approved by the owner on 2026-12-23 |
 | MP9 Status report | merged | #131 | branch queue/status-report; approved by the owner on 2026-12-23 |
 | MP7 Goals | merged | #130 | branch queue/goals; approved by the owner on 2026-12-23 |
 | MP8 Decisions and risks | merged | #129 | branch queue/decisions-log; approved by the owner on 2026-12-23 |
+| Release 0.2.0 | open | #132 | branch queue/release-0.2.0; notes, screenshots and code check; the live check, tag, draft and publishing are the owner's |
 
 ## Decisions asked
 
