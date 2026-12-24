@@ -498,6 +498,8 @@ next `run` notices the lost job about five minutes after the last sign of it, on
 job gets at most four further turns in all, review comments included. After that, or after a turn that changed nothing, it needs your decision. The log is cleaned, cut to a few
 thousand characters and not kept by the runner, but Claude Code may keep it in its own session files.
 
+For a first try, [docs/runner-first-run.md](docs/runner-first-run.md) has the steps and a ready-made test repository.
+
 ### Approve an item
 
 Approval needs the runner on, the repository in `repositories` and a stored token. The item and the dev-lead prompt

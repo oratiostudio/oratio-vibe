@@ -1,0 +1,3 @@
+A small lamp hums,
+the build is green, then it is red.
+The log knows the way.

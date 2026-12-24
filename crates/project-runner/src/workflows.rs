@@ -449,3 +449,20 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod example {
+    /// `docs/examples/runner-test-repo` is what the owner copies for a first run: the check has to accept it.
+    #[test]
+    fn the_test_repositorys_workflow_hands_nothing_to_the_pushed_code() {
+        let text =
+            include_str!("../../../docs/examples/runner-test-repo/.github/workflows/test.yml");
+        assert_eq!(super::analyse(text, false).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn its_items_can_be_approved() {
+        let text = include_str!("../../../docs/examples/runner-test-repo/ROADMAP.md");
+        assert_eq!(crate::approve::items("ROADMAP.md", text).len(), 3);
+    }
+}
