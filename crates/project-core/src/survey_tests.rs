@@ -256,7 +256,10 @@ fn own_words_about_tools_and_secrets_are_not_judged() {
     f.accept();
     f.say("tools", None, Some("No, just crates")).unwrap();
     let n = f.need("tools");
-    assert_eq!((n.state, n.own), (NeedState::NotChecked, true));
+    assert_eq!(
+        (n.state, n.without.is_some()),
+        (NeedState::NotChecked, true)
+    );
     let git = std::process::Command::new("git")
         .args(["init", "-q", &f.p.path])
         .status();
@@ -303,7 +306,9 @@ fn a_repository_that_is_not_shared_tells_nothing_of_the_answers() {
         f.say("kind", None, Some("Secret")).unwrap();
     });
     assert_eq!(one, other);
-    assert!(!list(&|f| drop(f.aside("risks", true, "Secret"))).contains("etAside"));
+    // nor that anything was answered or set aside
+    assert_eq!(one, list(&|_| ()));
+    assert_eq!(one, list(&|f| drop(f.aside("risks", true, "Secret"))));
 }
 
 #[test]

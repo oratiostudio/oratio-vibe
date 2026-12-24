@@ -129,7 +129,7 @@ The MCP server is read-only today and stays unable to write into a repository.
 **As built (GS3).** `get_project_needs`, from `project_needs.rs` in `project-core`. With a project's name it gives the needs that apply with their state,
 and only the questions that are still open; without one, every need and question. It asks GitHub nothing, so branch protection and
 alerts are "not checked" there, and it says so. For a repository whose text is withheld, file and tool names, answers and set-asides
-are left out, and all questions are listed, since a missing one would tell that it was answered. No answer can be saved over MCP: the owner gives it in the app.
+are left out: the list is the one for a project where nothing was answered, and it says that the owner may have answered. No answer can be saved over MCP: the owner gives it in the app.
 
 ## 8. Steps
 

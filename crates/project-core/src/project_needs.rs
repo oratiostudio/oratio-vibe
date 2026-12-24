@@ -9,10 +9,10 @@ use crate::share::text_open;
 use crate::Project;
 use serde_json::{json, Value};
 
-const HOW: &str = "Ask the owner the questions that are still open, one at a time, with their choices, and say what each choice means. Do not answer for the owner and do not guess. This server cannot save an answer: the owner answers in the app, on the project's Safety tab under Readiness, and accepts the notice there first. \"notChecked\" never counts as met, and \"met\" means that something is there, not that it is any good. A required need cannot be set aside.";
+const HOW: &str = "Ask the owner the questions that are still open, one at a time, with their choices, and say what each choice means. Do not answer for the owner and do not guess. This server cannot save an answer: the owner answers in the app, on the project's Safety tab under Readiness, and accepts the notice there first. \"notChecked\" never counts as met, and \"met\" means that something is there, not that it is any good. A required need cannot be set aside. In a fix, \"Answer the questions\" and \"Guardrails\" are both on that Safety tab, and \"Hand to agent\" is on the Plan tab. Texts are written to the owner: \"you\" is the owner, not you.";
 const NEW: &str = "This is the list for a project that does not exist yet, so nothing was looked at. Once its folder is among the scanned ones, pass its name to see what is met.";
 const GITHUB: &str = "GitHub was not asked how the default branch is protected or whether alerts are on, so those are notChecked. The app's Readiness page can ask.";
-const HIDDEN: &str = "This repository's text is withheld, so names and the owner's answers are left out, and a question listed here may have an answer already. The owner can turn on \"share private items\" for it in the app.";
+const HIDDEN: &str = "This repository's text is withheld, so names are left out and the list is as if the owner had answered nothing and set nothing aside. They may have, so ask them whether they did before you ask the questions. The owner can turn on \"share private items\" for it in the app.";
 
 fn fixed(text: &str) -> Value {
     serde_json::from_str(text).expect("fixed text")
@@ -53,20 +53,21 @@ pub fn project_needs(p: Option<&Project>) -> Result<Value, String> {
         }
         needs.push(row);
     }
-    let open = |n: Option<&Need>| {
-        n.is_some_and(|n| matches!(n.state, NeedState::Missing | NeedState::NotChecked))
+    // still to be answered, and for a need that is not there yet
+    let open = |need: &Value, question: &Value| {
+        about(need).is_some_and(|n| {
+            matches!(n.state, NeedState::Missing | NeedState::NotChecked)
+                && n.asks.iter().any(|q| question.as_str() == Some(q))
+        })
     };
     let questions: Vec<&Value> = list(&survey["questions"])
         .filter(|q| {
-            if found.is_none() {
-                return true;
-            }
-            match about(&q["need"]) {
-                // "it needs some" is an answer; what is missing then is the list
-                Some(n) => open(Some(n)) && !(n.own && n.state == NeedState::Missing),
-                // it may still be asked, after the answer that it depends on
-                None => open(about(&q["when"]["question"])),
-            }
+            found.is_none()
+                || match about(&q["need"]) {
+                    Some(_) => open(&q["need"], &q["id"]),
+                    // it may still be asked, after the answer that it depends on
+                    None => open(&q["when"]["question"], &q["when"]["question"]),
+                }
         })
         .collect();
     let mut out = json!({
@@ -183,6 +184,17 @@ mod tests {
     }
 
     #[test]
+    fn an_answered_question_is_not_asked_again() {
+        let (_d, p) = project(
+            json!({ "kind": "web", "secrets": "manager", "tools": "own:Only crates", "data": "none" }),
+        );
+        let v = project_needs(Some(&p)).unwrap();
+        // no .gitignore, so secrets are not met; own words about tools need a choice
+        assert_ne!(row(&v, "secrets")["state"], "met");
+        assert_eq!(ids(&v, "questions"), ["runs", "tools"]);
+    }
+
+    #[test]
     fn a_withheld_repository_tells_nothing_of_the_answers() {
         let hidden = |answers| {
             let (_d, mut p) = project(answers);
@@ -194,6 +206,11 @@ mod tests {
             json!({ "kind": "own:Secret", "data": "both", "dataCare": "own:Secret", "tools": "some" }),
         );
         assert_eq!(one, other);
+        assert_eq!(one, hidden(json!({})));
+        let (_d, mut p) = project(json!({}));
+        p.readiness = read(&p, None, Some(&Survey::default()));
+        p.github_visibility = Visibility::Unknown;
+        assert_eq!(one, project_needs(Some(&p)).unwrap());
         let text = one.to_string();
         assert!(!text.contains("Secret") && !text.contains("setAside"));
         assert!(one["withheld"].is_string());

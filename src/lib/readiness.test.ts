@@ -36,8 +36,8 @@ describe("readiness", () => {
     expect(keepGithub(old, [need("protected", "missing")])).toEqual([need("protected", "missing")]);
   });
   it("tells nothing of the answers under Hide private", () => {
-    const all: Need[] = [{ ...need("tools", "missing", ["x"]), own: true }, need("tests", "missing", ["ci.yml"]), { ...need("dataCare", "met"), own: true }, { ...need("risks", "setAside", ["A toy"]), own: true }];
-    expect(hideAnswers(all).map((n) => [n.id, n.state, n.found.length])).toEqual([["tools", "notChecked", 0], ["tests", "missing", 0], ["risks", "notChecked", 0]]);
+    const all: Need[] = [{ ...need("tools", "missing", ["x"]), without: { state: "notChecked", detail: "" } }, need("tests", "missing", ["ci.yml"]), need("dataCare", "met"), { ...need("risks", "setAside", ["A toy"]), without: { state: "missing", detail: "None were found" } }];
+    expect(hideAnswers(all).map((n) => [n.id, n.state, n.found.length])).toEqual([["tools", "notChecked", 0], ["tests", "missing", 0], ["risks", "missing", 0]]);
     expect(missingText(hideAnswers(all))).toBe("1 required thing missing");
   });
   it("does not ask for a .gitignore that is there", () => {
