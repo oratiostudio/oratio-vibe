@@ -153,6 +153,10 @@ struct Entry {
     owner: bool,
     /// The owner's Scan met a wait of GitHub: it is asked after that, also in a pause.
     ask_later: bool,
+    /// Up to which of `ask_wanted` the question that is on its way to GitHub answers.
+    on_its_way: Option<u64>,
+    /// `ask_later` is only for the case that the question on its way brings no whole answer.
+    unless_answered: bool,
     /// Raised when `origin` becomes another repository: an answer about the one before is dropped.
     origin: u64,
     facts: Option<Arc<GithubFacts>>,
@@ -194,6 +198,8 @@ impl Entry {
             ask_wanted: Wanted::default(),
             owner: false,
             ask_later: false,
+            on_its_way: None,
+            unless_answered: false,
             origin: 0,
             facts: None,
             look: None,
@@ -267,6 +273,7 @@ impl Entry {
             self.ask_wanted.ask(owner);
         } else {
             self.ask_later |= owner;
+            self.unless_answered &= !owner;
         }
     }
 
@@ -688,6 +695,8 @@ impl Shared {
             self.send_list(st);
         }
         let wait = st.github_wait.map(|(at, _)| at);
+        // its end is shown, also when nothing is planned for then
+        next.extend(wait);
         let (paused, pauses) = (st.paused, st.pauses);
         if !st.discovering && (!paused || st.discover_wanted) {
             match st.discover_due {
@@ -1063,6 +1072,8 @@ impl Shared {
             }
             let feed = e.feed.clone();
             let later = std::mem::take(&mut e.ask_later);
+            e.unless_answered = false;
+            e.on_its_way = Some(e.ask_wanted.asked);
             (e.facts.clone(), e.ask_wanted, feed, e.origin, owned, later)
         };
         let answer = catch_unwind(AssertUnwindSafe(|| {
@@ -1102,7 +1113,11 @@ impl Shared {
                     if !e.owner && e.ask_wanted.open() {
                         // what the owner asked for before this question is answered by it, as far as it was
                         let mine = other == path && owned;
-                        e.ask_later |= e.ask_wanted.owed() && !mine;
+                        if e.ask_wanted.owed() && !mine {
+                            let coming = e.on_its_way.is_some_and(|n| e.ask_wanted.owner <= n);
+                            e.unless_answered = coming && (e.unless_answered || !e.ask_later);
+                            e.ask_later = true;
+                        }
                         e.ask_wanted.answered = e.ask_wanted.asked;
                         ended.push(other.clone());
                     }
@@ -1117,6 +1132,8 @@ impl Shared {
             return;
         };
         e.asking = false;
+        e.on_its_way = None;
+        let unless_answered = std::mem::take(&mut e.unless_answered);
         if !kept {
             // broken off: what it says is not whole
             return;
@@ -1162,6 +1179,9 @@ impl Shared {
                 Some(panicked())
             }
         };
+        if unless_answered && problem.is_none() && e.missed == 0 {
+            e.ask_later = false;
+        }
         // what the owner asked for and GitHub refused comes after its wait
         e.ask_later |= waits && owned && (problem.is_some() || e.missed > 0);
         e.failures = if problem.is_some() {
