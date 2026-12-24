@@ -87,7 +87,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
         />
       )}
 
-      {any && <Briefing projects={here} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} scanning={scanning} unread={pending + missing} outside={outside} within={scope?.name} onOpen={onOpen} />}
+      {any && <Briefing projects={here} all={loaded} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} scanning={scanning} unread={pending + missing} outside={outside} within={scope?.name} onOpen={onOpen} />}
       {any && <RunningNow rows={flight} notes={workNotes(work, isDesktop, !scope, now)} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );

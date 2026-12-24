@@ -162,6 +162,12 @@ Two panels say what happened while you were away. They are put together from fac
   marked in progress in a project where no work was seen for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
   a decision are under **Needs you**, and are not repeated.
 
+Under them is the **Program lead**: an AI that is to write a short note from these two panels. It is off until you turn it on under
+*Set up*, where you also tick the projects it may use, one by one, and pick a model (Haiku, Sonnet or Opus). A project you did not
+tick is never in its text. **In this version it writes no note and sends nothing**: *Preview text* shows the exact text it would get for
+the ticked projects Home shows, made on your computer. The text has project names, titles of changes and pull requests, counts, checks and
+what is stuck, also of a private project you ticked, and no code, files, costs or prompts. While "Hide private" is on, a text with facts of a private project is not shown.
+
 ### With the window closed
 
 An icon in the menu bar (the tray on Windows and Linux) shows how many things need you: the number on Home for all

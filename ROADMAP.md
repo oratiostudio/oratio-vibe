@@ -176,7 +176,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Runner keeps tool, model and step for each agent turn, not only the last (spec 7), depends on AO12 Runner keeps harness
 - [x] AO13 Model names from usage logs (spec 7)
 - [x] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
-- [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
+- [~] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
 - [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
 
 ## Guided start and onboarding (docs/specs/guided-start.md)
@@ -234,7 +234,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
 - [x] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5), decided by the owner on 2026-12-23: yes
 - [x] Decide whether to build AO9 to AO14 (always-on spec 7), decided by the owner on 2026-12-23: yes, with MP4 before AO11 and AO12, then stop
-- [x] Decide whether to build AO15 and AO16, the program lead (always-on spec 7), decided by the owner on 2026-12-23: both, after MP5, MP7, MP8 and MP9; a rule change they need is asked for first
+- [x] Decide whether to build AO15 and AO16, the program lead (always-on spec 7). Decided by the owner on 2026-12-24: build both; a note only on the owner's click
 - [x] Decide where risks are kept (managed program spec 11), decided by the owner on 2026-12-23: their own `RISKS.md`
 - [ ] Decide whether to build the guided start and onboarding, and which needs are required (guided start spec 9)
 - [x] Decide the first stage of the agent roles (agent roles spec 9), decided by the owner on 2026-12-24: AR1 to AR4, GitHub runs the builder's tests, no container and no command line for it

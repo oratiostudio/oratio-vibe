@@ -159,7 +159,7 @@ struct SpotLine {
     detail: String,
 }
 
-fn spot_flag_words(flag: &str) -> &str {
+pub(crate) fn spot_flag_words(flag: &str) -> &str {
     match flag {
         "straight" => "no pull request into the default branch",
         "checksFailed" => "checks failed",
@@ -352,7 +352,7 @@ pub(crate) fn not_checked(c: &Change) -> Vec<&'static str> {
     out
 }
 
-fn how(kind: &str, number: Option<u64>, base: Option<&str>) -> String {
+pub(crate) fn how(kind: &str, number: Option<u64>, base: Option<&str>) -> String {
     let n = number.map(|n| format!(" #{n}")).unwrap_or_default();
     match kind {
         "pull" => format!("pull request{n}"),

@@ -1,7 +1,7 @@
 # Spec: pages that update themselves, and a live graph of the work
 
 Status: in progress. The owner approved AO1 to AO8, the second package of AO5, and AO9 to AO14 on 2026-12-23. AO1 is this spec.
-AO15 and AO16 were approved by the owner on 2026-12-23 and are not started.
+AO15 and AO16 were approved on 2026-12-24, and confirmed the same day.
 
 ## 1. Goal
 
@@ -370,18 +370,39 @@ projects where the owner allowed reading them.
 
 **Done when.** The changes match "Saved record" for the period, and the tokens match the split under Cost for the same time.
 
+### AO15: the program lead, switch and preview
+
+**Sees.** On Home, under "What is stuck": "Program lead", which is off. "Set up" has the switch, the model and a tick box for each
+project, with a word for those that are private or not known to be public. "Preview text" shows the exact text the AI would get, for the
+ticked projects that Home shows. Nothing is sent, and the panel says so.
+
+**How.** The settings are one small file in the app's data folder, `program-lead.json`; a missing or damaged one means off. The text is made
+in `crates/project-core/src/program_lead.rs`, not in the window: it reads the saved record itself, takes the stuck rows from the window,
+and leaves out every project that is not ticked, whatever the window asks for. No program is started.
+
+- What a project says is data between two marks, one row for each fact. Line breaks, characters that cannot be seen, and the marks
+  themselves are taken out. Amounts of money, tokens and minutes are replaced where they are written in a usual way; an unusual one can stay.
+- At most 50 projects, 20 changes and 20 stuck rows for each, and 40,000 characters of facts. What is left out is counted in the text.
+- What was not read is said in the text, so that a gap does not look like a quiet project, and so is the number of ticked projects that are not in it.
+- With Hide private on, a text that has facts of a private project is not shown.
+
+**Done when.** A project that is not ticked is never in the text, and the preview is the whole text.
+
 ### What was approved
 
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
 landed changes while the page is closed (AO9), and may read model names from the usage logs (AO13). Each gets its own
 section here in its pull request. A rule change that this does not name is asked for first.
 
-The owner approved AO15 and AO16 on 2026-12-23, to be built after MP5, MP7, MP8 and MP9. A rule change they need is asked for
-first: no wording for them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
+The owner approved AO15 and AO16 on 2026-12-24, with these choices and the wording of the rule for AGENTS.md and SECURITY.md. The
+rule goes into those files in AO16, with the code that it allows.
 
-| Step | In a few words | What had to be decided |
-|---|---|---|
-| AO15, AO16 | A program lead: an AI that writes a note from the briefing's facts | Whether it may run by itself, what it may read, its model and daily limit |
+| Question | Decided |
+|---|---|
+| When it may run | Only on the owner's click, never by itself |
+| What it may read | Only the facts of the briefing on Home, for projects turned on one by one; private ones are off until turned on |
+| Its model | Picked in the app: Haiku, Sonnet or Opus, with Sonnet at first |
+| Its limits | 5 runs a day, failed ones included, and $0.25 for each run by Claude Code's own estimate |
 
 ## 8. Sentences that become untrue
 
@@ -406,6 +427,7 @@ the window hidden once AO5 is built.
 - GitHub's hourly limit is shared by the watcher, the pages, the runner and everything else that uses the same sign-in.
   Many projects in motion can use a large part of it, so the watcher keeps a share free for the owner's own clicks.
 - The settings and state files hold a folder path, a switch, repository names, numbers and commit ids. No titles.
+- The program lead's settings hold the folders of the ticked projects and the name of a model. Its preview is not saved.
 - A quiet watcher can look like a quiet project. That is why each project shows its age and its failures.
 - A placement on the graph is worked out, not reported. Each piece says how it is known.
 
@@ -417,7 +439,7 @@ dependency per row, so AO3, AO4 and AO6 are in one chain. AO7 and AO8 can be bui
 
 ## 11. Choices made in this spec
 
-- AO1 to AO14 are built, and then the work stops (decided by the owner on 2026-12-23).
+- AO1 to AO14 are built, and then the work stops (decided by the owner on 2026-12-23). AO15 and AO16 follow (decided on 2026-12-24).
 - The graph sits in each project's Plan tab and as a strip on Program, with no new entry in the sidebar (decided by the owner
   on 2026-12-23).
 - The watcher runs inside the app (decided by the owner on 2026-12-23).
