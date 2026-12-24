@@ -371,6 +371,15 @@ impl World {
         adapter: Option<&(dyn Adapter + Sync)>,
     ) -> Vec<Note> {
         self.now += 60;
+        let (now, cancel) = (self.now, self.cancel.clone());
+        self.with_runner(adapter, |runner| runner.tick(store, now, &cancel).unwrap())
+    }
+
+    fn with_runner<T>(
+        &self,
+        adapter: Option<&(dyn Adapter + Sync)>,
+        act: impl FnOnce(&mut Runner) -> T,
+    ) -> T {
         let hub = self.hub.clone();
         let connect = move |_: Token| Some(Box::new(hub.clone()) as Box<dyn GitHub>);
         let mut feed = Said(self.signal.clone());
@@ -397,7 +406,31 @@ impl World {
             feed: &mut feed,
             seen: BTreeMap::new(),
         };
-        runner.tick(store, self.now, &self.cancel).unwrap()
+        act(&mut runner)
+    }
+
+    /// `project-runner run` for at most `passes` passes; what it said and how it ended. `between` is called after each.
+    fn work(&self, passes: usize, between: &dyn Fn(usize)) -> (Vec<String>, Result<(), String>) {
+        let (mut said, mut done) = (Vec::new(), 0);
+        let clock = Cell::new(self.now);
+        let cancel = self.cancel.clone();
+        let ended = self.with_runner(None, |runner| {
+            crate::run::work(
+                runner,
+                &cancel,
+                &|| clock.get(),
+                &mut |_| {
+                    clock.set(clock.get() + 60);
+                    done += 1;
+                    between(done);
+                    if done >= passes {
+                        cancel.stop();
+                    }
+                },
+                &mut |line| said.push(line.to_string()),
+            )
+        });
+        (said, ended)
     }
 
     fn turns(&self) -> usize {
@@ -1742,4 +1775,106 @@ fn auto_merge_goes_by_the_default_branch_as_it_is_when_asked() {
     ));
     w.tick(&mut s);
     assert!(w.ws.switched.borrow().is_empty());
+}
+
+const RUN: &str = r#","run":{"commit_name":"Runner","commit_email":"r@example.invalid","not_contained":true,"model":"sonnet","turn_minutes":7}"#;
+
+#[test]
+fn run_works_through_an_approved_item_with_the_owners_settings() {
+    let w = World::new();
+    w.settings(RUN);
+    let id = w.approve(&mut w.store(), ITEM);
+    let (said, ended) = w.work(3, &|_| {});
+    assert_eq!(ended, Ok(()));
+    assert_eq!((w.turns(), state(&w.store(), id)), (1, State::PrOpen));
+    let spec = w.agent.turn(0);
+    assert_eq!(
+        (spec.commit_name.as_str(), spec.commit_email.as_str()),
+        ("Runner", "r@example.invalid")
+    );
+    assert_eq!(spec.model.as_deref(), Some("sonnet"));
+    assert_eq!(spec.timeouts.wall, Duration::from_secs(7 * 60));
+    assert!(spec.accept_not_contained && !spec.shell);
+    // what stays the same is said once
+    let launched = said.iter().filter(|l| l.ends_with("launched")).count();
+    assert_eq!(launched, 1, "{said:?}");
+}
+
+#[test]
+fn run_does_nothing_without_the_owners_settings_or_acknowledgement() {
+    for (more, why) in [
+        ("", "`run` part"),
+        (
+            r#","run":{"commit_name":"R","commit_email":"r@example.invalid"}"#,
+            "`not_contained`",
+        ),
+    ] {
+        let w = World::new();
+        w.settings(more);
+        let id = w.approve(&mut w.store(), ITEM);
+        let (_, ended) = w.work(1, &|_| {});
+        assert!(ended.unwrap_err().contains(why));
+        assert_eq!((w.turns(), state(&w.store(), id)), (0, State::Queued));
+    }
+}
+
+#[test]
+fn run_ends_when_the_runner_is_turned_off() {
+    let w = World::new();
+    w.settings(RUN);
+    let file = settings::settings_file(w.tmp.path());
+    let (_, ended) = w.work(9, &|n| {
+        if n == 2 {
+            std::fs::write(&file, r#"{"enabled":false}"#).unwrap();
+        }
+        assert!(n < 3);
+    });
+    assert!(ended.unwrap_err().contains("The runner is off"));
+}
+
+#[test]
+fn a_stop_during_a_turn_of_run_parks_the_job_and_a_later_run_goes_on() {
+    let mut w = World::new();
+    w.settings(RUN);
+    let id = w.approve(&mut w.store(), ITEM);
+    let cancel = w.cancel.clone();
+    w.agent.meanwhile(move || cancel.stop());
+    let (_, ended) = w.work(1, &|_| panic!("no wait after a stop"));
+    assert_eq!(ended, Ok(()));
+    assert_eq!(state(&w.store(), id), State::Parked);
+    assert_eq!(w.ws.called("push"), 0);
+
+    // Started again by the owner while it runs: the next pass looks although GitHub has no news.
+    w.cancel = StopFlag::default();
+    w.agent.meanwhile(|| {});
+    w.signal.set(Signal::Unchanged);
+    let dir = w.tmp.path().to_path_buf();
+    w.work(3, &|n| {
+        if n == 1 {
+            let mut s = Store::open(&dir).unwrap();
+            s.apply(id, Event::Requeue, 5000).unwrap();
+        }
+    });
+    assert_eq!((w.turns(), state(&w.store(), id)), (2, State::PrOpen));
+}
+
+#[test]
+fn a_run_that_was_killed_in_a_turn_is_noticed_by_the_next_one() {
+    let mut w = World::new();
+    w.settings(RUN);
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    s.launch(id, "ROADMAP.md", ITEM, PROMPT.as_bytes(), 1000)
+        .unwrap();
+    s.apply(id, Event::AgentStarted, 1000).unwrap();
+    drop(s);
+    let db = rusqlite::Connection::open(database_file(w.tmp.path())).unwrap();
+    db.execute("UPDATE runs SET holder = '999999999:1'", [])
+        .unwrap();
+    drop(db);
+    w.now = 1000 + STALE_SECS + 60;
+    w.work(2, &|_| {});
+    let s = w.store();
+    assert_eq!(state(&s, id), State::PrOpen);
+    assert_eq!((s.job(id).unwrap().attempts, w.turns()), (2, 1));
 }

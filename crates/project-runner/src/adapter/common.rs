@@ -351,13 +351,17 @@ pub(super) fn check_job(program: &Path, job: &JobSpec) -> Result<(), Error> {
 }
 
 /// A model name that cannot be read as anything else on a command line.
-pub(super) fn check_model(model: &str) -> Result<(), Error> {
-    let plain = model.starts_with(|c: char| c.is_ascii_alphanumeric())
+/// A model's name that can be an argument.
+pub(crate) fn is_model(model: &str) -> bool {
+    model.starts_with(|c: char| c.is_ascii_alphanumeric())
         && model.len() <= 100
         && model
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._:[]".contains(&b));
-    if plain {
+            .all(|b| b.is_ascii_alphanumeric() || b"-._:[]".contains(&b))
+}
+
+pub(super) fn check_model(model: &str) -> Result<(), Error> {
+    if is_model(model) {
         Ok(())
     } else {
         Err(Error::Invalid("the model name has other characters"))

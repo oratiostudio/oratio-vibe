@@ -18,7 +18,7 @@
 //! Codex or a generic ACP agent, can run any command, so nothing is launched with it and no further turn is
 //! started.
 //!
-//! **Nothing calls this yet.** The `project-runner` binary has no command that runs it.
+//! `project-runner run` runs it ([`crate::run`]).
 //!
 //! GitHub is read again on every pass that does anything; the event feed only says when to look. Text from
 //! GitHub (check names, review comments) goes to the agent as delimited data and is never stored.
@@ -421,6 +421,15 @@ struct Feedback {
     new: Vec<(Mark, u64, String)>,
     /// Something of theirs is not handled, or not all of it could be read.
     outstanding: bool,
+}
+
+/// Ctrl-C also reaches a `git` at work in the same terminal: that is a stop, not a failed attempt.
+fn setup_failed(stop: &StopFlag) -> Event {
+    if stop.is_stopped() {
+        Event::Park
+    } else {
+        Event::Fail(FailReason::SetupError)
+    }
 }
 
 /// What a further turn is for, and what its agent is given.
@@ -1648,7 +1657,7 @@ impl Runner<'_> {
                 Ok(w) => w,
                 Err(why) => {
                     pass.note(&repo.name, Some(job.id), why.0);
-                    pass.apply(&job, Event::Fail(FailReason::SetupError));
+                    pass.apply(&job, setup_failed(pass.stop));
                     return Ok(None);
                 }
             };
@@ -1722,7 +1731,7 @@ impl Runner<'_> {
             Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(further)),
             Err(refused) => {
                 pass.note(&repo.name, Some(job.id), refused.0);
-                pass.apply(&job, Event::Fail(FailReason::SetupError));
+                pass.apply(&job, setup_failed(pass.stop));
                 Ok(())
             }
         }

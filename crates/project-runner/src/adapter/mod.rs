@@ -2,7 +2,7 @@
 //! report the session id, usage, estimated cost and duration.
 //!
 //! Only [`crate::merge_loop`] calls an adapter, through [`crate::supervise`], which enforces the job's
-//! limits and the global stop (phase C5). **Nothing in the binary calls the loop yet.**
+//! limits and the global stop (phase C5). `project-runner run` runs that loop.
 //!
 //! Events and reports carry tool names, file paths and numbers, never file contents, command output
 //! or message text.
@@ -16,6 +16,7 @@ pub(crate) mod process;
 mod stream;
 
 use crate::state::TurnStep;
+pub(crate) use common::is_model;
 use project_core::prices::PriceTable;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
