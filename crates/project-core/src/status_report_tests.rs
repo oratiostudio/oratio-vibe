@@ -157,7 +157,7 @@ fn text_and_money_are_left_out_unless_switched_on() {
     });
     let md = f.render(false, &with);
     assert!(
-        md.contains("- Spend: $12.50") && md.contains("not only the period"),
+        md.contains("- Spend: $12.50") && md.contains("Not limited to the period"),
         "{md}"
     );
 }
@@ -190,10 +190,104 @@ fn the_file_is_new_each_time_and_a_group_says_who_is_missing() {
     let md = fs::read_to_string(&one.path).unwrap();
     assert!(md.starts_with("# Status report: Team / one\n"));
     assert!(
-        md.contains("**Gap:** 2 projects of this group were not found"),
+        md.contains("**Gap:** 2 projects of this group were not in this report"),
         "{md}"
     );
     assert!(export(&f.data, &[], &a, "0.2.0", NOW).is_err());
     a.range.to_day = Some("nonsense".into());
     assert!(export(&f.data, &members(), &a, "0.2.0", NOW).is_err());
+}
+
+#[test]
+fn a_row_that_waits_for_another_project_is_held_without_quoting_it() {
+    let f = fix();
+    let mut web = f.project.clone();
+    (web.path, web.name) = ("/web".into(), "web".into());
+    web.items.truncate(3);
+    web.items[2].text = "Page, depends on api: secret endpoint".into();
+    web.queue.on_hold.clear();
+    let mut api = f.project.clone();
+    (api.path, api.name) = ("/api".into(), "api".into());
+    api.items[2].text = "secret endpoint for Acme".into();
+    let of = |project: &Project, text_open| Member {
+        project: project.clone(),
+        text_open,
+    };
+    let md = render(
+        &f.data,
+        &[of(&web, true), of(&api, false)],
+        &asked(Some("Team")),
+        "0.2.0",
+        NOW,
+    );
+    let s = section(&md, "Stuck or held");
+    assert!(
+        s.contains("held: ") && s.contains("waits for an unfinished item"),
+        "{s}"
+    );
+    assert!(!md.contains("Acme"), "{md}");
+    // as the project page holds it already
+    web.queue.on_hold = queue::cross_project_holds(&web, std::slice::from_ref(&api));
+    assert!(web.queue.on_hold[0].reason.contains("Acme"));
+    assert!(!render(&f.data, &[of(&web, true)], &asked(None), "0.2.0", NOW).contains("Acme"));
+}
+
+#[test]
+fn what_the_app_could_not_know_is_said() {
+    let mut f = fix();
+    let gap = |f: &Fix| section(&f.render(true, &asked(None)), "Work in progress").to_string();
+    f.project.gh = "remote".into();
+    assert!(gap(&f).contains("not read for a repository that is not checked out"));
+    f.project.gh = "error: x".into();
+    assert!(gap(&f).contains("could not be read.") && !gap(&f).contains("error: x"));
+    let pr = crate::model::Pr {
+        number: 12,
+        title: "t".into(),
+        branch: "b".into(),
+        fork: false,
+        is_draft: false,
+        url: String::new(),
+        updated_at: String::new(),
+        author: String::new(),
+    };
+    f.project.prs = vec![pr.clone()];
+    assert!(gap(&f).contains("from an earlier read"));
+    f.project.gh = "ok".into();
+    assert!(!gap(&f).contains("pull requests"));
+    f.project.prs = vec![pr; MAX_PRS];
+    assert!(gap(&f).contains("there may be more"));
+
+    f.project.remote_only = true;
+    let md = f.render(true, &asked(None));
+    for s in ["Decisions", "Risks"] {
+        assert!(section(&md, s).contains("its project file lists"), "{s}");
+    }
+    let risk = f
+        .project
+        .log
+        .iter()
+        .find(|e| e.kind == LogKind::Risk)
+        .unwrap()
+        .clone();
+    f.project.log = vec![risk; crate::decisions::MAX_ENTRIES];
+    assert!(section(&f.render(true, &asked(None)), "Decisions")
+        .contains("more rows than the app reads"));
+}
+
+#[test]
+fn changes_from_before_spot_checks_and_unread_facts_are_named() {
+    let f = fix();
+    f.land("llama landed", NOW - 2 * DAY);
+    let l = f.render(true, &asked(None));
+    assert!(
+        section(&l, "Landed").contains("not checked: changed files"),
+        "{l}"
+    );
+    spot::set(&f.data, &f.project, true, 10, None, NOW - 60).unwrap();
+    let md = f.render(true, &asked(None));
+    let s = section(&md, "Spot checks");
+    assert!(
+        s.contains("1 change landed while spot checks were off"),
+        "{s}"
+    );
 }

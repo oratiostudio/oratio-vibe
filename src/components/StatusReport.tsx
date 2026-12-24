@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../lib/api";
 import { auditRange, daysOf, rangeText, type RangeChoice } from "../lib/record";
 import type { Project, StatusMoney, StatusReported } from "../lib/types";
@@ -17,19 +17,21 @@ export function StatusReport({ projects, group = null, missing = 0, money = null
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<RangeChoice>("month");
   const [withMoney, setWithMoney] = useState(false);
-  const [done, setDone] = useState<(StatusReported & { range: string }) | null>(null);
+  const [done, setDone] = useState<(StatusReported & { range: string; amounts: boolean }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const days = daysOf(choice);
   const backwards = !!days.from && !!days.to && days.from > days.to;
-  const clear = () => { setDone(null); setError(null); };
+  /** Goes up with every change of the choice, so an answer to an older one is not shown under the new one. */
+  const asking = useRef(0);
+  const clear = () => { asking.current++; setBusy(false); setDone(null); setError(null); };
   const go = () => {
     if (busy || backwards || !projects.length) return;
-    setBusy(true); clear();
-    const asked = daysOf(choice);
-    api.exportStatus(projects, { group, range: auditRange(asked.from || null, asked.to || null), missing, money: withMoney ? money : null }, useGh).then(
-      (r) => { setDone({ ...r, range: rangeText(asked) }); setBusy(false); },
-      (e) => { setError(String(e?.message ?? e)); setBusy(false); },
+    clear(); setBusy(true);
+    const mine = asking.current, asked = daysOf(choice), amounts = withMoney && !!money;
+    api.exportStatus(projects, { group, range: auditRange(asked.from || null, asked.to || null), missing, money: amounts ? money : null }, useGh).then(
+      (r) => { if (mine === asking.current) { setDone({ ...r, range: rangeText(asked), amounts }); setBusy(false); } },
+      (e) => { if (mine === asking.current) { setError(String(e?.message ?? e)); setBusy(false); } },
     );
   };
   return (
@@ -46,7 +48,7 @@ export function StatusReport({ projects, group = null, missing = 0, money = null
           <div role="status">
             {done && <>
               <p>{masked ? "Saved in the exports folder of the app's data folder. The path is hidden." : <>Saved: <code>{done.path}</code></>}</p>
-              <p>Range: {done.range}. {reportedText(done)}</p>
+              <p>Range: {done.range}. {reportedText(done)}{group !== null && (done.amounts ? " Spend and budget are in it." : " Spend and budget are not in it.")}</p>
               <p className="muted">Deleting the cost records also deletes this file.</p>
             </>}
           </div>

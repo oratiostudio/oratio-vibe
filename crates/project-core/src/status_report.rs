@@ -8,8 +8,10 @@ use crate::audit::{self, Range};
 use crate::decisions::{LogEntry, LogKind, LogState};
 use crate::export::{self, Format};
 use crate::handoff::iso_utc;
-use crate::model::{Item, Project, State};
+use crate::model::{Item, Kind, Project, State};
+use crate::queue;
 use crate::record::{self, Change};
+use crate::scan::{MAX_ISSUES, MAX_PRS};
 use crate::share::{self, WITHHELD};
 use crate::spot;
 use serde::{Deserialize, Serialize};
@@ -17,6 +19,8 @@ use std::path::Path;
 
 /// Said in every report.
 pub const WHAT_IT_IS: &str = "This report lists what this computer has read from the projects' own files and from GitHub. It does not judge the quality of the work and it does not predict when anything will be finished. Something that is not listed may still have happened.";
+const NO_RUN_LOGS: &str =
+    "Run logs and the background runner's jobs were not read for this report.";
 /// The most rows of one list for one project; the report says how many it leaves out.
 const MOST: usize = 50;
 
@@ -122,6 +126,11 @@ fn scan_gaps(p: &Project) -> Vec<String> {
     if p.no_tracker {
         g.push("No roadmap or task file was found, so progress is unknown.".into());
     }
+    if p.items.iter().any(|i| i.kind == Kind::Issue) {
+        g.push(format!(
+            "Only the newest {MAX_ISSUES} GitHub issues are read; there may be more."
+        ));
+    }
     if p.remote_only {
         g.push(
             "The repository is not checked out: only some of its files were read, through GitHub."
@@ -134,10 +143,15 @@ fn scan_gaps(p: &Project) -> Vec<String> {
 /// What is known about its pull requests, when that is not everything.
 fn pull_gap(p: &Project) -> Option<String> {
     Some(match p.gh.as_str() {
+        "ok" if p.prs.len() >= MAX_PRS => {
+            format!("Only {MAX_PRS} open pull requests are read; there may be more.")
+        }
         "ok" | "no-remote" => return None,
         "off" => "Open pull requests were not read: GitHub lookups are off.".into(),
         "unread" => "Open pull requests were not read yet.".into(),
-        _ => "Open pull requests could not be read.".into(),
+        "remote" => "Open pull requests are not read for a repository that is not checked out.".into(),
+        _ if p.prs.is_empty() => "Open pull requests could not be read.".into(),
+        _ => "Open pull requests could not be read the last time. Those listed are from an earlier read and may be closed by now.".into(),
     })
 }
 
@@ -165,12 +179,18 @@ fn log_parts(o: &mut String, p: &Project, kind: LogKind, range: &Range, now_word
     let mut gaps = Vec::new();
     if !undated.is_empty() {
         gaps.push(format!(
-            "{} no date, so they are not listed: it is not known whether they belong to the period.",
+            "{} no date and not listed: whether it belongs to the period is not known.",
             count(undated.len(), "closed row has", "closed rows have")
         ));
     }
-    if all.len() >= crate::decisions::MAX_ENTRIES {
-        gaps.push("The files hold more rows than the app reads.".into());
+    if p.log.len() >= crate::decisions::MAX_ENTRIES {
+        gaps.push("The decision and risk files together hold more rows than the app reads.".into());
+    }
+    if p.remote_only {
+        gaps.push("The repository is not checked out: only decision and risk files that its project file lists were read.".into());
+    }
+    if kind == LogKind::Decision {
+        gaps.push(NO_RUN_LOGS.into());
     }
     let (title, none) = match kind {
         LogKind::Decision => (
@@ -205,6 +225,10 @@ fn landed_words(c: &Change) -> String {
     if !flags.is_empty() {
         s.push_str(&format!("; needs a look: {flags}"));
     }
+    let unknown = audit::not_checked(c);
+    if !unknown.is_empty() {
+        s.push_str(&format!("; not checked: {}", unknown.join(", ")));
+    }
     s
 }
 
@@ -234,11 +258,13 @@ fn record_parts(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
     if !log.damaged.is_empty() || log.truncated {
         gaps.push("Part of the saved record is damaged or too long and was not read.".into());
     }
-    let shut = audit::withheld(data_dir, &m.project, &log, m.text_open).is_some();
+    let shut = audit::withheld(data_dir, &m.project, &log, m.text_open);
     let mut changes = record::entries(&log).0;
     changes.retain(|c| c.facts.part_of.is_none() && range.holds(c.time()));
     changes.sort_by_key(|c| std::cmp::Reverse(c.time()));
-    if shut {
+    let mut landed_gaps = gaps.clone();
+    if let Some(why) = shut {
+        landed_gaps.push(why.into());
         for c in &mut changes {
             c.facts.title = WITHHELD.to_string();
         }
@@ -251,14 +277,14 @@ fn record_parts(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
                 "{period} {} in the saved record.",
                 count(changes.len(), "change", "changes")
             ),
-            gaps: gaps.clone(),
+            gaps: landed_gaps,
             rows: changes.iter().map(landed_words).collect(),
             none: "None recorded in the period.",
         },
     );
     let settings = spot::settings(&log);
     let on = settings.last().is_some_and(|(_, s)| s.on);
-    let (picks, not_picked) = spot::picks(&log, None);
+    let picks: Vec<_> = spot::picks(&log, None).0;
     let picks: Vec<_> = picks
         .iter()
         .filter(|p| range.holds(p.change.time()))
@@ -285,8 +311,22 @@ fn record_parts(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
     if settings.is_empty() || !on {
         gaps.push("Spot checks are off now, so new changes are not picked.".into());
     }
-    if not_picked > 0 {
-        gaps.push("Changes that were not picked were not looked at.".into());
+    let picked = |c: &&Change| picks.iter().any(|p| p.change.facts.sha == c.facts.sha);
+    let (sampled_out, before): (Vec<&Change>, Vec<&Change>) = changes
+        .iter()
+        .filter(|c| !picked(c))
+        .partition(|c| spot::in_force(&settings, c.time()).is_some());
+    if !sampled_out.is_empty() {
+        gaps.push(format!(
+            "{} not picked and not looked at.",
+            count(sampled_out.len(), "change was", "changes were")
+        ));
+    }
+    if !settings.is_empty() && !before.is_empty() {
+        gaps.push(format!(
+            "{} while spot checks were off and not picked.",
+            count(before.len(), "change landed", "changes landed")
+        ));
     }
     part(
         o,
@@ -300,15 +340,35 @@ fn record_parts(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
     );
 }
 
-fn project_part(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now: i64) {
-    // `for_output` decides from the last scan; what is said now can only close more
-    let p = if m.text_open {
+fn project_part(
+    o: &mut String,
+    data_dir: &Path,
+    m: &Member,
+    others: &[Project],
+    range: &Range,
+    now: i64,
+) {
+    // rows held by another project of the report; worked out before texts are withheld
+    let held = queue::cross_project_holds(&m.project, others);
+    // what is said now about the repository decides, not what the last scan said
+    let mut p = if m.text_open {
         let mut p = m.project.clone();
         p.items.iter_mut().for_each(|i| i.full_text = None);
         p
     } else {
         share::redact(&m.project)
     };
+    for h in held {
+        if !p.queue.on_hold.iter().any(|x| x.id == h.id) {
+            p.queue.on_hold.push(h);
+        }
+    }
+    // the reason can quote a row of another project, whose text may not be open
+    for h in &mut p.queue.on_hold {
+        if h.reason.starts_with("depends on ") {
+            h.reason = "waits for an unfinished item it depends on".into();
+        }
+    }
     o.push_str(&format!("\n## {}\n", audit::md(&p.name)));
     if !m.text_open {
         o.push_str("\nTexts are withheld: the repository is not confirmed public and sharing its item text is off.\n");
@@ -378,7 +438,8 @@ fn project_part(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
     }
     let mut gaps = scan_gaps(&p);
     gaps.extend(pull_gap(&p));
-    gaps.push("Work that no file or pull request mentions is not known, nor are run logs read for this report.".into());
+    gaps.push("Work that no file or pull request mentions is not known.".into());
+    gaps.push(NO_RUN_LOGS.into());
     part(
         o,
         "Work in progress",
@@ -388,6 +449,11 @@ fn project_part(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
             rows: doing,
             none: "None found.",
         },
+    );
+    let mut stuck_gaps = scan_gaps(&p);
+    stuck_gaps.push(NO_RUN_LOGS.into());
+    stuck_gaps.push(
+        "A row that waits only for a project outside this report may not be listed as held.".into(),
     );
     let stuck: Vec<String> = p
         .items
@@ -404,7 +470,7 @@ fn project_part(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
         "Stuck or held",
         Part {
             period: as_of,
-            gaps: scan_gaps(&p),
+            gaps: stuck_gaps,
             rows: stuck,
             none: "None found.",
         },
@@ -441,7 +507,7 @@ pub fn render(
     }
     if asked.missing > 0 {
         o.push_str(&format!(
-            "- **Gap:** {} not found in the scan and not in this report\n",
+            "- **Gap:** {} not in this report: not found in the scan, not read yet or not readable\n",
             count(
                 asked.missing as usize,
                 "project of this group was",
@@ -455,15 +521,16 @@ pub fn render(
             None => "not known".into(),
         };
         o.push_str(&format!(
-            "\n## Cost\n\nEverything recorded so far, not only the period. Amounts come from run logs and estimates, not from a bill.\n\n**Gap:** only {} with cost tracking on {} counted.\n\n- Spend: {}\n- Shared budget: {}\n",
+            "\n## Cost\n\nNot limited to the period, and not a full total. For each project the app adds up to three run logs, or takes the newest approved run when no run log has a cost, and adds the background runner's jobs. Amounts are as noted there or estimated, not from a bill.\n\n**Gap:** only {} with cost tracking on {} looked at. Older runs, and projects without a recorded cost, add nothing to the sum.\n\n- Spend: {}\n- Shared budget: {}\n",
             count(m.projects as usize, "project", "projects"),
             if m.projects == 1 { "is" } else { "are" },
             usd(m.spend),
             m.budget.map_or_else(|| "none set".into(), |b| usd(Some(b))),
         ));
     }
+    let all: Vec<Project> = members.iter().map(|m| m.project.clone()).collect();
     for m in members {
-        project_part(&mut o, data_dir, m, &asked.range, now);
+        project_part(&mut o, data_dir, m, &all, &asked.range, now);
     }
     o
 }

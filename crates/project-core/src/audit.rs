@@ -321,7 +321,7 @@ pub(crate) fn gaps(log: &Log, range: &Range, now: i64) -> Vec<String> {
 }
 
 /// The facts of one change that the record does not know.
-fn not_checked(c: &Change) -> Vec<&'static str> {
+pub(crate) fn not_checked(c: &Change) -> Vec<&'static str> {
     let f = &c.facts;
     let mut out = Vec::new();
     if f.how.kind == "unknown" {
