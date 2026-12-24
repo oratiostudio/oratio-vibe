@@ -77,6 +77,21 @@ pub fn compare(data_dir: &Path, paths: &[String], since: i64, now: i64) -> Vec<C
         }
     };
     let mut all: Vec<(Compared, Vec<Change>)> = paths.iter().map(each).collect();
+    count_once(&mut all);
+    all.into_iter()
+        .map(|(read, changes)| Compared {
+            path: read.path,
+            read_to: read.read_to,
+            asked_at: read.asked_at,
+            whole: read.whole,
+            error: read.error,
+            ..count(&changes)
+        })
+        .collect()
+}
+
+/// Leaves each change only with the clone that knows most of it, the first of equals.
+fn count_once(all: &mut [(Compared, Vec<Change>)]) {
     let mut best: HashMap<String, (u8, usize)> = HashMap::new();
     for (n, (_, changes)) in all.iter().enumerate() {
         for c in changes {
@@ -89,16 +104,6 @@ pub fn compare(data_dir: &Path, paths: &[String], since: i64, now: i64) -> Vec<C
     for (n, (_, changes)) in all.iter_mut().enumerate() {
         changes.retain(|c| best[&c.facts.sha].1 == n);
     }
-    all.into_iter()
-        .map(|(read, changes)| Compared {
-            path: read.path,
-            read_to: read.read_to,
-            asked_at: read.asked_at,
-            whole: read.whole,
-            error: read.error,
-            ..count(&changes)
-        })
-        .collect()
 }
 
 /// How much one clone's record says of a change: your verdict first, then what GitHub said.
@@ -235,6 +240,51 @@ mod tests {
 
     fn claude() -> Vec<Sign> {
         vec![sign("claude", "authored", "high")]
+    }
+
+    #[test]
+    fn a_change_in_two_clones_is_taken_from_the_one_that_knows_more() {
+        let of = |sha: &str, kind: &str, said: bool| {
+            let mut c = change(claude(), |f| {
+                f.sha = sha.into();
+                f.how.kind = kind.into();
+            });
+            if said {
+                let pass = r#"{"sha":"c","verdict":"pass","rate":10,"why":"sample"}"#;
+                c.verdicts = vec![crate::spot::Said {
+                    at: String::new(),
+                    verdict: serde_json::from_str(pass).unwrap(),
+                }];
+            }
+            c
+        };
+        let mut all = vec![
+            (
+                Compared::default(),
+                vec![
+                    of("a", "unknown", false),
+                    of("b", "pull", false),
+                    of("c", "pull", false),
+                ],
+            ),
+            (
+                Compared::default(),
+                vec![
+                    of("a", "pull", false),
+                    of("b", "pull", false),
+                    of("c", "unknown", true),
+                ],
+            ),
+        ];
+        count_once(&mut all);
+        let left = |n: usize| -> Vec<&str> {
+            all[n]
+                .1
+                .iter()
+                .map(|c: &Change| c.facts.sha.as_str())
+                .collect()
+        };
+        assert_eq!((left(0), left(1)), (vec!["b"], vec!["a", "c"]));
     }
 
     #[test]
