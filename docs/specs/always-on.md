@@ -278,6 +278,23 @@ If the record lacks either, it reads what the Landed view reads and saves it wit
 **Done when.** A pull request merged with the page closed is in the saved record and, if flagged, in Spot checks. A commit that is
 saved with its checks ended is not asked about again.
 
+### AO10: the briefing
+
+**Sees.** On Home, under "Needs you": "What moved" (24 hours, 7 or 30 days) and "What is stuck". With "Needs you" above them they
+answer what moved, what is stuck and what needs the owner. The filter of Home applies to all three.
+
+**How.** No AI and no new question to GitHub. What moved comes from the permanent record (`briefing.rs`), which AO9 keeps up to
+date; what is stuck comes from the scan, the last look at GitHub and the runner's jobs (`src/lib/briefing.ts`).
+
+- Stuck means: failed checks on the default branch or an open pull request; a pull request not touched for 7 days; items in
+  progress in a project without a commit for 14 days; a runner job that is parked, failed or blocked. What waits for the owner or is
+  marked blocked stays under "Needs you" only.
+- "Nothing landed" and "Nothing is stuck" are said only when everything was read. Otherwise the panel names what is missing.
+- A change with a flag that a person passed in Spot checks no longer counts as one that needs a look.
+- It reads the records when Home opens, when the period changes and when something was saved, never by a timer.
+
+**Done when.** The numbers match "Saved record" for the period, and Hide private hides every title.
+
 ### What was approved
 
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
@@ -289,7 +306,6 @@ them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has d
 
 | Step | In a few words | What had to be decided |
 |---|---|---|
-| AO10 | A briefing without AI: what moved, what is stuck, what needs you | Whether it is wanted after using the graph |
 | AO11, AO12 | A comparison of tools; the runner keeps tool, model and step | Whether runner work waits for MP4 |
 | AO13, AO14 | Model names from usage logs, and results by model | Whether a name may leave a reader that gives only numbers |
 | AO15, AO16 | A program lead: an AI that writes a note from the briefing's facts | Whether it may run by itself, what it may read, its model and daily limit |

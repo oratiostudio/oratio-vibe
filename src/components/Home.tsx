@@ -4,6 +4,7 @@ import type { Slot } from "../lib/useProjects";
 import { notRead, type Note } from "../lib/watch";
 import { Ring } from "./ui";
 import { NeedsYou } from "./NeedsYou";
+import { Briefing } from "./Briefing";
 import { RunningNow, type FlightRow } from "./HomePanels";
 import { pickKey, pickOf, scopeOf, type Pick } from "../lib/homeFilter";
 import { tally } from "../lib/org";
@@ -85,6 +86,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
         />
       )}
 
+      {any && <Briefing projects={here} notes={notes} work={work} useGh={useGh} hidePrivate={hidePrivate} unread={pending + missing + elsewhere} within={scope?.name} onOpen={onOpen} />}
       {any && <RunningNow rows={flight} notes={workNotes(work, isDesktop, !scope, now)} within={scope?.name} scanning={scanning} unread={pending + missing + elsewhere} hidePrivate={hidePrivate} onOpen={onOpen} />}
     </div>
   );

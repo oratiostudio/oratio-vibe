@@ -219,6 +219,10 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .act { min-height: var(--control); padding: 0 14px; font-size: 14px; border: 1px solid var(--button-default-borderColor-rest); border-radius: var(--radius-control); background: var(--button-default-bgColor-rest); color: var(--fgColor-default); font-weight: 600; cursor: pointer; }
 .act:hover:not(:disabled) { background: var(--button-default-bgColor-hover); border-color: var(--button-default-borderColor-hover); }
 .act:disabled { background: transparent; cursor: default; color: var(--fgColor-muted); border-style: dashed; }
+.ph > h2 { margin: 0; font: inherit; }
+.brief > summary { min-height: var(--target); cursor: pointer; }
+.brief-list { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.brief-list .hsub { display: block; }
 .hmore > summary { min-height: var(--target); padding: 12px 20px; border-top: 1px solid var(--borderColor-default); cursor: pointer; font-size: var(--font-sub); }
 .strip { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
 .stat { display: flex; flex-direction: column; justify-content: center; min-width: 110px; padding: 12px 18px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); background: var(--surface); }
