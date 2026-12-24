@@ -184,7 +184,10 @@ fn log_parts(o: &mut String, p: &Project, kind: LogKind, range: &Range, now_word
         ));
     }
     if p.log.len() >= crate::decisions::MAX_ENTRIES {
-        gaps.push("The decision and risk files together hold more rows than the app reads.".into());
+        gaps.push(format!(
+            "Only {} rows of the decision and risk files together are read; there may be more.",
+            crate::decisions::MAX_ENTRIES
+        ));
     }
     if p.remote_only {
         gaps.push("The repository is not checked out: only decision and risk files that its project file lists were read.".into());

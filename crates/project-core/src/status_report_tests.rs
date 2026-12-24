@@ -226,6 +226,13 @@ fn a_row_that_waits_for_another_project_is_held_without_quoting_it() {
         "{s}"
     );
     assert!(!md.contains("Acme"), "{md}");
+    // two projects of one name: the first one has nothing unfinished
+    let mut done = api.clone();
+    done.path = "/other/api".into();
+    done.items.clear();
+    let two = [of(&web, true), of(&done, true), of(&api, false)];
+    let md = render(&f.data, &two, &asked(Some("Team")), "0.2.0", NOW);
+    assert!(section(&md, "Stuck or held").contains("waits for an unfinished item"));
     // as the project page holds it already
     web.queue.on_hold = queue::cross_project_holds(&web, std::slice::from_ref(&api));
     assert!(web.queue.on_hold[0].reason.contains("Acme"));
@@ -270,8 +277,7 @@ fn what_the_app_could_not_know_is_said() {
         .unwrap()
         .clone();
     f.project.log = vec![risk; crate::decisions::MAX_ENTRIES];
-    assert!(section(&f.render(true, &asked(None)), "Decisions")
-        .contains("more rows than the app reads"));
+    assert!(section(&f.render(true, &asked(None)), "Decisions").contains("there may be more"));
 }
 
 #[test]

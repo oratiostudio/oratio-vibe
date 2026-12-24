@@ -429,19 +429,15 @@ pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
         if proj.len() < 2 || text.len() < 3 {
             continue;
         }
-        let Some(other) = others
+        // two projects can have one name: held while any matching item of any of them is unfinished; a target that is only
+        // found as done does not hold
+        let named = others
             .iter()
-            .find(|o| o.path != p.path && norm(&o.name).trim() == proj)
-        else {
-            continue;
-        };
-        let found: Vec<&Item> = other
-            .items
-            .iter()
-            .filter(|o| queueable(o) && names(o, text))
-            .collect();
-        // held while any matching item is unfinished; a target that is only found as done does not hold
-        if let Some(t) = found.iter().find(|o| o.state != State::Done) {
+            .filter(|o| o.path != p.path && norm(&o.name).trim() == proj);
+        let waits = named
+            .flat_map(|o| o.items.iter().map(move |i| (o, i)))
+            .find(|(_, i)| queueable(i) && i.state != State::Done && names(i, text));
+        if let Some((other, t)) = waits {
             out.push(OnHold {
                 id: it.id.clone(),
                 stale: false,
