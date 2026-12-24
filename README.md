@@ -565,6 +565,7 @@ Program page lists them for a whole group. The app only reads the files and neve
   ```
 
 - **A list row** can be `- [x] Q5 Which database, decided by the owner on 2026-03-01: SQLite`.
+- A plain bullet with neither a box nor a date is taken as explanation and is not listed. At most 500 rows are read.
 - What is missing is shown as not recorded. A row with more cells than its table has columns is left out, because which cell is which cannot be told.
 - Text is hidden like item text: with **Hide private**, and in command-line output for a repository that is not shared.
 

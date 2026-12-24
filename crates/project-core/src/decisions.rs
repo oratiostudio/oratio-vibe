@@ -173,7 +173,8 @@ impl Columns {
             "what we do",
             "decision taken",
         ]);
-        let decision = is(&["decision"]);
+        // also "Decision, status and date"
+        let decision = is(&["decision"]).or_else(|| n.iter().position(|h| any(h, &["decision"])));
         let asked = is(&[
             "question",
             "risk",
@@ -193,7 +194,8 @@ impl Columns {
         text?;
         Some(Columns {
             width: header.len(),
-            id: is(&["id", "no", "nr", "ref"]),
+            id: is(&["id", "no", "nr", "ref", "new id"])
+                .or(header.iter().position(|c| c.trim() == "#")),
             date: is(&[
                 "date",
                 "when",
@@ -202,7 +204,21 @@ impl Columns {
                 "raised",
                 "raised on",
             ]),
-            taken: kind == LogKind::Decision && asked.is_none() && answer.is_none(),
+            taken: kind == LogKind::Decision
+                && asked.is_none()
+                && answer.is_none()
+                && !n.iter().any(|h| {
+                    any(
+                        h,
+                        &[
+                            "recommendation",
+                            "recommended",
+                            "proposal",
+                            "proposed",
+                            "options",
+                        ],
+                    )
+                }),
             text,
             answer,
             by: is(&["by", "who", "owner", "decider", "decided by", "raised by"]),
@@ -238,7 +254,11 @@ impl Columns {
         Some(LogEntry {
             kind,
             state,
-            date: cell(self.date).and_then(|d| date_in(&d)),
+            // without a column for it, the date can stand beside the decision
+            date: match self.date {
+                Some(_) => cell(self.date).and_then(|d| date_in(&d)),
+                None => answer.as_deref().and_then(date_in),
+            },
             row_id: cell(self.id)
                 .and_then(|c| row_id(&c))
                 .or_else(|| row_id(&text)),
@@ -335,7 +355,11 @@ pub fn parse(file: &str, text: &str, kind: LogKind) -> Vec<LogEntry> {
             continue;
         }
         if t.starts_with('|') {
-            let cells = split_row(line);
+            // `\|` is a pipe in the text, not the end of a cell
+            let cells: Vec<String> = split_row(&line.replace("\\|", "\u{1}"))
+                .into_iter()
+                .map(|c| c.replace('\u{1}', "|"))
+                .collect();
             match &table {
                 None => table = Some(Columns::of(&cells, kind)),
                 Some(_) if is_separator(&cells) => {}
@@ -352,13 +376,9 @@ pub fn parse(file: &str, text: &str, kind: LogKind) -> Vec<LogEntry> {
             Some(b) => (b[1].chars().next(), b[2].to_string()),
             None => (None, c[1].to_string()),
         };
-        // a long bullet with no box and no "decided by" is prose
+        // a plain bullet explains the decision above it; a row of a list has a box, a date or "decided on"
         let entry = from_list(&body, mark, kind, file, i + 1);
-        out.extend(entry.filter(|e| {
-            mark.is_some()
-                || e.state != LogState::Open
-                || e.text.chars().count() <= 160 && !any(&norm(&e.text), &["see also", "read more"])
-        }));
+        out.extend(entry.filter(|e| mark.is_some() || e.date.is_some()));
     }
     out
 }

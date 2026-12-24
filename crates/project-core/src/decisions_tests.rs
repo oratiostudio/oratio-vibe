@@ -127,16 +127,32 @@ fn a_table_or_dated_list_of_decisions_with_no_status_holds_decisions_that_were_t
 }
 
 #[test]
+fn one_column_can_hold_the_decision_and_its_date() {
+    let e = dec("| New id | Question | Decision, status and date |\n|--|--|--|\n| Q1 | Host? | Ours, decided 2026-03-01 |\n| Q2 | Name? | |\n");
+    assert_eq!(
+        (s(&e[0].row_id), s(&e[0].date), e[0].state),
+        ("Q1", "2026-03-01", LogState::Closed)
+    );
+    assert_eq!((e[1].state, &e[1].date), (LogState::Open, &None));
+}
+
+#[test]
 fn what_is_no_log_row_is_left_out() {
     let e = dec("Intro\n\n| Name | Size |\n|--|--|\n| a | 2 |\n\n```\n- [ ] in code\n```\n<!--\n- [ ] in a comment\n-->\n- [ ] real\n");
     assert_eq!(
         e.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(),
         ["real"]
     );
+    let e = dec("| Question | Answer |\n|--|--|\n| a \\| b? | yes |\n");
+    assert_eq!((e[0].text.as_str(), s(&e[0].answer)), ("a | b?", "yes"));
     // a stray pipe: which cell is which cannot be told
     assert!(dec("| Question | Status |\n|--|--|\n| a | b | done |\n").is_empty());
-    let long = format!("- {}\n", "word ".repeat(60));
-    assert!(dec(&long).is_empty());
+    // what explains a decision under its heading is not another decision
+    assert!(dec("## D1. Use Rust\n\n- It is fast\n- It is safe\n1. First step\n").is_empty());
+    let e = dec(
+        "| # | Decision | Recommendation in one line |\n|--|--|--|\n| D1 | Which host | ours |\n",
+    );
+    assert_eq!((s(&e[0].row_id), e[0].state), ("D1", LogState::Open));
     assert!(
         dec("| Question | Date | Status |\n|--|--|--|\n| a? | 2026-13-40 | open |\n")[0]
             .date
