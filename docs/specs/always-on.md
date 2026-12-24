@@ -372,7 +372,7 @@ projects where the owner allowed reading them.
 
 ### AO15: the program lead, switch and preview
 
-**Sees.** On Home, under "What is stuck": "Program lead", which is off. "Set up" has the switch, the model and a tick box for each
+**Sees.** On Home, under the number cards: "Program lead", which is off. "Set up" has the switch, the model and a tick box for each
 project, with a word for those that are private or not known to be public. The exact text the AI gets, for the ticked projects that Home
 shows, can be read before anything is sent. In AO15 nothing was sent; AO16 adds that.
 

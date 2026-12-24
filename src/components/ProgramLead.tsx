@@ -85,6 +85,8 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
   );
 }
 
+const ABOUT = 'An AI that writes a short note from "What moved" and "What is stuck", only when you ask. You see the text before it is sent.';
+
 export function LeadPanel({ lead, status, here, within, error, hidePrivate, noteHidden, now, onSettings, onWrite }: {
   lead: Lead; status: LeadStatus; /** Chosen projects that Home shows. */ here: number; within?: string; error: string | null; hidePrivate: boolean;
   /** The note is about a private project, and those are hidden. */ noteHidden: boolean; now: number; onSettings: () => void; onWrite: () => void;
@@ -101,8 +103,7 @@ export function LeadPanel({ lead, status, here, within, error, hidePrivate, note
       </div>
       {note && (noteHidden ? <p className="pnote">The note is about a private project. Turn off "Hide private" to see it.</p> : <p className="pnote lead-note">{note.text}</p>)}
       {note && <p className="pnote small">Written by {modelName(note.model)}, {agoText(note.at * 1000, Math.max(now, note.at * 1000)).replace(/^updated /, "")}, about {note.projects.length} {note.projects.length === 1 ? "project" : "projects"} and the {PERIODS.find((p) => p.days === note.days)?.label.toLowerCase() ?? `last ${note.days} days`}. An AI can be wrong: check before you act on it. It is gone when the app quits.</p>}
-      <p className="pnote small" role="status">{status.running ? "Writing a note… This can take a few minutes." : `${note && !noteHidden ? "The last note is above. " : ""}${leadText(lead, here, within)}`}</p>
-      {!note && <p className="pnote small">An AI that writes a short note from "What moved" and "What is stuck", only when you ask. You see the text before it is sent.</p>}
+      <p className="pnote small"><span role="status">{status.running ? "Writing a note… This can take a few minutes." : `${note && !noteHidden ? "The last note is above. " : ""}${leadText(lead, here, within)}`}</span>{!note && ` ${ABOUT}`}</p>
       {error && <p className="pnote small" role="alert">⚠ {hidePrivate ? "That did not work. Turn off \"Hide private\" to see why." : error}</p>}
     </section>
   );

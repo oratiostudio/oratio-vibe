@@ -728,8 +728,9 @@ impl Tally {
 
 fn median(v: &mut [i64]) -> Option<i64> {
     v.sort_unstable();
-    let n = v.len();
-    (n > 0).then(|| (v[(n - 1) / 2] + v[n / 2]) / 2)
+    // none for an empty list, before the subtraction below
+    let high = *v.get(v.len() / 2)?;
+    Some((v[(v.len() - 1) / 2] + high) / 2)
 }
 
 fn assemble(
@@ -995,6 +996,14 @@ mod tests {
             json!([])
         };
         Ok(v.to_string())
+    }
+
+    #[test]
+    fn the_median_of_nothing_is_none() {
+        assert_eq!(median(&mut []), None);
+        assert_eq!(median(&mut [7]), Some(7));
+        assert_eq!(median(&mut [9, 1, 5]), Some(5));
+        assert_eq!(median(&mut [9, 1, 5, 3]), Some(4));
     }
 
     #[test]

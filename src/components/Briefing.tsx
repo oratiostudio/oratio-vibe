@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Select } from "@primer/react";
 import { api, isDesktop } from "../lib/api";
 import { askedFor, loadDays, movedGap, movedText, outsideText, PERIODS, saveDays, stampOf, stuck, stuckGaps, type Moved, type Stuck } from "../lib/briefing";
@@ -22,8 +22,8 @@ interface Props {
   onOpen: (path: string) => void;
 }
 
-/** What moved and what is stuck, across the projects shown on Home. */
-export function Briefing(props: Props) {
+/** The program lead, then `children`, then what moved and what is stuck, across the projects shown on Home. The lead writes from the same facts, so it is made here. */
+export function Briefing({ children, ...props }: Props & { children?: ReactNode }) {
   const { projects, notes } = props;
   const now = useNow();
   const [days, setDays] = useState(loadDays);
@@ -52,9 +52,10 @@ export function Briefing(props: Props) {
   const landed = Object.fromEntries(Object.entries(got).map(([path, g]) => [path, g.moved.newest]));
   return (
     <>
+      <ProgramLead {...props} all={props.all ?? projects} days={days} landed={landed} />
+      {children}
       <WhatMoved {...props} days={days} onDays={(d) => { setDays(d); saveDays(d); }} moved={moved} asked={asked.length} error={error} now={now} />
       <WhatIsStuck {...props} landed={landed} now={now} />
-      <ProgramLead {...props} all={props.all ?? projects} days={days} landed={landed} />
     </>
   );
 }
