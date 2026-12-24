@@ -1,0 +1,67 @@
+﻿2026-12-24T05:22:19.2420370Z Current runner version: '2.338.2'
+2026-12-24T05:26:42.5034270Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/project-watch/33bd1fac99193cb4/out/project_watch-33bd1fac99193cb4)
+2026-12-24T05:26:42.5183360Z 
+2026-12-24T05:26:42.5183950Z running 31 tests
+2026-12-24T05:26:42.5208460Z test pace::tests::failures_slow_it_down_to_a_limit ... ok
+2026-12-24T05:26:42.5209340Z test pace::tests::a_project_slows_down_after_a_change_and_after_two_weeks ... ok
+2026-12-24T05:26:42.5210230Z test pace::tests::what_is_in_motion_is_looked_at_most ... ok
+2026-12-24T05:26:43.3537850Z test tests::a_commit_shows_before_the_full_look_is_due ... ok
+2026-12-24T05:26:43.6532810Z test tests::a_failed_question_keeps_the_pull_requests_and_says_so ... ok
+2026-12-24T05:26:44.0018100Z test tests::a_commit_shows_by_itself_and_an_idle_project_is_not_scanned ... ok
+2026-12-24T05:26:45.3252740Z test tests::a_local_change_asks_github_nothing_and_keeps_what_it_said ... ok
+2026-12-24T05:26:45.4996950Z test tests::a_job_finds_its_project_as_soon_as_that_is_read ... ok
+2026-12-24T05:26:46.1438590Z test tests::a_git_that_hangs_stops_only_its_own_project ... ok
+2026-12-24T05:26:46.6737180Z test tests::a_new_and_a_removed_project_are_noticed ... ok
+2026-12-24T05:26:47.3206530Z test tests::a_question_that_a_pause_breaks_off_changes_nothing ... ok
+2026-12-24T05:26:47.9410250Z test tests::a_pause_in_the_first_round_leaves_the_rest_unread_until_it_ends ... ok
+2026-12-24T05:26:48.0532500Z test tests::a_pause_stops_what_is_read_by_itself_and_not_what_the_owner_asks_for ... ok
+2026-12-24T05:26:48.3927150Z test tests::a_record_that_cannot_be_written_is_said_and_tried_again ... ok
+2026-12-24T05:26:48.6390720Z test tests::a_scan_during_a_search_is_read_also_when_a_pause_follows ... ok
+2026-12-24T05:26:49.1151650Z test tests::a_refresh_ends_when_both_parts_were_read_again ... ok
+2026-12-24T05:26:49.4688850Z test tests::a_scan_that_is_owed_waits_for_the_next_full_look ... ok
+2026-12-24T05:26:50.1131300Z test tests::a_wait_of_github_stops_the_saving_that_is_under_way ... ok
+2026-12-24T05:26:51.1120840Z test tests::an_answer_about_the_origin_before_is_dropped ... ok
+2026-12-24T05:26:51.5382790Z test tests::a_wait_holds_every_repository_but_not_the_owner ... ok
+2026-12-24T05:26:52.1866700Z test tests::another_folder_replaces_everything ... ok
+2026-12-24T05:26:52.7942770Z test tests::an_app_that_starts_paused_reads_nothing_until_scan_and_then_once ... ok
+2026-12-24T05:26:53.6056860Z test tests::another_origin_drops_what_github_said_until_it_is_asked_again ... ok
+2026-12-24T05:26:54.1712490Z test tests::checks_are_sent_without_a_scan_and_go_when_they_are_not_read ... ok
+2026-12-24T05:26:54.3362030Z test tests::sessions_and_jobs_show_by_themselves_and_a_failure_keeps_them ... ok
+2026-12-24T05:26:54.4382720Z test tests::turning_the_switch_off_stops_a_question_that_is_under_way ... ok
+2026-12-24T05:26:55.4357370Z test tests::the_first_answer_of_github_is_no_change_of_the_project ... ok
+2026-12-24T05:26:56.0559110Z test tests::turning_the_switch_off_stops_the_questions_and_drops_the_answers ... ok
+2026-12-24T05:26:57.5017190Z test tests::what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait ... FAILED
+2026-12-24T05:26:57.5389200Z test tests::an_answer_that_comes_during_a_look_is_shown ... ok
+2026-12-24T05:26:58.6454030Z [1m[91merror[0m: test failed, to rerun pass `-p project-watch --lib`
+2026-12-24T05:26:58.6455880Z test tests::what_landed_is_saved_once_for_each_head_and_again_when_its_checks_end ... ok
+2026-12-24T05:26:58.6536200Z 
+2026-12-24T05:26:58.6625130Z failures:
+2026-12-24T05:26:58.6642410Z 
+2026-12-24T05:26:58.6643310Z ---- tests::what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait stdout ----
+2026-12-24T05:26:58.6664800Z 
+2026-12-24T05:26:58.6666130Z thread 'tests::what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait' (93505) panicked at crates/project-watch/src/tests.rs:1125:5:
+2026-12-24T05:26:58.6697680Z assertion `left == right` failed
+2026-12-24T05:26:58.6698790Z   left: 7
+2026-12-24T05:26:58.6699740Z  right: 6
+2026-12-24T05:26:58.6701040Z note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+2026-12-24T05:26:58.6702030Z 
+2026-12-24T05:26:58.6702250Z 
+2026-12-24T05:26:58.6702770Z failures:
+2026-12-24T05:26:58.6704210Z     tests::what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait
+2026-12-24T05:26:58.6705580Z 
+2026-12-24T05:26:58.6706200Z test result: FAILED. 30 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.12s
+2026-12-24T05:26:58.6707280Z 
+2026-12-24T05:26:58.6776120Z ##[error]Process completed with exit code 101.
+2026-12-24T05:26:58.7636450Z Post job cleanup.
+2026-12-24T05:26:59.4083230Z [command]/opt/homebrew/bin/git version
+2026-12-24T05:26:59.4291880Z git version 2.56.1
+2026-12-24T05:26:59.4322650Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/50518958-ac81-4a16-9549-e2d99533e027/.gitconfig'
+2026-12-24T05:26:59.4337770Z Temporarily overriding HOME='/Users/runner/work/_temp/50518958-ac81-4a16-9549-e2d99533e027' before making global git config changes
+2026-12-24T05:26:59.4340470Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-24T05:26:59.4342990Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/oratio-vibe/oratio-vibe
+2026-12-24T05:26:59.4463900Z Removing SSH command configuration
+2026-12-24T05:26:59.4467550Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-24T05:26:59.4546260Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-24T05:26:59.5922660Z Removing HTTP extra header
+2026-12-24T05:26:59.5928610Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-24T05:26:59.6014870Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"

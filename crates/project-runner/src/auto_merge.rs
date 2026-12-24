@@ -14,7 +14,7 @@ use project_core::pull_view::file_flags;
 use serde_json::Value;
 
 /// GitHub Actions, whose checks come from workflows that run the repository's own files.
-const ACTIONS_APP: i64 = 15368;
+pub(crate) const ACTIONS_APP: i64 = 15368;
 /// The most pages of changed files that are read; more means no.
 const MAX_FILE_PAGES: usize = 10;
 

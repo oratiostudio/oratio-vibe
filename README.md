@@ -468,8 +468,9 @@ The last six keys are optional.
 You create the token; the runner never does. Pipe it into `project-runner token set` from a password manager's command line
 tool. It is kept in the OS keychain (service `project-explorer-runner`; without a keychain service nothing can start). The
 design asks for a token limited to the listed repositories, with write access to contents and pull requests, read access to
-checks, and no administration or workflow permission. The runner does not check the token's scopes, and the exact set it needs
-is unconfirmed until it is run against real GitHub. It also reads commit statuses, workflow files, rulesets and environments.
+checks, and no administration or workflow permission. GitHub offers no permission for checks on fine-grained tokens, so expect one to work on public repositories only. The runner does not check the token's scopes, and the exact set it needs
+is unconfirmed until it is run against real GitHub. It also reads commit statuses, workflow files, rulesets and environments, and,
+for the log of a failed check, needs read access to Actions.
 
 `project-runner check` refuses a repository when something it needs cannot be read, and unless:
 
@@ -508,6 +509,10 @@ minutes. Turning the runner off in `runner.json` does the same. A parked job wit
 
 **If the command is killed or crashes** on macOS or Linux, the agent may go on by itself, without the runner's limits and out of reach of the global stop, until it ends or you end it. The
 next `run` notices the lost job about five minutes after the last sign of it, once nothing runs in its worktree any more. On Windows the agent ends with the command, but the lost job is not noticed.
+
+**When a required check fails** on a version the runner pushed, the agent gets one further turn for it, with the end of the job's log if the check is a GitHub Actions job. A
+job gets at most four further turns in all, review comments included. After that, or after a turn that changed nothing, it needs your decision. The log is cleaned, cut to a few
+thousand characters and not kept by the runner, but Claude Code may keep it in its own session files.
 
 ### Approve an item
 
