@@ -52,9 +52,9 @@ describe("Home, Program and Projects", () => {
     expect(list({ groups: one, group: "Half", scanning: true })).not.toContain("not checked out");
     expect(list()).not.toContain("not checked out");
   });
-  it("keeps Home to the snapshot, Needs you and Running now", () => {
+  it("keeps Home to Needs you and Running now", () => {
     const html = render(null);
-    const at = ['aria-label="Snapshot"', 'aria-label="Needs you"', 'class="lead"', "Running now"].map((s) => html.lastIndexOf(s));
+    const at = ['class="lead"', 'aria-label="Needs you"', "Running now"].map((s) => html.lastIndexOf(s));
     expect(at.every((x) => x >= 0)).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
     for (const s of ['aria-label="Project groups"', 'class="card']) expect(html).not.toContain(s);
@@ -86,14 +86,14 @@ describe("Home filter", () => {
   it("shows only a group's work items, and says so", () => {
     const html = render({ kind: "group", name: "Fruit" });
     expect(heading(html)).toBe("2 things need you in Fruit");
-    for (const s of ["apple underway", "berry review"]) expect(html).toContain(s);
-    for (const s of ["cherry underway", "cherry review", "Sign the far form"]) expect(html).not.toContain(s);
+    for (const s of ["apple review", "berry review", 'aria-label="apple: 1 to review. Show the list"', 'aria-label="Items in progress: 2. Show the list"']) expect(html).toContain(s);
+    for (const s of ['aria-label="cherry:', "cherry review", "Sign the far form"]) expect(html).not.toContain(s);
   });
   it("shows only a repository's work items", () => {
     const html = render({ kind: "repo", path: berry.path });
     expect(heading(html)).toBe("1 thing needs you in berry");
-    expect(html).toContain("berry underway");
-    for (const s of ["apple underway", "apple review", "Sign the far form"]) expect(html).not.toContain(s);
+    expect(html).toContain('aria-label="Items in progress: 1. Show the list"');
+    for (const s of ['aria-label="apple:', "apple review", "Sign the far form"]) expect(html).not.toContain(s);
   });
   it("takes a repository that is not checked out only when the group lists it", () => {
     const list = [{ ...groups[0], projects: [...groups[0].projects, far.path] }];

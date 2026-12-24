@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { RunningNow } from "../components/HomePanels";
-import { NeedsYou } from "../components/NeedsYou";
+import { FlightList } from "../components/HomePanels";
+import { NeedList, NeedsYou } from "../components/NeedsYou";
 import { Sessions } from "../components/RunView";
 import { homeNeeds, needCount } from "./needs";
 import type { Project, Session } from "./types";
@@ -26,9 +26,9 @@ const vault = proj("vault"), web = proj("web", true);
 
 describe("sessions and runner jobs on Home", () => {
   const needs = (w: Work, hidePrivate: boolean, projects = [vault, web]) =>
-    renderToStaticMarkup(createElement(NeedsYou, { projects, work: w, reading: 0, failed: 0, useGh: true, hidePrivate, onOpen: () => {} }));
+    renderToStaticMarkup(createElement(NeedList, { needs: homeNeeds(projects, w), hidePrivate, onOpen: () => {} }));
   const running = (w: Work, hidePrivate: boolean) =>
-    renderToStaticMarkup(createElement(RunningNow, { rows: atWork(w, [vault, web], true), scanning: false, unread: 0, hidePrivate, onOpen: () => {} }));
+    renderToStaticMarkup(createElement(FlightList, { rows: atWork(w, [vault, web], true), hidePrivate, onOpen: () => {} }));
 
   it("counts a waiting session and a job that needs a decision, and nothing else", () => {
     const w = work(
@@ -102,7 +102,7 @@ describe("what is not known", () => {
   it("counts sessions in an unknown state, which may wait", () => {
     const w = work([session("vault", "unknown"), session("web", "busy")], null, { elsewhere: { unknown: 1 } });
     expect([unknownSessions(w), unknownSessions(w, new Set(["/r/vault"])), unknownSessions(w, new Set(["/r/web"])), unknownSessions(null)]).toEqual([2, 1, 0, 0]);
-    const html = renderToStaticMarkup(createElement(NeedsYou, { projects: [vault, web], work: w, reading: 0, failed: 0, useGh: true, hidePrivate: false, onOpen: () => {} }));
+    const html = renderToStaticMarkup(createElement(NeedsYou, { needs: homeNeeds([vault, web], w), projects: [vault, web], work: w, reading: 0, failed: 0, useGh: true, hidePrivate: false, onOpen: () => {} }));
     expect(html).toContain("2 sessions are in a state the app does not know, and may wait for you.");
   });
   it("names a project that is not read yet by its folder, also on Windows", () => {

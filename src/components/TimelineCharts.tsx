@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { TimelineItem, TimelineMerge, TimelinePoint } from "../lib/types";
 import { leadTime } from "../lib/agents";
+import type { Bin } from "../lib/briefing";
 import { agentCounts, day, DAY_SECS, durationUnit, MAX_WEEKS, median, perWeek, plural, pointLabel, shortDay, statusLabel, ticks, total, weekStart } from "../lib/timeline";
 
 /** Plain SVG charts drawn at their real width, so text stays one size. Values are read by pointer or arrow keys. */
@@ -227,5 +228,24 @@ export function AgentBars({ done }: { done: TimelineItem[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Changes that landed, one column for each hour or day of the period. */
+export function LandedBars({ bins, name }: { bins: Bin[]; name: string }) {
+  const hourly = bins.length > 1 && bins[1].from - bins[0].from <= 3_600_000;
+  const end = bins.length - 1;
+  const label = (b: Bin, i: number) => `${b.label}: ${plural(b.count, "change")}${i === end ? " so far" : i === 0 && !hourly ? " (part of the day)" : ""}`;
+  return (
+    <Plot name={name} domain={[0, bins.length]} yTicks={ticks(Math.max(...bins.map((b) => b.count)))} yText={String}
+      xTicks={() => [{ at: 0, text: bins[0].label }, { at: bins.length, text: hourly ? "now" : "today" }]}
+      marks={(x) => bins.map((b, i) => ({ x: x(i + 0.5), text: label(b, i) }))}>
+      {({ x, y, active }) => bins.map((b, i) => {
+        if (!b.count) return null;
+        const wide = Math.max(3, Math.min(32, x(1) - x(0) - 2));
+        const left = x(i + 0.5) - wide / 2, top = y(b.count), r = Math.min(4, wide / 2, y(0) - top);
+        return <path key={b.from} className={`column${i === active ? " on" : ""}`} d={`M${left} ${y(0)}V${top + r}q0 ${-r} ${r} ${-r}h${wide - 2 * r}q${r} 0 ${r} ${r}V${y(0)}Z`} />;
+      })}
+    </Plot>
   );
 }

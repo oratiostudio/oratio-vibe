@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NeedsYou } from "../components/NeedsYou";
-import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
+import { needBars, NeedList, NeedsHeading, NeedsYou } from "../components/NeedsYou";
+import { homeNeeds, narrowed, unaskedPulls, unreadPulls } from "./needs";
 import { byOwner, remoteState, askedOf } from "./useRemote";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
@@ -21,7 +21,10 @@ function proj(name: string, o: Partial<Project> & { pub?: boolean } = {}): Proje
   };
 }
 const render = (projects: Project[], over: Partial<Parameters<typeof NeedsYou>[0]> = {}) =>
-  renderToStaticMarkup(createElement(NeedsYou, { projects, reading: 0, failed: 0, useGh: true, hidePrivate: false, onOpen: () => {}, ...over }));
+  renderToStaticMarkup(createElement(NeedsYou, { needs: homeNeeds(projects), projects, reading: 0, failed: 0, useGh: true, hidePrivate: false, onOpen: () => {}, ...over }));
+const titled = (projects: Project[], over: Partial<Parameters<typeof NeedsYou>[0]> = {}) =>
+  renderToStaticMarkup(createElement(NeedsHeading, { needs: homeNeeds(projects), projects, reading: 0, failed: 0, useGh: true, ...over }));
+const listed = (projects: Project[], hidePrivate = false) => renderToStaticMarkup(createElement(NeedList, { needs: homeNeeds(projects), hidePrivate, onOpen: () => {} }));
 
 const secret = () => proj("vault", {
   tracked: [tracked("decisions", item("t0", "Q7 Decide the zebra price", "todo", "Q7")), tracked("owner", item("t1", "Buy the walrus domain"))],
@@ -57,23 +60,44 @@ describe("home needs", () => {
 
 describe("Needs you on Home", () => {
   it("shows the four groups with their text", () => {
-    const html = render([secret()]);
+    const html = listed([secret()]);
     for (const s of ["2 decisions", "2 approvals and owner actions", "1 pull request to review", "1 blocked", "zebra", "walrus", "PR #4 Add the gecko flag", "blocked by: the otter review", "ROADMAP.md:1"]) expect(html).toContain(s);
     expect(html).not.toContain("moose");
   });
   it("masks everything read from a private project's text under Hide private, and only that", () => {
-    const html = render([secret(), proj("web", { pub: true, prs: [pr(9, "Fix nav")] })], { hidePrivate: true });
+    const all = [secret(), proj("web", { pub: true, prs: [pr(9, "Fix nav")] })];
+    const html = listed(all, true) + render(all, { hidePrivate: true });
     for (const s of ["zebra", "walrus", "llama", "otter", "yak", "certificate", "ibex", "gecko", "ROADMAP.md"]) expect(html).not.toContain(s);
     expect(html).toContain("Q7 — Private item");
     expect(html).toContain("PR #4 — Private item");
     expect(html).toContain("PR #9 Fix nav");
   });
-  it("folds long groups after five rows", () => {
-    const html = render([proj("a", { prs: [1, 2, 3, 4, 5, 6, 7].map((n) => pr(n, `t${n}`)) })]);
-    expect(html).toContain("2 more");
+  it("shows a bar for each project instead of its rows, the longest first, with the words for a screen reader", () => {
+    const many = proj("a", { prs: [1, 2, 3, 4, 5, 6, 7].map((n) => pr(n, `t${n}`)) });
+    const html = render([proj("b", { prs: [pr(1, "one")] }), many, proj("quiet")]);
+    expect([...html.matchAll(/class="barrow"[^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["a: 7 to review. Show the list", "b: 1 to review. Show the list"]);
+    expect(html).toContain("See all 8");
+    expect(html).not.toContain("t3");
+    const [bar] = needBars(homeNeeds([secret()]), false);
+    expect(bar.parts.map((p) => p.words)).toEqual(["4 waiting for an answer", "1 to review", "1 blocked"]);
+  });
+  it("keeps repositories that are no project here apart, and joins them only while names are hidden", () => {
+    const job = (project: string) => ({ ...homeNeeds([secret()]).decisions[0], path: "", project, private: true });
+    const n = { ...homeNeeds([]), jobs: [job("o/a"), job("o/b")] };
+    expect(needBars(n, false).map((b) => b.label)).toEqual(["o/a", "o/b"]);
+    expect(needBars(n, true).map((b) => b.label)).toEqual(["Private repository"]);
+  });
+  it("draws eight bars at most, and says how many are left out", () => {
+    const html = render(Array.from({ length: 10 }, (_, i) => proj(`p${i}`, { prs: [pr(1, "x")] })));
+    expect(html.match(/class="barrow"/g)).toHaveLength(8);
+    expect(html).toContain("2 more projects have something for you");
+  });
+  it("opens exactly the rows behind a bar", () => {
+    const n = narrowed(homeNeeds([secret(), proj("web", { prs: [pr(9, "Fix nav")] })]), (r) => r.path === "/r/web");
+    expect([n.reviews.length, n.blocked.length, n.decisions.length, n.approvals.length]).toEqual([1, 0, 0, 0]);
   });
   it("disables a repository that is not checked out", () => {
-    expect(render([proj("far", { path: "remote:o/far", tracked: [tracked("owner", item("t0", "Sign"))] })])).toContain("disabled");
+    expect(listed([proj("far", { path: "remote:o/far", tracked: [tracked("owner", item("t0", "Sign"))] })])).toContain("disabled");
   });
   it("says nothing needs you only when everything was read", () => {
     expect(render([proj("a")])).toContain("Nothing needs you: no open decisions");
@@ -100,27 +124,27 @@ describe("Home heading", () => {
   const prs = (n: number) => proj("a", { prs: Array.from({ length: n }, (_, i) => pr(i + 1, `t${i}`)) });
 
   it("counts in the singular, the plural and zero", () => {
-    expect(heading(render([prs(1)]))).toBe("1 thing needs you");
-    expect(heading(render([prs(7)]))).toBe("7 things need you");
-    expect(heading(render([proj("a")]))).toBe("Nothing needs you");
+    expect(heading(titled([prs(1)]))).toBe("1 thing needs you");
+    expect(heading(titled([prs(7)]))).toBe("7 things need you");
+    expect(heading(titled([proj("a")]))).toBe("Nothing needs you");
   });
   it("does not claim zero, or a final count, before everything is read", () => {
     for (const over of [{ reading: 2 }, { scanning: true }]) {
-      expect(heading(render([proj("a")], over))).toBe("Checking what needs you");
-      expect(heading(render([prs(2)], over))).toBe("2 things need you so far");
+      expect(heading(titled([proj("a")], over))).toBe("Checking what needs you");
+      expect(heading(titled([prs(2)], over))).toBe("2 things need you so far");
     }
-    for (const over of [{ failed: 1 }, { useGh: false }, { paused: true }, { remoteMissed: 1 }]) expect(heading(render([proj("a")], over))).toBe("Not everything has been read");
-    expect(heading(render([proj("a", { gh: "error: x" })]))).toBe("Not everything has been read");
+    for (const over of [{ failed: 1 }, { useGh: false }, { paused: true }, { remoteMissed: 1 }]) expect(heading(titled([proj("a")], over))).toBe("Not everything has been read");
+    expect(heading(titled([proj("a", { gh: "error: x" })]))).toBe("Not everything has been read");
   });
   it("gives each row one action named after its item", () => {
-    const html = render([secret()], { hidePrivate: true });
+    const html = listed([secret()], true);
     expect(html).toContain('aria-label="Details: Private item (vault)"');
     expect(html.match(/<button/g)).toHaveLength(6);
   });
   it("does not claim zero while repositories not checked out are unanswered", () => {
-    expect(heading(render([proj("a")], { remoteState: "reading" }))).toBe("Checking what needs you");
-    expect(heading(render([prs(2)], { remoteState: "reading" }))).toBe("2 things need you so far");
-    expect(heading(render([proj("a")], { remoteState: "failed" }))).toBe("Not everything has been read");
+    expect(heading(titled([proj("a")], { remoteState: "reading" }))).toBe("Checking what needs you");
+    expect(heading(titled([prs(2)], { remoteState: "reading" }))).toBe("2 things need you so far");
+    expect(heading(titled([proj("a")], { remoteState: "failed" }))).toBe("Not everything has been read");
   });
 });
 

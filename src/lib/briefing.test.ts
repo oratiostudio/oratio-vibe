@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { WhatIsStuck, WhatMoved } from "../components/Briefing";
-import { askedFor, movedGap, movedText, stampOf, stuck, stuckGaps, type BriefChange, type Moved } from "./briefing";
+import { MovedList, StuckList, WhatIsStuck, WhatMoved } from "../components/Briefing";
+import { askedFor, movedGap, movedText, perBin, stampOf, stuck, stuckGaps, type BriefChange, type Moved } from "./briefing";
 import type { GithubLook } from "./checks";
 import type { Project } from "./types";
 import type { Note } from "./watch";
@@ -73,9 +73,30 @@ describe("what moved", () => {
   });
   it("hides the titles of private projects", () => {
     const secret = project("a", { manifest: { state: "absent" } });
-    expect(draw([secret], [moved("a", [change(1)])])).not.toContain("Secret");
-    expect(draw([secret], [moved("a", [change(1)])], { hidePrivate: false })).toContain("Secret change 1");
-    expect(draw([project("a")], [moved("a", [change(1)])])).toContain("Secret change 1");
+    const list = (p: Project, hidePrivate: boolean) => renderToStaticMarkup(createElement(MovedList, { moved: [moved("a", [change(1)])], projects: [p], hidePrivate, now: NOW, onOpen: () => {} }));
+    expect(list(secret, true)).not.toContain("Secret");
+    expect(list(secret, false)).toContain("Secret change 1");
+    expect(list(project("a"), true)).toContain("Secret change 1");
+    expect(draw([project("a")], [moved("a", [change(1)])], { hidePrivate: false })).not.toContain("Secret");
+  });
+  it("draws one column for each day, with the changes one click away", () => {
+    const html = draw([project("a")], [moved("a", [change(1)], { times: [NOW / 1000 - 60, NOW / 1000 - 61, NOW / 1000 - 2 * 86_400] })]);
+    expect(html.match(/class="column/g)).toHaveLength(2);
+    expect(html).toContain("See changes");
+    // an app that is older than its records still says how many landed
+    expect(draw([project("a")], [moved("a", [change(1)])])).toContain("1 change landed");
+    expect(draw([project("a")], [moved("a", [])])).not.toContain("See changes");
+  });
+  it("counts by the hour for one day and by the day for longer, and keeps the empty ones", () => {
+    const secs = NOW / 1000;
+    const day = perBin([secs, secs - 60, secs - 3 * 3600], 1, NOW);
+    expect(day).toHaveLength(25);
+    expect(day.reduce((n, b) => n + b.count, 0)).toBe(3);
+    const week = perBin([secs, secs - 86_400, secs - 30 * 86_400], 7, NOW);
+    expect(week).toHaveLength(8);
+    expect(week.map((b) => b.count).slice(-2)).toEqual([1, 1]);
+    // what is older than the period is in no column
+    expect(week.reduce((n, b) => n + b.count, 0)).toBe(2);
   });
 });
 
@@ -120,8 +141,23 @@ describe("what is stuck", () => {
     expect(draw(project("a"), { "/r/a": note(look()) }, { work: null })).toContain("Nothing is stuck in what was read.");
     expect(draw(project("a"), { "/r/a": note(look()) }, { outside: 1 })).toContain("1 repository not checked out is not in this.");
     expect(draw(project("a"), {})).toContain("Nothing is stuck in what was read.");
-    const secret = draw(project("a", { manifest: { state: "absent" }, prs: [pr(1, 9)] }), {});
-    expect(secret).toContain("PR #1, not touched");
-    expect(secret).not.toContain("Secret");
+    const secret = project("a", { manifest: { state: "absent" }, prs: [pr(1, 9)] });
+    expect(draw(secret, {})).toContain('aria-label="Quiet pull requests: 1. Show the list"');
+    const list = renderToStaticMarkup(createElement(StuckList, { rows: stuck([secret], {}, null, true, NOW), hidePrivate: true, onOpen: () => {} }));
+    expect(list).toContain("PR #1, not touched");
+    expect(list + draw(secret, {})).not.toContain("Secret");
+  });
+});
+
+describe("days where the clocks skip midnight", () => {
+  it("still start at midnight", () => {
+    vi.stubEnv("TZ", "America/Santiago");
+    try {
+      const starts = perBin([], 30, Date.parse("2026-09-20T15:00:00Z")).map((b) => new Date(b.from));
+      expect(starts.some((d) => d.getMonth() === 8 && d.getTimezoneOffset() === 180)).toBe(true);
+      expect(starts.filter((d) => d.getHours() !== 0).length).toBeLessThanOrEqual(1);
+      // half an hour into the day after, that day has its column
+      expect(new Date(perBin([], 7, Date.parse("2026-09-07T03:30:00Z")).at(-1)!.from).getDate()).toBe(7);
+    } finally { vi.unstubAllEnvs(); }
   });
 });
