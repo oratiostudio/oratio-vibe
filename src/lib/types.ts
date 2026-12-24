@@ -285,4 +285,8 @@ export interface RecordApproval {
 export interface RecordPage { status: RecordStatus; /** Newest first. */ entries: (RecordChange | RecordApproval)[]; total: number; /** Offset of the next, older page. */ next: number | null }
 /** The days of an audit export in the owner's time zone; make it with `auditRange`. */
 export interface AuditRange { fromDay: string | null; toDay: string | null; fromSecs: number | null; toSecs: number | null; timeZone: string }
+/** Amounts for a status report, as the group shows them. */
+export interface StatusMoney { spend: number | null; budget: number | null; projects: number }
+export interface StatusAsked { group: string | null; range: AuditRange; missing: number; money: StatusMoney | null }
+export interface StatusReported { path: string; projects: number; /** Projects whose text was left out. */ withheld: number }
 export interface AuditExport { path: string; changes: number; approvals: number; gaps: number; damaged: number; /** Titles were left out. */ redacted: boolean }

@@ -121,4 +121,4 @@ fn of_log(p: &Of, log: &Log, since: i64, now: i64) -> Moved {
 
 #[cfg(test)]
 #[path = "briefing_tests.rs"]
-mod tests;
+pub(crate) mod tests;

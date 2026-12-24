@@ -138,7 +138,7 @@ pub(crate) fn settings(log: &Log) -> Vec<(String, Setting)> {
 
 /// The rate for what landed at `t`: that of the setting in force then or, where spot checks were off, of the first later
 /// one that reaches back to it. So asking for earlier changes never moves a pick that was already made.
-fn in_force(settings: &[(String, Setting)], t: i64) -> Option<u8> {
+pub(crate) fn in_force(settings: &[(String, Setting)], t: i64) -> Option<u8> {
     let made = |at: &str| parse_iso(at);
     settings
         .iter()
