@@ -125,7 +125,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path)).then((r) => afterLaunch(r, projectPrompt(p), tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path)).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>

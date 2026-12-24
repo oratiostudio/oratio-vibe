@@ -61,6 +61,12 @@ const approval: RecordApproval = {
   limits: { perItemMinutes: 30, runMinutes: null, perItemTokens: null, runTokens: 5000 }, imported: true,
 };
 
+describe("a session line found later", () => {
+  it("is said in words, with none for an empty list", () => {
+    expect(correctionLines({ at: "2026-03-02T10:00:00Z", changes: { runs: { old: [], new: ["0123456789abcdef"] } } }, null, true)).toEqual(["Sessions named: none → 0123456789abcdef"]);
+  });
+});
+
 describe("the counts after a run approval", () => {
   it("takes the new count, keeps the last reading's warnings, and ignores a record that cannot be read", () => {
     const shown = { ...status, warning: "Not saved to the record: no room" };

@@ -10,6 +10,7 @@ use crate::activity::parse_iso;
 use crate::export::{self, csv_cell, md_cell, Format};
 use crate::guardrails;
 use crate::handoff::iso_utc;
+use crate::launches;
 use crate::model::Project;
 use crate::record::{self, Approval, Change, Correction, Log};
 use crate::share::WITHHELD;
@@ -26,6 +27,8 @@ use std::path::{Path, PathBuf};
 pub const WHAT_IT_IS: &str = "This is the record one computer kept of what the app read while it was open. It is not tamper-proof: anyone who can use this computer account can edit it. It is not proof that nothing else happened, and it is not a review of the changes. Checks and reviews are as GitHub showed them when they were read.";
 /// Said beside spot checks.
 const WHAT_A_PASS_IS: &str = "A spot check that passed records that someone using this computer looked at the change, not that it is correct. Changes that were not picked were not looked at.";
+/// Said beside the sessions.
+const WHAT_A_SESSION_IS: &str = "A change names a session when its pull request has the line that the session was asked for. A session can leave the line out and anyone can type it. An inferred change has no such line: it names an item the session was given and landed later. Sessions started elsewhere are not listed.";
 pub(crate) const NOT_ENCRYPTED: &str =
     "This file is not encrypted. Anyone who can read it, or who you send it to, can read what is in it.";
 
@@ -142,6 +145,8 @@ struct Report<'a> {
     unchecked: Vec<(String, String)>,
     spot_checks: Vec<SpotLine>,
     guardrails: Vec<(String, String)>,
+    /// When, the commit it started from, and what is known of it.
+    sessions: Vec<(String, String, String)>,
     log: &'a Log,
     /// Why titles are left out.
     withheld: Option<&'static str>,
@@ -441,6 +446,7 @@ fn field_words(field: &str) -> &str {
         "items" => "linked items",
         "agents" => "agent signs",
         "models" => "models named",
+        "runs" => "sessions named",
         "files" => "changed files",
         "also" => "other commits",
         "partOf" => "part of",
@@ -487,7 +493,7 @@ fn value_words(field: &str, v: &Value) -> String {
         ("when", _) => v.as_i64().map(iso_utc).unwrap_or_default(),
         ("items", _) => list(|x| &x["id"]),
         ("agents", _) => list(|x| &x["agent"]),
-        ("also" | "models", _) => list(|x| x),
+        ("also" | "models" | "runs", _) => list(|x| x),
         ("files", _) => {
             let mut words = vec![text(&v["state"])];
             for (kind, n) in v["flags"].as_object().into_iter().flatten() {
@@ -679,6 +685,24 @@ fn markdown(r: &Report) -> String {
         &approvals,
         "None recorded in the range.",
     );
+    let sessions: Vec<String> = r
+        .sessions
+        .iter()
+        .map(|(at, commit, detail)| {
+            let from = commit.chars().take(12).collect::<String>();
+            let from = if from.is_empty() { "not known" } else { &from };
+            format!("{at} from commit {from}: {detail}")
+        })
+        .collect();
+    list(
+        &mut o,
+        "Sessions started from the app",
+        &sessions,
+        "None recorded in the range.",
+    );
+    if !sessions.is_empty() {
+        o.push_str(&format!("\n{WHAT_A_SESSION_IS}\n"));
+    }
     let spot_checks: Vec<String> = r
         .spot_checks
         .iter()
@@ -819,6 +843,12 @@ fn csv(r: &Report) -> String {
             &detail,
         ]);
     }
+    if !r.sessions.is_empty() {
+        note(&mut line, "about", "", "", WHAT_A_SESSION_IS);
+    }
+    for (at, commit, detail) in &r.sessions {
+        note(&mut line, "session", at, commit, detail);
+    }
     if !r.spot_checks.is_empty() {
         note(&mut line, "about", "", "", WHAT_A_PASS_IS);
     }
@@ -916,6 +946,7 @@ pub fn export(
         generated: iso_utc(now),
         range: range.words(),
         spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
+        sessions: launches::lines(&log, &|at| range.holds(at)),
         guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,

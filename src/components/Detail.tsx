@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button, Flash } from "@primer/react";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
+import { recordId } from "../lib/launches";
 import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, verdictOf, wtName } from "../lib/format";
 import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
@@ -39,7 +40,7 @@ export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = 
     <Modal
       label="Details" onClose={onClose} returnTo={returnTo} contentKey={key} nav={nav} onStep={stepping ? step : undefined}
       lead={it && <ItemLead it={it} masked={masked} />}
-      footer={it && <Actions key={key} masked={masked} p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} />}
+      footer={it && <Actions key={key} masked={masked} p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} item={it} />}
     >
       <div key={key}>
         {sel.t === "item" && (it ? <ItemDetail {...common} it={it} /> : <p className="muted">That item is gone after the last scan.</p>)}
@@ -64,7 +65,7 @@ function useAction() {
   };
 }
 
-export function Actions({ p, file, line, prompt, masked }: { p: Project; file?: string; line?: number; prompt: string; masked: boolean }) {
+export function Actions({ p, file, line, prompt, item, masked }: { p: Project; file?: string; line?: number; prompt: string; /** The row the prompt is about. */ item?: Item; masked: boolean }) {
   const a = useAction();
   const c = useCopy();
   const tool = useTool(p.path);
@@ -72,8 +73,8 @@ export function Actions({ p, file, line, prompt, masked }: { p: Project; file?: 
     <div className="actions">
       <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openInVscode(p.path, file, line))}>Open in VS Code</Button>
       <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
-        const r = await api.openInClaude(p.path, prompt, toolFor(p.path));
-        return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
+        const r = await api.openInClaude(p.path, prompt, toolFor(p.path), item && recordId(item));
+        return afterLaunch(r, toolInfo(toolFor(p.path)).short);
       })}>Open in {tool.info.short}</Button>
       <Button leadingVisual={CopyIcon} onClick={() => c.copy("prompt", prompt)}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
@@ -117,8 +118,8 @@ function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo 
         <div className="actions">
           <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openWorktreeInVscode(p.path, w.path))}>Open in VS Code</Button>
           <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
-            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path));
-            return afterLaunch(r, prompt, toolInfo(toolFor(p.path)).short);
+            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path), items[0] && recordId(items[0]));
+            return afterLaunch(r, toolInfo(toolFor(p.path)).short);
           })}>Open in {tool.info.short}</Button>
           {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
         </div>

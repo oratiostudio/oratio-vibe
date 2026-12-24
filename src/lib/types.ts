@@ -67,7 +67,7 @@ export interface CleanupRequest { kind: CleanupKind; target: string; ack: boolea
 export interface CleanupOutcome { kind: CleanupKind; target: string; label: string; command: string; ok: boolean; message: string; undo: string | null }
 export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | null; queue: Queue }
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
-export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean }
+export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean; /** As given to the tool, to paste. */ prompt: string; /** Why this start was not added to the permanent record. */ recordWarning?: string | null }
 /** A Claude Code session, with the project and branch of the innermost worktree it is in. */
 export interface Session { path: string; branch: string | null; pid: number; name: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
 
@@ -240,7 +240,7 @@ export interface LandedRowFiles extends LandedFiles { recordWarning?: string | n
 
 /** The permanent record on this computer: append-only, one file per project, not tamper-proof. The app never deletes it. */
 export interface RecordStatus {
-  /** Where it is kept. */ file: string; changes: number; approvals: number;
+  /** Where it is kept. */ file: string; changes: number; approvals: number; /** Sessions started from the app. */ launches?: number;
   /** When the first line was written, ISO 8601 UTC. */ since: string | null;
   damaged: number; /** The first 20 damaged line numbers. */ damagedLines: number[];
   unknownKinds: number; truncated: boolean; /** Why something was not saved or read. */ warning: string | null;
@@ -258,6 +258,7 @@ export interface RecordChange {
   reviewPeople: LandedReviewState; reviewBots: LandedReviewState; items: RecordItem[];
   /** Flag kinds and how many files have each; no file names. null: not checked. */
   files: { state: "checked" | "partial"; flags: Partial<Record<PullFlagKind, number>> } | null;
+  /** Sessions of the app that its pull request names. Anyone can type them. */ runs?: string[];
   /** Later seen as part of the change with this commit id. */ partOf: string | null;
   attention: LandedAttention[]; corrections: RecordCorrection[];
   /** Spot checks, oldest first; the last one stands. */ verdicts?: SpotVerdict[];
@@ -283,6 +284,15 @@ export interface RecordApproval {
   imported: boolean;
 }
 export interface RecordPage { status: RecordStatus; /** Newest first. */ entries: (RecordChange | RecordApproval)[]; total: number; /** Offset of the next, older page. */ next: number | null }
+/** A landed change of a session. `named`: its pull request has the session's line; otherwise it is inferred from an item. */
+export interface TiedChange { sha: string; /** Repository text. */ title: string; number: number | null; when: number | null; named: boolean }
+export interface LaunchedSession {
+  at: string; id: string; from: "run" | "item" | "worktree" | "project"; tool: string | null;
+  result: "started" | "notStarted" | "copied" | "failed"; promptSha256: string | null; handoffSha256: string | null;
+  baseCommit: string | null; /** Repository text. */ branch: string | null; sessionId: string | null; /** Holds the folder's name. */ runId: string | null;
+  items: string[]; changes: TiedChange[];
+}
+export interface LaunchPage { status: RecordStatus; /** Newest first. */ sessions: LaunchedSession[]; total: number; next: number | null; /** Landed changes naming a session that is not in the record. */ strangers: number }
 /** The days of an audit export in the owner's time zone; make it with `auditRange`. */
 export interface AuditRange { fromDay: string | null; toDay: string | null; fromSecs: number | null; toSecs: number | null; timeZone: string }
 /** Amounts for a status report, as the group shows them. */

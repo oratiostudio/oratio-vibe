@@ -116,6 +116,7 @@ mod tests {
             limits: Limits::default(),
             lead_prompt: None,
             handoff_file: "/h.md".into(),
+            oratio_run: None,
             planned: None,
             actual: None,
             price_table: None,

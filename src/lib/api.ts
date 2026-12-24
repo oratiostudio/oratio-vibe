@@ -4,7 +4,7 @@ import type { Moved } from "./briefing";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -20,6 +20,9 @@ const mock = () => (mockCache ??= fetch("/mock/projects.json").then((r) => {
   if (!r.ok) throw new Error("no mock data: run `npm run mock`");
   return r.json() as Promise<Project[]>;
 }));
+
+/** Every start is recorded, also one that failed: the list of sessions follows. */
+const started = <T,>(p: Promise<T>): Promise<T> => p.finally(() => window.dispatchEvent(new Event("pe-launched")));
 
 const needsDesktop = (what: string) => Promise.reject(new Error(`${what} needs the desktop app (npm run tauri dev)`));
 
@@ -55,8 +58,9 @@ export const api = {
   },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
-  openInClaude: (project: string, prompt: string, tool: string): Promise<Launched> =>
-    isDesktop ? invoke<Launched>("open_in_claude", { project, prompt, tool }) : needsDesktop("Open in the AI tool"),
+  /** `item`: the row the prompt is about, as `recordId` names it. */
+  openInClaude: (project: string, prompt: string, tool: string, item: string | null = null): Promise<Launched> =>
+    isDesktop ? started(invoke<Launched>("open_in_claude", { project, prompt, item, tool })) : needsDesktop("Open in the AI tool"),
   /** Worktrees of an opened project, linked to its PRs and items. The live check runs only when asked for. */
   worktrees: (project: Project, checkLive: boolean): Promise<WorktreeList> =>
     isDesktop ? invoke<WorktreeList>("worktrees_cmd", { project, checkLive }) : Promise.resolve({ worktrees: project.worktreeDetail ?? [], liveError: "needs the desktop app", queue: project.queue }),
@@ -65,8 +69,8 @@ export const api = {
     isDesktop ? invoke<WorktreeEvidenceRow[]>("worktree_evidence_cmd", { project }) : Promise.resolve([]),
   openWorktreeInVscode: (project: string, worktree: string): Promise<string> =>
     isDesktop ? invoke<string>("open_worktree_in_vscode", { project, worktree }) : needsDesktop("Open in VS Code"),
-  openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string): Promise<Launched> =>
-    isDesktop ? invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, tool }) : needsDesktop("Open in the AI tool"),
+  openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string, item: string | null = null): Promise<Launched> =>
+    isDesktop ? started(invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, item, tool })) : needsDesktop("Open in the AI tool"),
   /** Cleanup candidates for an opened project, and whether the owner turned cleanup on for it. Read-only. */
   cleanupPlan: (project: string, useGh: boolean): Promise<CleanupView> =>
     isDesktop ? invoke<CleanupView>("cleanup_plan_cmd", { project, useGh }) : needsDesktop("Cleanup"),
@@ -78,7 +82,7 @@ export const api = {
   /** List the sessions and the runner's jobs again, and resolve when that has been sent. */
   watchWork: (): Promise<void> => (isDesktop ? invoke<void>("watch_work_cmd") : needsDesktop("The sessions list")),
   approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean, tool: string): Promise<Approved> =>
-    isDesktop ? invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool }) : needsDesktop("Approving a run"),
+    isDesktop ? started(invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool })) : needsDesktop("Approving a run"),
   /** Exactly what a session would be given for this approval. Writes and starts nothing. */
   previewHandoff: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, shareMoney: boolean): Promise<{ handoff: string; prompt: string }> =>
     isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney }) : needsDesktop("The instructions preview"),
@@ -203,6 +207,13 @@ export const api = {
   compareTools: (paths: string[], since: number): Promise<Compared[]> =>
     isDesktop ? invoke<Compared[]>("compare_tools_cmd", { paths, since })
       : fetch("/mock/compare.json").then((r) => (r.ok ? (r.json() as Promise<Compared[]>) : []), () => []),
+  /** The sessions started from the app, newest first, with the changes tied to them. From the record alone. */
+  launches: (project: Project, offset = 0): Promise<LaunchPage> =>
+    isDesktop
+      ? invoke<LaunchPage>("launches_cmd", { project, offset })
+      : fetch("/mock/launches.json")
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, LaunchPage>>) : Promise.reject(new Error("no mock sessions: run `npm run mock`"))))
+          .then((all) => all[project.path] ?? Promise.reject(new Error("not in mock data"))),
   landedRecord: (project: Project, offset = 0): Promise<RecordPage> =>
     isDesktop
       ? invoke<RecordPage>("landed_record_cmd", { project, offset })

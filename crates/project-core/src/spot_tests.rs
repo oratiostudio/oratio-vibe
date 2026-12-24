@@ -48,6 +48,7 @@ fn row(n: u32, when: i64) -> Row {
         },
         attention: vec![],
         shas: vec![oid(n)],
+        runs: vec![],
         checked_at: oid(n),
         merged_checks: "passed",
         after_known: true,

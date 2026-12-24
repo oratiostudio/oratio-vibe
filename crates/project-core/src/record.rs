@@ -1,6 +1,6 @@
 //! The permanent record (managed program spec 5.1): one append-only JSON Lines file per project in `<app data>/record/`,
-//! holding what the Landed view saw, later corrections, run approvals, spot checks ([`crate::spot`]) and how far back the
-//! reads reached.
+//! holding what the Landed view saw, later corrections, run approvals, sessions started from the app
+//! ([`crate::launches`]), spot checks ([`crate::spot`]) and how far back the reads reached.
 //!
 //! Writes go to the app's own data folder only, never into a repository. The record file is opened in append mode and
 //! **no code path rewrites, truncates or deletes it**. A lock file beside it keeps two windows from interleaving or
@@ -15,8 +15,9 @@
 use crate::activity::parse_iso;
 use crate::git;
 use crate::guardrails;
-use crate::handoff::{iso_utc, RunRecord};
+use crate::handoff::{iso_utc, ApprovedItem, RunRecord};
 use crate::landed::{slug_of, Files, Landed, Row, NO_DEFAULT};
+use crate::launches;
 use crate::model::Project;
 use crate::parse::row_id;
 use crate::pull_view::shown;
@@ -98,6 +99,9 @@ pub struct Facts {
     pub agents: Vec<Sign>,
     /// The models that its commits name. Empty when they name none, and in lines written before this was kept.
     pub models: Vec<String>,
+    /// The sessions of the app that its description names. Empty when it names none, and in lines written before this was
+    /// kept.
+    pub runs: Vec<String>,
     pub bot: Option<String>,
     pub merged_by: String,
     pub checks: String,
@@ -147,6 +151,8 @@ pub struct Status {
     /// Landed changes saved.
     pub changes: u32,
     pub approvals: u32,
+    /// Sessions started from the app.
+    pub launches: u32,
     /// When the first line was written.
     pub since: Option<String>,
     pub damaged: u32,
@@ -400,7 +406,14 @@ fn locked<T>(path: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T,
 fn known_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "landed" | "changed" | "approved" | "read" | "spotChecks" | "verdict" | guardrails::KIND
+        "landed"
+            | "changed"
+            | "approved"
+            | "read"
+            | "spotChecks"
+            | "verdict"
+            | guardrails::KIND
+            | launches::KIND
     )
 }
 
@@ -412,6 +425,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         "spotChecks" => spot::valid_setting(data),
         "verdict" => spot::valid_verdict(data),
         guardrails::KIND => guardrails::valid(data),
+        launches::KIND => launches::valid(data),
         _ => data.is_object(),
     }
 }
@@ -548,6 +562,7 @@ fn facts_of(row: &Row) -> Facts {
             })
             .collect(),
         models: row.models.clone(),
+        runs: row.runs.clone(),
         bot: row.bot.map(str::to_string),
         merged_by: row.merged_by.to_string(),
         checks: row.checks.to_string(),
@@ -624,6 +639,11 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
     for i in &new.items {
         if !next.items.iter().any(|x| x.id == i.id) {
             next.items.push(i.clone());
+        }
+    }
+    for r in &new.runs {
+        if !next.runs.contains(r) {
+            next.runs.push(r.clone());
         }
     }
     for s in &new.also {
@@ -723,6 +743,7 @@ pub fn entries(log: &Log) -> (Vec<Change>, Vec<Approval>) {
             let mut facts = Facts::deserialize(&now).ok()?;
             // the file can be edited by hand, so its text is cleaned again
             facts.title = shown(&facts.title);
+            facts.runs.iter_mut().for_each(|r| *r = shown(r));
             facts.how.base = facts.how.base.as_deref().map(shown);
             let attention = attention(&facts);
             Some(Change {
@@ -774,6 +795,7 @@ pub(crate) fn status_of(path: &Path, log: &Log, warning: Option<String>) -> Stat
         file: plain(path),
         changes: changes.iter().filter(|c| c.facts.part_of.is_none()).count() as u32,
         approvals: approvals.len() as u32,
+        launches: launches::count(log),
         since: log.events.first().map(|e| e.at.clone()),
         damaged: log.damaged.len() as u32,
         damaged_lines: log.damaged.iter().copied().take(MAX_LISTED).collect(),
@@ -960,15 +982,21 @@ fn read_line(
     (!covered || new_head).then_some(data)
 }
 
+/// The approved rows as the record names them.
+pub fn item_ids(run: &RunRecord) -> Vec<String> {
+    let id = |i: &ApprovedItem| row_id(&i.text).unwrap_or_else(|| format!("#{}", i.hash));
+    run.items.iter().map(id).collect()
+}
+
 fn approval_of(run: &RunRecord, imported: bool) -> Approval {
     Approval {
         run_id: run.id.clone(),
         approved_at: run.created.clone(),
-        items: run
-            .items
-            .iter()
-            .map(|i| ApprovedRef {
-                id: row_id(&i.text).unwrap_or_else(|| format!("#{}", i.hash)),
+        items: item_ids(run)
+            .into_iter()
+            .zip(&run.items)
+            .map(|(id, i)| ApprovedRef {
+                id,
                 hash: i.hash.clone(),
             })
             .collect(),
@@ -1187,8 +1215,12 @@ pub fn record_approval_in(
     run: &RunRecord,
     now: i64,
 ) -> Result<(), String> {
-    let path = record_dir(data_dir).join(record_name(&main_root(project_dir)));
-    record_approval_at(&path, run, now)
+    record_approval_at(&file_in(data_dir, project_dir), run, now)
+}
+
+/// The record of a checked-out project known only by its folder, or by the folder of one of its worktrees.
+pub(crate) fn file_in(data_dir: &Path, dir: &Path) -> PathBuf {
+    record_dir(data_dir).join(record_name(&main_root(dir)))
 }
 
 fn record_approval_at(path: &Path, run: &RunRecord, now: i64) -> Result<(), String> {

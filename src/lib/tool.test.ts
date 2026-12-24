@@ -45,20 +45,27 @@ describe("AI tool choice", () => {
 });
 
 describe("after a launch", () => {
-  const r = (o: Partial<{ launched: boolean; pastePrompt: boolean }>) => ({ launched: true, command: "cmd", terminal: null, pastePrompt: false, ...o });
+  const r = (o: Partial<{ launched: boolean; pastePrompt: boolean; recordWarning: string }>) => ({ launched: true, command: "cmd", terminal: null, pastePrompt: false, prompt: "the prompt", ...o });
   it("copies the prompt for a tool that cannot be given one", async () => {
     const copied: string[] = [];
-    const msg = await afterLaunch(r({ pastePrompt: true }), "the prompt", "Claude desktop", async (t) => void copied.push(t));
+    const msg = await afterLaunch(r({ pastePrompt: true }), "Claude desktop", async (t) => void copied.push(t));
     expect(copied).toEqual(["the prompt"]);
     expect(msg).toContain("paste it");
   });
   it("copies the command when no terminal could start, and says nothing is copied otherwise", async () => {
     const copied: string[] = [];
     const copy = async (t: string) => void copied.push(t);
-    expect(await afterLaunch(r({ launched: false }), "p", "Claude", copy)).toContain("command copied");
+    expect(await afterLaunch(r({ launched: false }), "Claude", copy)).toContain("command copied");
     expect(copied).toEqual(["cmd"]);
     copied.length = 0;
-    expect(await afterLaunch(r({}), "p", "Codex", copy)).toBe("Started Codex in Terminal");
+    expect(await afterLaunch(r({}), "Codex", copy)).toBe("Started Codex in Terminal");
     expect(copied).toEqual([]);
+  });
+  it("says that a start was not recorded, without the reason, which can name a folder", async () => {
+    for (const o of [{}, { launched: false }, { pastePrompt: true }]) {
+      const said = await afterLaunch(r({ ...o, recordWarning: "/home/llama: no room" }), "Codex", async () => {});
+      expect(said).toContain("could not be added to the saved record.");
+      expect(said).not.toContain("llama");
+    }
   });
 });

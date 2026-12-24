@@ -11,6 +11,7 @@ import { StatusReport } from "./StatusReport";
 import { pages } from "../lib/cache";
 import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
+import { SessionsList } from "./SessionsList";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 
@@ -26,7 +27,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
   const error = older.error ?? entry.error;
   const [filter, setFilter] = useState<LandedFilter>("changes");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [view, setView] = useState<"listed" | "saved">("listed");
+  const [view, setView] = useState<"listed" | "saved" | "sessions">("listed");
   // why the changed files of an opened row were not added to the record
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
@@ -37,7 +38,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
   const olderButton = useRef<HTMLButtonElement>(null);
   const againButton = useRef<HTMLButtonElement>(null);
 
-  // This view stays mounted, so a run approved elsewhere on the page reaches the saved record without asking GitHub again.
+  // This view stays mounted, so a run approved or a session started elsewhere on the page reaches the saved record without asking GitHub again.
   const [approved, setApproved] = useState(0);
   useEffect(() => {
     let live = true;
@@ -47,8 +48,8 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
     // a run may have been approved while this view was not there
     if (pages.get<Landed>(key)?.value?.record) reread();
     const f = () => { setApproved((n) => n + 1); reread(); };
-    window.addEventListener("pe-run-approved", f);
-    return () => { live = false; window.removeEventListener("pe-run-approved", f); };
+    window.addEventListener("pe-launched", f);
+    return () => { live = false; window.removeEventListener("pe-launched", f); };
   }, [p, key]);
 
   // the app saved more by itself: the counts and the saved list follow, without asking GitHub
@@ -110,6 +111,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
       <div className="ld-views" role="group" aria-label="Which list">
         <button type="button" className="act" aria-pressed={view === "listed"} onClick={() => setView("listed")}>What landed</button>
         <button type="button" className="act" aria-pressed={view === "saved"} onClick={() => setView("saved")}>Saved record</button>
+        <button type="button" className="act" aria-pressed={view === "sessions"} onClick={() => setView("sessions")}>Sessions</button>
       </div>
       {error && <p role="alert">⚠ {masked ? "What landed could not be read." : error}</p>}
       {unsaved && <p role="alert">⚠ {masked ? HIDDEN_WARNING : unsaved}</p>}
@@ -120,7 +122,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
       <StatusReport key={`status ${p.path}`} projects={[p]} useGh={useGh} masked={masked} />
       <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
       {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} online={onGithub(p)} />}
-      {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
+      {view === "sessions" ? <SessionsList key={`sessions ${p.path}`} p={p} changed={`${approved} ${recordedAt} ${landed?.record?.changes}`} masked={masked} /> : view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {!landed && <SavedFirst key={p.path} p={p} masked={masked} failed={!entry.busy && !!entry.error} />}
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's focus */}

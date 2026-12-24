@@ -268,11 +268,12 @@ what landed, spot checks, work in progress, stuck or held work, decisions and ri
 
 Each time the list is read, by you or by the app itself, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
 view says how many changes are saved and since when. **Saved record** lists all of them with later corrections, your spot checks and
-your run approvals, and works offline.
+your run approvals, and works offline. **Sessions** lists the coding sessions you started from the app (see
+[Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, changes to the guardrails and your spot checks with their notes:
-  no descriptions, file contents, money or account names.
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails and your spot checks with their notes:
+  no prompts, descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.
 - The app never deletes it. To delete it, quit the app and delete the file (and the `.lock` file beside it) by hand; the view
@@ -283,7 +284,21 @@ your run approvals, and works offline.
   internal and unknown-visibility repositories are left out unless item sharing is on for the project; branch names and item ids
   stay. Titles are also left out when the record holds reads of a different repository address than the folder has now.
 
-**What is checked**
+### Sessions started from the app
+
+Every button that starts a coding session (Open in, Plan next, a worktree's button and Hand to agent) adds one line to the saved
+record: when, which tool, the commit and branch it started from, the item, and a SHA-256 of the prompt and of the hand-off. The
+prompt itself is not kept. A start that failed is recorded as failed, also when macOS
+does not let the app open Terminal; on Windows and Linux the app sees only whether the terminal program itself started. **Sessions** in Landed lists them, with the changes that came out of them.
+
+- The prompt or hand-off asks the session to put a line such as `Oratio-Run: 0123456789abcdef` in its pull request. A landed change
+  with that line is tied to the session. The id is random and says nothing about the project.
+- Without the line, a change that names an item of the session and landed after it is shown as **inferred**, never as certain.
+- The line proves nothing: a session can leave it out, and anyone can type it.
+- The app sees that a window opened, not what happened in it. Claude Code also gets a session id from the app; Codex and the Claude
+  desktop app take none. Copy prompt, sessions started elsewhere and the lead runner's jobs are not recorded.
+
+### What Landed checks
 
 - **Needs a look**: reached the default branch without a pull request into it, checks failed, a check failed on the merged commit,
   checks were cancelled, no checks ran, or a changed file that edits a build or check
@@ -854,8 +869,8 @@ Private repositories give counts and ids, not text, unless you share them per re
 `PATH` or in the usual install folders; falls back to `open -b com.microsoft.VSCode` on macOS (no line number).
 
 **Open in Claude.** From any item, branch or project. It opens a terminal in the project folder and runs
-`claude '<prompt>'` with a ready-made prompt (the item, where it is, "check for in-flight claims first, then plan
-before changing anything"): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
+`claude --session-id <id> '<prompt>'` with a ready-made prompt (the item, where it is, "check for in-flight claims first, then plan
+before changing anything", then a request to put the [session's line](#sessions-started-from-the-app) in the pull request): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
 Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
 terminal can be started it copies the command. "Copy prompt" always works. The launchers only
 accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`.

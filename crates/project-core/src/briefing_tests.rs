@@ -37,6 +37,7 @@ pub(crate) fn row(n: u32, when: i64) -> Row {
         },
         attention: vec![],
         shas: vec![format!("{n:040x}")],
+        runs: vec![],
         checked_at: String::new(),
         merged_checks: "passed",
         after_known: true,
