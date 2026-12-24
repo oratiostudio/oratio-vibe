@@ -149,7 +149,7 @@ Open, each before the step that needs it:
 
 ## 10. Later: 2D and 3D assets
 
-Not approved to build, and without step numbers. The owner asked on 2026-12-24 for this workflow to be written down. Building it can be decided on only after AR1 to AR4 work
+Not approved to build, and without step numbers. The owner asked on 2026-12-24 for this workflow to be written down as a template. Building it can be decided on only after AR1 to AR4 work
 with a real agent. Until then it is a guide for work done by hand.
 
 ### Which way an asset goes
@@ -181,20 +181,28 @@ Godot fits 2D and smaller 3D games: it is lighter and its 2D tools are stronger.
 - Complex materials are baked to image textures. The glTF export keeps only the materials it knows, not free node setups.
 - The PNG still has its transparency.
 
-### What a template would do
+### The template: "2D or 3D asset"
 
-1. The owner picks the kind of asset and the engine. That sets the route and the file format.
-2. A person draws, paints or sculpts. Where a model can be described by a script, the builder writes a Blender script instead, which goes through git
-   and a pull request like code.
-3. The export runs without a window, in a sandbox.
-4. Fixed checks: the file opens, and it passes the list above and the limits of the item, such as size and number of polygons.
-5. Pictures are made of the result, in the engine for a game asset.
-6. The code and security reviewers read the scripts. The owner judges the look and merges.
+The owner asked for this workflow as a template. In the terms of section 5 it is one flow that comes with the app, once saved flows (AR7) exist:
+
+| # | Node | Who | Comes after | Goes on when |
+|---|---|---|---|---|
+| 1 | Choose | Owner | the approved item | The kind of asset and the engine are picked. They set the route and the file format |
+| 2 | Make | A person, in Krita, Inkscape or Blender. The builder, where a model can be described by a Blender script | 1 | The master file, or the script, is in the job's branch |
+| 3 | Export | A fixed command in a sandbox, without a window | 2 | The engine's format is written |
+| 4 | Check the file (locked) | Fixed checks, no AI | 3 | The file opens, and passes the list above and the item's limits, such as size and number of polygons |
+| 5 | Preview | A fixed command: the asset loaded in the engine | 4 | Pictures from set angles exist |
+| 6 | Review the scripts | Code reviewer, then security reviewer | 5 | Neither has a must-fix finding. Left out when the change has no script |
+| 7 | Approve (locked) | Owner | 6 | The owner has judged the look, and merges |
+
+- A failed check, a must-fix finding or a "no" to the look goes back to node 2. The limit on rounds is locked, as in every flow.
+- No AI judges the look.
+- When a person makes the asset, the job waits at node 2 and uses no agent. The runner has no such wait today: it is new work for this template.
 
 It needs first:
 
 - A sandbox. A Blender script can do whatever the account that runs it can do. It would run on GitHub's machines with no secret, or in a container.
-- Saved flows (AR7), the read-only reviewer (AR8) and the template picker (AR11).
+- Saved flows (AR7), the read-only reviewers and their loop (AR8, AR9) and the template picker (AR11).
 - A place for large files, such as Git LFS, set up before the first commit of one. Masters, models and textures do not belong in plain git.
 
 What was looked up on 2026-12-24, and not tried: Krita, Inkscape and Blender each document a way to run without a window. Whether Krita's export
