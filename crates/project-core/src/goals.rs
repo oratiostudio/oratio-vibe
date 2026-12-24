@@ -68,10 +68,12 @@ fn said(s: &str) -> Option<String> {
 fn split_check(body: &str) -> (String, Option<String>) {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| {
-        let words: Vec<String> = CHECKS.iter().map(|w| w.replace(' ', r"\s+")).collect();
+        // "a health check: every service" is an outcome: a word alone needs a stop, a dash or bold before it
+        let (one, more): (Vec<&str>, Vec<&str>) = CHECKS.iter().partition(|w| !w.contains(' '));
+        let more = more.join("|").replace(' ', r"\s+");
         Regex::new(&format!(
-            r"(?i)[\s.;,(–—-]+(?:\*\*|__)?(?:{})(?:\*\*|__)?\s*:(?:\*\*|__)?\s*",
-            words.join("|")
+            r"(?i)(?:[\s.;,(–—-]+(?:\*\*|__)?(?:{more})|(?:[.;,(–—-]\s*(?:\*\*|__)?|\s(?:\*\*|__))(?:{}))(?:\*\*|__)?\s*:(?:\*\*|__)?\s*",
+            one.join("|")
         ))
         .unwrap()
     });
@@ -133,9 +135,12 @@ pub fn parse(file: &str, text: &str) -> Vec<Goal> {
                         n.iter()
                             .position(|h| words.iter().any(|w| *h == format!(" {w} ")))
                     };
-                    let text = is(&["outcome", "goal", "objective", "what", "description"]);
-                    let id =
-                        is(&["id", "no", "ref"]).or_else(|| cells.iter().position(|c| c == "#"));
+                    // the plainest name wins: "Goal" beside "Outcome" holds the ids
+                    let outcomes = ["outcome", "objective", "description", "what", "goal"];
+                    let text = outcomes.iter().find_map(|w| is(&[w]));
+                    let id = is(&["id", "goal id", "no", "ref"])
+                        .or_else(|| cells.iter().position(|c| c == "#"))
+                        .or_else(|| is(&["goal"]).filter(|g| Some(*g) != text));
                     table = Some(text.map(|t| (id, t, is(&CHECKS), cells.len())));
                 }
                 Some(Some((id, outcome, check, width)))
@@ -229,11 +234,12 @@ fn ids_in(text: &str) -> BTreeSet<String> {
     r.captures_iter(text)
         .filter_map(|c| c.get(1))
         .filter(|m| {
-            // `Q5` is not in `Q5-b`, `G1.2` or `G1a`; a full stop at the end of a sentence is fine
+            // `Q5` is not in `Q5-b`, `G1.2` or `G1a`; a full stop at the end of a sentence is fine.
+            // `…` is where a long row was cut, maybe inside the id
             let mut after = text[m.end()..].chars();
             match after.next() {
                 Some('.') => !after.next().is_some_and(|c| c.is_ascii_alphanumeric()),
-                Some(c) => !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '/')),
+                Some(c) => !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '/' | '…')),
                 None => true,
             }
         })
@@ -241,11 +247,40 @@ fn ids_in(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The ids of the goals that `text` names, in the order of the goals.
-pub fn cited_in(text: &str, goals: &[Goal]) -> Vec<String> {
-    let ids = ids_in(text);
-    let known = goals.iter().map(|g| &g.id);
-    known.filter(|id| ids.contains(*id)).cloned().collect()
+/// The ids a row names. Its own id is its name, not a goal it is for.
+fn named_by(text: &str, own: Option<&str>) -> BTreeSet<String> {
+    let mut ids = ids_in(text);
+    if let Some(own) = own {
+        ids.remove(own);
+    }
+    ids
+}
+
+/// The goals that approved items name, by the whole rows as the project's files hold them now; the text of an approval is
+/// shortened. A row that is not there any more is judged by what was approved.
+pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal> {
+    let mut all = read(root);
+    if all.is_empty() {
+        return all;
+    }
+    let rows = crate::scan::task_rows(root);
+    let mut ids = BTreeSet::new();
+    for i in items {
+        let same = |r: &&Item| r.file == i.file && r.hash == i.hash;
+        let row = rows
+            .iter()
+            .find(|r| same(r) && r.line == i.line)
+            .or_else(|| rows.iter().find(same));
+        ids.extend(match row {
+            Some(r) => named_by(
+                r.full_text.as_deref().unwrap_or(&r.text),
+                r.row_id.as_deref(),
+            ),
+            None => named_by(&i.text, row_id(&i.text).as_deref()),
+        });
+    }
+    all.retain(|g| ids.contains(&g.id));
+    all
 }
 
 /// Letters of an id: `G` of `G12`, `GOAL-` of `GOAL-3`.
@@ -277,11 +312,7 @@ pub fn tie(list: Vec<Goal>, items: &[Item]) -> Goals {
         .collect();
     for it in items {
         let text = it.full_text.as_deref().unwrap_or(&it.text);
-        let mut ids = ids_in(text);
-        // the row's own id is its name, not a goal it is for
-        if let Some(own) = &it.row_id {
-            ids.remove(own);
-        }
+        let ids = named_by(text, it.row_id.as_deref());
         let cited: Vec<String> = g
             .list
             .iter()

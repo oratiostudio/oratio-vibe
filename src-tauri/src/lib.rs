@@ -494,10 +494,7 @@ fn build_record(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let all = project_core::goals::read(dir);
-    let named: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
-    let cited = project_core::goals::cited_in(&named.join("\n"), &all);
-    let goals = all.into_iter().filter(|g| cited.contains(&g.id)).collect();
+    let goals = project_core::goals::of_items(dir, &items);
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
         goals,
