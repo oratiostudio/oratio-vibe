@@ -129,7 +129,8 @@ pub fn share_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
     data_dir.is_some_and(|d| listed(&load_share(d), project))
 }
 
-fn same(a: &Path, b: &Path) -> bool {
+/// Both are there and are the same folder.
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => false,

@@ -15,11 +15,11 @@ use project_core::record;
 use project_core::saved::Store;
 use project_core::settings::{self, Saved};
 use project_core::starter::write_starter;
-use project_core::{git::find_bin, scan_project, Project, ScanOptions};
+use project_core::{git::find_bin, program_lead, scan_project, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
@@ -1300,6 +1300,61 @@ async fn briefing_cmd(
     blocking(move || project_core::briefing::moved(&data, &projects, since, now_secs())).await
 }
 
+/// Whether the program lead is on, for which projects and with which model. Window only.
+#[tauri::command]
+fn program_lead_cmd(app: tauri::AppHandle) -> Result<program_lead::Lead, String> {
+    Ok(program_lead::read(&data_dir(&app)?))
+}
+
+/// Make one change to the program lead's settings. A project is turned on by its own folder; one that is gone can be turned off.
+#[tauri::command]
+fn set_program_lead_cmd(
+    app: tauri::AppHandle,
+    change: program_lead::Change,
+) -> Result<program_lead::Lead, String> {
+    // kept as the window spells it, so that its tick box finds it again; the folder itself is compared when it counts
+    if let program_lead::Change::Project { path, on: true } = &change {
+        project_dir(path)?;
+    }
+    program_lead::change(&data_dir(&app)?, change)
+}
+
+/// The last note, whether one is being written, and how many runs are left. Window only.
+#[tauri::command]
+async fn program_lead_status_cmd(
+    app: tauri::AppHandle,
+    desk: tauri::State<'_, Arc<program_lead::Desk>>,
+) -> Result<program_lead::Status, String> {
+    let (data, desk) = (data_dir(&app)?, desk.inner().clone());
+    blocking(move || desk.status(&data, now_secs())).await
+}
+
+/// The exact text the program lead would get, for the projects that are turned on. Offline: nothing is sent. Window only.
+#[tauri::command]
+async fn program_lead_preview_cmd(
+    app: tauri::AppHandle,
+    desk: tauri::State<'_, Arc<program_lead::Desk>>,
+    asked: program_lead::Asked,
+) -> Result<program_lead::Preview, String> {
+    let (data, desk) = (data_dir(&app)?, desk.inner().clone());
+    blocking(move || desk.preview(&data, &asked, now_secs())).await?
+}
+
+/// The owner's click on "Send and write note": the text that was shown as `id` goes to Claude Code, once. Window only.
+#[tauri::command]
+async fn program_lead_write_cmd(
+    app: tauri::AppHandle,
+    desk: tauri::State<'_, Arc<program_lead::Desk>>,
+    id: u64,
+) -> Result<program_lead::Status, String> {
+    let (data, desk) = (data_dir(&app)?, desk.inner().clone());
+    blocking(move || {
+        desk.write(&data, id, now_secs())?;
+        Ok(desk.status(&data, now_secs()))
+    })
+    .await?
+}
+
 /// Which landed changes wait for a spot check and what was said about the others, from the permanent record. Read on
 /// demand and offline. Window only.
 #[tauri::command]
@@ -1532,6 +1587,7 @@ pub fn run() {
         )
         .setup(watch::setup)
         .on_window_event(stay::window_event)
+        .manage(Arc::new(program_lead::Desk::default()))
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
             timeline_cmd,
@@ -1542,6 +1598,11 @@ pub fn run() {
             landed_record_cmd,
             launches_cmd,
             briefing_cmd,
+            program_lead_cmd,
+            set_program_lead_cmd,
+            program_lead_status_cmd,
+            program_lead_preview_cmd,
+            program_lead_write_cmd,
             compare_tools_cmd,
             spot_checks_cmd,
             set_spot_checks_cmd,

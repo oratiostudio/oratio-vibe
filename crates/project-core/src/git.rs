@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -112,7 +112,17 @@ pub(crate) fn run_capture(
     capture(command, secs, max_bytes)
 }
 
-fn capture(mut command: Command, secs: u64, max_bytes: u64) -> Result<Captured, String> {
+fn capture(command: Command, secs: u64, max_bytes: u64) -> Result<Captured, String> {
+    capture_with(command, None, secs, max_bytes)
+}
+
+/// As [`run_capture`] for a command that is made elsewhere, with `input` on its standard input.
+pub(crate) fn capture_with(
+    mut command: Command,
+    input: Option<String>,
+    secs: u64,
+    max_bytes: u64,
+) -> Result<Captured, String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -120,11 +130,20 @@ fn capture(mut command: Command, secs: u64, max_bytes: u64) -> Result<Captured, 
         command.creation_flags(0x0800_0000);
     }
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(match input {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
+    if let (Some(text), Some(mut to)) = (input, child.stdin.take()) {
+        // a program that does not read all of it must not hold this up
+        std::thread::spawn(move || {
+            let _ = to.write_all(text.as_bytes());
+        });
+    }
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
     let t_out = std::thread::spawn(move || {

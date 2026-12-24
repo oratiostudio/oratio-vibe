@@ -9,11 +9,12 @@ import type { Project } from "../lib/types";
 import { useNow } from "../lib/useNow";
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
+import { ProgramLead } from "./ProgramLead";
 
 const SHOWN = 5;
 
 interface Props {
-  projects: Project[]; notes: Record<string, Note>; work: Work | null; useGh: boolean; hidePrivate: boolean;
+  projects: Project[]; /** Every checked-out project, also outside Home's filter. */ all?: Project[]; notes: Record<string, Note>; work: Work | null; useGh: boolean; hidePrivate: boolean;
   /** Folders without data: still being read, or failed. */ unread: number;
   /** Repositories that are not checked out: the briefing does not cover them. */ outside: number;
   scanning: boolean;
@@ -53,6 +54,7 @@ export function Briefing(props: Props) {
     <>
       <WhatMoved {...props} days={days} onDays={(d) => { setDays(d); saveDays(d); }} moved={moved} asked={asked.length} error={error} now={now} />
       <WhatIsStuck {...props} landed={landed} now={now} />
+      <ProgramLead {...props} all={props.all ?? projects} days={days} landed={landed} />
     </>
   );
 }

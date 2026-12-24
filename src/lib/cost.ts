@@ -16,6 +16,7 @@ export const EXPOSURE_PATHS: { id: string; switch?: SwitchId; title: string; det
   { id: "mcpCli", switch: "mcpCli", title: "The MCP server and the command line", detail: "They return project data to the calling program, and so to its model provider. Off: cost fields are left out." },
   { id: "exports", switch: "exports", title: "Exported files (CSV, Markdown)", detail: "An export is an unencrypted file wherever you save it. Off: exporting cost is not offered." },
   { id: "usageLogs", switch: "usageLogs", title: "Usage logs the app can read", detail: "Nothing leaves, but the app would read files outside the project, only the folders you are shown, and only usage fields. Off: never read." },
+  { id: "programLead", title: "The program lead", detail: "Off until you turn it on under Home. On your click it sends titles and counts of the projects you ticked to Anthropic. No cost figures, but an amount written in a title in an unusual way can be among them." },
   { id: "screens", title: "Screens and screenshots", detail: "Whatever is on screen goes wherever you share it." },
 ];
 

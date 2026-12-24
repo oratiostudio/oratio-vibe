@@ -64,6 +64,13 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   is given `--session-id` with a UUID the app makes; only that exact form is accepted, it is quoted like every other argument, and tests
   cover both. The `Oratio-Run` line in a pull request is text anyone can write: it only ties a change to a session in the list, and
   nothing is approved, merged or allowed because of it.
+- **The program lead sends text to Anthropic.** Off until you turn it on, and then only for projects you choose; a missing or
+  damaged setting means off. On your click, the app gives Claude Code the briefing's facts for those projects: project names, titles of
+  changes, pull requests and items, counts, checks and what is stuck. You can see the exact text before it is sent.
+  Claude Code itself adds the date, your system, the path of the folder it runs in and your account's email address. It goes out through your
+  own Claude Code sign-in and counts toward your usage. For a private project this includes its titles, so each one stays off until you turn
+  it on. Titles are untrusted text and may mislead the note, but Claude gets no tools and nothing acts on its answer. The $0.25 limit is
+  Claude Code's own estimate and can be overshot.
 - **Staying on and opening at login.** Off until the owner chooses them. Opening at login writes the system's own login entry for this
   app (a launch agent on macOS, a desktop file on Linux, a `Run` registry value on Windows), only from the icon's menu, and removes it from there. A
   second start reaches the first one through a local channel (a socket in `/tmp` on macOS, the session bus on Linux, a window
@@ -95,7 +102,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   - To add another tool, implement `UsageSource` in `crates/project-core/src/usage.rs` with the same rules and tests.
 - **Cost data and the paths it can leave by.** Cost, budget, dollar-limit and price-table figures are sensitive and keep every
   gate below. Token and minute counts are usage figures: not secret, so they need no notice to display, but they follow the same
-  paths and the MCP and CLI default. The app keeps all of them only in its own storage and data folder and sends nothing anywhere. Defences, each off until the owner turns it on and each covered by tests:
+  paths and the MCP and CLI default. The app keeps all of them only in its own storage and data folder and sends none of these figures anywhere; the program lead (above) sends titles, in which an amount written in an unusual way can remain. Defences, each off until the owner turns it on and each covered by tests:
   - *Notice and opt-in.* A notice listing every path below, with all switches off, must be confirmed before cost tracking can
     be turned on, and it is turned on per project. A missing or malformed setting reads as off.
   - *The hand-off file* carries time limits but not dollar limits unless that path is allowed and ticked; the exact prompt and
