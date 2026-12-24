@@ -18,7 +18,7 @@ import { SpotHistory } from "./SpotHistory";
 type Decide = (pick: SpotPick, verdict: "pass" | "fail") => void;
 
 /** Which landed changes a person should look at, and what they said. Nothing is posted to GitHub. */
-export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: { p: Project; useGh: boolean; hidePrivate: boolean; active: boolean; onItem: (id: string) => void; onLanded: () => void }) {
+export function SpotChecks({ p, useGh, hidePrivate, active, recordedAt, onItem, onLanded }: { p: Project; useGh: boolean; hidePrivate: boolean; active: boolean; /** When the app last saved what landed by itself. */ recordedAt?: number | null; onItem: (id: string) => void; onLanded: () => void }) {
   const [review, setReview] = useState<SpotReview | null>(null);
   // why the last thing asked for did not work, and why the list could not be read
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function SpotChecks({ p, useGh, hidePrivate, active, onItem, onLanded }: 
       (e) => { if (live) setUnread(String(e?.message ?? e)); },
     );
     return () => { live = false; };
-  }, [p, active, landed, saves]);
+  }, [p, active, landed, saves, recordedAt]);
   useEffect(() => { if (error) alert.current?.focus(); }, [error]);
   useEffect(() => {
     if (place.current === null) return;

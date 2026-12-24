@@ -44,7 +44,7 @@ touches, what it cannot promise, how to accept it, its size (S, M or L) and what
 **Sees.** A new project tab, "Landed": what reached the default branch, newest first, one row per merged pull request or
 per commit that came without one. It is read only when the tab is opened, and again on "Read again", so scans and Home
 cost nothing more. (Since AO3 of [always-on.md](always-on.md) the app also reads pull requests, their checks and the default
-branch by itself while "GitHub PRs" is on. Landed itself is still read only here.)
+branch by itself while "GitHub PRs" is on. Since AO9 it also saves what landed by itself, without this list being open.)
 
 A row shows:
 
@@ -183,7 +183,8 @@ written, a kind and its data. The kinds:
 
 Launch records can be added as a new kind. A kind this version does not know is kept and reported.
 
-It is recorded every time the Landed view loads, including "Load older changes" and files read when a row is opened.
+It is recorded when the default branch moves while "GitHub PRs" is on (AO9 of [always-on.md](always-on.md)), and every time
+the Landed view loads, including "Load older changes" and files read when a row is opened.
 Nothing is recorded when the default branch cannot be told, since the commits listed may never have landed. A failed or
 cancelled check is not corrected by checks that are running or gone. A folder within a larger repository has its own
 record.
@@ -449,8 +450,10 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 
 - The unit of record is what landed, not what a tracker says.
 - Steps 1 to 3 are built, and the project page tabs of step 12 (brought forward by the owner on 2026-12-23). The rest is a plan.
-- The record is written whenever the Landed view loads, with no separate switch, and the view says so.
-- The first record holds what the first load shows; older changes are added only by "Load older changes".
+- The record is written whenever the Landed view loads, and since AO9 of [always-on.md](always-on.md) by itself when the default
+  branch moves, with no separate switch, and the view says so.
+- The first record holds the newest page; what is older is added only by "Load older changes". What landed after a longer absence is
+  read back to the record, ten pages at most, and what is then still missing is named as a gap.
 - An audit export leaves private text out unless the project's share switch is on (decided by the owner on 2026-12-22).
 - Spot checks sample 10% of unflagged changes, adjustable per project (decided by the owner on 2026-12-23).
 - "No review" and "No linked item" are facts, not attention flags.

@@ -280,6 +280,21 @@ pub fn read(
     read_with(project, use_gh, from, gh.as_ref().map(|f| f as &Gh), store)
 }
 
+/// [`read`] by itself, with GitHub: `go` is asked before every query, and once it says no nothing more is asked.
+pub(crate) fn read_while(
+    project: &Project,
+    from: Option<&str>,
+    store: Store,
+    go: &(dyn Fn() -> bool + Sync),
+) -> Result<Landed, String> {
+    let bin = find_bin("gh");
+    let gh = bin
+        .as_ref()
+        .map(|b| move |a: &[&str], s: u64, m: u64| if go() { run_gh(b, a, s, m) } else { None });
+    let gh = gh.as_ref().map(|f| f as &Gh);
+    read_with(project, true, from, gh, Some(store))
+}
+
 /// `owner/name` on github.com: from the checkout's `origin`, or the address of a repository read remotely.
 pub(crate) fn slug_of(project: &Project) -> Option<String> {
     let url = if project.remote_only {

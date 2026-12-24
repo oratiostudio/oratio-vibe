@@ -16,7 +16,7 @@ import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 export const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
 
 /** Read when the tab is shown, then kept: see `lib/cache`. Every read saves what it saw to the record. Read-only. */
-export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean }) {
+export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recordedAt }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean; /** When the app last saved what landed by itself. */ recordedAt?: number | null }) {
   const { key, entry, refresh } = useLanded(p, useGh, active);
   const landed = entry.value ?? null;
   // the older page being read, and why one could not be
@@ -49,6 +49,14 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
     window.addEventListener("pe-run-approved", f);
     return () => { live = false; window.removeEventListener("pe-run-approved", f); };
   }, [p, key]);
+
+  // the app saved more by itself: the counts and the saved list follow, without asking GitHub
+  useEffect(() => {
+    if (!recordedAt || !pages.get<Landed>(key)?.value?.record) return;
+    let live = true;
+    api.landedRecord(p, 0).then(({ status }) => { if (live) pages.update<Landed>(key, (l) => ({ ...l, record: status })); }, () => {});
+    return () => { live = false; };
+  }, [recordedAt, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Forget what is in flight for the list shown. */
   const forget = () => {

@@ -145,8 +145,8 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
-          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} onItem={(id) => select({ t: "item", id })} /></div>}
-          {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
+          {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "flow" && (

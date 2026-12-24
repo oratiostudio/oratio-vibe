@@ -1,6 +1,7 @@
 //! The watcher behind pages that update by themselves (docs/specs/always-on.md, section 5). It looks at each project now and
 //! then, scans one only when something differs, and tells the window what is new. It reads repositories through
-//! `project-core`. All it writes is what it has seen of each repository on GitHub, in the app's data folder.
+//! `project-core`. All it writes is in the app's data folder: what it has seen of each repository on GitHub, and the record of
+//! what landed.
 //!
 //! What it holds is for display. Approving a run, the hand-off and cleanup read for themselves.
 
@@ -10,6 +11,7 @@ pub mod work;
 use pace::{after_failures, pace, Facts, Times};
 use project_core::events::FeedState;
 use project_core::github_watch::{self, Answer, Ask, Look};
+use project_core::keep_up::{self, Head, Kept};
 use project_core::scan::{scan_with, Github, GithubFacts, UNREAD};
 use project_core::settings::Settings;
 use project_core::visibility::github_repo;
@@ -100,6 +102,10 @@ pub struct Update {
     pub github_error: Option<String>,
     /// Checks, the default branch and new merges. `None` until they were read, and while GitHub is off.
     pub github: Option<Look>,
+    /// When what landed was last saved by itself, in milliseconds.
+    pub recorded_at: Option<i64>,
+    /// Why it could not be.
+    pub record_error: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -120,10 +126,12 @@ pub struct Snapshot {
 }
 
 type AskGithub = Box<dyn Fn(Ask) -> Answer + Send + Sync>;
+type KeepUp = Box<dyn Fn(&keep_up::Ask) -> Result<Kept, String> + Send + Sync>;
 
 /// Whom the watcher asks beside git.
 struct Sources {
     github: AskGithub,
+    landed: KeepUp,
     sessions: Box<dyn Fn() -> Listed + Send + Sync>,
     runner: Box<dyn Fn() -> Status + Send + Sync>,
 }
@@ -162,6 +170,12 @@ struct Entry {
     read_at: Option<i64>,
     github_at: Option<i64>,
     github_error: Option<String>,
+    /// What the record holds, as far as is known, and when it is to be brought up to date.
+    recorded: Option<Head>,
+    record_due: Option<Instant>,
+    record_failures: u32,
+    recorded_at: Option<i64>,
+    record_error: Option<String>,
 }
 
 impl Entry {
@@ -194,6 +208,11 @@ impl Entry {
             read_at: None,
             github_at: None,
             github_error: None,
+            recorded: None,
+            record_due: None,
+            record_failures: 0,
+            recorded_at: None,
+            record_error: None,
         };
         e.want(asks, now, owner);
         e
@@ -208,6 +227,27 @@ impl Entry {
         }
         self.failures = 0;
         self.missed = 0;
+        self.record_failures = 0;
+        self.record_due = self.record_due.map(|_| now);
+    }
+
+    /// Bring the record up to date when the default branch is not where it was.
+    fn want_record(&mut self, now: Instant) {
+        let head = self.look.as_ref().and_then(Head::of);
+        if head.is_none() || head == self.recorded {
+            self.record_due = None;
+        } else if self.record_due.is_none() {
+            self.record_due = Some(now);
+        }
+    }
+
+    /// Nothing is known any more of the repository on GitHub.
+    fn forget_record(&mut self) {
+        self.recorded = None;
+        self.record_due = None;
+        self.record_failures = 0;
+        self.recorded_at = None;
+        self.record_error = None;
     }
 
     fn want_scan(&mut self, now: Instant, owner: bool) {
@@ -279,6 +319,8 @@ struct State {
     work_due: Option<Instant>,
     work_wanted: Wanted,
     listening: bool,
+    /// One project at a time: it is in no hurry.
+    recording: bool,
     paused: bool,
     /// Raised by every pause: what began before it and was not asked for by the owner is given up.
     pauses: u64,
@@ -340,6 +382,7 @@ impl Watcher {
         let data = data_dir.clone();
         let sources = Sources {
             github: Box::new(github_watch::ask),
+            landed: Box::new(keep_up::keep_up),
             sessions: Box::new(sessions::list),
             runner: Box::new(move || runner_status(data.as_deref())),
         };
@@ -415,6 +458,7 @@ impl Watcher {
         if !same {
             st.generation += 1;
             st.discovering = false;
+            st.recording = false;
         }
         st.settings = Some(settings);
         let asks = st.asks();
@@ -431,6 +475,7 @@ impl Watcher {
                     e.ask_later = false;
                     e.github_at = None;
                     e.github_error = None;
+                    e.forget_record();
                 }
                 e.want(asks, now, owner);
             }
@@ -562,6 +607,8 @@ fn update_of(st: &State, path: &str, e: &Entry, whole: bool) -> Update {
         github_at: e.github_at,
         github_error: e.github_error.clone(),
         github: e.look.clone(),
+        recorded_at: e.recorded_at,
+        record_error: e.record_error.clone(),
     }
 }
 
@@ -657,6 +704,22 @@ impl Shared {
                     self.job(st.generation, move |s, g| s.listen(g, pauses));
                 }
                 at => next.extend(at),
+            }
+        }
+        // never by the owner's wish, so not in a pause and not in a wait
+        if use_gh && !paused && wait.is_none() && !st.recording && self.data_dir.is_some() {
+            let first = st
+                .entries
+                .iter()
+                .filter(|(_, e)| e.project.is_some())
+                .filter_map(|(path, e)| Some((e.record_due?, path.clone())))
+                .min();
+            match first {
+                Some((at, path)) if at <= now => {
+                    st.recording = true;
+                    self.job(st.generation, move |s, g| s.record(g, pauses, &path));
+                }
+                first => next.extend(first.map(|(at, _)| at)),
             }
         }
         let mut due: Vec<(Instant, String, bool)> = Vec::new();
@@ -936,6 +999,7 @@ impl Shared {
                     e.want_github(asks, now, wanted.owed());
                     e.github_at = None;
                     e.github_error = None;
+                    e.forget_record();
                 }
                 moved =
                     e.project.as_ref().and_then(|p| p.remote.as_ref()) != project.remote.as_ref();
@@ -1073,6 +1137,7 @@ impl Shared {
                 let problem = facts.problem().map(String::from);
                 e.look = look;
                 e.feed = feed;
+                e.want_record(now);
                 e.missed = if failed {
                     e.missed.saturating_add(1)
                 } else {
@@ -1117,6 +1182,87 @@ impl Shared {
             ))
         };
         self.send_project(&st, path, false);
+    }
+}
+
+impl Shared {
+    fn record(&self, generation: u64, pauses: u64, path: &str) {
+        let go = || {
+            let st = self.lock();
+            st.generation == generation && st.pauses == pauses && !st.stopped
+        };
+        let (project, head, origin) = {
+            let mut st = self.lock();
+            if st.generation != generation {
+                return;
+            }
+            let e = st.entries.get(path);
+            let ready = e.and_then(|e| {
+                let head = e.look.as_ref().and_then(Head::of)?;
+                Some((e.project.clone()?, head, e.origin))
+            });
+            let Some(ready) = ready else {
+                st.recording = false;
+                if let Some(e) = st.entries.get_mut(path) {
+                    e.record_due = None;
+                }
+                return;
+            };
+            ready
+        };
+        let answer = catch_unwind(AssertUnwindSafe(|| {
+            let Some(data_dir) = self.data_dir.as_deref() else {
+                return Ok(Kept::Known);
+            };
+            (self.sources.landed)(&keep_up::Ask {
+                project: &project,
+                data_dir,
+                head: &head,
+                go: &go,
+            })
+        }))
+        .unwrap_or_else(|_| Err(panicked()));
+
+        let mut st = self.lock();
+        if st.generation != generation {
+            return;
+        }
+        st.recording = false;
+        let kept = st.pauses == pauses;
+        let now = Instant::now();
+        let Some(e) = st.entries.get_mut(path) else {
+            return;
+        };
+        if e.origin != origin || (!kept && answer.is_err()) || answer == Ok(Kept::Stopped) {
+            // still due, for the repository it is now
+            return;
+        }
+        let was = e.record_error.take();
+        e.record_due = None;
+        match answer {
+            Ok(done) => {
+                e.recorded = Some(head);
+                e.record_failures = 0;
+                if done == Kept::Saved {
+                    e.recorded_at = Some(millis());
+                }
+                // the branch may have moved meanwhile
+                e.want_record(now);
+                if done == Kept::Saved || was.is_some() {
+                    self.send_project(&st, path, false);
+                }
+            }
+            Err(why) => {
+                e.record_failures = e.record_failures.saturating_add(1);
+                let every = self.times.github;
+                let wait = after_failures(every.motion, e.record_failures, every.still);
+                e.record_due = Some(now + wait);
+                e.record_error = Some(why);
+                if e.record_error != was {
+                    self.send_project(&st, path, false);
+                }
+            }
+        }
     }
 }
 

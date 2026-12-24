@@ -17,6 +17,7 @@ pub mod git;
 pub mod github_watch;
 pub mod graph;
 pub mod handoff;
+pub mod keep_up;
 pub mod landed;
 pub mod ledger;
 pub mod links;

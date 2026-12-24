@@ -747,6 +747,11 @@ fn attention(f: &Facts) -> Vec<&'static str> {
     a
 }
 
+/// The record of one project as it is now; an empty one when there is none.
+pub(crate) fn log_of(data_dir: &Path, project: &Project) -> Result<Log, String> {
+    load(&record_file(data_dir, project), MAX_BYTES)
+}
+
 pub(crate) fn status_of(path: &Path, log: &Log, warning: Option<String>) -> Status {
     let (changes, approvals) = entries(log);
     let warning = warning.or_else(|| {
@@ -894,9 +899,14 @@ fn read_line(
     let span = read_span(&data, now, &reads)?;
     let ok = landed.github == "ok";
     let day = |t: i64| t.div_euclid(86_400);
+    // the newest page adds a line a day at most; an older one closes a gap, which can be within a day
+    let reaches = |s: &Span| match from {
+        None => day(s.to) >= day(span.to),
+        Some(_) => s.to >= span.to,
+    };
     let covered = coverage(log, ok, now)
         .iter()
-        .any(|s| s.from <= span.from && day(s.to) >= day(span.to));
+        .any(|s| s.from <= span.from && reaches(s));
     let new_head = from.is_none()
         && !reads
             .iter()

@@ -72,10 +72,96 @@ struct Watched {
     rest: Rest,
 }
 
+/// A watcher whose GitHub names the commit in `head`, and what it was asked to save.
+fn recorded(
+    root: &str,
+    head: Arc<Mutex<(String, CheckState)>>,
+    save: impl Fn(usize) -> Result<Kept, String> + Send + Sync + 'static,
+) -> (Watcher, Arc<Mutex<Vec<Head>>>, tempfile::TempDir) {
+    let heads: Arc<Mutex<Vec<Head>>> = Arc::default();
+    let list = heads.clone();
+    let sources = Sources {
+        landed: Box::new(move |q| {
+            let count = {
+                let mut l = list.lock().unwrap();
+                l.push(q.head.clone());
+                l.len()
+            };
+            save(count)
+        }),
+        ..only_github(move |q| {
+            let (sha, checks) = head.lock().unwrap().clone();
+            Answer {
+                look: Some(Look {
+                    branch_head: Some(sha),
+                    branch: checks,
+                    ..Default::default()
+                }),
+                ..plain(&q)
+            }
+        })
+    };
+    let data = tempfile::tempdir().unwrap();
+    let to = Some(data.path().to_path_buf());
+    let w = Watcher::start_with(to, |_| {}, sources, fast()).unwrap();
+    w.watch(settings(root, true));
+    (w, heads, data)
+}
+
+#[test]
+fn what_landed_is_saved_once_for_each_head_and_again_when_its_checks_end() {
+    let (_t, root) = folder(&["a"]);
+    let head = Arc::new(Mutex::new(("1".to_string(), CheckState::Pending)));
+    let (w, heads, _d) = recorded(&root, head.clone(), |_| Ok(Kept::Saved));
+    let count = || heads.lock().unwrap().len();
+    until("the first", || count() == 1);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(count(), 1);
+    *head.lock().unwrap() = ("1".into(), CheckState::Passed);
+    until("its checks", || count() == 2);
+    *head.lock().unwrap() = ("2".into(), CheckState::Passed);
+    until("the next", || count() == 3);
+    until("the time", || {
+        w.snapshot().projects[0].recorded_at.is_some()
+    });
+    // not by itself in a pause
+    w.pause(true);
+    until("rest", || at_rest(&w));
+    *head.lock().unwrap() = ("3".into(), CheckState::Passed);
+    std::thread::sleep(Duration::from_millis(300));
+    w.refresh(&w.snapshot().projects[0].path).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(count(), 3);
+    w.pause(false);
+    until("it after the pause", || count() == 4);
+}
+
+#[test]
+fn a_record_that_cannot_be_written_is_said_and_tried_again() {
+    let (_t, root) = folder(&["a"]);
+    let head = Arc::new(Mutex::new(("1".to_string(), CheckState::Passed)));
+    let full = Arc::new(AtomicUsize::new(1));
+    let state = full.clone();
+    let (w, heads, _d) = recorded(&root, head, move |_| match state.load(Ordering::SeqCst) {
+        1 => Err("the disk is full".into()),
+        _ => Ok(Kept::Saved),
+    });
+    let why = || w.snapshot().projects.first()?.record_error.clone();
+    until("the reason", || {
+        why().as_deref() == Some("the disk is full")
+    });
+    until("another try", || heads.lock().unwrap().len() > 1);
+    full.store(0, Ordering::SeqCst);
+    until("it saved", || {
+        why().is_none() && w.snapshot().projects[0].recorded_at.is_some()
+    });
+}
+
 /// GitHub's stand-in, with no sessions and no runner.
 fn only_github(github: impl Fn(Ask) -> Answer + Send + Sync + 'static) -> Sources {
     Sources {
         github: Box::new(github),
+        landed: Box::new(|_| Ok(Kept::Known)),
         sessions: Box::new(|| Ok(None)),
         runner: Box::new(|| Ok(None)),
     }
