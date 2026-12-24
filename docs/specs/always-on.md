@@ -1,7 +1,7 @@
 # Spec: pages that update themselves, and a live graph of the work
 
 Status: in progress. The owner approved AO1 to AO8, the second package of AO5, and AO9 to AO14 on 2026-12-23. AO1 is this spec.
-AO15 and AO16 are ideas that are not approved.
+AO15 and AO16 were approved by the owner on 2026-12-23 and are not started.
 
 ## 1. Goal
 
@@ -375,8 +375,8 @@ The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) bef
 landed changes while the page is closed (AO9), and may read model names from the usage logs (AO13). Each gets its own
 section here in its pull request. A rule change that this does not name is asked for first.
 
-AO15 and AO16 are not approved, and are held by the row "Decide whether to build AO15 and AO16" in `ROADMAP.md`. No wording for
-them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
+The owner approved AO15 and AO16 on 2026-12-23, to be built after MP5, MP7, MP8 and MP9. A rule change they need is asked for
+first: no wording for them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has decided.
 
 | Step | In a few words | What had to be decided |
 |---|---|---|

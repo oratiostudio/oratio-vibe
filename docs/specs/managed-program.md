@@ -357,7 +357,7 @@ Items cite a goal id in their text. Nothing is stored by the app.
 Closed rows stay visible.
 
 **Data.** The existing `decisions` kind, extended with optional date, decider and status columns, and risks in the same
-shape (own file or same file, see open questions). Read from committed Markdown; nothing stored by the app.
+shape in their own `RISKS.md`. Read from committed Markdown; nothing stored by the app.
 
 **Reuses.** `parse.rs`, `manifest.rs`, `org.rs`, `src/lib/programme.ts` (today's undated log).
 
@@ -465,11 +465,11 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 - An audit export leaves private text out unless the project's share switch is on (decided by the owner on 2026-12-22).
 - Spot checks sample 10% of unflagged changes, adjustable per project (decided by the owner on 2026-12-23).
 - "No review" and "No linked item" are facts, not attention flags.
+- Risks have their own `RISKS.md`, read by the same rules as decisions (decided by the owner on 2026-12-23).
 - The record stays in the app data folder, not in repositories.
 - Not building: prompt or transcript capture, a second review agent, hash-chain anchoring, SLSA L3 and above.
 
 ## 11. Open questions
 
-- Approve an AGENTS.md write exception for editing tracker items? Recommendation: decide only after steps 1 to 4.
+- Approve an AGENTS.md write exception for editing tracker items? The proposed wording is in [guided-start.md](guided-start.md), section 9.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
-- Risks in the decisions file or their own file? Recommendation: their own `RISKS.md`, read by the same rules.
