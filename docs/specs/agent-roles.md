@@ -17,7 +17,8 @@ test repository, and the owner chooses the rest after seeing it.
 - The runner never merges, and no reviewer's word replaces the owner's.
 - No AI decides what happens next. Fixed rules read a review's result.
 - No promise that reviewed code is right or safe. The app says "no must-fix findings".
-- Not planned here: a canvas to draw flows, reviewers working at the same time, a second vendor's reviewer, templates for cloud, video or 3D.
+- Not planned here: a canvas to draw flows, reviewers working at the same time, a second vendor's reviewer, templates for cloud or
+  video. Templates for 2D and 3D assets are a later stage, not approved to build (section 10).
 
 ## 3. What exists today
 
@@ -144,3 +145,59 @@ Open, each before the step that needs it:
 7. Where reviewers' findings go: only the app, or also a comment on the pull request (before AR8).
 8. How the UX reviewer sees the app: screenshots made on GitHub's machines, a container on this computer, or no UX agent (before AR12).
 9. Whether and when to build a canvas.
+10. Whether and when to build the templates for 2D and 3D assets (section 10).
+
+## 10. Later: 2D and 3D assets
+
+Not approved to build, and without step numbers. The owner asked on 2026-12-24 for this workflow to be written down. Building it can be decided on only after AR1 to AR4 work
+with a real agent. Until then it is a guide for work done by hand.
+
+### Which way an asset goes
+
+| What is made | Route |
+|---|---|
+| 2D: sprites, backgrounds, UI | Krita, then PNG with transparency, then Godot or Unreal |
+| 3D from logos, icons, text and flat shapes | Krita, then Inkscape (Trace Bitmap), then SVG, then Blender |
+| 3D characters, props and environments | Krita for the concept art, then Blender with that art as a reference image, to model or sculpt |
+| Surface detail such as skin, wood and metal | UV unwrap in Blender, then paint in Krita or Blender, then PNG textures |
+
+- The `.kra` file stays the master of a drawing, and the `.blend` file that of a model. Exports are made from them again, never edited.
+- Inkscape turns pixels into flat outlines and adds no depth. Tracing painted or shaded art gives messy curves with far too many points. A logo or
+  icon is best drawn in Inkscape from the start, without the trace.
+
+### Which file goes into the engine
+
+| | Godot | Unreal |
+|---|---|---|
+| 2D | PNG or SVG. An SVG becomes pixels at import, and text in it is not drawn | PNG, with the Paper2D plugin for sprites |
+| 3D | glTF (`.glb`), which Godot's manual recommends. `.blend` works only where Blender is installed, for everyone on the team | FBX is the safest choice. glTF also works |
+
+Godot fits 2D and smaller 3D games: it is lighter and its 2D tools are stronger. Unreal fits high-end, realistic 3D.
+
+### What to check before the export
+
+- Scale and rotation are applied in Blender.
+- Curves from an SVG are converted to a mesh, and the geometry is cleaned up. The import brings in the shapes only, not fills, gradients or text.
+- Complex materials are baked to image textures. The glTF export keeps only the materials it knows, not free node setups.
+- The PNG still has its transparency.
+
+### What a template would do
+
+1. The owner picks the kind of asset and the engine. That sets the route and the file format.
+2. A person draws, paints or sculpts. Where a model can be described by a script, the builder writes a Blender script instead, which goes through git
+   and a pull request like code.
+3. The export runs without a window, in a sandbox.
+4. Fixed checks: the file opens, and it passes the list above and the limits of the item, such as size and number of polygons.
+5. Pictures are made of the result, in the engine for a game asset.
+6. The code and security reviewers read the scripts. The owner judges the look and merges.
+
+It needs first:
+
+- A sandbox. A Blender script can do whatever the account that runs it can do. It would run on GitHub's machines with no secret, or in a container.
+- Saved flows (AR7), the read-only reviewer (AR8) and the template picker (AR11).
+- A place for large files, such as Git LFS, set up before the first commit of one. Masters, models and textures do not belong in plain git.
+
+What was looked up on 2026-12-24, and not tried: Krita, Inkscape and Blender each document a way to run without a window. Whether Krita's export
+from the command line keeps transparency is not written there. Epic's manual calls FBX support in its newer importer experimental; the older one still reads FBX.
+
+A project can already say which tools it needs, with `[[tools]]` in its manifest (README). The Toolchain view then shows whether each was found.
