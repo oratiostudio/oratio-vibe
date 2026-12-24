@@ -11,19 +11,17 @@ use crate::github::{GitHub, Reply};
 use crate::settings::{self, Enabled};
 use crate::store::is_unsafe_to_show;
 use crate::workflows::{self, Why};
+use project_core::branch_rules::{self, Rules, Unclear, ADMIN_ROLE};
+pub(crate) use project_core::branch_rules::{plain_branch, Required, PAGE};
 use serde_json::Value;
-use std::collections::BTreeSet;
 
 const MAX_WORKFLOWS: usize = 50;
-pub(crate) const PAGE: usize = 100;
 /// The most pages of checks or statuses that are read; a required check beyond them refuses.
 pub(crate) const MAX_PAGES: usize = 10;
 /// The contents API lists at most this many entries of a folder and says nothing about the rest.
 const MAX_LISTED: usize = 1000;
 /// A check run that reached one of these ran. `skipped`, `cancelled` and unfinished ones did not.
 const RAN: &[&str] = &["success", "failure", "neutral", "timed_out"];
-/// GitHub's repository role id for admin, as ruleset bypass lists give it.
-const ADMIN_ROLE: u64 = 5;
 
 /// Paths whose changes need the owner's review (spec sections 7.1 and 7.2).
 pub const REVIEW_PATHS: &[&str] = &[
@@ -184,17 +182,6 @@ pub(crate) fn json(gh: &dyn GitHub, endpoint: &str, what: &'static str) -> Resul
     }
 }
 
-/// A branch name that can go into a request path unchanged.
-pub(crate) fn plain_branch(b: &str) -> bool {
-    !b.is_empty()
-        && b.len() <= 200
-        && !b.contains("..")
-        && !b.starts_with(['/', '-', '.'])
-        && !b.ends_with('/')
-        && b.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'/'))
-}
-
 /// `text` as one segment of a request path. It also keeps `gh` from filling in `{placeholders}`.
 pub(crate) fn segment(text: &str) -> String {
     let mut out = String::new();
@@ -216,91 +203,21 @@ fn file_name(name: &str) -> bool {
         && !name.chars().any(is_unsafe_to_show)
 }
 
-/// Each required context, and the app it is bound to.
-pub(crate) type Required = Vec<(String, Option<i64>)>;
-
-struct Protection {
-    required: Required,
-    code_owner_review: bool,
-    stale_approvals_dismissed: bool,
-    merge_queue: bool,
-    rulesets: BTreeSet<u64>,
-}
-
-fn require(list: &mut Required, context: &str, app: Option<i64>) {
-    let app = app.filter(|a| *a > 0);
-    match list.iter_mut().find(|(c, _)| c == context) {
-        Some(entry) => entry.1 = entry.1.or(app),
-        None => list.push((context.to_string(), app)),
-    }
-}
-
 /// Rulesets (the active rules for the branch) and classic protection, as far as a reader may see them.
-fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Protection, Refusal> {
+fn protection(gh: &dyn GitHub, repo: &str, branch: &str) -> Result<Rules, Refusal> {
     const RULES: &str = "the branch rules";
     const BRANCH: &str = "the branch protection";
     let url = format!("repos/{repo}/rules/branches/{branch}?per_page={PAGE}");
     let rules = json(gh, &url, RULES)?;
-    let rules = rules
-        .as_array()
-        .filter(|r| r.len() < PAGE)
-        .ok_or(Refusal::Unreadable(RULES))?;
+    let listed = branch_rules::whole(&rules).ok_or(Refusal::Unreadable(RULES))?;
     let info = json(gh, &format!("repos/{repo}/branches/{branch}"), BRANCH)?;
-    let protected = info["protected"]
-        .as_bool()
-        .ok_or(Refusal::Unreadable(BRANCH))?;
-    let mut found = Protection {
-        required: Vec::new(),
-        code_owner_review: false,
-        stale_approvals_dismissed: false,
-        merge_queue: false,
-        rulesets: BTreeSet::new(),
-    };
-    for rule in rules {
-        let kind = rule["type"].as_str().ok_or(Refusal::Unreadable(RULES))?;
-        let parameters = &rule["parameters"];
-        match kind {
-            "required_status_checks" => {
-                let checks = parameters["required_status_checks"]
-                    .as_array()
-                    .ok_or(Refusal::Unreadable(RULES))?;
-                for c in checks {
-                    let context = c["context"].as_str().ok_or(Refusal::Unreadable(RULES))?;
-                    require(&mut found.required, context, c["integration_id"].as_i64());
-                }
-            }
-            "pull_request" => {
-                found.code_owner_review |=
-                    parameters["require_code_owner_review"].as_bool() == Some(true);
-                found.stale_approvals_dismissed |=
-                    parameters["dismiss_stale_reviews_on_push"].as_bool() == Some(true);
-            }
-            "merge_queue" => found.merge_queue = true,
-            _ => continue,
-        }
-        let id = rule["ruleset_id"].as_u64();
-        found.rulesets.insert(id.ok_or(Refusal::Unreadable(RULES))?);
-    }
-    let classic = &info["protection"];
-    let status = &classic["required_status_checks"];
-    let enforced = protected
-        && classic["enabled"].as_bool() != Some(false)
-        && status["enforcement_level"]
-            .as_str()
-            .is_some_and(|l| l != "off");
-    if enforced {
-        for context in status["contexts"].as_array().into_iter().flatten() {
-            let context = context.as_str().ok_or(Refusal::Unreadable(BRANCH))?;
-            let app = status["checks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|c| c["context"].as_str() == Some(context))
-                .and_then(|c| c["app_id"].as_i64());
-            require(&mut found.required, context, app);
-        }
-    }
-    if rules.is_empty() && !protected {
+    let found = branch_rules::read(&rules, &info).map_err(|part| {
+        Refusal::Unreadable(match part {
+            Unclear::Rules => RULES,
+            Unclear::Branch => BRANCH,
+        })
+    })?;
+    if listed.is_empty() && !found.protected {
         return Err(Refusal::NotProtected);
     }
     if found.required.is_empty() {
@@ -485,7 +402,7 @@ fn review_gaps(
     gh: &dyn GitHub,
     repo: &str,
     branch: &str,
-    found: &Protection,
+    found: &Rules,
     admin: Option<bool>,
 ) -> Vec<ReviewGap> {
     let mut gaps = Vec::new();

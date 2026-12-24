@@ -8,6 +8,7 @@
 
 use crate::activity::parse_iso;
 use crate::export::{self, csv_cell, md_cell, Format};
+use crate::guardrails;
 use crate::handoff::iso_utc;
 use crate::model::Project;
 use crate::record::{self, Approval, Change, Correction, Log};
@@ -15,6 +16,7 @@ use crate::share::WITHHELD;
 use crate::spot;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -58,6 +60,17 @@ fn utc_midnight(day: &str) -> Option<i64> {
 }
 
 impl Range {
+    /// Before, in or after the range.
+    fn side(&self, at: i64) -> Ordering {
+        if self.holds(at) {
+            Ordering::Equal
+        } else if self.from_secs.is_some_and(|from| at < from) {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        }
+    }
+
     fn validate(&self) -> Result<(), String> {
         let zone = &self.time_zone;
         if zone.is_empty()
@@ -128,6 +141,7 @@ struct Report<'a> {
     gaps: Vec<String>,
     unchecked: Vec<(String, String)>,
     spot_checks: Vec<SpotLine>,
+    guardrails: Vec<(String, String)>,
     log: &'a Log,
     /// Why titles are left out.
     withheld: Option<&'static str>,
@@ -686,6 +700,20 @@ fn markdown(r: &Report) -> String {
     if !spot_checks.is_empty() {
         o.push_str(&format!("\n{WHAT_A_PASS_IS}\n"));
     }
+    let guardrails: Vec<String> = r
+        .guardrails
+        .iter()
+        .map(|(at, detail)| format!("{at} {detail}"))
+        .collect();
+    list(
+        &mut o,
+        "Guardrails",
+        &guardrails,
+        "No answer about the protection on GitHub was recorded.",
+    );
+    if !guardrails.is_empty() {
+        o.push_str("\nAn answer is recorded when it is first known and when it changes, not each time it is read.\n");
+    }
     list(
         &mut o,
         "Damaged or unread lines",
@@ -793,6 +821,9 @@ fn csv(r: &Report) -> String {
     if !r.spot_checks.is_empty() {
         note(&mut line, "about", "", "", WHAT_A_PASS_IS);
     }
+    for (at, detail) in &r.guardrails {
+        note(&mut line, "guardrails", at, "", detail);
+    }
     for s in &r.spot_checks {
         note(&mut line, "spot-check", &s.at, &s.sha, &s.detail);
     }
@@ -861,6 +892,7 @@ pub fn export(
         generated: iso_utc(now),
         range: range.words(),
         spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
+        guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,
         approvals,

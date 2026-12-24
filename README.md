@@ -105,6 +105,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline, for this project. |
 | Safety | Spot checks | The landed changes you should look at yourself, and what you said about them. See [Spot checks](#spot-checks). |
+| Safety | Guardrails | How the default branch is protected on GitHub, and which scans are on. See [Guardrails](#guardrails). |
 | Cost | | Tokens and minutes, the token budget and report exports; with cost tracking on, also dollar amounts, the money budget, spend, a forecast and the latest run's planned and actual cost. It has the cost switches and works whether or not Hand to agent is on. |
 | Advanced | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
 | Advanced | Toolchain | Who worked, the tools, what they make and where it lands. See [Toolchain](#toolchain). |
@@ -237,6 +238,21 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
   has read; it says so when a period was not read. A commit pushed straight to the default branch is dated by the commit, so one
   made before you switched spot checks on is not listed.
 
+### Guardrails
+
+**Safety, Guardrails** asks GitHub seven questions about a project: is the default branch protected, is a pull request required, are
+checks required (and which), is nobody allowed around the rules, does GitHub look for secrets, are pushes with a secret stopped, and
+are there alerts for unsafe dependencies. "Yes" is always the safe answer.
+
+- If the `gh` login on this computer can get around the rules, or is an administrator who can change them, that is said first: an
+  agent that uses the login can do the same.
+- For each "no" there are the steps to fix it and a button that opens the settings page. **The app only reads**: you change settings
+  on GitHub.
+- What GitHub refuses, or shows only to administrators, is "Unknown", never yes or no.
+- It is read when you open the view, with "GitHub PRs" on. When a known answer changes, one line is added to the saved record, and
+  the view and the audit export list it. A change made and undone between two reads is not seen.
+- A "yes" says that the setting is on, not that the checks are good ones.
+
 ### The saved record and the audit export
 
 Each time the list is read, by you or by the app itself, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
@@ -244,7 +260,7 @@ view says how many changes are saved and since when. **Saved record** lists all 
 your run approvals, and works offline.
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, approvals and your spot checks with their notes:
+  commit ids, checks, reviews, linked item ids, agent signs, approvals, changes to the guardrails and your spot checks with their notes:
   no descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.
@@ -617,7 +633,7 @@ Cost tracking is optional, off for every project, and about figures that are com
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is running, also with its window closed if you let it stay on (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
-  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
+  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. Opening [Guardrails](#guardrails) asks about the branch rules and security settings. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
   if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).
   To show the window that is already there, a second start of the app talks to the first one on this computer only.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.

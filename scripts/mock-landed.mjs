@@ -1,4 +1,4 @@
-// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json and briefing.json,
+// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json and briefing.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -118,5 +118,15 @@ const briefed = projects.map((p, n) => {
   };
 });
 writeFileSync(at("briefing.json"), JSON.stringify(briefed, null, 1));
+const guard = (id, state, detail = "") => ({ id, state, detail });
+writeFileSync(at("guardrails.json"), JSON.stringify({
+  github: "ok", note: null, slug: "example/app", branch: "main", youBypass: true, admin: true, checks: ["Test (Linux)", "Test (Windows)"], warning: null,
+  answers: [
+    guard("protected", "yes", "Blocks force pushes and deletion"), guard("pullRequest", "yes"), guard("checks", "yes", "2 checks"),
+    guard("noBypass", "no", "This gh login can merge a pull request without meeting the rules. Named in the bypass lists: administrators"),
+    guard("secretScanning", "yes"), guard("pushProtection", "no"), guard("dependencyAlerts", "unknown", "GitHub did not say; it tells only administrators"),
+  ],
+  changes: [{ at: new Date(START * 1000 - 86_400_000).toISOString(), id: "pushProtection", from: "yes", to: "no" }],
+}, null, 1));
 writeFileSync(at("landed.json"), byProject(page));
 writeFileSync(at("record.json"), byProject(saved));

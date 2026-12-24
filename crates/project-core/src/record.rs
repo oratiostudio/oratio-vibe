@@ -14,6 +14,7 @@
 
 use crate::activity::parse_iso;
 use crate::git;
+use crate::guardrails;
 use crate::handoff::{iso_utc, RunRecord};
 use crate::landed::{slug_of, Files, Landed, Row, NO_DEFAULT};
 use crate::model::Project;
@@ -397,7 +398,7 @@ fn locked<T>(path: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T,
 fn known_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "landed" | "changed" | "approved" | "read" | "spotChecks" | "verdict"
+        "landed" | "changed" | "approved" | "read" | "spotChecks" | "verdict" | guardrails::KIND
     )
 }
 
@@ -408,6 +409,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         "approved" => Approval::deserialize(data).is_ok(),
         "spotChecks" => spot::valid_setting(data),
         "verdict" => spot::valid_verdict(data),
+        guardrails::KIND => guardrails::valid(data),
         _ => data.is_object(),
     }
 }

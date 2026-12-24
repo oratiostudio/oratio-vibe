@@ -1144,6 +1144,29 @@ async fn landed_files_cmd(
     .await?
 }
 
+/// How the default branch of one project is protected on GitHub, and which scans are on (read-only: GET queries with the
+/// owner's `gh`, only with `use_gh`). A known answer that changed is added to the record. Window only.
+#[tauri::command]
+async fn guardrails_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    use_gh: bool,
+) -> Result<project_core::guardrails::Guardrails, String> {
+    if !project.remote_only {
+        project_dir(&project.path)?;
+    }
+    let data = data_dir(&app);
+    blocking(move || {
+        let mut g = project_core::guardrails::read(&project, use_gh);
+        match &data {
+            Ok(data) => project_core::guardrails::save(data, &project, &mut g, now_secs()),
+            Err(e) => g.warning = Some(e.clone()),
+        }
+        g
+    })
+    .await
+}
+
 /// Delete the answers from GitHub that are saved to spare asking again, and forget those held in memory. The record
 /// and everything else in the data folder stays.
 #[tauri::command]
@@ -1361,6 +1384,7 @@ pub fn run() {
             agent_activity_cmd,
             timeline_cmd,
             toolchain_cmd,
+            guardrails_cmd,
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,

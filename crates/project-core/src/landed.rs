@@ -238,17 +238,17 @@ pub struct Landed {
 }
 
 /// What one `gh` run printed.
-struct Answer {
-    success: bool,
-    stdout: String,
-    stderr: String,
-    truncated: bool,
+pub(crate) struct Answer {
+    pub(crate) success: bool,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+    pub(crate) truncated: bool,
 }
 
 /// Runs `gh`: arguments, a time limit in seconds and the most bytes of output to keep.
-type Gh<'a> = dyn Fn(&[&str], u64, u64) -> Option<Answer> + Sync + 'a;
+pub(crate) type Gh<'a> = dyn Fn(&[&str], u64, u64) -> Option<Answer> + Sync + 'a;
 
-fn run_gh(bin: &Path, args: &[&str], secs: u64, max: u64) -> Option<Answer> {
+pub(crate) fn run_gh(bin: &Path, args: &[&str], secs: u64, max: u64) -> Option<Answer> {
     let c = run_capture(bin, &std::env::temp_dir(), args, secs, max).ok()?;
     Some(Answer {
         success: c.success,
@@ -353,7 +353,7 @@ fn read_with(
     Ok(local(Path::new(&project.path), why, from, &items))
 }
 
-fn reason(why: &str) -> &'static str {
+pub(crate) fn reason(why: &str) -> &'static str {
     match why {
         "noRemote" => "Not checked: no GitHub remote",
         "off" => "Not checked: GitHub lookups are off",
@@ -402,7 +402,7 @@ fn query(gh: &Gh, slug: &str, from: Option<&str>) -> Result<Value, &'static str>
 
 /// GitHub's error messages, and gh's copy of them, can name the repository, so a list of errors is told apart by its
 /// `type` alone. Without one, only gh's own words are searched.
-fn why_failed(answer: &Answer, body: &Value) -> &'static str {
+pub(crate) fn why_failed(answer: &Answer, body: &Value) -> &'static str {
     if let Some(errors) = body["errors"].as_array().filter(|e| !e.is_empty()) {
         return if errors.iter().any(|e| e["type"] == "RATE_LIMITED") {
             "rateLimited"
