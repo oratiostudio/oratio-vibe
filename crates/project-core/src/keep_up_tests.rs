@@ -59,6 +59,8 @@ struct Hub {
     /// How the newest one's checks stand, and what GitHub's answer is like.
     checks: Cell<&'static str>,
     github: Cell<&'static str>,
+    /// The changes after the first four are old commits pushed straight to the branch.
+    pushed: Cell<bool>,
     /// Pages it answers before it fails.
     answers: Cell<usize>,
     asked: RefCell<Vec<Option<String>>>,
@@ -80,6 +82,7 @@ fn hub() -> Hub {
         top: Cell::new(3),
         checks: Cell::new("passed"),
         github: Cell::new("ok"),
+        pushed: Cell::new(false),
         answers: Cell::new(usize::MAX),
         asked: RefCell::default(),
         go: true.into(),
@@ -95,6 +98,13 @@ impl Hub {
         let top = from.map_or(self.top.get(), |f| i64::from_str_radix(f, 16).unwrap());
         let last = (top - 3).max(0);
         let mut rows: Vec<Row> = (last..=top).rev().map(row).collect();
+        if self.pushed.get() {
+            for r in rows.iter_mut().filter(|r| r.when > Some(NOW + 3 * HOUR)) {
+                r.when = Some(NOW - 9 * HOUR);
+                r.how.kind = "direct";
+                r.how.number = None;
+            }
+        }
         if from.is_none() {
             rows[0].merged_checks = self.checks.get();
             rows[0].failed_after_merge = self.checks.get() == "failed";
@@ -248,6 +258,27 @@ fn a_catch_up_that_was_broken_off_is_finished_the_next_time() {
         assert!(!h.asked.borrow().contains(&None));
         assert_eq!(h.keep(true), (Ok(Kept::Known), 0));
     }
+}
+
+#[test]
+fn many_old_commits_pushed_at_once_are_all_saved() {
+    let h = hub();
+    h.keep(true).0.unwrap();
+    // made long before the last read, and without a pull request
+    h.pushed.set(true);
+    h.top.set(14);
+    assert_eq!(h.keep(true).0, Ok(Kept::Saved));
+    assert_eq!(h.saved(), 15);
+}
+
+#[test]
+fn checks_that_pass_after_none_were_listed_are_saved() {
+    let h = hub();
+    h.checks.set("none");
+    h.keep(true).0.unwrap();
+    h.checks.set("passed");
+    assert_eq!(h.keep(true), (Ok(Kept::Saved), 1));
+    assert_eq!(h.keep(true), (Ok(Kept::Known), 0));
 }
 
 #[test]

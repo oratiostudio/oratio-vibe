@@ -10,8 +10,8 @@ import { SPOT_WORD } from "../lib/spot";
 import { Said } from "./LandedView";
 import { SpotHistory } from "./SpotHistory";
 
-/** Whether what lands is saved by itself while GitHub PRs is on. */
-export const onGithub = (p: Pick<Project, "remote" | "remoteOnly">) => !!p.remoteOnly || /^(https:\/\/|git@|ssh:\/\/git@)github\.com[/:]/i.test(p.remote ?? "");
+/** Whether what lands is saved by itself while GitHub PRs is on: the app watches the checkouts it found. */
+export const onGithub = (p: Pick<Project, "remote" | "remoteOnly">) => !p.remoteOnly && /^(https:\/\/|git@|ssh:\/\/git@)github\.com[/:]/i.test(p.remote ?? "");
 
 /** What is saved, where, and what could not be read. */
 export function RecordLine({ status, masked, online = false }: { status: RecordStatus; masked: boolean; /** The project is on GitHub. */ online?: boolean }) {

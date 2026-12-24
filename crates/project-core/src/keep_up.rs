@@ -74,6 +74,7 @@ fn keep_up_with(q: &Ask, read: &Read, now: &dyn Fn() -> i64) -> Result<Kept, Str
             None => return Ok(Kept::Known),
         }
     }
+    let before = shas(&log);
     let mut asked = HashSet::new();
     while asked.len() < MOST_PAGES && asked.insert(from.clone()) {
         let page = read(from.as_deref());
@@ -95,12 +96,28 @@ fn keep_up_with(q: &Ask, read: &Read, now: &dyn Fn() -> i64) -> Result<Kept, Str
             return Err(why);
         }
         log = record::log_of(q.data_dir, q.project)?;
-        match record::unfinished(&log, MOST_PAGES, now()) {
-            Some(older) => from = Some(older),
-            None => break,
+        let next = record::unfinished(&log, MOST_PAGES, now());
+        // the dates of commits pushed without a pull request can lie before the last read, so dates alone do not show
+        // that the pages meet: a commit that was saved before does
+        let met = before.is_empty() || page.rows.iter().any(|r| before.contains(&r.sha));
+        from = match next {
+            Some(older) if !asked.contains(&Some(older.clone())) => Some(older),
+            // a page whose dates add nothing is passed over
+            None if met => break,
+            _ => page.older,
+        };
+        if from.is_none() || page.rows.is_empty() {
+            break;
         }
     }
     Ok(Kept::Saved)
+}
+
+/// The changes GitHub has told about.
+fn shas(log: &Log) -> HashSet<String> {
+    let known = record::entries(log).0.into_iter();
+    let known = known.filter(|c| c.facts.how.kind != "unknown");
+    known.map(|c| c.facts.sha).collect()
 }
 
 /// Whether the record has this commit and all there is to know of its checks.
@@ -118,7 +135,10 @@ fn holds(log: &Log, head: &Head) -> bool {
                 let bad = matches!(f.checks.as_str(), "failed" | "cancelled");
                 !bad && f.failed_after_merge != Some(true) && f.cancelled_after_merge != Some(true)
             }
-            Passed => f.how.kind == "direct" && f.checks == "none",
+            Passed if f.how.kind == "pull" => {
+                f.checks != "failed" && f.failed_after_merge.is_none()
+            }
+            Passed => f.checks == "none",
             _ => false,
         };
         has && f.how.kind != "unknown" && !(ended && open) && !late

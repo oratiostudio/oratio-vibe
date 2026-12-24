@@ -199,7 +199,7 @@ than one page holds. While Landed is read the first time, the saved record is sh
 **Landed**, under Activity on a project page, is a record of what actually got in. There is one row per merged pull request, or per commit
 that went in without one, newest first. It is read when you open it, again when it is due (see above), and when you press **Read again**.
 
-While "GitHub PRs" is on, the app also saves what landed by itself: when the default branch has a new commit, and once more when
+While "GitHub PRs" is on, the app also saves by itself what landed in the projects checked out here: when the default branch has a new commit, and once more when
 that commit's checks have ended. So the saved record and Spot checks know what landed while this page was closed. If the app itself
 was closed for long, it reads back up to ten pages; older gaps are named in the export. "Pause reading by itself" stops this too.
 

@@ -37,6 +37,7 @@ describe("what is said about the record", () => {
     expect(savedText(status, true)).toContain("by itself");
     const at = (remote: string | null) => onGithub({ remote });
     expect([at("git@github.com:o/a.git"), at("https://github.com/o/a"), at("https://gitlab.com/github.com/a"), at(null)]).toEqual([true, true, false, false]);
+    expect(onGithub({ remote: "https://github.com/o/a", remoteOnly: true })).toBe(false);
     const empty = { ...status, changes: 0, approvals: 0 };
     expect(savedText(empty, false)).toContain("Nothing is saved yet.");
     expect(savedText({ ...empty, warning: "Not saved to the record: no room" }, false)).not.toContain("Nothing");

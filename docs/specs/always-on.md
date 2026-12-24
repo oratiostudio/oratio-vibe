@@ -273,7 +273,7 @@ If the record lacks either, it reads what the Landed view reads and saves it wit
 - One project at a time. Not in a pause, not while GitHub asks to wait, not with "GitHub PRs" off. A pause or a wait also stops
   one that is under way before its next question. A failure is tried again less and less often.
 - Without GitHub's answer nothing is saved: git alone cannot tell how a change landed.
-- It needs a checkout or address that the scan already lists, and it writes only to the app's data folder.
+- It covers the checkouts that the scan lists, not repositories without one, and it writes only to the app's data folder.
 
 **Done when.** A pull request merged with the page closed is in the saved record and, if flagged, in Spot checks. A commit that is
 saved with its checks ended is not asked about again.
