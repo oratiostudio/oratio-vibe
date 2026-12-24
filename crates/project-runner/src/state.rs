@@ -249,6 +249,33 @@ pub fn next(job: &Facts, event: Event) -> Result<State, Illegal> {
     to.ok_or(Illegal { from: s, event })
 }
 
+/// What an agent turn is for. Its code is stored, so a code never changes its meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnStep {
+    /// The first turn of an attempt.
+    Build,
+    /// A further turn for a failed required check.
+    FixChecks,
+    /// A further turn for the review comments of the account the owner named.
+    FixReview,
+}
+
+impl TurnStep {
+    pub const ALL: [TurnStep; 3] = [TurnStep::Build, TurnStep::FixChecks, TurnStep::FixReview];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            TurnStep::Build => "build",
+            TurnStep::FixChecks => "fix checks",
+            TurnStep::FixReview => "fix review",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<TurnStep> {
+        TurnStep::ALL.into_iter().find(|s| s.code() == code)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

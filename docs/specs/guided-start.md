@@ -1,0 +1,144 @@
+# Spec: guided start and onboarding
+
+Status: proposed. Nothing here is built, and no rule in AGENTS.md has changed. The owner decides section 9 first.
+
+## 1. Goal
+
+People new to vibe coding often start with a prompt and find out later that there is no design, no tests, no protected
+branch and an API key in the code. A project started with this app should have those things before its first work item, and a
+project that is already under way should be able to catch up.
+
+Asked for by the owner on 2026-12-23:
+
+- A project can be started in the app, or by an AI that is connected to the app's MCP server. The app tells the AI what it needs.
+- Decisions are a survey with multiple-choice answers, recorded in the app.
+- No work item is created while something it depends on is missing.
+- A project that is already under way can be onboarded: its gaps are found and corrected.
+- It says that projects built this way generally use more tokens.
+
+## 2. Non-goals
+
+- The app writes no application code and picks no product idea.
+- It changes no setting on GitHub. It says what to set, and checks it.
+- No promise that a project is secure. It checks that named things exist, not that they are good.
+- No account, server or telemetry. Everything stays on this computer, apart from files the owner has written into the project.
+
+## 3. The list of needs
+
+One list for a new project and for one under way (`needs.rs`, new, in `project-core`). Each need has an id, a question in plain
+words, why it matters in one sentence, how it is checked, and whether it is **required** or **recommended**.
+
+| Need | Required | How it is checked |
+|---|---|---|
+| What it is for, who uses it, what it will not do | yes | A design document with those headings (`docs/DESIGN.md`) |
+| How we know it works: a success check per goal | yes | `GOALS.md` (MP7) |
+| Kind of app, language, where it runs | yes | Answer, compared with what Toolchain finds |
+| Tools and services it depends on, and whether they are installed | yes | Toolchain, `[[tools]]` in the manifest |
+| What data it keeps, and whether any is personal or about payments | yes | Answer |
+| Where secrets are kept | yes | Answer, and `.gitignore` covers the usual secret files |
+| Rules for coding agents | yes | `AGENTS.md` |
+| Tests and a check that runs them on every pull request | yes | A workflow that runs on pull requests |
+| Protected default branch | yes, when it is on GitHub | Guardrails (MP4) |
+| Known risks | recommended | `RISKS.md` (MP8) |
+| Decisions so far | recommended | A decisions file (MP8) |
+| Who reviews, secret scanning, dependency alerts | recommended | Guardrails (MP4), CODEOWNERS |
+| Licence, and public or private | recommended | `LICENSE`, visibility |
+| Lead prompt | recommended | `prompts/dev-lead.md` |
+
+A need is **met**, **missing**, **not checked** (with the reason) or **set aside** (the owner said why). "Not checked" never counts
+as met. Finding a file shows that it is there, not that what it says is right, and the screen says so.
+
+Some answers add needs. Personal data or payments adds "how it is protected and deleted" and "who may see it" as required.
+
+## 4. The survey
+
+**Sees.** One question at a time, with two to four choices, the recommended one first and marked, a sentence on what each means, and
+room for an own answer. Back, skip and come back later. Next to it, what is met and what is missing.
+
+- The questions come from the list in section 3. No AI is needed to answer them.
+- Each answer is one line in the project's permanent record: the question, the choice, who gave it (`owner`, or `suggested by an AI`
+  until the owner confirms it) and when. A later answer is added; the earlier one stays.
+- Answers can be private text: masked under Hide private, and left out of exports wherever titles are.
+
+**The disclaimer** is shown before the first question and in the MCP answer, and has to be accepted once per project:
+
+> Projects built with Oratio Vibe generally use more tokens. Design documents, tests, reviews and other guardrails take extra work
+> from your AI tool. They are there to make your code and project as safe and secure as they can be, but they are not a
+> guarantee. You can set recommended practices aside; required ones stay on.
+
+No number is given, because none has been measured.
+
+## 5. Starting a project in the app
+
+1. "New project" on Projects: a name and a folder, chosen with the system's own dialog.
+2. The disclaimer, then the survey.
+3. A preview of every file, exactly as it will be written: `docs/DESIGN.md`, `GOALS.md`, `RISKS.md`, `DECISIONS.md`, `AGENTS.md`,
+   `prompts/dev-lead.md`, `.gitignore`, `.agentic/project.toml` and an empty `ROADMAP.md`.
+4. "Create" writes them, once every required need that a file or an answer can meet is met.
+5. What the owner has to do on GitHub is listed as steps, checked again by Guardrails.
+6. Work items come last. "Add items" stays closed, and says what is missing, until the required needs are met.
+
+An existing file is never overwritten. The app makes no commit and no push. If the folder has no Git, it says how to add it.
+
+**What the gate can do.** It holds back what the app itself creates and hands to an agent. It cannot stop someone, or an agent, from
+writing a row into `ROADMAP.md` directly. Such a row shows "started before the project was ready".
+
+## 6. Onboarding a project that is under way
+
+**Sees.** "Is this project ready?" on the project page, under Safety: the same list, checked against what is there now, with a count of
+what is missing on the project's card. It works for every project the app lists, and reads only.
+
+- **Found** by the existing readers: trackers, Toolchain, Guardrails, the manifest and the record.
+- **Asked** as the survey of section 4, for what cannot be read. Answers that the files already give are filled in and only confirmed.
+- **Corrected** in three ways: a missing file that the app drafts and the owner has written; a GitHub setting that the owner changes; or work for an
+  agent, such as "add tests for the login page", offered as roadmap rows to approve.
+- Work in progress goes on. Missing needs hold back new items only, and the owner can set that aside per project.
+
+## 7. Over MCP
+
+The MCP server is read-only today and stays unable to write into a repository.
+
+| Tool | Does | Writes |
+|---|---|---|
+| `get_project_needs` | The list for a project or for a new one: each need, its state, the question, the choices and why it matters, and the disclaimer | nothing |
+| `draft_project` | Starts a draft with a name | a draft in the app's data folder |
+| `suggest_answer` | One answer to one question, from the choices or as text | the draft |
+| `suggest_items` | Work items for the draft. Refused, with the list of what is missing, until the required needs are met | the draft |
+
+- **An AI suggests, the owner decides.** Every suggestion waits in the app under "Needs you". Only a click there confirms an answer,
+  accepts the disclaimer or creates files. The AI can ask the owner the same questions in its own chat, and is told to.
+- The tools that write a draft are off until the owner turns on "Let connected AI tools draft projects".
+- Text from an AI is data: cleaned, capped in length, shown as text and never run. A draft names no folder: the owner picks it.
+- At most 20 open drafts and 200 items in one; an untouched draft is offered for deletion after 30 days.
+- For a private or unknown repository the answers follow the existing share switch.
+
+## 8. Steps
+
+| Step | What | Needs a rule change |
+|---|---|---|
+| GS1 | "Is this project ready?": the list and its checks, read-only, for every project | no |
+| GS2 | The survey, its recorded answers and the disclaimer | no |
+| GS3 | `get_project_needs` over MCP | no |
+| GS4 | New project: preview and create the files | yes |
+| GS5 | Onboarding fixes: drafts of missing files, steps for GitHub, rows for an agent | yes, for the files |
+| GS6 | Drafts and suggestions over MCP | yes: MCP may write drafts to the app's data folder |
+
+MP7 (goals) and MP8 (`RISKS.md`) come first, because the list uses them. Editing rows in the app (MP11) shares the rule below.
+
+**Done when.** A new project cannot get items from the app with a required need missing. A project under way shows the same gaps in the app
+and over MCP. No file that exists is changed without a preview. An AI alone can neither confirm an answer nor create a file. Someone
+who has not coded before has tried it.
+
+## 9. What the owner decides
+
+1. Build this, in the order above?
+2. Which needs are required. The table in section 3 is the proposal.
+3. The wording for AGENTS.md. Proposed, as one more documented exception to the read-only rule, and also covering MP11:
+
+> on the owner's click, `src-tauri/src/project_files.rs` may (a) create the project files listed in `docs/specs/guided-start.md` section 5 in a
+> folder the owner chose, never over an existing file, and (b) only for a project whose "Edit items" switch is on, change one row or add
+> rows in one tracker file; each write shows a preview first, refuses symlinks and paths outside the project, refuses a file that changed since it was
+> read, leaves every other byte as it was, is noted in the permanent record and has a test; it never commits or pushes. The MCP
+> server may write project drafts, and nothing else, to the app's data folder while the owner's switch for it is on.
+
+SECURITY.md and the README say today that MCP cannot write; they change in the same pull request as GS6.

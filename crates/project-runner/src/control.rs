@@ -561,8 +561,10 @@ mod tests {
             .launch(1, "ROADMAP.md", "item text 1", b"prompt", 2)
             .unwrap();
         let run = store.held_run(1).unwrap();
-        store.set_tool(run, "claude-code").unwrap();
-        store.set_model(run, "claude-x").unwrap();
+        let turn = store
+            .begin_turn(run, crate::state::TurnStep::Build, "claude-code", 2)
+            .unwrap();
+        store.name_model(turn, "claude-x").unwrap();
         store.apply(1, Event::AgentStarted, 3).unwrap();
         store.apply(1, Event::Park, 4).unwrap();
         let Reply::Status { jobs, .. } = handle(d.path(), Request::Status {}) else {
@@ -583,10 +585,8 @@ mod tests {
         let d = folder(Some(ON));
         approve(&mut Store::open(d.path()).unwrap(), 1);
         let old = rusqlite::Connection::open(store::database_file(d.path())).unwrap();
-        old.execute_batch(
-            "ALTER TABLE runs DROP COLUMN tool; ALTER TABLE runs DROP COLUMN model; PRAGMA user_version=4;",
-        )
-        .unwrap();
+        old.execute_batch("DROP TABLE turns; PRAGMA user_version=4;")
+            .unwrap();
         drop(old);
         let status = || handle(d.path(), Request::Status {});
         // not while another runner is listening, which could not read it any more

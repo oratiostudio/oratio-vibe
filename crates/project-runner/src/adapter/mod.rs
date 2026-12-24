@@ -15,6 +15,7 @@ pub mod fake;
 pub(crate) mod process;
 mod stream;
 
+use crate::state::TurnStep;
 use project_core::prices::PriceTable;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,7 +36,9 @@ pub struct JobSpec {
     pub tracker_file: String,
     /// The dev-lead prompt the owner approved.
     pub lead_prompt: String,
-    /// What a further turn is for: failing check names or the owner's review comments. Goes in as delimited
+    /// What the turn is for.
+    pub step: TurnStep,
+    /// What a further turn is given: failing check names or the owner's review comments. Goes in as delimited
     /// data, and is never stored.
     pub feedback: Option<String>,
     pub model: Option<String>,

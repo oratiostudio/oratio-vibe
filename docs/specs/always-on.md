@@ -1,7 +1,7 @@
 # Spec: pages that update themselves, and a live graph of the work
 
 Status: in progress. The owner approved AO1 to AO8, the second package of AO5, and AO9 to AO14 on 2026-12-23. AO1 is this spec.
-AO15 and AO16 were approved on 2026-12-24.
+AO15 and AO16 were approved on 2026-12-24, and confirmed the same day.
 
 ## 1. Goal
 
@@ -321,11 +321,12 @@ or 90 days or the last year, and a list of what the app can do with each tool.
 **Sees.** The panel of a runner job names its tool and model and says what it used of its limits, such as "Attempt 1 of 2". A job
 that stopped stands on the graph at the step where it stopped.
 
-**How.** The runner's database gains two columns on `runs`: the adapter's name and the model of the last turn. The step where a
+**How.** The runner's database keeps the adapter's name, the model and the step of each agent turn, one line per turn (at first only the last
+turn's tool and model, on `runs`). The answers give the last turn's. The step where a
 job stopped, its further turns and what it used were in the database already and are now in the runner's answers.
 
 - A model is kept only when it looks like a model's name: letters, digits and `-_.:/@[]`, at most 100. Any other text is dropped.
-- Jobs from before have no tool. Their panel says so.
+- Jobs from before have no tool. Their panel says so. A turn has no model until its agent names one.
 - The limit on cost is not in the answer, because dollars stay behind the cost switches. The panel's token counts follow Hide amounts.
 - `project-runner serve` brings an older database up to date when it starts. Until then the app's reads of it are refused.
 - Nothing here starts a job, and no rule in AGENTS.md changes.

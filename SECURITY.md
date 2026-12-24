@@ -66,7 +66,8 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   nothing is approved, merged or allowed because of it.
 - **The program lead sends text to Anthropic.** Off until you turn it on, and then only for projects you choose; a missing or
   damaged setting means off. On your click, the app gives Claude Code the briefing's facts for those projects: project names, titles of
-  changes, pull requests and items, counts, checks and what is stuck. You can see the exact text before it is sent. It goes out through your
+  changes, pull requests and items, counts, checks and what is stuck. You can see the exact text before it is sent.
+  Claude Code itself adds the date, your system, the path of the folder it runs in and your account's email address. It goes out through your
   own Claude Code sign-in and counts toward your usage. For a private project this includes its titles, so each one stays off until you turn
   it on. Titles are untrusted text and may mislead the note, but Claude gets no tools and nothing acts on its answer. The $0.25 limit is
   Claude Code's own estimate and can be overshot.
