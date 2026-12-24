@@ -185,7 +185,7 @@ Asked for by the owner on 2026-12-23. GS1 to GS3 approved on 2026-12-24; GS4 to 
 
 - [x] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8
 - [x] GS2 Survey with multiple-choice answers kept in the record, and the token disclaimer (spec 4), depends on GS1
-- [ ] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey
+- [x] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey
 - [ ] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2
 - [ ] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project
 - [ ] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project

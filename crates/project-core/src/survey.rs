@@ -127,6 +127,18 @@ impl Survey {
             .any(|q| q.need == need && self.applies(q))
     }
 
+    /// The questions about one need that are still to be answered. Own words about tools and secrets are not judged, so a choice is still
+    /// asked for there.
+    pub(crate) fn open(&self, need: &str) -> Vec<String> {
+        let settled = |a: &Answer| a.choice.is_some() || !matches!(need, "tools" | "secrets");
+        questions()
+            .iter()
+            .filter(|q| q.need == need && self.applies(q))
+            .filter(|q| !self.answers.get(&q.id).is_some_and(settled))
+            .map(|q| q.id.clone())
+            .collect()
+    }
+
     /// The answers about one need in words, and how many of its questions have none.
     pub(crate) fn said(&self, need: &str) -> (Vec<String>, usize) {
         let mut open = 0;
@@ -178,6 +190,12 @@ fn belongs(e: &Event, repo: Option<&str>) -> bool {
         (Some(_), None) => false,
         (None, _) => true,
     }
+}
+
+/// Every question about a need.
+pub(crate) fn questions_about(need: &str) -> Vec<String> {
+    let all = questions().iter().filter(|q| q.need == need);
+    all.map(|q| q.id.clone()).collect()
 }
 
 fn question(id: &str) -> Option<&'static Question> {

@@ -2,7 +2,7 @@
 import questions from "../../crates/project-core/src/readiness.json";
 
 export type NeedState = "met" | "missing" | "notChecked" | "setAside";
-export interface Need { id: string; state: NeedState; /** In fixed words. */ detail: string; /** File, tool and language names, and what the owner answered: as private as an item's text. */ found: string[]; /** It rests on what the owner answered or set aside. */ own?: boolean }
+export interface Need { id: string; state: NeedState; /** In fixed words. */ detail: string; /** File, tool and language names, and what the owner answered: as private as an item's text. */ found: string[]; /** Set when something the owner said changed it: what it would be without. */ without?: { state: NeedState; detail: string } | null }
 export interface NeedQuestion { id: string; required: boolean; ask: string; why: string; fix: string }
 
 export const NEED_QUESTIONS: Record<string, NeedQuestion> = Object.fromEntries((questions as NeedQuestion[]).map((q) => [q.id, q]));
@@ -19,10 +19,10 @@ const ORDER: NeedState[] = ["missing", "notChecked", "setAside", "met"];
 export const needsOf = (all: Need[], required: boolean): Need[] =>
   ORDER.flatMap((s) => all.filter((n) => n.state === s && NEED_QUESTIONS[n.id]?.required === required));
 
-/** Under Hide private: what the owner answered shows in neither a state nor which needs are listed. As `hide_answers` in `readiness.rs`. */
+/** Under Hide private: the list as it is with nothing answered or set aside, and without names. As `hide_answers` in `readiness.rs`. */
 export const hideAnswers = (all: Need[]): Need[] =>
   all.filter((n) => n.id !== "dataCare" && n.id !== "dataAccess")
-    .map((n) => (n.own ? { ...n, state: "notChecked", detail: "It depends on an answer that is not shown", found: [] } : { ...n, found: [] }));
+    .map((n) => ({ ...n, ...n.without, found: [] }));
 
 /** After a failed read of GitHub: what the files say now, with what GitHub said before. */
 export const keepGithub = (old: Need[], now: Need[]): Need[] =>

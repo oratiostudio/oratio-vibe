@@ -58,20 +58,31 @@ pub struct Need {
     pub detail: String,
     /// File, tool and language names, and what the owner answered. As private as an item's text.
     pub found: Vec<String>,
-    /// The state rests on what the owner answered or set aside, which is as private.
+    /// Questions of the survey about it that have no answer the app can use.
     #[serde(default)]
-    pub own: bool,
+    pub asks: Vec<String>,
+    /// Set when something the owner said changed this need: what it would be without. That is all a withheld repository may tell.
+    #[serde(default)]
+    pub without: Option<Without>,
 }
 
-/// The list as it may leave, or be shown, without telling what the owner answered: whether a need is there only because of an answer
-/// is told by neither its state nor its presence.
+/// A need as it is when nothing was answered or set aside.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Without {
+    pub state: NeedState,
+    pub detail: String,
+}
+
+/// The list as it is with nothing answered and nothing set aside, and without names. So neither a state, a sentence nor a missing need
+/// tells what the owner said, or that they said anything.
 pub(crate) fn hide_answers(needs: &mut Vec<Need>) {
     needs.retain(|n| !BY_ANSWER.contains(&n.id.as_str()));
     for n in needs {
         n.found.clear();
-        if n.own {
-            n.state = NotChecked;
-            n.detail = "It depends on an answer that is not shown".into();
+        n.asks = crate::survey::questions_about(&n.id);
+        if let Some(w) = n.without.take() {
+            (n.state, n.detail) = (w.state, w.detail);
         }
     }
 }
@@ -122,58 +133,59 @@ pub fn read(p: &Project, guard: Option<&Guardrails>, survey: Option<&Survey>) ->
     let root = Path::new(&p.path);
     let on_github = p.remote.as_deref().and_then(github_repo).is_some();
     let mut out: Vec<Need> = vec![];
-    let mut add = |id: &str, (mut state, mut detail, mut found): Said| {
-        let mut own = survey.is_some_and(|s| match id {
-            // the files settle these two unless the detail says that the owner did
-            "tools" | "secrets" => {
-                s.answers.contains_key(id)
-                    && (detail.contains("you said") || detail.contains("You "))
-            }
-            _ => !s.said(id).0.is_empty(),
-        });
+    let nothing = Survey::default();
+    let mut add = |id: &str, look: &dyn Fn(Option<&Survey>) -> Said| {
+        let (mut state, mut detail, mut found) = look(survey);
+        let mut without = None;
+        // looked at a second time only where something was said
+        if survey.is_none_or(|s| !s.said(id).0.is_empty()) {
+            let (state, detail, _) = look(Some(&nothing));
+            without = Some(Without { state, detail });
+        }
         let aside = survey.and_then(|s| s.aside.get(id));
         if let Some(a) = aside.filter(|_| state != Met && can_set_aside(id)) {
-            own = true;
+            without = Some(Without { state, detail });
             (state, detail, found) = (SetAside, "You set this aside".into(), vec![a.why.clone()]);
         }
         out.push(Need {
             id: id.into(),
+            asks: match survey {
+                Some(s) => s.open(id),
+                None => crate::survey::questions_about(id),
+            },
+            without: without.filter(|w| (w.state, &w.detail) != (state, &detail)),
             state,
             detail,
             found,
-            own,
         })
     };
-    add("purpose", purpose(root));
-    add("success", success(root));
-    add("kind", kind(root, survey));
-    add("tools", tools(root, survey));
-    add("data", answered(survey, "data"));
+    add("purpose", &|_| purpose(root));
+    add("success", &|_| success(root));
+    add("kind", &|s| kind(root, s));
+    add("tools", &|s| tools(root, s));
+    add("data", &|s| answered(s, "data"));
     for id in BY_ANSWER {
         if survey.is_some_and(|s| s.asks(id)) {
-            add(id, answered(survey, id));
+            add(id, &|s| answered(s, id));
         }
     }
-    add("secrets", secrets(root, p.git, survey));
-    add("agentRules", agent_rules(root));
-    add("tests", pull_tests(root));
+    add("secrets", &|s| secrets(root, p.git, s));
+    add("agentRules", &|_| agent_rules(root));
+    add("tests", &|_| pull_tests(root));
     if on_github {
-        add("protected", protected(guard));
+        add("protected", &|_| protected(guard));
     }
-    add("risks", logged(root, p, LogKind::Risk));
-    add("decisions", logged(root, p, LogKind::Decision));
+    add("risks", &|_| logged(root, p, LogKind::Risk));
+    add("decisions", &|_| logged(root, p, LogKind::Decision));
     if on_github {
-        add("reviewers", reviewers(root));
-        add("alerts", alerts(guard));
+        add("reviewers", &|_| reviewers(root));
+        add("alerts", &|_| alerts(guard));
     }
-    add("licence", licence(root, p));
-    add(
-        "leadPrompt",
-        match &p.lead_prompt {
-            Some(f) => (Met, "Found".into(), vec![f.clone()]),
-            None => said(Missing, "None was found"),
-        },
-    );
+    add("licence", &|_| licence(root, p));
+    add("leadPrompt", &|_| match &p.lead_prompt {
+        Some(f) => (Met, "Found".into(), vec![f.clone()]),
+        None => said(Missing, "None was found"),
+    });
     out
 }
 
