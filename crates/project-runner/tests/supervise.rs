@@ -546,6 +546,7 @@ fn counters_are_written_while_the_turn_runs_and_a_failed_start_costs_nothing() {
     assert!(matches!(end, Err(Error::Adapter(_))));
     assert_eq!(s.spent(id).unwrap().unpriced_turns, 0);
     assert_eq!(state(&s, id), State::Launching);
+    assert!(s.turns(id).unwrap().is_empty());
 }
 
 #[test]

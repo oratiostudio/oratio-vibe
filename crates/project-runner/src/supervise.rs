@@ -383,7 +383,10 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
             }
         }
         // Nothing ran, so nothing was spent.
-        Err(_) => tally.seen.unpriced_turns = 0,
+        Err(_) => {
+            tally.seen.unpriced_turns = 0;
+            store.forget_turn(turn_id)?;
+        }
     }
     tally.write(store, run, now())?;
     if let Some(id) = report.as_ref().ok().and_then(|r| r.session_id.as_ref()) {

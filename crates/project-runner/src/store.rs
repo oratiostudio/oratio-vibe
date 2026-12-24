@@ -336,6 +336,7 @@ pub struct JobUsage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turn {
     pub attempt: u32,
+    /// For a turn without a step, when its attempt started.
     pub started_at: i64,
     /// `None` for a turn from before the step was kept.
     pub step: Option<TurnStep>,
@@ -1348,6 +1349,13 @@ impl Store {
             params![run_id, now, step.code(), tool],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The agent of the turn could not be started, so there was no turn.
+    pub(crate) fn forget_turn(&mut self, turn_id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM turns WHERE id = ?1", [turn_id])?;
+        Ok(())
     }
 
     /// The model the turn's agent named, or none when that is not a model's name.
