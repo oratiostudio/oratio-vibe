@@ -59,6 +59,8 @@ struct Hub {
     /// How the newest one's checks stand, and what GitHub's answer is like.
     checks: Cell<&'static str>,
     github: Cell<&'static str>,
+    /// Pages it answers before it fails.
+    answers: Cell<usize>,
     asked: RefCell<Vec<Option<String>>>,
     go: std::sync::atomic::AtomicBool,
 }
@@ -78,23 +80,28 @@ fn hub() -> Hub {
         top: Cell::new(3),
         checks: Cell::new("passed"),
         github: Cell::new("ok"),
+        answers: Cell::new(usize::MAX),
         asked: RefCell::default(),
         go: true.into(),
     }
 }
 
 impl Hub {
-    fn page(&self, from: Option<&str>) -> Landed {
+    fn page(&self, from: Option<&str>) -> Result<Landed, String> {
         self.asked.borrow_mut().push(from.map(String::from));
+        if self.asked.borrow().len() > self.answers.get() {
+            return Err("the network went away".into());
+        }
         let top = from.map_or(self.top.get(), |f| i64::from_str_radix(f, 16).unwrap());
         let last = (top - 3).max(0);
         let mut rows: Vec<Row> = (last..=top).rev().map(row).collect();
         if from.is_none() {
             rows[0].merged_checks = self.checks.get();
+            rows[0].failed_after_merge = self.checks.get() == "failed";
             rows[0].after_known = self.checks.get() != "pending";
         }
         let answered = matches!(self.github.get(), "ok" | "partial");
-        Landed {
+        Ok(Landed {
             github: self.github.get(),
             notes: if answered { vec![] } else { vec!["no"] },
             default_branch: Some("main".into()),
@@ -104,15 +111,24 @@ impl Hub {
             items_checked: true,
             answered_by: None,
             record: None,
-        }
+        })
     }
 
     /// How it went, and how many pages were read for it.
     fn keep(&self, ended: bool) -> (Result<Kept, String>, usize) {
+        self.keep_with(match (ended, self.checks.get()) {
+            (false, _) => CheckState::Pending,
+            (_, "failed") => CheckState::Failed,
+            (_, "none") => CheckState::NoChecks,
+            _ => CheckState::Passed,
+        })
+    }
+
+    fn keep_with(&self, checks: CheckState) -> (Result<Kept, String>, usize) {
         self.asked.borrow_mut().clear();
         let head = Head {
             sha: oid(self.top.get()),
-            ended,
+            checks,
         };
         let go = self.go.load(std::sync::atomic::Ordering::SeqCst);
         let ask = Ask {
@@ -122,7 +138,7 @@ impl Hub {
             go: &move || go,
         };
         let now = || NOW + self.top.get() * HOUR + 60;
-        let done = keep_up_with(&ask, &|from| Ok(self.page(from)), &now);
+        let done = keep_up_with(&ask, &|from| self.page(from), &now);
         (done, self.asked.borrow().len())
     }
 
@@ -217,21 +233,34 @@ fn a_read_that_is_told_to_stop_saves_nothing_more() {
 }
 
 #[test]
-fn checks_that_are_not_known_have_not_ended() {
-    let look = |branch| Look {
-        branch_head: Some(oid(1)),
-        branch,
-        ..Default::default()
-    };
-    for (checks, ended) in [
-        (CheckState::Pending, false),
-        (CheckState::Unknown, false),
-        (CheckState::Passed, true),
-        (CheckState::Failed, true),
-        (CheckState::NoChecks, true),
-        (CheckState::Skipped, true),
-    ] {
-        assert_eq!(Head::of(&look(checks)).unwrap().ended, ended);
+fn a_catch_up_that_was_broken_off_is_finished_the_next_time() {
+    for github in ["ok", "partial"] {
+        let h = hub();
+        h.keep(true).0.unwrap();
+        h.top.set(14);
+        h.github.set(github);
+        h.answers.set(1);
+        assert!(h.keep(true).0.is_err());
+        assert_eq!(h.saved(), 8);
+        h.answers.set(usize::MAX);
+        assert_eq!(h.keep(true).0, Ok(Kept::Saved));
+        assert_eq!(h.saved(), 15, "{github}");
+        assert!(!h.asked.borrow().contains(&None));
+        assert_eq!(h.keep(true), (Ok(Kept::Known), 0));
     }
-    assert_eq!(Head::of(&Look::default()), None);
+}
+
+#[test]
+fn checks_listed_after_the_first_look_are_saved() {
+    let h = hub();
+    h.checks.set("none");
+    h.keep(true).0.unwrap();
+    assert_eq!(h.keep(false), (Ok(Kept::Known), 0));
+    h.checks.set("failed");
+    assert_eq!(h.keep(true), (Ok(Kept::Saved), 1));
+    let last = record::entries(&h.log()).0.pop().unwrap();
+    assert_eq!(last.facts.failed_after_merge, Some(true));
+    assert_eq!(h.keep(true), (Ok(Kept::Known), 0));
+    // run again and green: the record keeps the failure
+    assert_eq!(h.keep_with(CheckState::Passed), (Ok(Kept::Known), 0));
 }

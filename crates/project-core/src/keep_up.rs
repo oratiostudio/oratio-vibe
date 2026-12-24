@@ -14,19 +14,19 @@ use std::path::Path;
 /// Pages read in one go to reach what is recorded already. After a longer absence the record keeps a gap, which it names.
 const MOST_PAGES: usize = 10;
 
-/// What of the default branch the record should hold. It is read once for each: when a commit landed, and again when the
-/// checks of that commit have ended.
+/// The newest commit of the default branch, and how its checks stand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Head {
     sha: String,
-    ended: bool,
+    checks: CheckState,
 }
 
 impl Head {
     pub fn of(look: &Look) -> Option<Self> {
-        let ended = !matches!(look.branch, CheckState::Pending | CheckState::Unknown);
-        let sha = look.branch_head.clone()?;
-        Some(Head { sha, ended })
+        Some(Head {
+            sha: look.branch_head.clone()?,
+            checks: look.branch,
+        })
     }
 }
 
@@ -65,21 +65,24 @@ pub fn keep_up(q: &Ask) -> Result<Kept, String> {
 type Read<'a> = dyn Fn(Option<&str>) -> Result<Landed, String> + 'a;
 
 fn keep_up_with(q: &Ask, read: &Read, now: &dyn Fn() -> i64) -> Result<Kept, String> {
-    let before = record::log_of(q.data_dir, q.project)?;
-    if holds(&before, q.head) {
-        return Ok(Kept::Known);
+    let mut log = record::log_of(q.data_dir, q.project)?;
+    let mut from = None;
+    if holds(&log, q.head) {
+        // a read that was broken off, or a list that was opened, can have left out what is between
+        match record::unfinished(&log, MOST_PAGES, now()) {
+            Some(older) => from = Some(older),
+            None => return Ok(Kept::Known),
+        }
     }
-    // a new record begins with the newest page, as when the view is opened for the first time
-    let known = record::coverage(&before, true, now()).last().map(|s| s.to);
-    let had = shas(&before);
-    let mut from: Option<String> = None;
-    for _ in 0..MOST_PAGES {
-        let page = read(from.as_deref())?;
+    let mut asked = HashSet::new();
+    while asked.len() < MOST_PAGES && asked.insert(from.clone()) {
+        let page = read(from.as_deref());
         if !(q.go)() {
             return Ok(Kept::Stopped);
         }
+        let page = page?;
         if !matches!(page.github, "ok" | "partial") {
-            // what git alone tells is not what landed since: the view shows it, the record waits for GitHub
+            // what git alone tells is not how it landed: the view shows it, the record waits for GitHub
             return Err(page
                 .notes
                 .first()
@@ -91,35 +94,34 @@ fn keep_up_with(q: &Ask, read: &Read, now: &dyn Fn() -> i64) -> Result<Kept, Str
         if let Some(why) = said.warning {
             return Err(why);
         }
-        let log = record::log_of(q.data_dir, q.project)?;
-        // a page GitHub answered in part covers nothing, so there a change that was recorded before has to do
-        let met = page.github == "partial" && page.rows.iter().any(|r| had.contains(&r.sha));
-        let joined = known.is_none_or(|known| {
-            let spans = record::coverage(&log, true, now());
-            met || spans.last().is_some_and(|s| s.from <= known)
-        });
-        match page.older {
-            Some(older) if !joined => from = Some(older),
-            _ => break,
+        log = record::log_of(q.data_dir, q.project)?;
+        match record::unfinished(&log, MOST_PAGES, now()) {
+            Some(older) => from = Some(older),
+            None => break,
         }
     }
     Ok(Kept::Saved)
 }
 
-fn shas(log: &Log) -> HashSet<String> {
-    let known = record::entries(log).0;
-    let known = known.into_iter().filter(|c| c.facts.how.kind != "unknown");
-    known.map(|c| c.facts.sha).collect()
-}
-
-/// Whether the record has this commit, and how its checks ended if they have.
+/// Whether the record has this commit and all there is to know of its checks.
 fn holds(log: &Log, head: &Head) -> bool {
+    use CheckState::{Failed, NoChecks, Passed, Skipped};
+    let ended = matches!(head.checks, Failed | NoChecks | Passed | Skipped);
     record::entries(log).0.iter().any(|c| {
         let f = &c.facts;
         let has = f.sha == head.sha || f.also.contains(&head.sha);
-        // with a pull request its own checks stand in `checks`, and those of the commit it became in `after_open`
+        // with a pull request its own checks stand in `checks`, and those of the commit it became beside them
         let open = f.checks == "pending" || f.after_open.as_deref() == Some("pending");
-        has && f.how.kind != "unknown" && !(head.ended && open)
+        // the first look can come before the checks were even listed
+        let late = match head.checks {
+            Failed => {
+                let bad = matches!(f.checks.as_str(), "failed" | "cancelled");
+                !bad && f.failed_after_merge != Some(true) && f.cancelled_after_merge != Some(true)
+            }
+            Passed => f.how.kind == "direct" && f.checks == "none",
+            _ => false,
+        };
+        has && f.how.kind != "unknown" && !(ended && open) && !late
     })
 }
 

@@ -6,7 +6,7 @@ import { ago, STATE_META } from "../lib/format";
 import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
-import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
+import { ExportRecord, HIDDEN_WARNING, onGithub, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
 import { pages } from "../lib/cache";
 import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
@@ -117,7 +117,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
       {landed?.olderKept && <p className="muted small">The older changes you loaded are as they were when loaded; only the newest page is refreshed.</p>}
       {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
       <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
-      {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
+      {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} online={onGithub(p)} />}
       {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {!landed && <SavedFirst key={p.path} p={p} masked={masked} failed={!entry.busy && !!entry.error} />}
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}

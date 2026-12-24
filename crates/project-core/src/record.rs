@@ -811,6 +811,41 @@ fn read_span(data: &Value, at: i64, earlier: &[Value]) -> Option<Span> {
 /// A read stamped later than `now`, or than a line written after it, was made while the clock was ahead: its own time is
 /// not believed, and it reaches only its newest commit. Otherwise it would hide for good what was never read.
 pub fn coverage(log: &Log, ok_only: bool, now: i64) -> Vec<Span> {
+    coverage_of(log, &|read| !ok_only || read["github"] == "ok", now)
+}
+
+/// GitHub answered this read, if only in part.
+fn answered(read: &Value) -> bool {
+    read["github"] == "ok" || read["github"] == "partial"
+}
+
+/// Where to read on to join the newest pages to what was read before them: a page of history that was begun and not
+/// followed to its end leaves a gap. `None` when there is none, or when `most` pages did not reach it.
+pub(crate) fn unfinished(log: &Log, most: usize, now: i64) -> Option<String> {
+    let spans = coverage_of(log, &answered, now);
+    let [.., before, last] = spans.as_slice() else {
+        return None;
+    };
+    let pages: Vec<&Value> = log
+        .events
+        .iter()
+        .map(|e| &e.data)
+        .zip(&log.events)
+        .filter(|(d, e)| e.kind == "read" && answered(d))
+        .filter(|(d, _)| {
+            let at = d["oldestAt"].as_i64();
+            at.is_some_and(|at| at > before.to && at <= last.to)
+        })
+        .map(|(d, _)| d)
+        .collect();
+    if pages.iter().filter(|d| d["from"].is_string()).count() + 1 >= most {
+        return None;
+    }
+    let lowest = pages.iter().rev().min_by_key(|d| d["oldestAt"].as_i64())?;
+    lowest["next"].as_str().map(String::from)
+}
+
+fn coverage_of(log: &Log, takes: &dyn Fn(&Value) -> bool, now: i64) -> Vec<Span> {
     // small corrections of the clock are not a clock that was wrong
     const SLACK: i64 = 300;
     let mut limit = now;
@@ -836,7 +871,7 @@ pub fn coverage(log: &Log, ok_only: bool, now: i64) -> Vec<Span> {
         if e.kind != "read" {
             continue;
         }
-        if !ok_only || e.data["github"] == "ok" {
+        if takes(&e.data) {
             spans.extend(read_span(&e.data, at, &earlier));
         }
         earlier.push(e.data.clone());

@@ -137,6 +137,45 @@ fn what_landed_is_saved_once_for_each_head_and_again_when_its_checks_end() {
 }
 
 #[test]
+fn a_wait_of_github_stops_the_saving_that_is_under_way() {
+    let (_t, root) = folder(&["a", "b"]);
+    let wait: Arc<Mutex<Option<u64>>> = Arc::default();
+    let (say, begun) = (wait.clone(), Arc::new(AtomicUsize::new(0)));
+    let (count, told) = (begun.clone(), Arc::new(AtomicUsize::new(0)));
+    let stopped = told.clone();
+    let sources = Sources {
+        landed: Box::new(move |q| {
+            count.fetch_add(1, Ordering::SeqCst);
+            let end = Instant::now() + Duration::from_secs(20);
+            while (q.go)() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !(q.go)() {
+                stopped.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(Kept::Stopped)
+        }),
+        ..only_github(move |q| Answer {
+            look: Some(Look {
+                branch_head: Some("1".into()),
+                ..Default::default()
+            }),
+            wait_until: *say.lock().unwrap(),
+            ..plain(&q)
+        })
+    };
+    let data = tempfile::tempdir().unwrap();
+    let to = Some(data.path().to_path_buf());
+    let w = Watcher::start_with(to, |_| {}, sources, fast()).unwrap();
+    w.watch(settings(&root, true));
+    until("it began", || begun.load(Ordering::SeqCst) == 1);
+    *wait.lock().unwrap() = Some((millis() / 1000) as u64 + 3600);
+    until("it was told", || told.load(Ordering::SeqCst) == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(begun.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn a_record_that_cannot_be_written_is_said_and_tried_again() {
     let (_t, root) = folder(&["a"]);
     let head = Arc::new(Mutex::new(("1".to_string(), CheckState::Passed)));

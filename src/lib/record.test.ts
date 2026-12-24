@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RecordLine, SavedEntry } from "../components/LandedRecord";
+import { onGithub, RecordLine, SavedEntry } from "../components/LandedRecord";
 import { addRecordPage, auditRange, correctionLines, daysOf, presetDays, problemTexts, rangeText, readRecord, savedText, withApprovals } from "./record";
 import type { RecordApproval, RecordChange, RecordPage, RecordStatus } from "./types";
 
@@ -32,10 +32,14 @@ const status: RecordStatus = { file: "/data/record/demo.jsonl", changes: 2, appr
 
 describe("what is said about the record", () => {
   it("counts what is saved and never says nothing about a record it could not read", () => {
-    expect(savedText(status)).toContain("2 changes and 1 run approval so far.");
+    expect(savedText(status, false)).toContain("2 changes and 1 run approval so far.");
+    expect(savedText(status, false)).not.toContain("by itself");
+    expect(savedText(status, true)).toContain("by itself");
+    const at = (remote: string | null) => onGithub({ remote });
+    expect([at("git@github.com:o/a.git"), at("https://github.com/o/a"), at("https://gitlab.com/github.com/a"), at(null)]).toEqual([true, true, false, false]);
     const empty = { ...status, changes: 0, approvals: 0 };
-    expect(savedText(empty)).toContain("Nothing is saved yet.");
-    expect(savedText({ ...empty, warning: "Not saved to the record: no room" })).not.toContain("Nothing");
+    expect(savedText(empty, false)).toContain("Nothing is saved yet.");
+    expect(savedText({ ...empty, warning: "Not saved to the record: no room" }, false)).not.toContain("Nothing");
     expect(problemTexts({ ...status, damaged: 1, damagedLines: [4] })).toEqual(["1 line of the record is damaged and was not read (line 4). It is left in the file."]);
     const out = renderToStaticMarkup(createElement(RecordLine, { status, masked: false }));
     for (const t of ["/data/record/demo.jsonl", "not tamper-proof", "never deletes it", "by hand"]) expect(out).toContain(t);

@@ -321,6 +321,8 @@ struct State {
     listening: bool,
     /// One project at a time: it is in no hurry.
     recording: bool,
+    /// After a failure no other project is tried at once: they may share the cause.
+    record_rest: Option<Instant>,
     paused: bool,
     /// Raised by every pause: what began before it and was not asked for by the owner is given up.
     pauses: u64,
@@ -715,11 +717,11 @@ impl Shared {
                 .filter_map(|(path, e)| Some((e.record_due?, path.clone())))
                 .min();
             match first {
-                Some((at, path)) if at <= now => {
+                Some((at, path)) if at.max(st.record_rest.unwrap_or(at)) <= now => {
                     st.recording = true;
                     self.job(st.generation, move |s, g| s.record(g, pauses, &path));
                 }
-                first => next.extend(first.map(|(at, _)| at)),
+                first => next.extend(first.map(|(at, _)| at.max(st.record_rest.unwrap_or(at)))),
             }
         }
         let mut due: Vec<(Instant, String, bool)> = Vec::new();
@@ -1189,7 +1191,8 @@ impl Shared {
     fn record(&self, generation: u64, pauses: u64, path: &str) {
         let go = || {
             let st = self.lock();
-            st.generation == generation && st.pauses == pauses && !st.stopped
+            let calm = st.pauses == pauses && st.github_wait.is_none();
+            st.generation == generation && calm && !st.stopped
         };
         let (project, head, origin) = {
             let mut st = self.lock();
@@ -1258,7 +1261,9 @@ impl Shared {
                 let wait = after_failures(every.motion, e.record_failures, every.still);
                 e.record_due = Some(now + wait);
                 e.record_error = Some(why);
-                if e.record_error != was {
+                let changed = e.record_error != was;
+                st.record_rest = Some(now + every.motion);
+                if changed {
                     self.send_project(&st, path, false);
                 }
             }

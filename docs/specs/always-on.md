@@ -262,20 +262,21 @@ between the same two projects hides one that was worked out.
 **Sees.** Nothing new to open. "Saved record" and Spot checks hold what landed while nobody looked, and Landed says that the app
 saves by itself. A project whose record could not be written says so on its card and page.
 
-**How.** After a whole look at GitHub (AO3) the watcher knows the newest commit of the default branch and whether its checks have
-ended. If the record lacks either, it reads what the Landed view reads and saves it with the same code (`keep_up.rs`,
+**How.** After a whole look at GitHub (AO3) the watcher knows the newest commit of the default branch and how its checks stand.
+If the record lacks either, it reads what the Landed view reads and saves it with the same code (`keep_up.rs`,
 `landed.rs`, `record.rs`).
 
 - It is owed by the record, not by memory: a restart reads nothing again for a commit that is saved.
 - A new record begins with the newest page. After an absence it reads back to what is saved, ten pages at most; what is then
   still missing stays a gap that the export names.
-- One project at a time. Not in a pause, not while GitHub asks to wait, not with "GitHub PRs" off, and a pause stops it
-  before its next question. A failure is tried again less and less often.
+- A read back that was broken off is finished the next time: the record shows where it stopped.
+- One project at a time. Not in a pause, not while GitHub asks to wait, not with "GitHub PRs" off. A pause or a wait also stops
+  one that is under way before its next question. A failure is tried again less and less often.
 - Without GitHub's answer nothing is saved: git alone cannot tell how a change landed.
 - It needs a checkout or address that the scan already lists, and it writes only to the app's data folder.
 
-**Done when.** A pull request merged with the page closed is in the saved record and, if flagged, in Spot checks. The same commit
-asks GitHub twice at most: when it lands and when its checks end.
+**Done when.** A pull request merged with the page closed is in the saved record and, if flagged, in Spot checks. A commit that is
+saved with its checks ended is not asked about again.
 
 ### What was approved
 

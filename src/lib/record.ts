@@ -49,8 +49,8 @@ export const rangeText = ({ from, to }: { from: string; to: string }) =>
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The line that says what is saved. It never says "nothing" about a record it could not read. */
-export function savedText(s: RecordStatus): string {
-  const lead = "Changes are saved on this computer each time this list is read, and by itself when something lands while the app runs with GitHub PRs on.";
+export function savedText(s: RecordStatus, /** The list came from GitHub: only what lands there is saved by itself. */ online: boolean): string {
+  const lead = "Changes are saved on this computer each time this list is read" + (online ? ", and by itself when something lands while the app runs with GitHub PRs on." : ".");
   if (!s.changes && !s.approvals) return s.warning || s.damaged || s.truncated ? lead : `${lead} Nothing is saved yet.`;
   const since = s.since ? `, since ${localDay(new Date(s.since))}` : "";
   return `${lead} ${s.truncated ? "At least " : ""}${count(s.changes, "change")} and ${count(s.approvals, "run approval")} so far${since}.`;

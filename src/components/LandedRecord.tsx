@@ -10,11 +10,14 @@ import { SPOT_WORD } from "../lib/spot";
 import { Said } from "./LandedView";
 import { SpotHistory } from "./SpotHistory";
 
+/** Whether what lands is saved by itself while GitHub PRs is on. */
+export const onGithub = (p: Pick<Project, "remote" | "remoteOnly">) => !!p.remoteOnly || /^(https:\/\/|git@|ssh:\/\/git@)github\.com[/:]/i.test(p.remote ?? "");
+
 /** What is saved, where, and what could not be read. */
-export function RecordLine({ status, masked }: { status: RecordStatus; masked: boolean }) {
+export function RecordLine({ status, masked, online = false }: { status: RecordStatus; masked: boolean; /** The project is on GitHub. */ online?: boolean }) {
   return (
     <div className="ld-record small">
-      <p>{savedText(status)}</p>
+      <p>{savedText(status, online)}</p>
       {/* a warning can name a folder on this computer, which carries the repository's name */}
       {problemTexts(masked && status.warning ? { ...status, warning: HIDDEN_WARNING } : status).map((t) => <p key={t} role="status">⚠ {t}</p>)}
       <details>
@@ -158,7 +161,7 @@ export function SavedRecord({ p, read, approved, branch, masked }: { p: Project;
     <>
       {error && <p role="alert">⚠ {masked ? "The saved record could not be read." : error}</p>}
       {!page && busy && <p className="muted" role="status">Reading the saved record…</p>}
-      {page && <RecordLine status={page.status} masked={masked} />}
+      {page && <RecordLine status={page.status} masked={masked} online={onGithub(p)} />}
       {page && page.entries.length > 0 && (
         <>
           <p ref={count} tabIndex={-1} className="muted small" role="status">Showing {page.entries.length} of {page.total}, newest first. Older changes stay here after GitHub's list has moved on.</p>
