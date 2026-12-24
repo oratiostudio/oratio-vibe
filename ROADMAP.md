@@ -181,9 +181,9 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Guided start and onboarding (docs/specs/guided-start.md)
 
-Asked for by the owner on 2026-12-23. Proposed; nothing is built before the owner approves the spec.
+Asked for by the owner on 2026-12-23. GS1 to GS3 approved on 2026-12-24; GS4 to GS6 wait for the write rule.
 
-- [ ] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8
+- [x] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8
 - [ ] GS2 Survey with multiple-choice answers kept in the record, and the token disclaimer (spec 4), depends on GS1
 - [ ] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey
 - [ ] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2
@@ -236,7 +236,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] Decide whether to build AO9 to AO14 (always-on spec 7), decided by the owner on 2026-12-23: yes, with MP4 before AO11 and AO12, then stop
 - [x] Decide whether to build AO15 and AO16, the program lead (always-on spec 7). Decided by the owner on 2026-12-24: build both; a note only on the owner's click
 - [x] Decide where risks are kept (managed program spec 11), decided by the owner on 2026-12-23: their own `RISKS.md`
-- [ ] Decide whether to build the guided start and onboarding, and which needs are required (guided start spec 9)
+- [x] Decide whether to build the guided start and onboarding, and which needs are required (guided start spec 9), decided by the owner on 2026-12-24: GS1 to GS3 first; all nine are required; missing needs hold back new items, and the owner can set that aside per project
 - [x] Decide the first stage of the agent roles (agent roles spec 9), decided by the owner on 2026-12-24: AR1 to AR4, GitHub runs the builder's tests, no container and no command line for it
 - [ ] Decide on AR5: whether to build it, once the first real run has been seen (agent roles spec 9)
 - [ ] Decide on AR6: whether to build it, and whether the runner is switched on from the app or by hand (agent roles spec 9)

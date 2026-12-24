@@ -1,6 +1,7 @@
 # Spec: guided start and onboarding
 
-Status: proposed. Nothing here is built, and no rule in AGENTS.md has changed. The owner decides section 9 first.
+Status: GS1 is built. The owner approved GS1 to GS3 on 2026-12-24 (section 9). GS4 to GS6 are not approved, and no rule in AGENTS.md has
+changed.
 
 ## 1. Goal
 
@@ -25,7 +26,7 @@ Asked for by the owner on 2026-12-23:
 
 ## 3. The list of needs
 
-One list for a new project and for one under way (`needs.rs`, new, in `project-core`). Each need has an id, a question in plain
+One list for a new project and for one under way (`readiness.rs` in `project-core`, with its words in `readiness.json`). Each need has an id, a question in plain
 words, why it matters in one sentence, how it is checked, and whether it is **required** or **recommended**.
 
 | Need | Required | How it is checked |
@@ -94,6 +95,12 @@ what is missing on the project's card. It works for every project the app lists,
   agent, such as "add tests for the login page", offered as roadmap rows to approve.
 - Work in progress goes on. Missing needs hold back new items only, and the owner can set that aside per project.
 
+**As built (GS1).** Safety, Readiness. A scan reads the files' part, so the card can count what is missing; the page adds GitHub's part while "GitHub PRs"
+is on. Only required needs known to be missing are counted on the card. Until the survey exists (GS2), what only an answer can meet is
+"not checked": the kind of app, the data it keeps and where secrets are kept. Secrets are "missing" when a file such as `.env` is committed or not
+covered by `.gitignore`. A design document is told from its headings, and tests from a workflow that runs on pull requests and mentions them.
+What only a repository on GitHub can have is left out for others. "Set aside" comes with GS2.
+
 ## 7. Over MCP
 
 The MCP server is read-only today and stays unable to write into a repository.
@@ -131,9 +138,13 @@ who has not coded before has tried it.
 
 ## 9. What the owner decides
 
-1. Build this, in the order above?
-2. Which needs are required. The table in section 3 is the proposal.
-3. The wording for AGENTS.md. Proposed, as one more documented exception to the read-only rule, and also covering MP11:
+Decided by the owner on 2026-12-24:
+
+1. Build GS1 to GS3 first, one pull request each.
+2. All nine needs marked "yes" in section 3 are required; the others stay recommended.
+3. In a project under way, missing needs hold back new items made in the app. The owner can set that aside per project.
+
+Still open, and asked again before GS4: the wording for AGENTS.md. Proposed, as one more documented exception to the read-only rule, and also covering MP11:
 
 > on the owner's click, `src-tauri/src/project_files.rs` may (a) create the project files listed in `docs/specs/guided-start.md` section 5 in a
 > folder the owner chose, never over an existing file, and (b) only for a project whose "Edit items" switch is on, change one row or add

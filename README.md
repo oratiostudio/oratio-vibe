@@ -113,6 +113,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline, for this project. |
+| Safety | Readiness | What the project should have before new work starts, and what is missing. See [Readiness](#readiness). |
 | Safety | Spot checks | The landed changes you should look at yourself, and what you said about them. See [Spot checks](#spot-checks). |
 | Safety | Guardrails | How the default branch is protected on GitHub, and which scans are on. See [Guardrails](#guardrails). |
 | Cost | | Tokens and minutes, the token budget and report exports; with cost tracking on, also dollar amounts, the money budget, spend, a forecast and the latest run's planned and actual cost. It has the cost switches and works whether or not Hand to agent is on. |
@@ -269,6 +270,18 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 - **A pass says that you looked, not that the change is correct**, and a sample misses things. The list knows only what the app
   has read; it says so when a period was not read. A commit pushed straight to the default branch is dated by the commit, so one
   made before you switched spot checks on is not listed.
+
+### Readiness
+
+**Safety, Readiness** answers "Is this project ready?" with one list. Nine things are required: a design document, a success check for every goal, the
+kind of app, the tools it depends on, the data it keeps, where secrets are kept, rules for coding agents, tests on every pull request, and a protected
+default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans, a licence and a lead prompt are recommended.
+
+- Each one is **Met**, **Missing** or **Not checked**, with what to do. "Not checked" never counts as met. Some need an answer from you; the survey
+  for that is not built yet.
+- **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
+  what Guardrails asks. It changes nothing.
+- A project's card says how many required things are missing.
 
 ### Guardrails
 
