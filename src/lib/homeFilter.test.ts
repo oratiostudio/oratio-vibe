@@ -42,7 +42,7 @@ const render = (pick: Pick | null, over: Partial<Parameters<typeof Home>[0]> = {
   }));
 const heading = (html: string) => /<h1[^>]*>(.*?)<\/h1>/.exec(html)![1];
 const list = (over: Partial<Parameters<typeof ProjectList>[0]> = {}) =>
-  renderToStaticMarkup(createElement(ProjectList, { slots: slotsOf(apple, berry, cherry), groups, scanning: false, onShowAll: () => {}, onOpen: () => {}, ...over }));
+  renderToStaticMarkup(createElement(ProjectList, { hidePrivate: false, slots: slotsOf(apple, berry, cherry), groups, scanning: false, onShowAll: () => {}, onOpen: () => {}, ...over }));
 const opens = (html: string) => [...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((m) => m[1]).sort();
 
 describe("Home, Program and Projects", () => {

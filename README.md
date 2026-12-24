@@ -277,10 +277,17 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 kind of app, the tools it depends on, the data it keeps, where secrets are kept, rules for coding agents, tests on every pull request, and a protected
 default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans, a licence and a lead prompt are recommended.
 
-- Each one is **Met**, **Missing** or **Not checked**, with what to do. "Not checked" never counts as met. Some need an answer from you; the survey
-  for that is not built yet.
+- Each one is **Met**, **Missing** or **Not checked**, with what to do. "Not checked" never counts as met.
+- **Answer the questions** asks what the files cannot say: the kind of app and where it runs, whether it needs other tools, what data it keeps and
+  where secrets are kept. With personal data or payments it also asks how that is protected and who may see it. You pick an answer or write your
+  own, one question at a time, and can skip, stop and change answers. Before the first question a notice says that projects built this way
+  generally use more tokens.
+- A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
+- Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Nothing is written
+  into the project. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
+  belong to the repository they were given for: a renamed one, or another one in the same folder, is asked again.
 - **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
-  what Guardrails asks. It changes nothing.
+  what Guardrails asks. It changes nothing in the project.
 - A project's card says how many required things its files show to be missing. Branch protection is not in that count: GitHub is asked only when
   you open the view.
 
@@ -318,7 +325,7 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails and your spot checks with their notes:
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project and your spot checks with their notes:
   no prompts, descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.
@@ -326,7 +333,7 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
   shows where it is. Run approvals are copied into a new record from the `runs` folder of the data folder, so delete those run
   records too if they should not come back.
 - **Export audit record** writes Markdown or CSV for a range of days into the `audit-exports` folder, not encrypted. The file
-  lists its gaps: history older than the record, periods never read, damaged lines and facts not checked. Titles of private,
+  lists its gaps: history older than the record, periods never read, damaged lines and facts not checked. Titles, and your answers in words, of private,
   internal and unknown-visibility repositories are left out unless item sharing is on for the project; branch names and item ids
   stay. Titles are also left out when the record holds reads of a different repository address than the folder has now.
 

@@ -175,7 +175,11 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     signals.dedup();
     p.agentic = !signals.is_empty();
     p.signals = signals;
-    p.readiness = crate::readiness::read(&p, None);
+    let survey = match crate::exposure::data_dir() {
+        Some(data) => crate::survey::read(&data, &p).ok(),
+        None => Some(Default::default()),
+    };
+    p.readiness = crate::readiness::read(&p, None, survey.as_ref());
     Ok(p)
 }
 
