@@ -330,7 +330,10 @@ Calls to `gh` and `git` are in process groups of their own, so that Ctrl-C does 
 - One pass is sequential and blocks while an agent works, so jobs in different repositories do not yet run side by side.
 - The tracker file comes from the job's approval; the dev-lead prompt is read from `prompts/dev-lead.md` on the
   default branch. A repository that keeps it elsewhere cannot be launched.
-- A failing required check gets one further turn; a second failure needs a decision. Review comments start a turn
+- Each version the runner pushed whose required check fails gets one further turn. A turn that pushes nothing new needs a decision. The turn is given the names of the
+  failed checks and, for jobs on GitHub Actions, the end of the job's log up to its last error, read with the runner's token: cleaned of terminal codes and
+  hidden characters, at most 6000 bytes for all of them, as data between marks, and not stored. A log that cannot be read is said to be, and the turn starts all the
+  same ([agent-roles.md](agent-roles.md), AR3). Review comments start a turn
   only for the account named in `reviewers` in `runner.json` (off by default: a personal token could post as that
   account), and a job gets at most four further turns in all.
 - A further turn is started only while the pull request's head is the runner's latest push, and nothing is pushed
@@ -436,7 +439,7 @@ in**, whatever the dependency table allows.
 
 | Risk | Control |
 |---|---|
-| Runner or agent uses a broad token | A fine-grained token or GitHub App limited to the enabled repositories: contents and pull requests write, checks read, no admin, no workflow permission. The agent's own CLI login is separate. Tokens in the OS keychain, never in data files or a repository |
+| Runner or agent uses a broad token | A fine-grained token or GitHub App limited to the enabled repositories: contents and pull requests write, checks and Actions read, no admin, no workflow permission. The agent's own CLI login is separate. Tokens in the OS keychain, never in data files or a repository |
 | Agent weakens the checks that gate it | No workflow permission; CODEOWNERS and a ruleset require the owner's review for `.github/`, `AGENTS.md`, `CLAUDE.md` and `prompts/`; required checks are set in branch protection, not in files the agent edits |
 | Bad code merges on its own | No merge call. Native auto-merge only after protection with required checks is confirmed; off by default per repository |
 | No second reviewer: the agent that wrote a change is the only one to judge it | By default the owner reviews and merges. Auto-merge also needs a required code and security review check from a reviewer other than the authoring session, bound to its own app and set up by the owner. The runner cannot write that check, and no item in section 9 builds the reviewer, so auto-merge stays unavailable on a repository until one exists |

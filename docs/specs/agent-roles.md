@@ -21,7 +21,7 @@ test repository, and the owner chooses the rest after seeing it.
 
 ## 3. What exists today
 
-Checked against main at commit c5170e9, before AR2.
+Checked against main at commit c5170e9, before AR2 and AR3.
 
 - `merge_loop.rs` launches a builder, pushes, opens a pull request and starts a further turn for a failing required check or for the review
   comments of an account the owner named. The `project-runner` binary has no command that runs it.

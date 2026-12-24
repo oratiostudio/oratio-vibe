@@ -29,7 +29,7 @@ function runnerLoop(at: Place): string {
     case "approve": return "Nothing repeats. The job stays queued until project-runner run takes it up.";
     case "build": return "One attempt, and a second one if the first fails. After that it needs your decision. So does a job that reaches a limit. The limits cover all its attempts and turns.";
     case "pullOpen":
-    case "checks": return `A required check that fails gets one further turn, and a second failure needs your decision. ${most}`;
+    case "checks": return `Each pushed version whose required check fails gets one further turn. A turn that changes nothing needs your decision. ${most}`;
     case "review": return `A review comment starts a further turn, only when it is from an account that runner.json names. ${most}`;
     case "merge": return "Nothing repeats. The next job in this repository waits until the default branch is green.";
   }
