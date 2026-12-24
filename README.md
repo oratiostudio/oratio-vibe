@@ -162,11 +162,21 @@ Two panels say what happened while you were away. They are put together from fac
   marked in progress in a project where no work was seen for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
   a decision are under **Needs you**, and are not repeated.
 
-Under them is the **Program lead**: an AI that is to write a short note from these two panels. It is off until you turn it on under
-*Set up*, where you also tick the projects it may use, one by one, and pick a model (Haiku, Sonnet or Opus). A project you did not
-tick is never in its text. **In this version it writes no note and sends nothing**: *Preview text* shows the exact text it would get for
-the ticked projects Home shows, made on your computer. The text has project names, titles of changes and pull requests, counts, checks and
-what is stuck, also of a private project you ticked, and no code, files, costs or prompts. While "Hide private" is on, a text with facts of a private project is not shown.
+### The program lead
+
+Under the briefing is the **Program lead**: an AI that writes a short note from those two panels, only when you ask. It is off until you turn
+it on under *Set up*, where you also tick the projects it may use, one by one, and pick a model (Haiku, Sonnet or Opus). It needs Claude
+Code, signed in.
+
+- *Write note…* first shows the exact text the app will send, for the ticked projects Home shows. Nothing is sent until you click *Send and
+  write note* under it. The text has project names, titles of changes and pull requests, counts, checks and what is stuck, also of a private project you
+  ticked, and no code, files, costs or prompts. A project you did not tick is never in it.
+- The text goes to Anthropic through your own Claude Code sign-in and **uses some of your Claude usage**. Claude Code adds details of its own: the date,
+  your system, the path of the empty folder it runs in and your account's email address.
+- At most 5 notes in 24 hours, failed ones included, each stopped at about $0.25 by Claude Code's own estimate, or after 3 minutes. It never runs by itself.
+- The note is plain text, and nothing in the app acts on it. An AI can be wrong, and a title in a repository can mislead it. It is kept in memory only, so
+  it is gone when the app quits.
+- While "Hide private" is on, a text or note about a private project is not shown, and such a text cannot be sent.
 
 ### With the window closed
 
@@ -739,8 +749,8 @@ branch has had no commit for 14 days and nothing is running; it stays on hold un
 
 Cost tracking is optional, off for every project, and about figures that are commercially sensitive: cost, budgets, dollar limits and the price table. Tokens and minutes are usage figures, not money: the app shows them without the cost notice (reading another tool's usage logs has its own opt-in), but they travel by the same paths below, so the MCP server and command line still leave them out unless you allow it. What the app does:
 
-- **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
-  outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
+- **It sends nothing anywhere, with one exception that is off until you turn it on:** the [program lead](#the-program-lead) gives Claude Code facts about the projects you ticked, each time you click for a note. The app has no server, account or telemetry and makes no network requests of its own. The only
+  other outbound actions are your clicks (opening a `https://github.com/` link) and two programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is running, also with its window closed if you let it stay on (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. Opening [Guardrails](#guardrails) asks about the branch rules and security settings. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
   if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).
@@ -766,6 +776,7 @@ this computer, and what the app does about each:
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, only numbers and the names of the models. See [SECURITY.md](SECURITY.md). |
 | **Audit record export** (Landed) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
+| **The program lead** | Names, titles of changes and pull requests, counts, checks and what is stuck, of the projects you ticked. No cost figures; amounts written in titles are replaced where they are written in a usual way | Off until you turn it on, for each project, and only on your click. The exact text is shown first. It goes to Anthropic under your Claude Code sign-in. |
 | **Screens and screenshots** | Whatever is on screen | "Hide amounts". It does not mask free text in ledger notes or item names. |
 
 Cost and usage data are not encrypted at rest. It sits in ordinary files in your user account, protected by your operating system and

@@ -218,7 +218,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .hsub { font-size: var(--font-sub); color: var(--fgColor-muted); }
 .act { min-height: var(--control); padding: 0 14px; font-size: 14px; border: 1px solid var(--button-default-borderColor-rest); border-radius: var(--radius-control); background: var(--button-default-bgColor-rest); color: var(--fgColor-default); font-weight: 600; cursor: pointer; }
 .act:hover:not(:disabled) { background: var(--button-default-bgColor-hover); border-color: var(--button-default-borderColor-hover); }
-.act:disabled { background: transparent; cursor: default; color: var(--fgColor-muted); border-style: dashed; }
+.act:disabled, .act[aria-disabled="true"], .act[aria-disabled="true"]:hover { background: transparent; cursor: default; color: var(--fgColor-muted); border-style: dashed; }
 .ph > h2 { margin: 0; font: inherit; align-self: center; }
 .hrow:has(> .brief) { align-items: flex-start; }
 .brief > summary { min-height: var(--target); cursor: pointer; }
@@ -232,6 +232,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .lead-set legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
 .lead-list { list-style: none; margin: 0; padding: 0; }
 .lead-list label { display: flex; align-items: center; gap: 8px; min-height: var(--target); overflow-wrap: anywhere; }
+.lead-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fgColor-default); max-width: 75ch; }
 .lead-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-codeBlock-shorthand, 12px/1.5 ui-monospace, monospace); }
 .hmore > summary { min-height: var(--target); padding: 12px 20px; border-top: 1px solid var(--borderColor-default); cursor: pointer; font-size: var(--font-sub); }
 .strip { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
@@ -355,6 +356,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .dbody:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: -2px; }
 .dfoot { padding: 12px 32px; border-top: 1px solid var(--borderColor-default); }
 .dfoot .actions { margin: 0; }
+.lead-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .dgrid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 32px; align-items: start; }
 .dmain { max-width: 34em; font-size: 16px; }
 .dhead { margin: 0 0 12px; font-size: 22px; line-height: 1.35; letter-spacing: -.01em; }
@@ -693,7 +695,6 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ld-export .box { display: flex; flex-direction: column; gap: 10px; }
 .ld-range label { display: inline-flex; align-items: center; gap: 6px; }
 .ld-range input { min-height: var(--control); padding: 0 10px; font: inherit; font-size: 14px; color: inherit; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); }
-.ld-range .act[aria-disabled="true"] { cursor: default; color: var(--fgColor-muted); border-style: dashed; }
 .ld summary.ld-row { position: relative; box-sizing: border-box; list-style: none; }
 .ld summary.ld-row::before { content: "▸"; position: absolute; left: 5px; top: 10px; color: var(--fgColor-muted); }
 .ld details[open] > summary.ld-row::before { content: "▾"; }

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LeadPanel, LeadSettings, LeadText } from "../components/ProgramLead";
-import { chosenOf, holdsPrivate, LEAD_OFF, leadAsk, leadText, type Lead } from "./programLead";
+import { chosenOf, holdsPrivate, LEAD_OFF, leadAsk, leadText, leftText, noSend, type Lead, type LeadStatus } from "./programLead";
 import type { Project } from "./types";
 import type { Work } from "./work";
 
@@ -52,12 +52,34 @@ describe("program lead", () => {
     expect(holdsPrivate(made, [project("a", "private")])).toBe(true);
     expect(holdsPrivate(made, [])).toBe(true);
   });
-  it("offers the preview only when a chosen project is shown, and says that nothing is sent", () => {
-    const draw = (lead: Lead, here: number) => renderToStaticMarkup(createElement(LeadPanel, { lead, here, error: null, onSettings: none, onPreview: none }));
+  const idle: LeadStatus = { note: null, running: false, failed: null, left: 5, next: null };
+  const noted: LeadStatus = { ...idle, note: { text: "Secret <i>note</i>\nline two", at: NOW / 1000 - 3600, model: "opus", days: 7, projects: ["/r/a"] } };
+  it("offers a note only when a chosen project is shown, and says when it is sent", () => {
+    const draw = (lead: Lead, here: number, status = idle, o: object = {}) => renderToStaticMarkup(createElement(LeadPanel, { lead, status, here, error: null, hidePrivate: false, noteHidden: false, now: NOW, onSettings: none, onWrite: none, ...o }));
     expect(draw(LEAD_OFF, 0)).toContain("Set up");
-    expect(draw(LEAD_OFF, 0)).not.toContain("Preview text");
-    expect(draw(on("a"), 1)).toContain("Preview text");
-    expect(draw(on("a"), 1)).toContain("nothing is sent");
+    expect(draw(LEAD_OFF, 0)).not.toContain("Write note");
+    expect(draw(on("a"), 1)).toContain("Write note…");
+    expect(draw(on("a"), 1)).toContain("You see the text before it is sent");
+    // the note is plain text, says who wrote it, and is hidden with the rest of a private project
+    expect(draw(on("a"), 1, noted)).toContain("Secret &lt;i&gt;note&lt;/i&gt;");
+    expect(draw(on("a"), 1, noted)).toContain("Written by Opus, 1 h ago, about 1 project and the last 7 days.");
+    expect(draw(on("a"), 1, noted, { hidePrivate: true, noteHidden: true })).not.toContain("Secret");
+    expect(draw({ ...on("a"), on: false }, 0, noted)).not.toContain("Secret");
+    // a finished note changes the text that a screen reader announces
+    expect(draw(on("a"), 1, noted)).toContain('role="status">The last note is above.');
+    expect(draw(on("a"), 1, noted, { hidePrivate: true, noteHidden: true })).not.toContain("is above");
+    expect(draw(on("a"), 1, idle, { error: "/r/secret", hidePrivate: true })).not.toContain("secret");
+    expect(draw(on("a"), 1, { ...idle, running: true })).toContain("Writing a note");
+  });
+  it("sends only a text that can be seen, one at a time and within the limit", () => {
+    const made = { id: 1, text: "x", projects: ["/r/a"] };
+    expect(noSend(idle, made, false, true)).toBe("");
+    expect(noSend(idle, null, false, true)).toContain("no text");
+    expect(noSend(idle, made, true, true)).toContain("Hide private");
+    expect(noSend({ ...idle, running: true }, made, false, true)).toContain("being written");
+    expect(noSend({ ...idle, left: 0, next: NOW / 1000 }, made, false, true)).toContain("All 5 runs");
+    expect(noSend(idle, made, false, false)).toContain("desktop app");
+    expect(leftText({ ...idle, left: 2 })).toBe("2 of 5 runs left in 24 hours.");
   });
   it("lists every project unticked at first, with who can see it, and those that are gone", () => {
     const draw = (lead: Lead, hidePrivate = false) => renderToStaticMarkup(createElement(LeadSettings, { lead, all: [project("b", "private"), project("a"), project("c", "unknown")], scanning: false, busy: false, error: null, hidePrivate, onChange: none }));
@@ -68,9 +90,12 @@ describe("program lead", () => {
     expect(draw(on("a", "gone"), true)).not.toContain("/r/gone");
   });
   it("shows the whole text, or none of it while a private project is hidden", () => {
-    const draw = (hidden: boolean, error: string | null = null) => renderToStaticMarkup(createElement(LeadText, { preview: { text: "Secret <b>title</b>", projects: ["/r/a"] }, error, hidden }));
+    const draw = (hidden: boolean, error: string | null = null) => renderToStaticMarkup(createElement(LeadText, { preview: { id: 1, text: "Secret <b>title</b>", projects: ["/r/a"] }, error, hidden }));
     expect(draw(false)).toContain("Secret &lt;b&gt;title&lt;/b&gt;");
     expect(draw(true)).not.toContain("Secret");
     expect(draw(true, "/r/secret")).not.toContain("secret");
+    expect(draw(false)).toContain("Nothing is sent until you click");
+    expect(draw(false)).toContain("email address");
+    expect(draw(false)).toContain("You have no tools.");
   });
 });

@@ -67,7 +67,7 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
 2. **Re-verify that the app makes no network requests of its own** before any release that touches cost data (see
    [SECURITY.md](SECURITY.md)). Run the app with a network monitor or a firewall that logs outbound connections, use Hand to
    agent and Cost with cost tracking on, an export and a hand-off preview, and confirm the app's own process opens no connection: the
-   only traffic should come from the `gh` command (with "GitHub PRs" on, also by itself every 1 to 30 minutes per project; with it off, never) and `claude agents --json`, which runs about every 15 seconds while the app is running. Include an idle hour with the window closed and the app kept running, and a few minutes paused, in which neither runs. Note the result in
+   only traffic should come from the `gh` command (with "GitHub PRs" on, also by itself every 1 to 30 minutes per project; with it off, never) and `claude agents --json`, which runs about every 15 seconds while the app is running. Include an idle hour with the window closed and the app kept running, and a few minutes paused, in which neither runs. A note of the program lead runs `claude -p` once, and only on a click: look at it apart. Note the result in
    the release notes.
 3. **Bump the version in every place it is written**, in one commit named `Release vX.Y.Z`:
    - `package.json` and `package-lock.json` (both version fields at the top)

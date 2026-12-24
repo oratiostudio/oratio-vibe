@@ -176,8 +176,8 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Runner keeps tool, model and step for each agent turn, not only the last (spec 7), depends on AO12 Runner keeps harness
 - [x] AO13 Model names from usage logs (spec 7)
 - [x] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
-- [~] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
-- [ ] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
+- [x] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
+- [~] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
 
 ## Guided start and onboarding (docs/specs/guided-start.md)
 

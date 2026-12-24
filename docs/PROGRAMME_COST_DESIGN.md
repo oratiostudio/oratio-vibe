@@ -14,7 +14,8 @@ the app cannot enforce them and records no spend. Reporting must therefore start
 ## 2. Principles
 
 1. **Local and standalone.** The app runs on the owner's machine. Budget and cost data are read from and kept in files on that
-   machine. The app has no server, no account, no telemetry, and sends nothing anywhere.
+   machine. The app has no server, no account, no telemetry, and sends no cost data anywhere. The one
+   thing it sends is the text of the program lead, off until the owner turns it on (section 3).
 2. **Sensitive by default.** Budget and cost figures are commercially sensitive. Every feature that touches them is off until
    the owner turns it on, says plainly what it exposes, and can be switched off again (section 4).
 3. **Measured beats estimated.** Every figure carries its provenance: `measured`, `reported` or `estimated`. A forecast is a
@@ -30,7 +31,8 @@ app itself, and the only outbound actions are explicit clicks (opening a `https:
 other programs the app runs: the `gh` command (which talks to GitHub about pull requests, issues and whether the repository
 is private) when the owner has turned that on, and, since the Sessions list was added after 0.1.2, `claude agents --json`
 about every 15 seconds while the app is running and not paused, if Claude Code is installed. The app passes that command no project or cost data;
-any requests it makes are that program's own. Re-verify this statement before each release that touches cost data.
+any requests it makes are that program's own. Since the program lead was added, it also runs `claude -p` once for each click on "Send and write note", which
+sends names, titles and counts of the projects the owner ticked to Anthropic, and no cost figures. Re-verify this statement before each release that touches cost data.
 
 "The data does not go anywhere" is true for the app. It is **not automatically true for the things the app hands data to**.
 These are the real exposure paths, and the user must be told about each:
@@ -42,6 +44,7 @@ These are the real exposure paths, and the user must be told about each:
 | **MCP server and CLI.** They return project data, including cost data once added, to the calling program. | Everything the query returns | The calling AI client, and so its model provider | Cost fields are excluded from MCP and CLI output unless explicitly enabled; the setting is per project and shown in the UI |
 | **Exports** (CSV, Markdown). | The report contents | Wherever the owner puts the file | The export dialog states it is unencrypted and names the file path; no automatic export |
 | **Usage logs the app reads** (section 5.2). | Nothing leaves, but the app reads files outside the project | Stays local | Explicit opt-in naming the folders read; read-only; never copied or displayed beyond the aggregate and the names of the models |
+| **The program lead.** | No cost figures; an amount written in a title in an unusual way | Anthropic, under the owner's Claude Code sign-in | Off until turned on, per project, and only on a click with the text shown first |
 | **Screens and screenshots.** | What is on screen | Wherever it is shared | A "hide amounts" toggle for presenting or screen sharing |
 
 ## 4. Telling the user (required, not optional)
@@ -52,7 +55,7 @@ Cost features must not appear silently. The following are part of the feature, n
    cost, budget and dollar-limit figures. These are sensitive. Token and minute counts are usage figures: they are shown without
    this notice, but they travel by the same paths below. This app keeps all of them on this computer only and sends them nowhere. They can
    still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP
-   server, or export a file. Choose below what is allowed."* It lists the paths in section 3 as switches, all off, and
+   server, export a file, or let the program lead read a title that has an amount in it. Choose below what is allowed."* It lists the paths in section 3 as switches, all off, and
    requires an explicit confirm.
 2. **Per-project opt-in.** Cost tracking is enabled per project, never globally.
 3. **Persistent indicator.** A visible "Cost data on" marker on every screen that shows an amount, with a one-click way to
