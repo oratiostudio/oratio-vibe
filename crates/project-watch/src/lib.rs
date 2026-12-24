@@ -731,8 +731,9 @@ impl Shared {
             st.discover_due = Some(now);
             return;
         }
-        // a Scan during this search is answered by the next one
+        // a Scan during this search is answered by the next one, and what this one finds is found for it too
         let again = st.discover_wanted && !wanted;
+        let wanted = st.discover_wanted;
         st.discover_wanted = again;
         st.discover_due = Some(if again {
             now
@@ -1033,8 +1034,9 @@ impl Shared {
                 let mut ended = Vec::new();
                 for (other, e) in &mut st.entries {
                     if !e.owner && e.ask_wanted.open() {
-                        // this one is answered, as far as it was
-                        e.ask_later |= e.ask_wanted.owed() && other != path;
+                        // what the owner asked for before this question is answered by it, as far as it was
+                        let mine = other == path && owned;
+                        e.ask_later |= e.ask_wanted.owed() && !mine;
                         e.ask_wanted.answered = e.ask_wanted.asked;
                         ended.push(other.clone());
                     }

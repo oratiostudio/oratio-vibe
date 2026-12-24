@@ -6,10 +6,21 @@ const NOTHING: Entry<never> = { busy: false };
 /** Set while reading by itself is paused: a page that is opened is read, one that is only looked at again is not. */
 export const Paused = createContext(false);
 
+let shown = true;
+const waiting = new Set<() => void>();
+
+/** What the app says of its window: not every system tells the page that it is hidden. */
+export function setShown(on: boolean) {
+  shown = on;
+  waiting.forEach((f) => f());
+}
+
 const onVisibility = (f: () => void) => {
+  waiting.add(f);
   document.addEventListener("visibilitychange", f);
-  return () => document.removeEventListener("visibilitychange", f);
+  return () => { waiting.delete(f); document.removeEventListener("visibilitychange", f); };
 };
+const unseen = () => !shown || document.hidden;
 
 export interface Repeat { stop: () => void; hold: (on: boolean) => void }
 
@@ -37,7 +48,7 @@ export function repeat(read: () => Promise<unknown>, ms: number, held: boolean):
  */
 export function useRepeat(begin: (live: () => boolean) => (() => Promise<unknown>) | null, ms: number, on: unknown[]) {
   const paused = useContext(Paused);
-  const held = useSyncExternalStore(onVisibility, () => document.hidden, () => false) || paused;
+  const held = useSyncExternalStore(onVisibility, unseen, () => false) || paused;
   const latest = useRef(held);
   latest.current = held;
   const loop = useRef<Repeat | null>(null);

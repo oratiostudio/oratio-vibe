@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYou } from "../components/NeedsYou";
 import { homeNeeds, unaskedPulls, unreadPulls } from "./needs";
-import { remoteState, askedOf } from "./useRemote";
+import { byOwner, remoteState, askedOf } from "./useRemote";
 import type { Item, Pr, Project, State, TrackerKind } from "./types";
 
 const item = (id: string, text: string, state: State = "todo", rowId: string | null = null): Item =>
@@ -133,6 +133,13 @@ describe("remote repository state", () => {
     expect(remoteState(true, false, local, orgs, { of: askedOf([proj("other")]), orgs, failed: false })).toBe("reading");
     expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: false })).toBeUndefined();
     expect(remoteState(true, false, local, orgs, { of: askedOf([...local]), orgs, failed: true })).toBe("failed");
+  });
+  it("is asked for in a pause only by a click", () => {
+    expect(byOwner(null, 0, orgs)).toBe(false);
+    expect(byOwner(null, 1, orgs)).toBe(true);
+    expect(byOwner({ clicks: 1, orgs }, 1, orgs)).toBe(false);
+    expect(byOwner({ clicks: 1, orgs }, 2, orgs)).toBe(true);
+    expect(byOwner({ clicks: 1, orgs }, 1, [...orgs, "other"])).toBe(true);
   });
   it("has nothing to wait for when nothing is asked", () => {
     expect(remoteState(false, false, local, orgs, null)).toBeUndefined();

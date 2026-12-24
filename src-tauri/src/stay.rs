@@ -8,13 +8,14 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 /// Given to the app when it is opened at login.
 pub const HIDDEN: &str = "--hidden";
 const MAIN: &str = "main";
+const SHOWN: &str = "shown";
 
 /// What Home counts, for all projects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,6 +127,8 @@ fn template() -> Image<'static> {
 
 /// Hidden while it fills the screen, a window on macOS leaves its black space behind: it leaves full screen first.
 fn hide(w: &tauri::WebviewWindow) {
+    // not every system tells the page that nobody sees it
+    let _ = w.emit(SHOWN, false);
     if !(cfg!(target_os = "macos") && w.is_fullscreen().unwrap_or(false)) {
         let _ = w.hide();
         return;
@@ -144,6 +147,7 @@ pub fn show(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        let _ = w.emit(SHOWN, true);
     }
 }
 

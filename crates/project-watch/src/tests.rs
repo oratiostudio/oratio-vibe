@@ -998,3 +998,18 @@ fn what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait() {
     std::thread::sleep(Duration::from_millis(400));
     assert_eq!(asked.load(Ordering::SeqCst), reads);
 }
+
+#[test]
+fn a_scan_during_a_search_is_read_also_when_a_pause_follows() {
+    let (_t, root) = folder(&["a"]);
+    let w = Watcher::start_with(None, |_| {}, only_github(|q| plain(&q)), fast()).unwrap();
+    w.watch_saved(settings(&root, true));
+    // as fast as a hand is not: the search may still run, or have ended
+    w.watch(settings(&root, true));
+    w.pause(true);
+    until("the project", || {
+        let all = w.snapshot().projects;
+        let read = |p: &Update| p.project.as_ref().is_some_and(|p| p.gh == "ok");
+        !all.is_empty() && all.iter().all(read)
+    });
+}

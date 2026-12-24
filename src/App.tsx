@@ -21,7 +21,7 @@ import { TimelineView } from "./components/TimelineView";
 import { LiveView } from "./components/LiveView";
 import { Sidebar, type View } from "./components/Sidebar";
 import { allRead, homeNeeds, needCount } from "./lib/needs";
-import { Paused } from "./lib/useCached";
+import { Paused, setShown } from "./lib/useCached";
 import { groupByOrg } from "./lib/org";
 import { useHidePrivate } from "./lib/hidePrivate";
 import { useLinks, warningsFor } from "./lib/useLinks";
@@ -38,8 +38,14 @@ export default function App() {
   const programmes = useProgrammes();
   const amounts = useAmounts();
   const hidePrivate = useHidePrivate();
+  useEffect(() => {
+    let live = true;
+    let stop = () => {};
+    api.onShown(setShown).then((f) => { if (live) stop = f; else f(); }, () => {});
+    return () => { live = false; stop(); };
+  }, []);
   const main = useRef<HTMLElement>(null);
-  const remote = useRemote(r.slots, r.useGh, r.scanning, r.githubWait !== null || r.paused);
+  const remote = useRemote(r.slots, r.useGh, r.scanning, r.githubWait !== null, r.paused, r.clicks);
   const orgSlots = useMemo(() => withRemote(r.slots, remote.projects), [r.slots, remote.projects]);
   const links = useLinks(orgSlots);
   const [view, setView] = useState<View>("home");
@@ -50,11 +56,11 @@ export default function App() {
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
     const whole = allRead({
-      projects, scanning: r.scanning, missing: Object.entries(r.slots).filter(([path, s]) => !s.data || r.notes[path]?.error).length + unreadable + skipped + (r.error ? 1 : 0),
+      projects, scanning: r.scanning, missing: Object.entries(r.slots).filter(([path, s]) => !s.data || r.notes[path]?.error).length + unreadable + skipped + (r.failed ? 1 : 0),
       useGh: r.useGh, paused: r.paused, remote: !!remoteAsked, work: r.work, desktop: isDesktop,
     });
     return { whole, home: needCount(homeNeeds(projects, r.work)), org: groupByOrg(projects).length, program: programmes.list.length, projects: Object.keys(r.slots).length };
-  }, [orgSlots, programmes.list, r.slots, r.notes, r.work, r.scanning, r.error, r.useGh, r.paused, unreadable, skipped, remoteAsked]);
+  }, [orgSlots, programmes.list, r.slots, r.notes, r.work, r.scanning, r.failed, r.useGh, r.paused, unreadable, skipped, remoteAsked]);
   useEffect(() => { api.needs(counts.home, counts.whole).catch(() => {}); }, [counts.home, counts.whole]);
 
   // `depends on <project>: <item>` holds an item while the other project's item is open. Only projects in the same programme count.

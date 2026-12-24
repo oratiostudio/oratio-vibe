@@ -27,6 +27,10 @@ export const askedOf = (local: Project[]): string => JSON.stringify(local.map((p
   return [p.path, p.remote, p.manifest, [...new Set(cited)].sort()];
 }));
 
+/** Whether a Scan, or an org switched on, came after what was asked last. At the start nobody clicked. */
+export const byOwner = (last: { clicks: number; orgs: string[] } | null, clicks: number, orgs: string[]): boolean =>
+  last ? last.clicks !== clicks || last.orgs !== orgs : clicks > 0;
+
 /** How often the repositories are asked about again. The app keeps what it read for 10 minutes, so this is mostly cheap. */
 const AGAIN_MS = 5 * 60_000;
 
@@ -52,7 +56,7 @@ export function withRemote(slots: Record<string, Slot>, remote: Project[]): Reco
  * Repositories that are not checked out. Nothing is asked until an org is opted in and "GitHub PRs" is on, and not while a
  * scan is running. Results are cached by the app, so re-reading after a scan is cheap.
  */
-export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning: boolean, /** GitHub is not asked by itself now. */ held: boolean): Remote {
+export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning: boolean, /** GitHub said to wait. */ waits: boolean, paused: boolean, /** Raised by each Scan of the owner. */ clicks: number): Remote {
   const [known, setOrgs] = useState<string[] | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const orgs = known ?? NO_ORGS;
@@ -65,6 +69,12 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
   const latest = useRef(local);
   latest.current = local;
   const [round, setRound] = useState(0);
+  const held = waits || paused;
+  // what was asked last: in a pause only a click asks again
+  const last = useRef<{ clicks: number; orgs: string[] } | null>(null);
+  const pause = useRef(paused);
+  pause.current = paused;
+  const [skipped, setSkipped] = useState(false);
   useEffect(() => {
     if (!enabled || held) return;
     const t = setInterval(() => setRound((n) => n + 1), AGAIN_MS);
@@ -74,12 +84,18 @@ export function useRemote(slots: Record<string, Slot>, useGh: boolean, scanning:
     let live = true;
     const local = latest.current;
     if (!enabled || scanning || !local.length) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked(null); return; }
+    const mine = byOwner(last.current, clicks, orgs);
+    setSkipped(pause.current && !mine);
+    if (pause.current && !mine) return;
+    last.current = { clicks, orgs };
     api.remoteProjects(local, true).then(
       (r) => { if (live) { setProjects(r.projects); setCounts({ unreadable: r.unreadable.length, skipped: r.skipped.length }); setAsked({ of, orgs, failed: false }); } },
       () => { if (live) { setProjects(NONE); setCounts({ unreadable: 0, skipped: 0 }); setAsked({ of, orgs, failed: true }); } },
     );
     return () => { live = false; };
-  }, [enabled, scanning, of, orgs, round]);
+  }, [enabled, scanning, of, orgs, round, clicks]);
+  // what the pause held back is asked when it ends
+  useEffect(() => { if (!paused && skipped) setRound((n) => n + 1); }, [paused, skipped]);
   const setOrg = useCallback((org: string, on: boolean) => { api.setRemoteOrg(org, on).then(setOrgs, () => {}); }, []);
-  return { orgs, setOrg, projects, ...counts, state: remoteState(useGh, scanning, local, known, asked) };
+  return { orgs, setOrg, projects, ...counts, state: paused && skipped ? undefined : remoteState(useGh, scanning, local, known, asked) };
 }

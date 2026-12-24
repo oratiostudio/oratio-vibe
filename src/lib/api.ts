@@ -44,6 +44,12 @@ export const api = {
     const { listen } = await import("@tauri-apps/api/event");
     return listen<WatchEvent>("watch", (e) => f(e.payload));
   },
+  /** The window was hidden (false) or shown again. */
+  onShown: async (f: (on: boolean) => void): Promise<() => void> => {
+    if (!isDesktop) return () => {};
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<boolean>("shown", (e) => f(e.payload));
+  },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
   openInClaude: (project: string, prompt: string, tool: string): Promise<Launched> =>

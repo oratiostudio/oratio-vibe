@@ -33,6 +33,8 @@ export function useProjects() {
   const [s, send] = useReducer(take, NOTHING);
   // why the choice could not be read or kept
   const [note, setNote] = useState<string | null>(null);
+  /** How often the owner asked for everything: that is read in a pause as well. */
+  const [clicks, setClicks] = useState(0);
 
   const watch = useCallback(async (root: string, useGh: boolean, byItself = false) => {
     if (!byItself) send({ kind: "scan", root });
@@ -82,10 +84,10 @@ export function useProjects() {
   }, [watch]);
 
   return {
-    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note, githubWait: s.githubWait, paused: s.paused, unread: s.unread, work: s.work,
+    root: s.root, useGh: s.useGh, found: s.found, slots: s.slots, notes: s.notes, scanning: s.scanning, error: s.error ?? note, /** The search itself failed: a choice that could not be saved is no such thing. */ failed: s.error !== null, clicks, githubWait: s.githubWait, paused: s.paused, unread: s.unread, work: s.work,
     /** Watch this folder; the one already watched is read again. */
-    scan: (root: string) => watch(root, s.useGh),
-    setUseGh: (on: boolean) => watch(s.root, on),
+    scan: (root: string) => { setClicks((n) => n + 1); return watch(root, s.useGh); },
+    setUseGh: (on: boolean) => { setClicks((n) => n + 1); return watch(s.root, on); },
     resume: () => api.pause(false).then((unsaved) => setNote(unsaved && `The app reads by itself again, but that could not be saved for next time: ${unsaved}`), (e) => setNote(said(e))),
     refresh: (path: string) => (isDesktop ? api.watchRefresh(path).catch(() => {}) : watch(s.root, s.useGh)),
   };

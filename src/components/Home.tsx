@@ -79,7 +79,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
       {any && (
         <NeedsYou
           projects={needProjects} work={work} only={only} scanning={scanning} remoteMissed={remoteMissed} remoteState={remoteState}
-          reading={scanning ? unloaded.filter(([, s]) => s.loading).length : 0} failed={unloaded.filter(([, s]) => s.error).length}
+          reading={unloaded.filter(([, s]) => s.loading).length} failed={unloaded.filter(([, s]) => s.error).length}
           held={unloaded.filter(([, s]) => notRead(s)).length} stale={here.filter((p) => notes[p.path]?.error).length}
           useGh={useGh} paused={paused} hidePrivate={hidePrivate} onOpen={onOpen}
         />

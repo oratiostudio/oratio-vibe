@@ -38,6 +38,7 @@ export function ProjectList({ slots, notes = {}, work = null, groups, group = nu
   }, [here, filter, sort]);
 
   const pending = unloaded.length;
+  const coming = unloaded.filter(([, s]) => s.loading).length;
   const held = unloaded.filter(([, s]) => notRead(s)).length;
   const missing = scope ? [...scope.paths].filter((path) => !slots[path]).length : 0;
   const [, filterName, filterAbout] = FILTERS.find(([k]) => k === filter)!;
@@ -64,7 +65,7 @@ export function ProjectList({ slots, notes = {}, work = null, groups, group = nu
 
       {filter !== "all" && <p className="muted small about" role="status"><span id="project-show-about">{filterAbout}</span> {!noMatch && clearFilter}</p>}
 
-      {pending > 0 && <p className="muted">{scanning ? `Reading ${pending} more…` : [unloaded.length > held && `${unloaded.length - held} could not be read`, held > 0 && `${held} not read before the pause`].filter(Boolean).join(" · ")}</p>}
+      {pending > 0 && <p className="muted">{coming > 0 ? `Reading ${coming} more…` : [pending > held && `${pending - held} could not be read`, held > 0 && `${held} not read before the pause`].filter(Boolean).join(" · ")}</p>}
       {all.length === 0 && !scanning && <div className="empty">No folders with <code>.git</code> or <code>.github</code> found in this folder.</div>}
       {noMatch && (
         <div className="empty" role="status">No {scope ? `repository in ${scope.name}` : "project"}{pending > 0 ? " that was read" : ""} matches “{filterName}”. {clearFilter}</div>

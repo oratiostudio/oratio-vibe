@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WatchNote, watchProblem } from "../components/WatchNote";
 import type { Found, Project } from "./types";
-import { firstSettings, NOTHING, take, UNREADABLE, type Action, type Watched, type WatchUpdate } from "./watch";
+import { firstSettings, NOTHING, notRead, take, UNREADABLE, type Action, type Watched, type WatchUpdate } from "./watch";
 
 const found = (...paths: string[]) => paths.map((path) => ({ path, name: path }) as Found);
 const list = (generation: number, paths: string[] | null, o: object = {}): Action => ({ kind: "list", generation, root: "/w", useGh: true, found: paths && found(...paths), error: null, githubWait: null, paused: false, searching: true, ...o });
@@ -60,6 +60,12 @@ describe("what the watcher sends", () => {
     const read = [list(1, null, { paused: true }), list(1, ["/a"], paused), update("/a", { project: data("a") })].reduce(take, asked);
     expect(read).toMatchObject({ paused: true, unread: false, scanning: false });
     expect(run(list(1, null, { ...paused, error: "gone" })).unread).toBe(false);
+  });
+  it("reads on what a pause in the first round held back", () => {
+    const first = run(list(1, ["/a", "/b"]), update("/a", { project: data("a") }), update("/b", { waiting: false }));
+    expect([first.scanning, notRead(first.slots["/b"]), notRead(first.slots["/a"])]).toEqual([false, true, false]);
+    const on = take(first, update("/b", { waiting: true }));
+    expect([on.slots["/b"].loading, notRead(on.slots["/b"])]).toEqual([true, false]);
   });
   it("shows a new scan of the same folder over what is there", () => {
     const s = run(list(1, ["/a"]), update("/a", { project: data("a") }), { kind: "scan", root: "/w" });
