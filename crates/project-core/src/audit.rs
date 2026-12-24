@@ -16,6 +16,7 @@ use crate::share::WITHHELD;
 use crate::spot;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -59,6 +60,17 @@ fn utc_midnight(day: &str) -> Option<i64> {
 }
 
 impl Range {
+    /// Before, in or after the range.
+    fn side(&self, at: i64) -> Ordering {
+        if self.holds(at) {
+            Ordering::Equal
+        } else if self.from_secs.is_some_and(|from| at < from) {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        }
+    }
+
     fn validate(&self) -> Result<(), String> {
         let zone = &self.time_zone;
         if zone.is_empty()
@@ -880,7 +892,7 @@ pub fn export(
         generated: iso_utc(now),
         range: range.words(),
         spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
-        guardrails: guardrails::lines(&log, &|at| range.holds(parse_iso(at).unwrap_or(0))),
+        guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,
         approvals,

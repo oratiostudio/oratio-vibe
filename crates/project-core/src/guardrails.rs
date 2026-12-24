@@ -12,6 +12,7 @@ use crate::remote::split_repo;
 use crate::Project;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -525,9 +526,9 @@ pub(crate) fn changes(log: &record::Log) -> Vec<Change> {
     out
 }
 
-/// The lines about guardrails that `holds` takes, oldest first, in fixed words, and before them what was known when the
+/// The lines about guardrails that `side` puts in the range (`Equal`), oldest first, in fixed words, and before them what was known when the
 /// first one was still to come.
-pub(crate) fn lines(log: &record::Log, holds: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
+pub(crate) fn lines(log: &record::Log, side: &dyn Fn(&str) -> Ordering) -> Vec<(String, String)> {
     let said = |id: &str| match id {
         "protected" => "default branch protected",
         "pullRequest" => "pull request required",
@@ -554,14 +555,18 @@ pub(crate) fn lines(log: &record::Log, holds: &dyn Fn(&str) -> bool) -> Vec<(Str
             .map(|(id, v)| (id.clone(), v.as_str().unwrap_or("unknown").to_string()))
             .collect();
         now.answers.extend(new.clone());
-        if holds(&e.at) {
-            let of = if other { "another repository: " } else { "" };
-            out.push((e.at.clone(), format!("{of}{}", words(&new))));
-        } else if out.is_empty() {
-            earlier = Some((
-                e.at.clone(),
-                format!("(known before the range) {}", words(&now.answers)),
-            ));
+        match side(&e.at) {
+            Ordering::Equal => {
+                let of = if other { "another repository: " } else { "" };
+                out.push((e.at.clone(), format!("{of}{}", words(&new))));
+            }
+            Ordering::Less if out.is_empty() => {
+                earlier = Some((
+                    e.at.clone(),
+                    format!("(known before the range) {}", words(&now.answers)),
+                ));
+            }
+            _ => {}
         }
     }
     earlier.into_iter().chain(out).collect()

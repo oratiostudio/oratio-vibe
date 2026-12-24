@@ -327,10 +327,11 @@ fn only_a_known_answer_that_changed_is_recorded() {
     // it stays listed when nothing can be asked
     assert_eq!(say(&[], 500), changes);
     let log = record::log_of(&data, &project).unwrap();
-    let all = super::lines(&log, &|_| true);
+    let all = super::lines(&log, &|_| Ordering::Equal);
     assert_eq!(all[1].1, "default branch protected: no");
     // a range in which nothing changed still says how things stood
-    let none = super::lines(&log, &|_| false);
+    let none = super::lines(&log, &|_| Ordering::Less);
+    assert!(super::lines(&log, &|_| Ordering::Greater).is_empty());
     assert_eq!(none.len(), 1);
     assert_eq!(
         none[0].1,
@@ -345,7 +346,7 @@ fn only_a_known_answer_that_changed_is_recorded() {
     save(&data, &project, &mut other, 600);
     assert_eq!(other.changes, changes);
     let log = record::log_of(&data, &project).unwrap();
-    let last = super::lines(&log, &|_| true).pop().unwrap().1;
+    let last = super::lines(&log, &|_| Ordering::Equal).pop().unwrap().1;
     assert_eq!(last, "another repository: default branch protected: yes");
     assert!(log.damaged.is_empty());
 }
