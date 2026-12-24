@@ -9,6 +9,8 @@ use std::path::Path;
 
 /// Changes listed for one project. The counts are of all.
 const MOST: usize = 30;
+/// Landing times given for one project, for the chart of a period.
+const TIMES: usize = 5_000;
 
 /// A project the briefing is about.
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -39,6 +41,8 @@ pub struct Moved {
     /// Newest first, the first [`MOST`].
     pub changes: Vec<Brief>,
     pub total: u32,
+    /// When each counted change landed, newest first, the first [`TIMES`].
+    pub times: Vec<i64>,
     /// Those with something that needs a look, and no spot check that passed them.
     pub flagged: u32,
     /// The last time GitHub was read, in seconds; `None` when it never was.
@@ -104,12 +108,14 @@ fn of_log(p: &Of, log: &Log, since: i64, now: i64) -> Moved {
         None => !c.attention.is_empty(),
     };
     let flagged = changes.iter().filter(flagged).count() as u32;
+    let times = changes.iter().take(TIMES).map(|c| c.when).collect();
     changes.truncate(MOST);
     let last = record::coverage(log, true, now).pop();
     Moved {
         path: p.path.clone(),
         changes,
         total,
+        times,
         flagged,
         read_to: last.map(|s| s.to),
         newest: newest.map(|t| t.min(now)),

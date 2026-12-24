@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { Bars, type BarRow, type Tone } from "./Bars";
+import { Modal } from "./Modal";
 import { isPrivate, shown } from "../lib/org";
 import type { Project } from "../lib/types";
 
@@ -14,6 +17,13 @@ export interface FlightRow {
 
 const WORDS: Record<FlightRow["kind"], [string, string]> = { pr: ["⑂", "Draft PR"], item: ["▶", "In progress"], session: ["▶", "Session"], job: ["▶", "Runner job"] };
 
+type Group = FlightRow["kind"] | "unknown";
+const GROUPS: { key: Group; label: string; tone: Tone }[] = [
+  { key: "session", label: "Sessions working", tone: "go" }, { key: "unknown", label: "Sessions, state unknown", tone: "wait" },
+  { key: "job", label: "Runner jobs", tone: "go" }, { key: "pr", label: "Draft pull requests", tone: "go" }, { key: "item", label: "Items in progress", tone: "go" },
+];
+const groupOf = (r: FlightRow): Group => (r.known === false ? "unknown" : r.kind);
+
 interface Common {
   scanning: boolean;
   /** Folders found that have no data: still being read, or failed. */
@@ -22,30 +32,44 @@ interface Common {
   onOpen: (path: string, itemId?: string) => void;
 }
 
+export function FlightList({ rows, hidePrivate, onOpen }: { rows: FlightRow[]; hidePrivate: boolean; onOpen: Common["onOpen"] }) {
+  return (
+    <ul className="hrows">
+      {rows.map((r, i) => {
+        const secret = !r.p || isPrivate(r.p);
+        const text = r.kind === "job" || !secret || !hidePrivate ? r.text : r.hidden ?? shown({ text: r.text, private: true, rowId: null }, true);
+        const name = r.p?.name ?? (hidePrivate ? "Private repository" : r.repository);
+        const [glyph, word] = r.known === false ? ["?", "State unknown"] : WORDS[r.kind];
+        return (
+          <li key={i} className="hrow">
+            <span className={`kind ${r.known === false ? "" : "success"}`}><span aria-hidden="true">{glyph}</span> {word}</span>
+            <div className="hbody">
+              <span className="htitle">{text}</span>
+              <span className="hsub">{name}{r.kind === "session" && r.known !== false && " · working"}</span>
+            </div>
+            {r.p && <button className="act" aria-label={`Open: ${text} (${name})`} onClick={() => onOpen(r.p!.path, r.id)}>Open</button>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function RunningNow({ rows, scanning, unread, within, hidePrivate, notes = [], onOpen }: Common & { rows: FlightRow[]; /** On what is not in the list. */ notes?: string[]; /** The group or repository Home is filtered to. */ within?: string }) {
   const of = within ? ` in ${within}` : "";
+  const [open, setOpen] = useState<Group | null>(null);
+  const picked = rows.filter((r) => groupOf(r) === open);
+  const bars = GROUPS.flatMap((g): BarRow[] => {
+    const count = rows.filter((r) => groupOf(r) === g.key).length;
+    return count ? [{ key: g.key, label: g.label, opens: "Show the list", parts: [{ tone: g.tone, count, words: String(count) }] }] : [];
+  });
+  const title = open ? `${GROUPS.find((g) => g.key === open)!.label}: ${picked.length}` : "";
   return (
     <section className="panel running" aria-label="Being worked on now">
-      <h2 className="ph">Running now</h2>
+      <div className="ph"><h2>Running now</h2></div>
       {rows.length === 0 && <p className="pnote">{scanning ? "Reading projects…" : unread > 0 ? `Nothing in progress in what has been read${within ? ` of ${within}` : ""}.` : `Nothing is marked in progress${of}.`}</p>}
-      <ul className="hrows">
-        {rows.map((r, i) => {
-          const secret = !r.p || isPrivate(r.p);
-          const text = r.kind === "job" || !secret || !hidePrivate ? r.text : r.hidden ?? shown({ text: r.text, private: true, rowId: null }, true);
-          const name = r.p?.name ?? (hidePrivate ? "Private repository" : r.repository);
-          const [glyph, word] = r.known === false ? ["?", "State unknown"] : WORDS[r.kind];
-          return (
-            <li key={i} className="hrow">
-              <span className={`kind ${r.known === false ? "" : "success"}`}><span aria-hidden="true">{glyph}</span> {word}</span>
-              <div className="hbody">
-                <span className="htitle">{text}</span>
-                <span className="hsub">{name}{r.kind === "session" && r.known !== false && " · working"}</span>
-              </div>
-              {r.p && <button className="act" aria-label={`Open: ${text} (${name})`} onClick={() => onOpen(r.p!.path, r.id)}>Open</button>}
-            </li>
-          );
-        })}
-      </ul>
+      {bars.length > 0 && <Bars label="By kind" rows={bars} onPick={(k) => setOpen(k as Group)} />}
+      {open && picked.length > 0 && <Modal label={title} contentKey={open} onClose={() => setOpen(null)} lead={<b>{title}</b>}><FlightList rows={picked} hidePrivate={hidePrivate} onOpen={onOpen} /></Modal>}
       {notes.map((t) => <p key={t} className="pnote small">{t}</p>)}
     </section>
   );

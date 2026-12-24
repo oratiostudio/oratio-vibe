@@ -280,8 +280,8 @@ saved with its checks ended is not asked about again.
 
 ### AO10: the briefing
 
-**Sees.** On Home, under "Needs you": "What moved" (24 hours, 7 or 30 days) and "What is stuck". With "Needs you" above them they
-answer what moved, what is stuck and what needs the owner. The filter of Home applies to all three.
+**Sees.** On Home, beside "Needs you": "What moved" (24 hours, 7 or 30 days; a column for each hour or day) and "What is stuck" (a bar
+for each reason), each with its list on a click. With "Needs you" (a bar for each project) they answer what moved, what is stuck and what needs the owner. The filter of Home applies to all three.
 
 **How.** No AI and no new question to GitHub. What moved comes from the permanent record (`briefing.rs`), which AO9 keeps up to
 date; what is stuck comes from the scan, the last look at GitHub and the runner's jobs (`src/lib/briefing.ts`).
@@ -372,7 +372,8 @@ projects where the owner allowed reading them.
 
 ### AO15: the program lead, switch and preview
 
-**Sees.** On Home, under the number cards: "Program lead", which is off. "Set up" has the switch, the model and a tick box for each
+**Sees.** At the top of Home: "Program lead". What to start with and what is worth knowing are there always, made by fixed rules without
+AI (`src/lib/homeLead.ts`). The AI's note is off. "Set up" has the switch, the model and a tick box for each
 project, with a word for those that are private or not known to be public. The exact text the AI gets, for the ticked projects that Home
 shows, can be read before anything is sent. In AO15 nothing was sent; AO16 adds that.
 

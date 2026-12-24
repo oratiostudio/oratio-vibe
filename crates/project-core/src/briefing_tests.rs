@@ -134,6 +134,9 @@ fn the_list_is_cut_and_the_count_is_not() {
     f.save(all.collect(), None, NOW);
     let m = f.since(7, Some(50));
     assert_eq!((m.changes.len(), m.total), (MOST, 50));
+    // the chart needs the time of every one, newest first
+    assert_eq!(m.times.len(), 50);
+    assert!(m.times.is_sorted_by(|a, b| a >= b));
 }
 
 #[test]

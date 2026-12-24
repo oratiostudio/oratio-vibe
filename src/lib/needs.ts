@@ -1,4 +1,4 @@
-import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, visibilityOf, type OrgRow } from "./org";
+import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, shown, visibilityOf, type OrgRow } from "./org";
 import type { Project } from "./types";
 import { wtName } from "./format";
 import { jobsOf, jobText, unknownSessions, waitsForDecision, workRead, type Work } from "./work";
@@ -15,6 +15,19 @@ export interface HomeNeeds { sessions: NeedRow[]; jobs: NeedRow[]; decisions: Ne
 
 /** How many things wait for the owner: the number in the Home heading and the sidebar. */
 export const needCount = (n: HomeNeeds) => n.sessions.length + n.jobs.length + n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
+
+/** Every kind, in the order they are listed. */
+export const NEED_KINDS: (keyof HomeNeeds)[] = ["sessions", "jobs", "decisions", "approvals", "reviews", "blocked"];
+
+/** Only the rows that `keep` keeps, of each kind. */
+export const narrowed = (n: HomeNeeds, keep: (r: NeedRow, kind: keyof HomeNeeds) => boolean): HomeNeeds =>
+  Object.fromEntries(NEED_KINDS.map((k) => [k, n[k].filter((r) => keep(r, k))])) as unknown as HomeNeeds;
+
+/** A row's text as the screen may show it. */
+export function needText(r: NeedRow, review: boolean, hide: boolean): string {
+  const masked = hide && r.private;
+  return review && !masked ? `${r.rowId} ${r.text}` : masked && r.hidden ? r.hidden : shown(r, hide);
+}
 
 const BOT = /dependabot|renovate/i;
 const OPEN_QUESTION = "cites an open question";

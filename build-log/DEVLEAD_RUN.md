@@ -83,10 +83,11 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO16 Program lead: the note | merged | #138 | branch queue/program-lead-note; approved by the owner on 2026-12-24 with the wording for AGENTS.md and SECURITY.md; runs only on a click |
 | One line per agent turn | merged | #134 | branch queue/turn-records; approved by the owner on 2026-12-24, before AR2; no rule change |
 | AR1 Agent roles spec and roadmap rows | merged | #135 | branch queue/agent-roles-spec; documents only; AR1 to AR4 approved by the owner on 2026-12-24, AR5 to AR13 not |
-| 2D and 3D asset workflow in the agent roles spec | open | #140 | branch queue/asset-workflow-spec; documents only; asked for by the owner on 2026-12-24, not approved to build |
+| 2D and 3D asset workflow in the agent roles spec | merged | #140 | branch queue/asset-workflow-spec; documents only; asked for by the owner on 2026-12-24, not approved to build |
 | AR2 Start command | merged | #136 | branch queue/runner-run; approved by the owner on 2026-12-24; no rule change |
 | AR3 Error text of a failed check | merged | #137 | branch queue/failed-check-log; approved by the owner on 2026-12-24; no rule change |
-| Program lead panel at the top of Home | open | #139 | branch queue/lead-panel-top; asked for by the owner on 2026-12-24 |
+| Program lead panel at the top of Home | merged | #139 | branch queue/lead-panel-top; asked for by the owner on 2026-12-24 |
+| Home as a dashboard: charts with their lists on a click, a fuller program lead panel | open | PRHOME | branch queue/home-dashboard; asked for by the owner on 2026-12-24 |
 
 ## Decisions asked
 

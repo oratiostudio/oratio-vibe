@@ -28,16 +28,17 @@ describe("Home in the desktop app", () => {
     const elsewhere = { list: [], elsewhere: { ...none, unknown: 1 } };
     for (const w of [null, work({ found: elsewhere }), work({ error: "x" }), work({ found: null, readAt: null })]) expect(home(w)).not.toContain("Nothing needs you:");
   });
-  it("has the program lead under the number cards, and what happened under what needs you", () => {
+  it("starts with the program lead, then has the charts, and no number cards that Organization has too", () => {
     const html = home(work());
-    const at = ["Snapshot", "Program lead", "Needs you", "What moved", "What is stuck"].map((x) => html.indexOf(`aria-label="${x}"`));
+    const at = ["Program lead", "Needs you", "What moved", "What is stuck", "Being worked on now"].map((x) => html.indexOf(`aria-label="${x}"`));
     expect(at.every((x) => x >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(html).not.toContain("Snapshot");
   });
   it("shows a waiting session also when the folder holds no project", () => {
     const html = home(work({ found: { list: [], elsewhere: { ...none, waiting: 1 } } }), {});
     expect(html).toContain("1 thing needs you");
-    expect(html).toContain("A session outside these projects");
+    expect(html).toContain('aria-label="Outside these projects: 1 waiting for an answer. Show the list"');
     expect(home(work(), {})).not.toContain("needs you");
   });
 });

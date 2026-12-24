@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { RunningNow } from "../components/HomePanels";
+import { FlightList, RunningNow } from "../components/HomePanels";
 import { Sidebar } from "../components/Sidebar";
 import type { Project } from "./types";
 import css from "../styles.css?raw";
@@ -35,7 +35,8 @@ describe("sidebar", () => {
 describe("Home panels", () => {
   it("masks running items of a private project", () => {
     const rows = [{ p: proj("vault"), text: "Ship the llama", kind: "item" as const }];
-    const html = renderToStaticMarkup(createElement(RunningNow, { ...common, hidePrivate: true, rows }));
+    const html = renderToStaticMarkup(createElement(FlightList, { hidePrivate: true, onOpen: () => {}, rows }));
+    expect(renderToStaticMarkup(createElement(RunningNow, { ...common, hidePrivate: true, rows }))).toContain('aria-label="Items in progress: 1. Show the list"');
     expect(html).not.toContain("llama");
     expect(html).toContain("Private item");
   });

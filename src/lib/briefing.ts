@@ -9,7 +9,7 @@ import { jobsOf, jobText, type Work } from "./work";
 
 export interface BriefChange { sha: string; title: string; when: number; how: LandedHow; attention: LandedAttention[]; verdict: "pass" | "fail" | null }
 export interface Moved {
-  path: string; changes: BriefChange[]; total: number; flagged: number;
+  path: string; changes: BriefChange[]; total: number; flagged: number; /** When each counted change landed, in seconds. */ times?: number[];
   /** In seconds. Null: GitHub was never read for it. */ readTo: number | null;
   /** When the newest saved change landed, also before the period. In seconds. */ newest?: number | null;
   whole: boolean; current: boolean; error: string | null;
@@ -50,7 +50,8 @@ export function movedGap(m: Moved, now: number, masked: boolean): string {
   return [m.whole ? "" : "Part of this period was not read.", upTo].filter(Boolean).join(" ");
 }
 
-export interface Stuck { path: string | null; project: string; private: boolean; glyph: string; label: string; tone: "danger" | "attention"; text: string; /** Shown in place of `text` when that is private. */ hidden: string }
+export type StuckKind = "checks" | "job" | "pull" | "work";
+export interface Stuck { kind: StuckKind; /** The default branch itself. */ branch?: boolean; path: string | null; project: string; private: boolean; glyph: string; label: string; tone: "danger" | "attention"; text: string; /** Shown in place of `text` when that is private. */ hidden: string }
 
 const DAY = 86_400_000;
 /** A pull request nobody touched for this long. */
@@ -60,7 +61,7 @@ export const IDLE_DAYS = 14;
 const STOPPED = new Set(["parked", "failed", "blocked"]);
 
 /** The newest work seen in a project, in seconds: on any local branch, landed on GitHub, or on an open pull request. */
-const lastWork = (p: Project, landed: number | null | undefined): number =>
+export const lastWork = (p: Project, landed: number | null | undefined): number =>
   Math.max(p.lastCommitTs, landed ?? 0, ...(p.branches ?? []).map((b) => b.lastCommitTs), ...p.prs.map((x) => Date.parse(x.updatedAt) / 1000 || 0));
 
 /** What does not move by itself. What waits for a decision or is marked blocked is under "Needs you", and not repeated. `landed`: when the newest saved change of a project landed. */
@@ -69,24 +70,24 @@ export function stuck(projects: Project[], notes: Record<string, Note>, work: Wo
   const at = new Map(projects.map((p) => [p.path, p]));
   for (const p of projects) {
     const look = notes[p.path]?.github;
-    const row = (to: Stuck[], glyph: string, label: string, tone: Stuck["tone"], text: string, hidden = text) =>
-      to.push({ path: p.path, project: p.name, private: isPrivate(p), glyph, label, tone, text, hidden });
-    if (look?.branch === "failed") row(red, "✕", "Checks failed", "danger", "The default branch");
+    const row = (to: Stuck[], kind: StuckKind, glyph: string, label: string, tone: Stuck["tone"], text: string, hidden = text, branch = false) =>
+      to.push({ kind, branch, path: p.path, project: p.name, private: isPrivate(p), glyph, label, tone, text, hidden });
+    if (look?.branch === "failed") row(red, "checks", "✕", "Checks failed", "danger", "The default branch", "The default branch", true);
     for (const pr of p.prs) {
       const idle = Math.floor((now - Date.parse(pr.updatedAt)) / DAY);
-      if (pullChecks(look, pr.number) === "failed") row(red, "✕", "Checks failed", "danger", `PR #${pr.number} ${pr.title}`, `PR #${pr.number}`);
-      else if (idle >= QUIET_DAYS) row(still, "◌", "Quiet", "attention", `PR #${pr.number} ${pr.title}, not touched for ${idle} days`, `PR #${pr.number}, not touched for ${idle} days`);
+      if (pullChecks(look, pr.number) === "failed") row(red, "checks", "✕", "Checks failed", "danger", `PR #${pr.number} ${pr.title}`, `PR #${pr.number}`);
+      else if (idle >= QUIET_DAYS) row(still, "pull", "◌", "Quiet", "attention", `PR #${pr.number} ${pr.title}, not touched for ${idle} days`, `PR #${pr.number}, not touched for ${idle} days`);
     }
     const last = lastWork(p, landed[p.path]);
     const idle = Math.floor((now / 1000 - last) / 86_400);
     const doing = p.items.filter((i) => i.state === "partial").length;
-    if (doing && last > 0 && idle >= IDLE_DAYS) row(still, "◌", "Quiet", "attention", `${n(doing, "item")} in progress, and no work seen for ${idle} days`);
+    if (doing && last > 0 && idle >= IDLE_DAYS) row(still, "work", "◌", "Quiet", "attention", `${n(doing, "item")} in progress, and no work seen for ${idle} days`);
   }
   for (const j of jobsOf(work)) {
     const p = j.path === null ? undefined : at.get(j.path);
     if (!STOPPED.has(j.state) || (!p && !(everything && j.path === null))) continue;
     const text = `${jobText(j)}: ${stateMark(j.state).word.toLowerCase()}`;
-    red.push({ path: p?.path ?? null, project: p?.name ?? j.repository, private: !p || isPrivate(p), glyph: "!", label: "Job stopped", tone: "danger", text, hidden: text });
+    red.push({ kind: "job", path: p?.path ?? null, project: p?.name ?? j.repository, private: !p || isPrivate(p), glyph: "!", label: "Job stopped", tone: "danger", text, hidden: text });
   }
   return [...red, ...still];
 }
@@ -106,3 +107,21 @@ export function stuckGaps(projects: Project[], notes: Record<string, Note>, work
 }
 
 export const outsideText = (count: number): string => `${n(count, "repository", "repositories")} not checked out ${count === 1 ? "is" : "are"} not in this.`;
+
+export interface Bin { /** In milliseconds. */ from: number; count: number; label: string }
+/** Changes per hour for one day, and per calendar day for a longer period, with the empty ones. The first day is only partly in the period. */
+export function perBin(times: number[], days: number, now: number): Bin[] {
+  const start = new Date(now - days * DAY);
+  const hourly = days === 1;
+  if (hourly) start.setMinutes(0, 0, 0); else start.setHours(0, 0, 0, 0);
+  const bins: Bin[] = [];
+  for (const at = start; at.getTime() <= now; hourly ? at.setTime(at.getTime() + 3_600_000) : at.setDate(at.getDate() + 1)) {
+    bins.push({ from: at.getTime(), count: 0, label: hourly ? at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) });
+  }
+  for (const t of times) {
+    let i = bins.length - 1;
+    while (i >= 0 && bins[i].from > t * 1000) i--;
+    if (i >= 0) bins[i].count++;
+  }
+  return bins;
+}

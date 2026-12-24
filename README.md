@@ -93,7 +93,7 @@ same details dialog.
 
 | View | Shows |
 |---|---|
-| Home | Snapshot numbers, the [program lead](#the-program-lead), a heading with how many things need you, one **Needs you** panel across all projects (Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions, open pull requests to review, without drafts and dependency bumps, and blocked work), then the briefing (below), then **Running now** (sessions at work, runner jobs under way, items marked in progress and draft pull requests). The **Show** menu narrows all of it to one project group or one project. |
+| Home | How many things need you, the [program lead](#the-program-lead) with what to start with, and four charts. A click on a bar opens the list behind it. **Waiting for you, by project**: Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions (amber), open pull requests to review, without drafts and dependency bumps (blue), and blocked work (red). **What moved** and **What is stuck** are the briefing (below). **Running now**: sessions at work, runner jobs under way, items marked in progress and draft pull requests. The **Show** menu narrows all of it to one project group or one project. Totals for each organization are under Organization. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Each group has one line per project: how many pieces of work stand on each step of its [graph](#graph-where-the-work-stands), how many stand on no step, and which projects of the group it depends on, declared or worked out from its task list. A count that a source could not feed reads "not known". Create and edit groups here. Click a group to see its projects. |
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
@@ -156,15 +156,22 @@ of a queue you are putting together, as they were: a row that is new is added wi
 
 Two panels say what happened while you were away. They are put together from facts, without AI, and ask GitHub nothing.
 
-- **What moved** lists the changes that landed in the last 24 hours, 7 days or 30 days, per project, from the saved record (see
+- **What moved** has a column for each day (each hour for 24 hours) with the changes that landed in the last 24 hours, 7 days or 30
+  days, and lists them per project under *See changes*, from the saved record (see
   [Landed](#landed-what-reached-the-default-branch)). It says which projects were not read, or not read to the end.
-- **What is stuck** lists failed checks on a default branch or an open pull request, pull requests nobody touched for 7 days, work
+- **What is stuck** counts, and lists on a click, failed checks on a default branch or an open pull request, pull requests nobody touched for 7 days, work
   marked in progress in a project where no work was seen for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
   a decision are under **Needs you**, and are not repeated.
 
 ### The program lead
 
-At the top of Home, under the number cards, is the **Program lead**: an AI that writes a short note from those two panels, only when you ask. It is off until you turn
+At the top of Home is the **Program lead**. It always shows two short lists, made by fixed rules and without AI:
+
+- **Start with**: up to three things, in this order: agents and runner jobs that wait for you, failed checks on a default branch, decisions and
+  approvals that are P0, P1 or hold up other work, pull requests to review, then the rest. Blocked work is not in it.
+- **Worth knowing**: how much of the listed work is done, where most of it landed, landed changes that need a look, and the project that was quiet the longest.
+
+It can also have an AI write a short note from the two panels of the briefing, only when you ask. That part is off until you turn
 it on under *Set up*, where you also tick the projects it may use, one by one, and pick a model (Haiku, Sonnet or Opus). It needs Claude
 Code, signed in.
 

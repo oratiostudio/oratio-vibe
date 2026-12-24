@@ -55,12 +55,12 @@ describe("program lead", () => {
   const idle: LeadStatus = { note: null, running: false, failed: null, left: 5, next: null };
   const noted: LeadStatus = { ...idle, note: { text: "Secret <i>note</i>\nline two", at: NOW / 1000 - 3600, model: "opus", days: 7, projects: ["/r/a"] } };
   it("offers a note only when a chosen project is shown, and says when it is sent", () => {
-    const draw = (lead: Lead, here: number, status = idle, o: object = {}) => renderToStaticMarkup(createElement(LeadPanel, { lead, status, here, error: null, hidePrivate: false, noteHidden: false, now: NOW, onSettings: none, onWrite: none, ...o }));
+    const draw = (lead: Lead, here: number, status = idle, o: object = {}) => renderToStaticMarkup(createElement(LeadPanel, { facts: [], start: [], onOpen: none, known: true, lead, status, here, error: null, hidePrivate: false, noteHidden: false, now: NOW, onSettings: none, onWrite: none, ...o }));
     expect(draw(LEAD_OFF, 0)).toContain("Set up");
     expect(draw(LEAD_OFF, 0)).not.toContain("Write note");
     expect(draw(on("a"), 1)).toContain("Write note…");
     expect(draw(on("a"), 1)).toContain("You see the text before it is sent");
-    // two lines until there is a note, so that "Needs you" stays near the top
+    // one line until there is a note
     expect(draw(on("a"), 1).match(/<p/g)).toHaveLength(1);
     // the note is plain text, says who wrote it, and is hidden with the rest of a private project
     expect(draw(on("a"), 1, noted)).toContain("Secret &lt;i&gt;note&lt;/i&gt;");

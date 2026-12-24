@@ -1,20 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Select } from "@primer/react";
 import { api, isDesktop } from "../lib/api";
-import { askedFor, loadDays, movedGap, movedText, outsideText, PERIODS, saveDays, stampOf, stuck, stuckGaps, type Moved, type Stuck } from "../lib/briefing";
+import { askedFor, loadDays, movedGap, movedText, outsideText, PERIODS, saveDays, stampOf, stuck, stuckGaps, perBin, type Moved, type Stuck, type StuckKind } from "../lib/briefing";
 import { ATTENTION, howText } from "../lib/landed";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { localDay } from "../lib/record";
 import type { Project } from "../lib/types";
-import { useNow } from "../lib/useNow";
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
-import { ProgramLead } from "./ProgramLead";
-
-const SHOWN = 5;
+import { Bars, type BarRow } from "./Bars";
+import { Modal } from "./Modal";
+import { LandedBars } from "./TimelineCharts";
 
 interface Props {
-  projects: Project[]; /** Every checked-out project, also outside Home's filter. */ all?: Project[]; notes: Record<string, Note>; work: Work | null; useGh: boolean; hidePrivate: boolean;
+  projects: Project[]; notes: Record<string, Note>; work: Work | null; useGh: boolean; hidePrivate: boolean;
   /** Folders without data: still being read, or failed. */ unread: number;
   /** Repositories that are not checked out: the briefing does not cover them. */ outside: number;
   scanning: boolean;
@@ -22,10 +21,8 @@ interface Props {
   onOpen: (path: string) => void;
 }
 
-/** The program lead, then `children`, then what moved and what is stuck, across the projects shown on Home. The lead writes from the same facts, so it is made here. */
-export function Briefing({ children, ...props }: Props & { children?: ReactNode }) {
-  const { projects, notes } = props;
-  const now = useNow();
+/** What landed in the chosen period, from the saved records of the projects shown on Home. */
+export function useMoved(projects: Project[], notes: Record<string, Note>, now: number) {
   const [days, setDays] = useState(loadDays);
   const [got, setGot] = useState<Record<string, { days: number; moved: Moved }>>({});
   const [error, setError] = useState<string | null>(null);
@@ -50,14 +47,7 @@ export function Briefing({ children, ...props }: Props & { children?: ReactNode 
   }, [stamps]); // eslint-disable-line react-hooks/exhaustive-deps
   const moved = asked.flatMap((a) => (got[a.path]?.days === days ? [got[a.path].moved] : []));
   const landed = Object.fromEntries(Object.entries(got).map(([path, g]) => [path, g.moved.newest]));
-  return (
-    <>
-      <ProgramLead {...props} all={props.all ?? projects} days={days} landed={landed} />
-      {children}
-      <WhatMoved {...props} days={days} onDays={(d) => { setDays(d); saveDays(d); }} moved={moved} asked={asked.length} error={error} now={now} />
-      <WhatIsStuck {...props} landed={landed} now={now} />
-    </>
-  );
+  return { days, setDays: (d: number) => { setDays(d); saveDays(d); }, moved, asked: asked.length, error, landed };
 }
 
 interface MovedProps extends Props { days: number; onDays: (days: number) => void; moved: Moved[]; /** Projects the records were asked for. More than `moved`: some are being read. */ asked: number; error: string | null; now: number }
@@ -67,7 +57,7 @@ export function WhatMoved({ projects, useGh, hidePrivate, scanning, unread, outs
   const of = (m: Moved) => at.get(m.path);
   const list = moved.filter(of);
   const some = list.filter((m) => m.total > 0).sort((a, b) => b.changes[0].when - a.changes[0].when);
-  const gaps = list.filter((m) => m.total === 0 && movedGap(m, now, true));
+  const gaps = list.filter((m) => movedGap(m, now, true));
   const total = some.reduce((sum, m) => sum + m.total, 0);
   const place = within ? ` in ${within}` : "";
   const partly = gaps.length > 0 || unread > 0 || outside > 0;
@@ -79,16 +69,22 @@ export function WhatMoved({ projects, useGh, hidePrivate, scanning, unread, outs
     if (partly) return `Nothing landed${place} in what was read.`;
     return list.length ? `Nothing landed${place} in this period.` : `No project${place} is on GitHub, so there is nothing to list.`;
   };
+  const [open, setOpen] = useState(false);
+  const bins = perBin(some.flatMap((m) => m.times ?? []), days, now);
+  const charted = bins.some((b) => b.count > 0);
   return (
-    <section className="panel" aria-label="What moved">
+    <section className="panel wide" aria-label="What moved">
       <div className="ph">
         <h2>What moved</h2>
-        <label className="sort">Period: <Select value={String(days)} onChange={(e) => onDays(Number(e.target.value))}>{PERIODS.map((p) => <Select.Option key={p.days} value={String(p.days)}>{p.label}</Select.Option>)}</Select></label>
+        <span className="lead-acts"><label className="sort">Period: <Select value={String(days)} onChange={(e) => onDays(Number(e.target.value))}>{PERIODS.map((p) => <Select.Option key={p.days} value={String(p.days)}>{p.label}</Select.Option>)}</Select></label>{total > 0 && <button type="button" className="act" onClick={() => setOpen(true)}>See changes</button>}</span>
       </div>
       <p className="pnote" role="status">{said()}</p>
-      <ul className="hrows">
-        {some.map((m) => <MovedRow key={m.path} m={m} p={of(m)!} masked={hidePrivate && isPrivate(of(m)!)} now={now} onOpen={onOpen} />)}
-      </ul>
+      {charted && <div className="chartbox"><LandedBars name="Changes that landed" bins={bins} /></div>}
+      {open && total > 0 && (
+        <Modal label="What moved" contentKey={String(days)} onClose={() => setOpen(false)} lead={<b>{said()}</b>}>
+          <MovedList moved={some} projects={projects} hidePrivate={hidePrivate} now={now} onOpen={onOpen} />
+        </Modal>
+      )}
       {gaps.length > 0 && (
         <details className="hmore">
           <summary>{gaps.length} {gaps.length === 1 ? "project was" : "projects were"} not read in full</summary>
@@ -99,6 +95,17 @@ export function WhatMoved({ projects, useGh, hidePrivate, scanning, unread, outs
       {!isDesktop ? <p className="pnote small">Landed changes are saved only in the desktop app.</p>
         : !useGh && list.length > 0 && <p className="pnote small">GitHub PRs is off, so what landed is not read by itself.</p>}
     </section>
+  );
+}
+
+export function MovedList({ moved, projects, hidePrivate, now, onOpen }: { moved: Moved[]; projects: Project[]; hidePrivate: boolean; now: number; onOpen: Props["onOpen"] }) {
+  return (
+    <ul className="hrows">
+      {moved.map((m) => {
+        const p = projects.find((x) => x.path === m.path);
+        return p && <MovedRow key={m.path} m={m} p={p} masked={hidePrivate && isPrivate(p)} now={now} onOpen={onOpen} />;
+      })}
+    </ul>
   );
 }
 
@@ -124,13 +131,10 @@ function MovedRow({ m, p, masked, now, onOpen }: { m: Moved; p: Project; masked:
   );
 }
 
-export function WhatIsStuck({ projects, notes, work, useGh, hidePrivate, scanning, unread, outside, within, onOpen, landed, now }: Props & { landed?: Record<string, number | null | undefined>; now: number }) {
-  const rows = stuck(projects, notes, work, !within, now, landed);
-  const gaps = [...stuckGaps(projects, notes, work, useGh, isDesktop), ...(outside ? [outsideText(outside)] : [])];
-  const place = within ? ` in ${within}` : "";
-  const draw = (some: Stuck[]) => (
+export function StuckList({ rows, hidePrivate, onOpen }: { rows: Stuck[]; hidePrivate: boolean; onOpen: Props["onOpen"] }) {
+  return (
     <ul className="hrows">
-      {some.map((r, i) => {
+      {rows.map((r, i) => {
         const masked = hidePrivate && r.private;
         const text = masked ? r.hidden : r.text;
         const name = masked && !r.path ? "Private repository" : r.project;
@@ -144,13 +148,29 @@ export function WhatIsStuck({ projects, notes, work, useGh, hidePrivate, scannin
       })}
     </ul>
   );
-  const more = rows.length - SHOWN;
+}
+
+const REASONS: Record<StuckKind, { label: string; tone: "stop" | "wait" }> = {
+  checks: { label: "Failed checks", tone: "stop" }, job: { label: "Stopped runner jobs", tone: "stop" },
+  pull: { label: "Quiet pull requests", tone: "wait" }, work: { label: "Quiet projects", tone: "wait" },
+};
+
+export function WhatIsStuck({ projects, notes, work, useGh, hidePrivate, scanning, unread, outside, within, onOpen, landed, now }: Props & { landed?: Record<string, number | null | undefined>; now: number }) {
+  const rows = stuck(projects, notes, work, !within, now, landed);
+  const gaps = [...stuckGaps(projects, notes, work, useGh, isDesktop), ...(outside ? [outsideText(outside)] : [])];
+  const place = within ? ` in ${within}` : "";
+  const [open, setOpen] = useState<StuckKind | null>(null);
+  const picked = rows.filter((r) => r.kind === open);
+  const bars = (Object.keys(REASONS) as StuckKind[]).flatMap((kind): BarRow[] => {
+    const count = rows.filter((r) => r.kind === kind).length;
+    return count ? [{ key: kind, label: REASONS[kind].label, opens: "Show the list", parts: [{ tone: REASONS[kind].tone, count, words: String(count) }] }] : [];
+  });
   return (
     <section className="panel" aria-label="What is stuck">
-      <h2 className="ph">What is stuck</h2>
+      <div className="ph"><h2>What is stuck</h2></div>
       {rows.length === 0 && <p className="pnote">{scanning ? "Reading projects…" : gaps.length || unread ? `Nothing is stuck${place} in what was read.` : `Nothing is stuck${place}.`}</p>}
-      {draw(rows.slice(0, SHOWN))}
-      {more > 0 && <details className="hmore"><summary>{more} more</summary>{draw(rows.slice(SHOWN))}</details>}
+      {bars.length > 0 && <Bars label="By reason" rows={bars} onPick={(k) => setOpen(k as StuckKind)} />}
+      {open && picked.length > 0 && <Modal label={REASONS[open].label} contentKey={open} onClose={() => setOpen(null)} lead={<b>{REASONS[open].label}: {picked.length}</b>}><StuckList rows={picked} hidePrivate={hidePrivate} onOpen={onOpen} /></Modal>}
       {gaps.map((t) => <p key={t} className="pnote small">{t}</p>)}
     </section>
   );
