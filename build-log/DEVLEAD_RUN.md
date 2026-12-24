@@ -70,7 +70,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO9 Landed changes saved while the page is closed | merged | #120 | branch queue/keep-landed; approved by the owner on 2026-12-23; also fixes a gap the record named although it had been read |
 | AO10 Briefing without AI | merged | #121 | branch queue/briefing; approved by the owner on 2026-12-23 |
 | MP4 Guardrails card | merged | #122 | branch queue/guardrails; the runner's rules for branch protection moved into project-core, its tests unchanged; read from this repository once, as an administrator |
-| AO11 Comparing the tools | open | #123 | branch queue/compare-tools; approved by the owner on 2026-12-23; counts from the saved record, no ranking |
+| AO11 Comparing the tools | merged | #123 | branch queue/compare-tools; approved by the owner on 2026-12-23; counts from the saved record, no ranking |
 | AO12 What the runner keeps | open | AO12PR | branch queue/runner-facts; approved by the owner on 2026-12-23; no rule change |
 
 ## Decisions asked
