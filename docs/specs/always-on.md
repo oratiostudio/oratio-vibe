@@ -298,6 +298,21 @@ date; what is stuck comes from the scan, the last look at GitHub and the runner'
 
 **Done when.** The numbers match "Saved record" for the period, and Hide private hides every title.
 
+### AO11: comparing the tools
+
+**Sees.** On the Agents page, above the tables: one row per coding tool with what became of the changes made with it in the last 30
+or 90 days or the last year, and a list of what the app can do with each tool.
+
+**How.** Counted from the permanent record (`compare.rs`), for the projects of the organization chosen; nothing is asked of GitHub.
+
+- A tool is told by its signs as the author. Work without a sign has its own row and is never called a person's.
+- Of each question only what is known is counted: "18 of 20" leaves out the changes where it is not known. A share in percent is
+  given from 10 changes on.
+- It names what it leaves out: periods not read, bots, weak signs, and changes signed by two tools, which count for each.
+- There is no order of merit and no score. The projects and the tasks differ, and anyone can type a sign.
+
+**Done when.** The counts match "Saved record" for the period, and an unknown fact is in neither number.
+
 ### What was approved
 
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
@@ -309,7 +324,7 @@ them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has d
 
 | Step | In a few words | What had to be decided |
 |---|---|---|
-| AO11, AO12 | A comparison of tools; the runner keeps tool, model and step | Whether runner work waits for MP4 |
+| AO12 | The runner keeps tool, model and step | Whether runner work waits for MP4 |
 | AO13, AO14 | Model names from usage logs, and results by model | Whether a name may leave a reader that gives only numbers |
 | AO15, AO16 | A program lead: an AI that writes a note from the briefing's facts | Whether it may run by itself, what it may read, its model and daily limit |
 

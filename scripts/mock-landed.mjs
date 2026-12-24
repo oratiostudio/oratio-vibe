@@ -1,4 +1,4 @@
-// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json and briefing.json,
+// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json, compare.json and briefing.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -128,5 +128,13 @@ writeFileSync(at("guardrails.json"), JSON.stringify({
   ],
   changes: [{ at: new Date(START * 1000 - 86_400_000).toISOString(), id: "pushProtection", from: "yes", to: "no" }],
 }, null, 1));
+const count = (tool, changes, o) => ({
+  tool, changes, weak: 0, byPull: changes, wayKnown: changes, passed: changes, checked: changes, noChecks: 0, broke: 0, afterKnown: changes,
+  reviewed: 0, reviewKnown: changes, spotPassed: 0, spotFailed: 0, ...o,
+});
+writeFileSync(at("compare.json"), JSON.stringify(projects.map((p, n) => ({
+  path: p.path, several: n % 2, bots: 3, readTo: START, whole: n % 3 !== 2, error: null,
+  tools: [count(null, 6, { byPull: 2, checked: 2, passed: 1, noChecks: 4 }), count("claude", 24, { passed: 22, broke: 1, spotPassed: 3, spotFailed: 1 }), count("codex", 4, { weak: 2, passed: 3 })],
+})), null, 1));
 writeFileSync(at("landed.json"), byProject(page));
 writeFileSync(at("record.json"), byProject(saved));

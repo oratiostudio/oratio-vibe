@@ -1,0 +1,257 @@
+//! What became of the changes made with each coding tool, for the comparison on the Agents page (docs/specs/always-on.md,
+//! AO11). Counted from the permanent record of each project: nothing is asked of GitHub and nothing is written.
+//!
+//! A tool is told by its signs as the author (see [`crate::agents`]). They can be typed by anyone, so this reports and
+//! never ranks. A change without a sign is counted as such, never as made by a person.
+
+use crate::record::{self, Change, Log};
+use crate::Project;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Counts of landed changes. Of each question only what is known is in its two numbers, so a missing fact is neither.
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Count {
+    /// `None`: no sign of a tool.
+    pub tool: Option<String>,
+    pub changes: u32,
+    /// Changes where the sign is easy to imitate, such as a branch name.
+    pub weak: u32,
+    /// Through a pull request into the default branch, of those where the way is known.
+    pub by_pull: u32,
+    pub way_known: u32,
+    /// Checks passed before the change landed, of those where checks ran to an end.
+    pub passed: u32,
+    pub checked: u32,
+    /// No check ran at all.
+    pub no_checks: u32,
+    /// A check failed on the merged commit, of those where that is known.
+    pub broke: u32,
+    pub after_known: u32,
+    /// Another person reviewed it, of those where that is known.
+    pub reviewed: u32,
+    pub review_known: u32,
+    /// Spot checks by the owner.
+    pub spot_passed: u32,
+    pub spot_failed: u32,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Compared {
+    pub path: String,
+    pub tools: Vec<Count>,
+    /// Changes signed by more than one tool: counted under each.
+    pub several: u32,
+    /// Changes by dependency and other bots, in no row.
+    pub bots: u32,
+    /// The last time GitHub was read, in seconds; `None` when it never was.
+    pub read_to: Option<i64>,
+    /// Nothing between the start of the period and `read_to` is missing.
+    pub whole: bool,
+    pub error: Option<String>,
+}
+
+/// One answer for each folder, in the same order.
+pub fn compare(data_dir: &Path, paths: &[String], since: i64, now: i64) -> Vec<Compared> {
+    let each = |path: &String| {
+        let project = Project {
+            path: path.clone(),
+            ..Default::default()
+        };
+        match record::log_of(data_dir, &project) {
+            Ok(log) => of_log(path, &log, since, now),
+            Err(e) => Compared {
+                path: path.clone(),
+                error: Some(e),
+                ..Default::default()
+            },
+        }
+    };
+    paths.iter().map(each).collect()
+}
+
+fn of_log(path: &str, log: &Log, since: i64, now: i64) -> Compared {
+    let mut changes = record::entries(log).0;
+    changes.retain(|c| c.facts.part_of.is_none() && c.time() >= since);
+    let last = record::coverage(log, true, now).pop();
+    Compared {
+        path: path.to_string(),
+        read_to: last.map(|s| s.to),
+        whole: last.is_some_and(|s| s.from <= since) && !log.truncated && log.damaged.is_empty(),
+        ..count(&changes)
+    }
+}
+
+fn count(changes: &[Change]) -> Compared {
+    let mut by: BTreeMap<Option<&str>, Count> = BTreeMap::new();
+    let mut out = Compared::default();
+    for c in changes {
+        if c.facts.bot.is_some() {
+            out.bots += 1;
+            continue;
+        }
+        let authors = c.facts.agents.iter().filter(|a| a.role == "authored");
+        let mut tools: BTreeMap<Option<&str>, bool> = authors
+            .map(|a| (Some(a.agent.as_str()), a.confidence != "high"))
+            .collect();
+        out.several += u32::from(tools.len() > 1);
+        if tools.is_empty() {
+            tools.insert(None, false);
+        }
+        for (tool, weak) in tools {
+            let n = by.entry(tool).or_default();
+            n.weak += u32::from(weak);
+            add(n, c);
+        }
+    }
+    out.tools = by
+        .into_iter()
+        .map(|(tool, n)| Count {
+            tool: tool.map(String::from),
+            ..n
+        })
+        .collect();
+    out
+}
+
+fn add(n: &mut Count, c: &Change) {
+    let f = &c.facts;
+    let one = |yes: bool| u32::from(yes);
+    n.changes += 1;
+    n.way_known += one(f.how.kind != "unknown" && !f.how.kind.is_empty());
+    n.by_pull += one(f.how.kind == "pull");
+    n.passed += one(f.checks == "passed");
+    n.checked += one(matches!(
+        f.checks.as_str(),
+        "passed" | "failed" | "cancelled"
+    ));
+    n.no_checks += one(f.checks == "none");
+    // still running or not read is not "nothing broke"
+    if f.after_open.is_none() {
+        n.after_known += one(f.failed_after_merge.is_some());
+        n.broke += one(f.failed_after_merge == Some(true));
+    }
+    let people = f.review_people.as_str();
+    n.review_known += one(!matches!(people, "" | "unknown"));
+    n.reviewed += one(matches!(
+        people,
+        "approved" | "changesRequested" | "commented"
+    ));
+    match c.verdicts.last().map(|s| s.verdict.verdict.as_str()) {
+        Some("pass") => n.spot_passed += 1,
+        Some(_) => n.spot_failed += 1,
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::{Facts, HowFact, Sign};
+
+    fn sign(agent: &str, role: &str, confidence: &str) -> Sign {
+        Sign {
+            agent: agent.into(),
+            role: role.into(),
+            confidence: confidence.into(),
+        }
+    }
+
+    fn change(agents: Vec<Sign>, set: impl Fn(&mut Facts)) -> Change {
+        let mut facts = Facts {
+            agents,
+            how: HowFact {
+                kind: "pull".into(),
+                ..Default::default()
+            },
+            checks: "passed".into(),
+            failed_after_merge: Some(false),
+            review_people: "none".into(),
+            ..Default::default()
+        };
+        set(&mut facts);
+        Change {
+            recorded_at: String::new(),
+            facts,
+            attention: vec![],
+            corrections: vec![],
+            verdicts: vec![],
+        }
+    }
+
+    fn claude() -> Vec<Sign> {
+        vec![sign("claude", "authored", "high")]
+    }
+
+    #[test]
+    fn changes_are_counted_under_the_tool_that_made_them() {
+        let all = [
+            change(claude(), |_| {}),
+            change(claude(), |f| f.checks = "failed".into()),
+            change(vec![sign("codex", "authored", "medium")], |_| {}),
+            // helped only, so there is no sign of who made it
+            change(vec![sign("copilot", "involved", "high")], |_| {}),
+            change(vec![], |f| f.bot = Some("dependabot".into())),
+        ];
+        let c = count(&all);
+        let rows: Vec<_> = c
+            .tools
+            .iter()
+            .map(|t| (t.tool.as_deref(), t.changes, t.passed, t.weak))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (None, 1, 1, 0),
+                (Some("claude"), 2, 1, 0),
+                (Some("codex"), 1, 1, 1)
+            ]
+        );
+        assert_eq!((c.bots, c.several), (1, 0));
+    }
+
+    #[test]
+    fn a_change_of_two_tools_counts_for_each() {
+        let mut both = claude();
+        both.push(sign("codex", "authored", "high"));
+        let c = count(&[change(both, |_| {})]);
+        assert_eq!((c.tools.len(), c.several), (2, 1));
+    }
+
+    #[test]
+    fn what_is_not_known_is_in_neither_number() {
+        let c = count(&[
+            change(claude(), |f| {
+                f.how.kind = "unknown".into();
+                f.checks = "pending".into();
+                f.failed_after_merge = None;
+                f.review_people = "unknown".into();
+            }),
+            change(claude(), |f| {
+                f.checks = "none".into();
+                f.after_open = Some("pending".into());
+            }),
+        ]);
+        let t = &c.tools[0];
+        assert_eq!(
+            (t.changes, t.way_known, t.checked, t.no_checks),
+            (2, 1, 0, 1)
+        );
+        assert_eq!((t.after_known, t.review_known), (0, 1));
+    }
+
+    #[test]
+    fn a_project_that_was_never_read_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().to_string_lossy().into_owned();
+        let c = compare(&tmp.path().join("data"), &[path], 0, 100);
+        assert_eq!(
+            (c[0].read_to, c[0].whole, c[0].tools.len()),
+            (None, false, 0)
+        );
+        assert!(!tmp.path().join("data").exists());
+    }
+}
