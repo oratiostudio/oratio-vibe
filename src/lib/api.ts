@@ -4,7 +4,7 @@ import type { Moved } from "./briefing";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, SpotReview, LaunchPage } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -237,6 +237,9 @@ export const api = {
   /** Write the audit record for a range of days into the app's `audit-exports` folder. The file is not encrypted. */
   exportAudit: (project: Project, format: "csv" | "markdown", range: AuditRange, useGh: boolean): Promise<AuditExport> =>
     isDesktop ? invoke<AuditExport>("export_audit_cmd", { project, format, range, useGh }) : needsDesktop("Exporting the audit record"),
+  /** Write a status report on what the window last read into the app's `exports` folder. The file is not encrypted. */
+  exportStatus: (projects: Project[], asked: StatusAsked, useGh: boolean): Promise<StatusReported> =>
+    isDesktop ? invoke<StatusReported>("export_status_cmd", { projects, asked, useGh }) : needsDesktop("Exporting a status report"),
   /** Delete planned and actual cost, the price history and programme budgets. */
   clearCostRecords: (): Promise<ClearedCosts> =>
     isDesktop ? invoke<ClearedCosts>("clear_cost_records_cmd") : Promise.resolve({ records: 0, priceVersions: 0, programmeBudgets: 0, exposureProjects: 0, exports: 0 }),

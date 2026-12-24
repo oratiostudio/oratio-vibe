@@ -742,6 +742,11 @@ pub(crate) fn read_github_while(root: &Path, go: &dyn Fn() -> bool) -> GithubFac
     }
 }
 
+/// The most open pull requests read for one project.
+pub(crate) const MAX_PRS: usize = 40;
+/// The most issues read for one project, open and closed.
+pub(crate) const MAX_ISSUES: usize = 100;
+
 fn read_prs(root: &Path, remote: Option<&str>) -> (String, Vec<Pr>) {
     if !remote.is_some_and(|r| r.contains("github.com")) {
         return ("no-remote".into(), vec![]);
@@ -755,7 +760,7 @@ fn read_prs(root: &Path, remote: Option<&str>) -> (String, Vec<Pr>) {
         "--state",
         "open",
         "--limit",
-        "40",
+        &MAX_PRS.to_string(),
         "--json",
         "number,title,headRefName,isCrossRepository,isDraft,url,updatedAt,author",
     ];
@@ -796,7 +801,7 @@ fn read_issues(root: &Path, remote: Option<&str>, prs: &[Pr]) -> Option<Vec<Item
         "--state",
         "all",
         "--limit",
-        "100",
+        &MAX_ISSUES.to_string(),
         "--json",
         "number,title,state,stateReason,labels",
     ];

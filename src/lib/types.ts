@@ -295,4 +295,8 @@ export interface LaunchedSession {
 export interface LaunchPage { status: RecordStatus; /** Newest first. */ sessions: LaunchedSession[]; total: number; next: number | null; /** Landed changes naming a session that is not in the record. */ strangers: number }
 /** The days of an audit export in the owner's time zone; make it with `auditRange`. */
 export interface AuditRange { fromDay: string | null; toDay: string | null; fromSecs: number | null; toSecs: number | null; timeZone: string }
+/** Amounts for a status report, as the group shows them. */
+export interface StatusMoney { spend: number | null; budget: number | null; projects: number }
+export interface StatusAsked { group: string | null; range: AuditRange; missing: number; money: StatusMoney | null }
+export interface StatusReported { path: string; projects: number; /** Projects whose text was left out. */ withheld: number }
 export interface AuditExport { path: string; changes: number; approvals: number; gaps: number; damaged: number; /** Titles were left out. */ redacted: boolean }

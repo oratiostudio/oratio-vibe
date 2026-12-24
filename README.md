@@ -253,6 +253,17 @@ are there alerts for unsafe dependencies. "Yes" is always the safe answer.
   the view and the audit export list it. A change made and undone between two reads is not seen.
 - A "yes" says that the setting is on, not that the checks are good ones.
 
+### Status report
+
+**Export status report** in **Landed** (one project) and on each group of the Program page writes Markdown into the `exports` folder: progress and goals,
+what landed, spot checks, work in progress, stuck or held work, decisions and risks.
+
+- You choose the days. They apply to what landed, spot checks and closed decisions and risks. Everything else is as the app last read it.
+- Each section says its period and its gaps, for example a time when GitHub was not read.
+- It has the projects' names. Other texts of a repository that is not confirmed public are left out unless you share its item text.
+- Spend and budget are left out unless you tick **Include spend and budget**, which is offered for a group with cost tracking on.
+- It lists records. It does not judge the work or predict a date. The file is not encrypted, and deleting the cost records deletes it too.
+
 ### The saved record and the audit export
 
 Each time the list is read, by you or by the app itself, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the

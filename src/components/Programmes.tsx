@@ -12,6 +12,7 @@ import { useGraphs } from "../lib/useGraphs";
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
 import { DecisionRows } from "./DecisionLog";
+import { StatusReport } from "./StatusReport";
 import { GroupGraph } from "./GroupGraph";
 import type { Slot } from "../lib/useProjects";
 
@@ -21,8 +22,8 @@ const NO_NOTES: Record<string, Note> = {};
 const NO_LINKS: LinkReport = { links: [], warnings: [] };
 
 /** The Program page: every project group with its roll-up, decision and risk log, and a small editor. */
-export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LINKS, list, error, hidePrivate = false, onShow, onSave, onOpen }: {
-  hidePrivate?: boolean; /** Go to the group's projects. */ onShow: (name: string) => void;
+export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LINKS, list, error, hidePrivate = false, useGh = false, onShow, onSave, onOpen }: {
+  hidePrivate?: boolean; useGh?: boolean; /** Go to the group's projects. */ onShow: (name: string) => void;
   slots: Record<string, Slot>; /** How each project's last looks went. */ notes?: Record<string, Note>; work?: Work | null; links?: LinkReport; list: Programme[]; error: string | null; onSave: (l: Programme[]) => Promise<boolean>; onOpen: (path: string) => void;
 }) {
   const { usd, hidden } = useAmounts();
@@ -108,6 +109,8 @@ export function Programmes({ slots, notes = NO_NOTES, work = null, links = NO_LI
               <Button onClick={() => setOpen(open === r.programme.name ? null : r.programme.name)}>{open === r.programme.name ? "Hide log" : `Decisions, risks and blockers (${r.log.length + written(r).length})`}</Button>
               <Button onClick={() => setEditing({ at: ix, draft: { ...r.programme, projects: [...r.programme.projects] } })}>Edit</Button>
             </div>
+            <StatusReport key={r.programme.name} projects={found(r)} group={r.programme.name} missing={r.missing.length} useGh={useGh} masked={hidePrivate}
+              money={r.costProjects > 0 && consent && !hidden ? { spend: r.spend, budget: r.budget, projects: r.costProjects } : null} />
             {open === r.programme.name && (r.log.length > 0 || written(r).length === 0) && <Log entries={maskLog(r.log, projects, hidePrivate)} onOpen={onOpen} />}
             {open === r.programme.name && written(r).length > 0 && <><h4>Written down in the projects</h4><DecisionRows rows={written(r)} onOpen={onOpen} /></>}
           </div>

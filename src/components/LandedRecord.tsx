@@ -176,6 +176,23 @@ export function SavedRecord({ p, read, approved, branch, masked }: { p: Project;
   );
 }
 
+/** The presets and the two dates of an export. */
+export function RangeFields({ days, onPick }: { days: { from: string; to: string }; onPick: (c: RangeChoice) => void }) {
+  return (
+    <>
+        <div className="ld-range" role="group" aria-label="Range">
+          {PRESETS.map(([r, label]) => {
+            const d = presetDays(r);
+            return <button key={r} type="button" className="act" aria-pressed={d.from === days.from && d.to === days.to} onClick={() => onPick(r)}>{label}</button>;
+          })}
+          <label>From <input type="date" value={days.from} onChange={(e) => onPick({ ...days, from: e.target.value })} /></label>
+          <label>To <input type="date" value={days.to} onChange={(e) => onPick({ ...days, to: e.target.value })} /></label>
+        </div>
+        <p className="muted">Both days are included, in this computer's time zone. An empty date leaves that side open.</p>
+    </>
+  );
+}
+
 /** "Export audit record": a range of local days, as Markdown or CSV. */
 export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean; masked: boolean }) {
   const [open, setOpen] = useState(false);
@@ -201,15 +218,7 @@ export function ExportRecord({ p, useGh, masked }: { p: Project; useGh: boolean;
       {open && (
         <div className="box costbox">
           <p><b>The file is not encrypted.</b> It is written to the app's audit-exports folder, from the saved record, and works offline. It lists what was never read or not checked. For a private, internal or unknown-visibility repository, titles are left out unless "Share this repository's item text" is on (Plan, then Hand to agent).</p>
-          <div className="ld-range" role="group" aria-label="Range">
-            {PRESETS.map(([r, label]) => {
-              const d = presetDays(r);
-              return <button key={r} type="button" className="act" aria-pressed={d.from === days.from && d.to === days.to} onClick={() => set(r)}>{label}</button>;
-            })}
-            <label>From <input type="date" value={days.from} onChange={(e) => set({ ...days, from: e.target.value })} /></label>
-            <label>To <input type="date" value={days.to} onChange={(e) => set({ ...days, to: e.target.value })} /></label>
-          </div>
-          <p className="muted">Both days are included, in this computer's time zone. An empty date leaves that side open.</p>
+          <RangeFields days={days} onPick={set} />
           {backwards && <p role="alert">⚠ The first day is after the last.</p>}
           <div className="ld-range">
             <button type="button" className="act" aria-disabled={busy || backwards} onClick={() => go("markdown")}>Export Markdown</button>
