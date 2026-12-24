@@ -252,6 +252,9 @@ fn a_turn_within_limits_is_counted_and_left_to_the_caller() {
         (ledger.rows[0].tokens, ledger.rows[0].cost),
         (Some(60), None)
     );
+    let facts = s.facts().unwrap()[&id].clone();
+    assert_eq!(facts.tool.as_deref(), Some("fake"));
+    assert_eq!(facts.model.as_deref(), Some("fake"));
 }
 
 #[test]

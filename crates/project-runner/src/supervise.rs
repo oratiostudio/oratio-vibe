@@ -265,6 +265,7 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
     let mut tally = Tally::default();
     tally.seen.unpriced_turns = 1;
     tally.write(store, run, now())?;
+    store.set_tool(run, adapter.name())?;
 
     let why: OnceLock<Why> = OnceLock::new();
     let stop_flag = StopFlag::default();
@@ -325,14 +326,16 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
                 event,
                 Some(AgentEvent::Usage(_) | AgentEvent::Turn(_) | AgentEvent::Started { .. })
             );
-            let mut session = None;
+            let mut named = None;
             match &event {
                 Some(AgentEvent::Usage(t)) => {
                     tally.seen.tokens = *t;
                     tally.seen.charged_usd_micros = charge(t, prices.as_ref());
                 }
                 Some(AgentEvent::Turn(n)) => tally.seen.turns = *n,
-                Some(AgentEvent::Started { session_id, .. }) => session = Some(session_id.clone()),
+                Some(AgentEvent::Started { session_id, model }) => {
+                    named = Some((session_id.clone(), model.clone()));
+                }
                 _ => {}
             }
             if failed.is_none() && (changed || due) {
@@ -341,8 +344,9 @@ pub fn run_turn<A: Adapter + Sync + ?Sized>(
                 let written = (|| {
                     let at = now();
                     tally.write(store, run, at)?;
-                    if let Some(id) = &session {
+                    if let Some((id, model)) = &named {
                         store.set_session(run, id)?;
+                        store.set_model(run, model)?;
                         if state == State::Launching {
                             state = store.apply(job_id, Event::AgentStarted, at)?.state;
                         }

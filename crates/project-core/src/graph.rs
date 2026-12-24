@@ -76,7 +76,7 @@ pub enum What {
 pub struct Sign {
     #[serde(flatten)]
     pub what: What,
-    /// `None` when it does not say: a job that stopped, or a row that cannot start.
+    /// `None` when it does not say: a job that stopped at a step the runner does not name, or a row that cannot start.
     pub place: Option<Place>,
     /// `None` when it was not tied to a row by its name or number.
     pub by: Option<By>,
@@ -123,6 +123,9 @@ pub struct Job {
     /// As the runner names it: "queued", "PR open", "needs decision" and so on.
     pub state: String,
     pub pr: Option<u32>,
+    /// The state a stopped job was in before it stopped, when the runner says it.
+    #[serde(default)]
+    pub stopped_at: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -142,7 +145,7 @@ fn job_place(state: &str) -> Option<Place> {
         "PR open" | "checks running" => Place::Checks,
         "in review" => Place::Review,
         "merged" => Place::Merge,
-        // blocked, parked, needs decision, failed, and what a newer runner may say
+        // a stopped job of a runner that does not say where it stopped, and what a newer runner may say
         _ => return None,
     })
 }
@@ -462,7 +465,10 @@ pub fn build(given: &Given) -> Graph {
     }
 
     for j in given.jobs.iter().filter(|j| j.state != "done") {
-        let (what, place) = (What::Job(j.clone()), job_place(&j.state));
+        let (what, place) = (
+            What::Job(j.clone()),
+            job_place(j.stopped_at.as_ref().unwrap_or(&j.state)),
+        );
         let key = || format!("job:{}", j.id);
         // by the pull request's number alone: the runner numbers rows in its own way
         match j.pr {

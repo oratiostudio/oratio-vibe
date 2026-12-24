@@ -4,8 +4,8 @@
 //!   state, events and audit entry can never disagree.
 //! - `audit`, `job_events` and `approvals` refuse update and delete (triggers). This stops mistakes,
 //!   not a program that edits the file: the log is evidence, not tamper-proof.
-//! - Only fixed codes, ids, hashes, a repository name and a tracker path are stored: no item text, no
-//!   prompt, no agent output, no file contents, no credentials.
+//! - Only fixed codes, ids, hashes, a repository name, a tracker path and the name of the tool and the model
+//!   of a turn are stored: no item text, no prompt, no agent output, no file contents, no credentials.
 //! - A database that is corrupt, altered, foreign or newer than this build is refused.
 
 use crate::adapter::Tokens;
@@ -145,6 +145,11 @@ CREATE TABLE marks_new (
 INSERT INTO marks_new SELECT id, job_id, kind, value, at FROM marks;
 DROP TABLE marks;
 ALTER TABLE marks_new RENAME TO marks;
+"#,
+    // Of the last turn of the run. NULL in runs from before, and while its agent has not named a model.
+    r#"
+ALTER TABLE runs ADD COLUMN tool TEXT;
+ALTER TABLE runs ADD COLUMN model TEXT;
 "#,
 ];
 
@@ -308,6 +313,25 @@ pub struct JobUsage {
     /// Time spent launching or building, not waiting for checks or a review. A turn still under way is
     /// not counted, and a recovered one only up to its last heartbeat.
     pub seconds: Option<u64>,
+}
+
+/// What the records say of a job besides the job itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JobFacts {
+    /// The state a stopped job was in before it stopped. `None` for a job that is not stopped.
+    pub stopped_at: Option<State>,
+    /// Turns on its open pull request, beside its attempts.
+    pub further_turns: u32,
+    /// The adapter of the last turn, and the model its agent named.
+    pub tool: Option<String>,
+    pub model: Option<String>,
+}
+
+/// A model's name as the providers write them. Anything else is not kept: it could be any text.
+fn is_model_name(s: &str) -> bool {
+    (1..=100).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:/@[]".contains(&b))
 }
 
 /// The open run of a job that may have been left behind.
@@ -1288,6 +1312,55 @@ impl Store {
         Ok(())
     }
 
+    /// The tool a turn of the run starts with. The model stays until this turn names one, if the tool is the same.
+    pub(crate) fn set_tool(&mut self, run_id: i64, tool: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE runs SET model = CASE WHEN tool = ?2 THEN model END, tool = ?2 WHERE id = ?1",
+            params![run_id, tool],
+        )?;
+        Ok(())
+    }
+
+    /// The model the agent named, or none when that is not a model's name.
+    pub(crate) fn set_model(&mut self, run_id: i64, model: &str) -> Result<()> {
+        let model = Some(model).filter(|m| is_model_name(m));
+        self.conn.execute(
+            "UPDATE runs SET model = ?2 WHERE id = ?1",
+            params![run_id, model],
+        )?;
+        Ok(())
+    }
+
+    /// What the events and runs say of each job that has any.
+    pub fn facts(&self) -> Result<BTreeMap<i64, JobFacts>> {
+        let mut all: BTreeMap<i64, JobFacts> = BTreeMap::new();
+        let mut q = self
+            .conn
+            .prepare("SELECT job_id, event, from_state, to_state FROM job_events ORDER BY id")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let of = all.entry(r.get(0)?).or_default();
+            let event: String = r.get(1)?;
+            of.further_turns += u32::from(event == Event::FixRequested.code());
+            let from = r.get::<_, Option<String>>(2)?.map(state_col).transpose()?;
+            // one stop can follow another: a failed job that needs a decision stopped where it failed
+            if !state_col(r.get(3)?)?.is_stopped() {
+                of.stopped_at = None;
+            } else if from.is_some_and(|s| !s.is_stopped()) {
+                of.stopped_at = from;
+            }
+        }
+        let mut q = self.conn.prepare(
+            "SELECT job_id, tool, model FROM runs WHERE tool IS NOT NULL ORDER BY attempt",
+        )?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let of = all.entry(r.get(0)?).or_default();
+            (of.tool, of.model) = (r.get(1)?, r.get(2)?);
+        }
+        Ok(all)
+    }
+
     /// Tokens and agent time of every job that has either.
     pub fn usage(&self) -> Result<Vec<JobUsage>> {
         let mut all: BTreeMap<i64, JobUsage> = BTreeMap::new();
@@ -1463,6 +1536,95 @@ mod tests {
         assert_eq!(store.pauses().unwrap().len(), 1);
         store.set_pause("o/a", None, 3).unwrap();
         assert!(store.pauses().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_run_from_before_the_tool_was_kept_has_none() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for m in &MIGRATIONS[..4] {
+            conn.execute_batch(m).unwrap();
+        }
+        conn.execute_batch(&format!(
+            "PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=4;
+             INSERT INTO jobs (repo, item_id, state, created_at, updated_at) VALUES ('o/a','i1','building',1,1);
+             INSERT INTO runs (job_id, attempt, holder, started_at, heartbeat_at) VALUES (1,1,'h',1,1);"
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let store = Store::new(conn, Path::new(""));
+        assert!(store.facts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_facts_say_where_a_job_stopped_and_what_ran() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "{} PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=1;",
+            MIGRATIONS[0]
+        ))
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO jobs (repo, item_id, state, created_at, updated_at) VALUES ('o/a','i1','queued',1,1);
+             INSERT INTO runs (job_id, attempt, holder, started_at, heartbeat_at) VALUES (1,1,'h',1,1), (1,2,'h',2,2);",
+        )
+        .unwrap();
+        let mut store = Store::new(conn, Path::new(""));
+        let say = |store: &Store, event: Event, from: Option<State>, to: State| {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO job_events (job_id, at, event, from_state, to_state) VALUES (1,1,?1,?2,?3)",
+                    params![event.code(), from.map(State::code), to.code()],
+                )
+                .unwrap();
+            store.facts().unwrap()[&1].clone()
+        };
+        use State as S;
+        let park = Event::Park;
+        assert_eq!(
+            say(&store, park, Some(S::Queued), S::Parked).stopped_at,
+            Some(S::Queued)
+        );
+        assert_eq!(
+            say(&store, Event::Requeue, Some(S::Parked), S::Queued).stopped_at,
+            None
+        );
+        let fix = say(
+            &store,
+            Event::FixRequested,
+            Some(S::ChecksRunning),
+            S::Building,
+        );
+        assert_eq!((fix.further_turns, fix.stopped_at), (1, None));
+        let fail = Event::Fail(FailReason::AgentError);
+        say(&store, fail, Some(S::Building), S::Failed);
+        // it stopped where it failed, not at "failed"
+        let decide = Event::NeedsDecision(crate::state::DecisionReason::CannotContinue);
+        let stopped = say(&store, decide, Some(S::Failed), S::NeedsDecision);
+        assert_eq!(stopped.stopped_at, Some(S::Building));
+        assert_eq!((stopped.tool, stopped.model), (None, None));
+
+        let ran = |store: &Store| {
+            let f = store.facts().unwrap()[&1].clone();
+            (f.tool.unwrap_or_default(), f.model)
+        };
+        store.set_tool(1, "codex").unwrap();
+        store.set_model(1, "gpt-x").unwrap();
+        assert_eq!(ran(&store), ("codex".into(), Some("gpt-x".into())));
+        // the last attempt counts, and a further turn with the same tool keeps the name
+        store.set_tool(2, "claude-code").unwrap();
+        assert_eq!(ran(&store), ("claude-code".into(), None));
+        store.set_model(2, "claude-x[1m]").unwrap();
+        store.set_tool(2, "claude-code").unwrap();
+        assert_eq!(ran(&store).1.as_deref(), Some("claude-x[1m]"));
+        store.set_tool(2, "codex").unwrap();
+        assert_eq!(ran(&store).1, None);
+        for odd in ["", "two words", "a\u{202e}b", &"x".repeat(101)] {
+            store.set_model(2, "m").unwrap();
+            store.set_model(2, odd).unwrap();
+            assert_eq!(ran(&store).1, None, "{odd}");
+        }
     }
 
     #[test]

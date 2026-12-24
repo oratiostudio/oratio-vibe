@@ -9,7 +9,7 @@ import type { Note } from "./watch";
 export type Place = "approve" | "build" | "pullOpen" | "checks" | "review" | "merge";
 
 export type Sign = {
-  /** Null when it does not say: a job that stopped, or a row that cannot start. */
+  /** Null when it does not say: a job that stopped at a step the runner does not name, or a row that cannot start. */
   place: Place | null;
   by: "number" | "title" | "branch" | "words" | null;
 } & (
@@ -18,12 +18,12 @@ export type Sign = {
   | { from: "pull"; number: number; draft: boolean; checks: CheckState }
   | { from: "merged"; number: number; branch: CheckState }
   | ({ from: "session" } & Pick<Session, "branch" | "pid" | "name" | "status" | "waitingFor">)
-  | { from: "job"; id: number; state: string; pr: number | null }
+  | { from: "job"; id: number; state: string; pr: number | null; /** The state a stopped job was in before it stopped. */ stoppedAt?: string | null }
 );
 
 export interface Piece { /** Stays the same from scan to scan. */ key: string; /** In the scan the graph was made from. */ itemId: string | null; place: Place | null; signs: Sign[] }
 export interface Graph { pieces: Piece[]; held: number; oldBranches: number }
-export interface Given { project: Project; look: GithubLook | null; sessions: Session[]; jobs: { id: number; state: string; pr: number | null }[] }
+export interface Given { project: Project; look: GithubLook | null; sessions: Session[]; jobs: { id: number; state: string; pr: number | null; stoppedAt: string | null }[] }
 
 export const STEPS: { id: Exclude<Place, "pullOpen">; label: string; what: string }[] = [
   { id: "approve", label: "Approve", what: "Ready to start, or waits for another item" },
@@ -36,7 +36,7 @@ export const PLACE_WORDS: Record<Place, string> = { approve: "Approve", build: "
 
 export const given = (p: Project, look: GithubLook | null | undefined, work: Work | null | undefined): Given => ({
   project: p, look: look ?? null, sessions: sessionsOf(work, p.path),
-  jobs: jobsOf(work).filter((j) => j.path === p.path).map(({ id, state, pr }) => ({ id, state, pr })),
+  jobs: jobsOf(work).filter((j) => j.path === p.path).map(({ id, state, pr, stoppedAt }) => ({ id, state, pr, stoppedAt: stoppedAt ?? null })),
 });
 
 const SESSIONS: Record<Session["status"], Mark> = {
@@ -77,7 +77,7 @@ export function signLine(s: Sign, place: Place | null, masked: boolean): Line {
     }
     case "job": {
       const m = stateMark(s.state);
-      return { ...m, what: `Runner job ${s.id}`, word: `${m.word.toLowerCase()}${s.place ? differs : ", step not known"}` };
+      return { ...m, what: `Runner job ${s.id}`, word: `${m.word.toLowerCase()}${!s.place ? ", step not known" : s.stoppedAt ? `, stopped at ${PLACE_WORDS[s.place]}` : differs}` };
     }
   }
 }
