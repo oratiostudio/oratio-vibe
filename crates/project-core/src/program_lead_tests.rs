@@ -245,9 +245,7 @@ fn long_lists_are_cut_and_say_so() {
     };
     let every = preview(&f.data, &asked, NOW).unwrap();
     assert_eq!(every.projects.len(), MAX_PROJECTS);
-    assert!(every
-        .text
-        .contains("2 more projects are turned on and not listed"));
+    assert!(every.text.contains("Turned on and not listed: 2 more"));
     assert!(every.text.contains("more lines left out"));
     // the marks are named once above the data
     let facts = every.text.rsplit(OPEN).next().unwrap();

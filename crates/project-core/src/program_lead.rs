@@ -226,9 +226,7 @@ pub fn preview(data_dir: &Path, asked: &Asked, now: i64) -> Result<Preview, Stri
         facts.push_str(&project(p, m, share));
     }
     if left > 0 {
-        facts.push_str(&format!(
-            "\n{left} more projects are turned on and not listed.\n"
-        ));
+        facts.push_str(&format!("\nTurned on and not listed: {left} more.\n"));
     }
     let gaps: Vec<String> = asked.gaps.iter().take(MAX_GAPS).map(|g| line(g)).collect();
     if !gaps.is_empty() {

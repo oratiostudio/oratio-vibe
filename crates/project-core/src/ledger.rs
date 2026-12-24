@@ -75,7 +75,7 @@ pub const AMOUNT_HIDDEN: &str = "[amount hidden]";
 pub fn redact_amounts(s: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
-        Regex::new(r"(?i)(?:[$€£¥]|\b(?:usd|eur|gbp))\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?[$€£¥](?:\s?\d[\d,]*(?:\.\d+)?(?:\s?[km]\b)?)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?|(?:(?:input|output|cached) )?tokens)\b|\b\d[\d,]*(?:\.\d+)?\s?(?:minutes?|mins?|hours?|hrs?)\b").unwrap()
+        Regex::new(r"(?i)(?:[$€£¥]|\b(?:usd|eur|gbp))\s?\d(?:[\d.,]*\d)?(?:\s?[km]\b)?|\b\d(?:[\d.,]*\d)?(?:\s?[km])?(?:\$\B|\s?[€£¥](?:\s?\d(?:[\d.,]*\d)?(?:\s?[km]\b)?)?)|\b\d(?:[\d.,]*\d)?\s?[km]?\s?(?:usd|eur|gbp)\b(?:\s?\d(?:[\d.,]*\d)?(?:\s?[km]\b)?)?|\b\d[\d,]*(?:\.\d+)?\s?[km]?\s?(?:dollars?|euros?|pounds?|cents?|(?:(?:input|output|cached) )?tokens)\b|\b\d[\d,]*(?:\.\d+)?\s?(?:minutes?|mins?|hours?|hrs?)\b").unwrap()
     });
     re.replace_all(s, AMOUNT_HIDDEN).into_owned()
 }
@@ -350,7 +350,19 @@ mod tests {
                 "[amount hidden] a month, [amount hidden] now, [amount hidden]",
             ),
             // a number before an amount does not leave the amount behind
-            ("for PR 12 $400", "for PR [amount hidden]"),
+            ("for PR 12 $400", "for PR 12 [amount hidden]"),
+            ("for PR 12 USD 400", "for PR [amount hidden]"),
+            (
+                "12 €400 and 1.200,50 €",
+                "[amount hidden] and [amount hidden]",
+            ),
+            // a dollar sign that is not money
+            (
+                "chmod 755 $DIR, 1.2.3 $VERSION",
+                "chmod 755 $DIR, 1.2.3 $VERSION",
+            ),
+            ("Fix #12 $PATH in 2.0 ${TAG}", "Fix #12 $PATH in 2.0 ${TAG}"),
+            ("2026-12-24 $ cargo test", "2026-12-24 $ cargo test"),
             ("1.2M input tokens", "[amount hidden]"),
             (
                 "spent €1,200.50 and £3k",
