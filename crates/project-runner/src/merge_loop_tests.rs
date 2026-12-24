@@ -311,6 +311,7 @@ struct World {
     signal: Rc<Cell<Signal>>,
     now: i64,
     cancel: StopFlag,
+    told: RefCell<Vec<Note>>,
 }
 
 impl World {
@@ -335,6 +336,7 @@ impl World {
             signal: Rc::new(Cell::new(Signal::Changed)),
             now: 1000,
             cancel: StopFlag::default(),
+            told: RefCell::default(),
         };
         w.settings("");
         w
@@ -408,32 +410,27 @@ impl World {
             workspace: &self.ws,
             feed: &mut feed,
             seen: BTreeMap::new(),
+            chosen: None,
+            tell: &|n| self.told.borrow_mut().push(n.clone()),
         };
         act(&mut runner)
     }
 
-    /// `project-runner run` for at most `passes` passes; what it said and how it ended. `between` is called after each.
-    fn work(&self, passes: usize, between: &dyn Fn(usize)) -> (Vec<String>, Result<(), String>) {
-        let (mut said, mut done) = (Vec::new(), 0);
+    /// `project-runner run` for at most `passes` passes; how it ended. `between` is called after each.
+    fn work(&self, passes: usize, between: &dyn Fn(usize)) -> Result<(), String> {
+        let mut done = 0;
         let clock = Cell::new(self.now);
         let cancel = self.cancel.clone();
-        let ended = self.with_runner(None, |runner| {
-            crate::run::work(
-                runner,
-                &cancel,
-                &|| clock.get(),
-                &mut |_| {
-                    clock.set(clock.get() + 60);
-                    done += 1;
-                    between(done);
-                    if done >= passes {
-                        cancel.stop();
-                    }
-                },
-                &mut |line| said.push(line.to_string()),
-            )
-        });
-        (said, ended)
+        self.with_runner(None, |runner| {
+            crate::run::work(runner, &cancel, &|| clock.get(), &mut |_| {
+                clock.set(clock.get() + 60);
+                done += 1;
+                between(done);
+                if done >= passes {
+                    cancel.stop();
+                }
+            })
+        })
     }
 
     fn turns(&self) -> usize {
@@ -1861,7 +1858,7 @@ fn run_works_through_an_approved_item_with_the_owners_settings() {
     let w = World::new();
     w.settings(RUN);
     let id = w.approve(&mut w.store(), ITEM);
-    let (said, ended) = w.work(3, &|_| {});
+    let ended = w.work(3, &|_| {});
     assert_eq!(ended, Ok(()));
     assert_eq!((w.turns(), state(&w.store(), id)), (1, State::PrOpen));
     let spec = w.agent.turn(0);
@@ -1872,9 +1869,6 @@ fn run_works_through_an_approved_item_with_the_owners_settings() {
     assert_eq!(spec.model.as_deref(), Some("sonnet"));
     assert_eq!(spec.timeouts.wall, Duration::from_secs(7 * 60));
     assert!(spec.accept_not_contained && !spec.shell);
-    // what stays the same is said once
-    let launched = said.iter().filter(|l| l.ends_with("launched")).count();
-    assert_eq!(launched, 1, "{said:?}");
 }
 
 #[test]
@@ -1889,7 +1883,7 @@ fn run_does_nothing_without_the_owners_settings_or_acknowledgement() {
         let w = World::new();
         w.settings(more);
         let id = w.approve(&mut w.store(), ITEM);
-        let (_, ended) = w.work(1, &|_| {});
+        let ended = w.work(1, &|_| {});
         assert!(ended.unwrap_err().contains(why));
         assert_eq!((w.turns(), state(&w.store(), id)), (0, State::Queued));
     }
@@ -1900,7 +1894,7 @@ fn run_ends_when_the_runner_is_turned_off() {
     let w = World::new();
     w.settings(RUN);
     let file = settings::settings_file(w.tmp.path());
-    let (_, ended) = w.work(9, &|n| {
+    let ended = w.work(9, &|n| {
         if n == 2 {
             std::fs::write(&file, r#"{"enabled":false}"#).unwrap();
         }
@@ -1916,7 +1910,7 @@ fn a_stop_during_a_turn_of_run_parks_the_job_and_a_later_run_goes_on() {
     let id = w.approve(&mut w.store(), ITEM);
     let cancel = w.cancel.clone();
     w.agent.meanwhile(move || cancel.stop());
-    let (_, ended) = w.work(1, &|_| panic!("no wait after a stop"));
+    let ended = w.work(1, &|_| panic!("no wait after a stop"));
     assert_eq!(ended, Ok(()));
     assert_eq!(state(&w.store(), id), State::Parked);
     assert_eq!(w.ws.called("push"), 0);
@@ -1926,7 +1920,7 @@ fn a_stop_during_a_turn_of_run_parks_the_job_and_a_later_run_goes_on() {
     w.agent.meanwhile(|| {});
     w.signal.set(Signal::Unchanged);
     let dir = w.tmp.path().to_path_buf();
-    let (_, ended) = w.work(3, &|n| {
+    let ended = w.work(3, &|n| {
         if n == 1 {
             let mut s = Store::open(&dir).unwrap();
             s.apply(id, Event::Requeue, 5000).unwrap();
@@ -1936,6 +1930,8 @@ fn a_stop_during_a_turn_of_run_parks_the_job_and_a_later_run_goes_on() {
     assert_eq!((w.turns(), state(&w.store(), id)), (2, State::PrOpen));
 }
 
+// Only where a runner's process can be checked.
+#[cfg(unix)]
 #[test]
 fn a_run_that_was_killed_in_a_turn_is_noticed_by_the_next_one() {
     let mut w = World::new();
@@ -1951,8 +1947,89 @@ fn a_run_that_was_killed_in_a_turn_is_noticed_by_the_next_one() {
         .unwrap();
     drop(db);
     w.now = 1000 + STALE_SECS + 60;
-    assert_eq!(w.work(2, &|_| {}).1, Ok(()));
+    assert_eq!(w.work(2, &|_| {}), Ok(()));
     let s = w.store();
     assert_eq!(state(&s, id), State::PrOpen);
     assert_eq!((s.job(id).unwrap().attempts, w.turns()), (2, 1));
+}
+
+#[test]
+fn a_change_of_the_run_part_during_a_turn_starts_nothing_with_the_old_one() {
+    let mut w = World::new();
+    w.settings(RUN);
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    let file = settings::settings_file(w.tmp.path());
+    w.agent.meanwhile(move || {
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("true,\"model", "false,\"model")).unwrap();
+    });
+    let ended = w.work(9, &|n| assert!(n < 2));
+    assert!(ended.unwrap_err().contains("`not_contained`"));
+    assert_eq!((w.turns(), state(&s, id)), (1, State::PrOpen));
+
+    // The same within one pass, for a repository that comes later.
+    let mut chosen = settings::load(w.tmp.path()).unwrap().run().cloned();
+    let second = w.approve(&mut s, SECOND);
+    s.apply(id, Event::Park, 2000).unwrap();
+    for (changed, looked) in [(true, false), (false, true)] {
+        if let Some(run) = &mut chosen {
+            run.not_contained = changed;
+        }
+        w.told.borrow_mut().clear();
+        w.now += 1000;
+        let (now, cancel) = (w.now, StopFlag::default());
+        w.with_runner(None, |runner| {
+            runner.chosen = chosen.clone();
+            runner.tick(&mut s, now, &cancel).unwrap();
+            assert_eq!(!runner.seen.is_empty(), looked);
+        });
+    }
+    assert_eq!(state(&s, second), State::Queued);
+}
+
+#[test]
+fn what_happens_is_told_before_the_turn_ends() {
+    let w = World::new();
+    let mut s = w.store();
+    w.approve(&mut s, ITEM);
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let (heard, during) = (told.clone(), Arc::new(Mutex::new(0)));
+    let count = during.clone();
+    w.agent
+        .meanwhile(move || *count.lock().unwrap() = heard.lock().unwrap().len());
+    let (now, cancel) = (w.now, StopFlag::default());
+    let hear = |n: &Note| told.lock().unwrap().push(n.what.clone());
+    // the runner of the test with this listener
+    w.with_runner(None, |runner| {
+        let mut runner = Runner {
+            tell: &hear,
+            data_dir: runner.data_dir.clone(),
+            config: runner.config.clone(),
+            adapter: runner.adapter,
+            credentials: runner.credentials,
+            connect: runner.connect,
+            workspace: runner.workspace,
+            feed: &mut *runner.feed,
+            seen: BTreeMap::new(),
+            chosen: None,
+        };
+        runner.tick(&mut s, now, &cancel).unwrap();
+    });
+    assert!(*during.lock().unwrap() > 0);
+}
+
+#[test]
+fn a_turn_this_process_could_not_end_does_not_hold_the_repository() {
+    let mut w = World::new();
+    let mut s = w.store();
+    let id = w.approve(&mut s, ITEM);
+    s.launch(id, "ROADMAP.md", ITEM, PROMPT.as_bytes(), 1000)
+        .unwrap();
+    s.apply(id, Event::AgentStarted, 1000).unwrap();
+    // A later pass has a store of its own.
+    let mut s = w.store();
+    w.now = 1000 + STALE_SECS + 60;
+    w.tick(&mut s);
+    assert_eq!(state(&s, id), State::PrOpen);
 }

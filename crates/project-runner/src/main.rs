@@ -3,17 +3,18 @@
 //! turns the runner on: the owner does that by writing `runner.json` in the app's data folder.
 
 use project_core::git::find_bin;
-use project_runner::adapter::{claude::ClaudeAdapter, Adapter, StopFlag};
+use project_runner::adapter::{check_program, claude::ClaudeAdapter, Adapter, StopFlag};
 use project_runner::approve;
 use project_runner::control;
 use project_runner::credentials::{read_token, CredentialStore, Keychain};
 use project_runner::github::{Gh, GitHub};
-use project_runner::merge_loop::{EventFeed, Local, Runner};
+use project_runner::merge_loop::{EventFeed, Local, Note, Runner};
 use project_runner::preflight;
 use project_runner::run;
 use project_runner::settings::{self, Off};
 use project_runner::stop;
 use project_runner::store::{database_file, is_unsafe_to_show, Store};
+use std::cell::RefCell;
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
@@ -229,6 +230,10 @@ fn work() -> ExitCode {
     let Some(claude) = find_bin("claude") else {
         return fail("Claude Code was not found: the runner works with no other agent.");
     };
+    // Every turn would be refused.
+    if let Err(e) = check_program(&claude) {
+        return fail(format!("Claude Code cannot be used: {e}."));
+    }
     let adapter = ClaudeAdapter::new(claude);
     let stop = StopFlag::default();
     run::stop_on_signal(&stop);
@@ -247,6 +252,12 @@ fn work() -> ExitCode {
     std::thread::spawn(move || server.serve(move |request| control::handle(&answers, request)));
     let connect = |token| Gh::find(token).map(|gh| Box::new(gh) as Box<dyn GitHub>);
     let mut feed = EventFeed::default();
+    let said = RefCell::new(run::Said::default());
+    let tell = |note: &Note| {
+        if let Some(line) = said.borrow_mut().line(note, now()) {
+            println!("{line}");
+        }
+    };
     let mut runner = Runner {
         data_dir: dir.clone(),
         config,
@@ -258,23 +269,19 @@ fn work() -> ExitCode {
         },
         feed: &mut feed,
         seen: Default::default(),
+        chosen: None,
+        tell: &tell,
     };
-    let done = run::work(
-        &mut runner,
-        &stop,
-        &now,
-        &mut |time| {
-            let until = Instant::now() + time;
-            while !stop.is_stopped() && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        },
-        &mut |line| println!("{line}"),
-    );
+    let done = run::work(&mut runner, &stop, &now, &mut |time| {
+        let until = Instant::now() + time;
+        while !stop.is_stopped() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    });
     match done {
         Ok(()) => {
             println!(
-                "Stopped. A job that was being worked on is parked: start it again in the app."
+                "Stopped. If a job was being worked on, it is parked (see `project-runner jobs`)."
             );
             ExitCode::SUCCESS
         }

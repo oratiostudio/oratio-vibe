@@ -78,10 +78,8 @@ pub fn work(
     stop: &StopFlag,
     clock: &dyn Fn() -> i64,
     wait: &mut dyn FnMut(Duration),
-    say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let data_dir = runner.data_dir.clone();
-    let mut said = Said::default();
     let mut before = None;
     // One that cannot be opened at all, such as one from a newer version, ends it here.
     Store::open(&data_dir).map_err(|e| e.to_string())?;
@@ -89,30 +87,28 @@ pub fn work(
         let enabled =
             settings::load(&data_dir).map_err(|why| format!("The runner is off: {why}."))?;
         runner.config = config(&enabled).map_err(|why| format!("The runner cannot run: {why}."))?;
-        let pass = (|| -> store::Result<Vec<Note>> {
+        runner.chosen = enabled.run().cloned();
+        let pass = (|| -> store::Result<()> {
             let mut store = Store::open(&data_dir)?;
+            // The feed only knows GitHub: what the owner approved, started again or resumed is looked at too. Compared
+            // with how the last pass began, so that nothing done while it ran is missed.
             let now = Some(look(&data_dir, &enabled, &store)?);
-            // The feed only knows GitHub: what the owner approved, started again or resumed is looked at too.
             if before != now {
                 runner.seen.clear();
+                before = now;
             }
-            let notes = runner.tick(&mut store, clock(), stop)?;
-            before = Some(look(&data_dir, &enabled, &store)?);
-            Ok(notes)
+            runner.tick(&mut store, clock(), stop)?;
+            Ok(())
         })();
         match pass {
-            Ok(notes) => said.tell(&notes, say),
             // Read again above, which says why.
-            Err(store::Error::Off(_)) => continue,
+            Ok(()) | Err(store::Error::Off(_)) => {}
             // Such as a database another program holds: the next pass tries again.
-            Err(e) => said.tell(
-                &[Note {
-                    repository: String::new(),
-                    job: None,
-                    what: e.to_string(),
-                }],
-                say,
-            ),
+            Err(e) => (runner.tell)(&Note {
+                repository: String::new(),
+                job: None,
+                what: e.to_string(),
+            }),
         }
         if !stop.is_stopped() {
             wait(PASS_EVERY);
@@ -121,32 +117,29 @@ pub fn work(
     Ok(())
 }
 
-/// What was last said of each repository and job, so that a pass that finds the same says nothing.
+/// When each thing was last found, so that what every pass finds again is said once.
 #[derive(Default)]
-struct Said(BTreeMap<(String, Option<i64>), Vec<String>>);
+pub struct Said(BTreeMap<(String, Option<i64>, String), i64>);
+
+/// Not found for this long, it is news again. Longer than the loop leaves a quiet repository alone.
+const FORGET_SECS: i64 = 600;
 
 impl Said {
-    fn tell(&mut self, notes: &[Note], say: &mut dyn FnMut(&str)) {
-        let mut new: BTreeMap<_, Vec<String>> = BTreeMap::new();
-        for n in notes {
-            new.entry((n.repository.clone(), n.job))
-                .or_default()
-                .push(n.what.clone());
+    /// The line to print, if this is news.
+    pub fn line(&mut self, note: &Note, now: i64) -> Option<String> {
+        self.0.retain(|_, at| now - *at < FORGET_SECS);
+        let of = (note.repository.clone(), note.job, note.what.clone());
+        let again = self.0.insert(of, now).is_some();
+        // A state is only noted when the job reaches it.
+        if again && State::parse(&note.what).is_none() {
+            return None;
         }
-        for (of, what) in new {
-            if self.0.get(&of) == Some(&what) {
-                continue;
-            }
-            for w in &what {
-                let line = match &of {
-                    (repo, Some(job)) => format!("{repo} job {job}: {w}"),
-                    (repo, None) if repo.is_empty() => w.clone(),
-                    (repo, None) => format!("{repo}: {w}"),
-                };
-                say(&line.replace(is_unsafe_to_show, "?"));
-            }
-            self.0.insert(of, what);
-        }
+        let line = match (note.repository.as_str(), note.job) {
+            (repo, Some(job)) => format!("{repo} job {job}: {}", note.what),
+            ("", None) => note.what.clone(),
+            (repo, None) => format!("{repo}: {}", note.what),
+        };
+        Some(line.replace(is_unsafe_to_show, "?"))
     }
 }
 
@@ -161,6 +154,8 @@ mod signals {
 
     static FLAG: OnceLock<StopFlag> = OnceLock::new();
 
+    const STOPPING: &str = "\nStopping: what is being written now is finished first.\n";
+
     /// Only loads and stores of atomics, which a signal handler may do.
     fn raise() {
         if let Some(flag) = FLAG.get() {
@@ -172,20 +167,34 @@ mod signals {
     pub fn install(flag: &StopFlag) {
         extern "C" fn on_signal(_: libc::c_int) {
             raise();
+            // SAFETY: `write` may be called in a signal handler; the text is a constant.
+            unsafe { libc::write(2, STOPPING.as_ptr().cast(), STOPPING.len()) };
         }
         let _ = FLAG.set(flag.clone());
         let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-            // SAFETY: the handler only touches atomics.
-            unsafe { libc::signal(signal, handler) };
+            // SAFETY: the handler only touches atomics and writes a constant.
+            unsafe {
+                // Started with `nohup`: closing the terminal is not a request to stop.
+                if libc::signal(signal, handler) == libc::SIG_IGN && signal == libc::SIGHUP {
+                    libc::signal(signal, libc::SIG_IGN);
+                }
+            }
         }
     }
 
     #[cfg(windows)]
     pub fn install(flag: &StopFlag) {
-        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-        unsafe extern "system" fn on_event(_: u32) -> i32 {
+        use windows_sys::Win32::System::Console::{
+            SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_C_EVENT,
+        };
+        unsafe extern "system" fn on_event(event: u32) -> i32 {
             raise();
+            eprint!("{STOPPING}");
+            // A closed window or a shutdown ends the process when this returns, so the loop gets the time Windows allows.
+            if event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
             1
         }
         let _ = FLAG.set(flag.clone());
@@ -201,5 +210,43 @@ mod signals {
         // SAFETY: the handler for it was installed just now.
         unsafe { libc::raise(libc::SIGTERM) };
         assert!(flag.is_stopped());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_stays_the_same_is_said_once_and_a_state_every_time() {
+        let mut said = Said::default();
+        let mut line = |job, what: &str, now| {
+            let repository = "o/a".to_string();
+            let what = what.to_string();
+            said.line(
+                &Note {
+                    repository,
+                    job,
+                    what,
+                },
+                now,
+            )
+        };
+        let red = "the default branch is red";
+        assert_eq!(line(None, red, 0).unwrap(), format!("o/a: {red}"));
+        for at in [30, 330, 900] {
+            assert_eq!(line(None, red, at), None, "{at}");
+        }
+        assert!(line(None, red, 900 + FORGET_SECS).is_some());
+        for at in [0, 30] {
+            assert_eq!(
+                line(Some(3), "launching", at).unwrap(),
+                "o/a job 3: launching"
+            );
+        }
+        assert_eq!(
+            line(None, "a\u{1b}[2J\u{202e}b", 0).unwrap(),
+            "o/a: a?[2J?b"
+        );
     }
 }

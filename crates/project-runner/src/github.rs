@@ -203,6 +203,8 @@ fn collect(
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
+    // Ctrl-C is for the runner, which then ends in order: it must not cut off a write that GitHub may have taken.
+    crate::adapter::apart(&mut command);
     let Ok(mut child) = command.spawn() else {
         return None;
     };
@@ -346,6 +348,18 @@ mod tests {
         let gone = "echo 'gh: Not Found (HTTP 404)' >&2; exit 1";
         assert_eq!(sh_log(gone), Reply::NotFound);
         assert_eq!(sh_log("exit 1"), Reply::Unreadable);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_does_not_reach_a_call() {
+        // It goes to the group of the terminal's foreground program, which a call is not in.
+        let Reply::Ok(group) = sh("ps -o pgid= -p $$", Duration::from_secs(20)) else {
+            panic!("not read");
+        };
+        // SAFETY: takes nothing and cannot fail.
+        let ours = unsafe { libc::getpgrp() };
+        assert_ne!(group.trim().parse(), Ok(ours));
     }
 
     #[cfg(unix)]
