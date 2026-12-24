@@ -480,7 +480,7 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .goals progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--fgColor-accent); }
 .goals summary { min-height: var(--target); line-height: var(--target); cursor: pointer; }
 .goalitems { margin: 0; padding-left: 18px; }
-.pickable .declog, .pickable .act { position: relative; z-index: 1; }
+.pickable .declog, .pickable .ld-export, .pickable .act { position: relative; z-index: 1; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }
 
 .wtglyph { width: 1.2em; text-align: center; font-weight: 600; }

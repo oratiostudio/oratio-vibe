@@ -391,6 +391,9 @@ progress, stuck work, decisions, risks, and what was not read.
 
 **Acceptance.** Every section states its period and gaps; private text and money are left out unless switched on.
 
+**As built.** `status_report.rs` writes Markdown from what the window last read and the saved record. Progress, stuck work and open rows are as last
+read, not as they were in the period, and the report says so. Spend and budget are offered for a group only, off at first. Run logs are not read.
+
 **Size** S for one project, M with groups. **Depends on** steps 2 and 3; goals and risks appear once steps 7 and 8 exist.
 
 ### 6.4 Step 10: owners, dates and milestones

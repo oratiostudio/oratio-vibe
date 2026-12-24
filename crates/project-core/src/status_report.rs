@@ -105,13 +105,13 @@ fn entry(e: &LogEntry) -> String {
     }
     s.push_str(&e.text);
     if let Some(a) = &e.answer {
-        s.push_str(&format!(" | answer: {a}"));
+        s.push_str(&format!("; answer: {a}"));
     }
     if let Some(by) = &e.by {
-        s.push_str(&format!(" | by: {by}"));
+        s.push_str(&format!("; by: {by}"));
     }
     if let Some(d) = &e.date {
-        s.push_str(&format!(" | {d}"));
+        s.push_str(&format!("; {d}"));
     }
     format!("{s} ({}:{})", e.file, e.line)
 }
@@ -200,10 +200,10 @@ fn landed_words(c: &Change) -> String {
         .when
         .map_or_else(|| "time not known".into(), iso_utc);
     let sha: String = c.facts.sha.chars().take(12).collect();
-    let mut s = format!("{when} {sha} {} | {}", c.facts.title, audit::how_of(c));
+    let mut s = format!("{when} {sha} {}; {}", c.facts.title, audit::how_of(c));
     let flags = audit::flags_of(c);
     if !flags.is_empty() {
-        s.push_str(&format!(" | needs a look: {flags}"));
+        s.push_str(&format!("; needs a look: {flags}"));
     }
     s
 }
@@ -340,7 +340,7 @@ fn project_part(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
                 (a + 1, d + usize::from(i.state == State::Done))
             });
             v.push(format!(
-                "goal {}: {} | {done} of {} done | success check: {}",
+                "goal {}: {}; {done} done of {}; success check: {}",
                 g.id,
                 g.text,
                 count(all, "item that names it", "items that name it"),
@@ -396,7 +396,7 @@ fn project_part(o: &mut String, data_dir: &Path, m: &Member, range: &Range, now:
         .map(|i| format!("blocked: {}", item(i)))
         .chain(p.queue.on_hold.iter().filter_map(|h| {
             let i = p.items.iter().find(|i| i.id == h.id)?;
-            (i.state != State::Blocked).then(|| format!("held: {} | {}", item(i), h.reason))
+            (i.state != State::Blocked).then(|| format!("held: {}; {}", item(i), h.reason))
         }))
         .collect();
     part(
@@ -441,8 +441,12 @@ pub fn render(
     }
     if asked.missing > 0 {
         o.push_str(&format!(
-            "- **Gap:** {} of this group not found in the scan and not in this report\n",
-            count(asked.missing as usize, "project was", "projects were")
+            "- **Gap:** {} not found in the scan and not in this report\n",
+            count(
+                asked.missing as usize,
+                "project of this group was",
+                "projects of this group were"
+            )
         ));
     }
     if let Some(m) = &asked.money {

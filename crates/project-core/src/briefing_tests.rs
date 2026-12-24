@@ -6,7 +6,7 @@ use std::path::PathBuf;
 const NOW: i64 = 1_773_100_800;
 const DAY: i64 = 86_400;
 
-fn row(n: u32, when: i64) -> Row {
+pub(crate) fn row(n: u32, when: i64) -> Row {
     Row {
         sha: format!("{n:040x}"),
         url: None,
