@@ -190,6 +190,24 @@ Asked for by the owner on 2026-12-23. Proposed; nothing is built before the owne
 - [ ] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project
 - [ ] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project
 
+## Agent roles and review loops (docs/specs/agent-roles.md)
+
+AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
+
+- [~] AR1 Agent roles spec and roadmap rows
+- [ ] AR2 A command that starts the runner, `project-runner run` (spec 6), depends on AR1 Agent roles spec, and after AO12
+- [ ] AR3 The builder gets the error text of a failed check (spec 6), depends on AR1 Agent roles spec
+- [ ] AR4 First real run on a test repository (spec 6), depends on AR2 A command that starts the runner, after AR3, and after owner work: the test repository, its rule and the token
+- [ ] AR5 Private repositories: the runner signs in as a GitHub App (spec 6), depends on Decide on AR5, and after AR4
+- [ ] AR6 Runner settings and a Start button in the app (spec 6), depends on Decide on AR6, and after AR4
+- [ ] AR7 Flows as saved files (spec 5), depends on Decide on AR7, and after AR4
+- [ ] AR8 Read-only reviewer (spec 4), depends on Decide on AR8, and after AR7
+- [ ] AR9 The review loop (spec 4), depends on AR8 Read-only reviewer
+- [ ] AR10 Roles on the graph (spec 5), depends on AR9 The review loop
+- [ ] AR11 Template picker and node settings (spec 5), depends on AR9 The review loop
+- [ ] AR12 Screenshots of every change (spec 6), depends on Decide on AR12, and after AR1
+- [ ] AR13 UX reviewer (spec 4), depends on AR11 Template picker, and after AR12
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
@@ -219,3 +237,9 @@ Asked for by the owner on 2026-12-23. Proposed; nothing is built before the owne
 - [x] Decide whether to build AO15 and AO16, the program lead (always-on spec 7), decided by the owner on 2026-12-23: both, after MP5, MP7, MP8 and MP9; a rule change they need is asked for first
 - [x] Decide where risks are kept (managed program spec 11), decided by the owner on 2026-12-23: their own `RISKS.md`
 - [ ] Decide whether to build the guided start and onboarding, and which needs are required (guided start spec 9)
+- [x] Decide the first stage of the agent roles (agent roles spec 9), decided by the owner on 2026-12-24: AR1 to AR4, GitHub runs the builder's tests, no container and no command line for it
+- [ ] Decide on AR5: whether to build it, once the first real run has been seen (agent roles spec 9)
+- [ ] Decide on AR6: whether to build it, and whether the runner is switched on from the app or by hand (agent roles spec 9)
+- [ ] Decide on AR7: whether to build it, and whether flows are saved in the app's data folder or in each repository (agent roles spec 9)
+- [ ] Decide on AR8: whether to build it and the review loop, and whether findings go only to the app or also to the pull request (agent roles spec 9)
+- [ ] Decide on AR12: whether to build it and the UX reviewer, and how that sees the app (agent roles spec 9)
