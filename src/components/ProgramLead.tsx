@@ -68,7 +68,7 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
   };
   return (
     <>
-      <LeadPanel lead={lead} status={status} here={chosen.length} within={within} error={open ? null : failed ?? (status.running ? null : status.failed) ?? error} hidePrivate={hidePrivate} noteHidden={hidePrivate && holdsPrivate(status.note, all)} now={now}
+      <LeadPanel lead={lead} status={status} here={chosen.length} within={within} error={open ? null : failed ?? (lead.on && !status.running ? status.failed : null) ?? error} hidePrivate={hidePrivate} noteHidden={hidePrivate && holdsPrivate(status.note, all)} now={now}
         onSettings={() => { setError(null); setOpen("settings"); }} onWrite={show} />
       {open === "settings" && (
         <Modal label="Program lead settings" contentKey="settings" onClose={close} lead={<b>Program lead settings</b>}>

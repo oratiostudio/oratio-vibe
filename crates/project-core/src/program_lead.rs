@@ -42,6 +42,8 @@ Do not guess. Say so when facts are missing. Write plain text without links.";
 /// Runs in 24 hours, those that failed included.
 pub const RUNS: usize = 5;
 const DAY: i64 = 86_400;
+/// How far ahead of the clock a saved time may be and still be believed.
+const AHEAD: i64 = 7 * DAY;
 const RUN_SECS: u64 = 180;
 const MAX_ANSWER_BYTES: u64 = 1_000_000;
 /// Characters of a note that are kept.
@@ -513,6 +515,8 @@ impl Desk {
         let mut p = preview(data_dir, asked, now)?;
         p.id = self.last.fetch_add(1, Ordering::SeqCst) + 1;
         *held(&self.shown) = Some((p.clone(), asked.days));
+        // the owner saw why the last run failed, and goes on
+        *held(&self.failed) = None;
         Ok(p)
     }
 
@@ -586,18 +590,47 @@ struct Runs {
     at: Vec<i64>,
 }
 
-/// The runs of the last 24 hours, oldest first. A file that cannot be read counts as if all runs were used just now, and a time
-/// that is still to come, after the clock was put back, counts as now.
-fn runs(data_dir: &Path, now: i64) -> Vec<i64> {
-    read_runs(data_dir, now).0
+/// The runs of the last 24 hours, oldest first, and whether that has to be written down.
+///
+/// A time that is still to come stays as it is, so that a clock that is wrong for a while frees no runs. One further ahead than
+/// [`AHEAD`] would block for too long and counts as now. So does each run of a file that is damaged or cannot be read; only
+/// what was read is ever replaced.
+fn runs(data_dir: &Path, now: i64) -> (Vec<i64>, bool) {
+    let path = runs_file(data_dir);
+    if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return (Vec::new(), false);
+    }
+    let all_used = vec![now; RUNS];
+    let mut bytes = Vec::new();
+    let read = record::open(&path, OpenOptions::new().read(true))
+        .is_ok_and(|f| f.take(MAX_BYTES).read_to_end(&mut bytes).is_ok());
+    if !read {
+        return (all_used, false);
+    }
+    let Some(saved) = serde_json::from_slice::<Runs>(&bytes)
+        .ok()
+        .filter(|r| r.v == VERSION)
+    else {
+        return (all_used, true);
+    };
+    let far = saved.at.iter().any(|t| *t > now + AHEAD);
+    let mut at: Vec<i64> = saved
+        .at
+        .into_iter()
+        .map(|t| if t > now + AHEAD { now } else { t })
+        .filter(|t| *t > now - DAY)
+        .collect();
+    at.sort_unstable();
+    (at, far)
 }
 
-/// As [`runs`]. Times that were only read as "now" are written down, or they would be "now" for ever: the window
-/// starts no run while none is left, so [`take_run`] would not get to it.
+/// As [`runs`], with what was only taken as "now" written down, or it would be "now" for ever: the window starts no run
+/// while none is left, so [`take_run`] would not get to it.
 fn settled_runs(data_dir: &Path, now: i64) -> Vec<i64> {
     let _one = held(&ONE);
-    let (at, guessed) = read_runs(data_dir, now);
-    if guessed {
+    let (at, unsaved) = runs(data_dir, now);
+    if unsaved {
         // without a saved count there is still no run
         let _ = save_runs(data_dir, &at);
     }
@@ -613,49 +646,15 @@ fn save_runs(data_dir: &Path, at: &[i64]) -> Result<(), String> {
     settings::replace_file(&runs_file(data_dir), &bytes)
 }
 
-/// The runs, and whether a time among them is not what the file says.
-fn read_runs(data_dir: &Path, now: i64) -> (Vec<i64>, bool) {
-    let path = runs_file(data_dir);
-    if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-    {
-        return (Vec::new(), false);
-    }
-    let read = || -> Option<Vec<i64>> {
-        let mut text = String::new();
-        record::open(&path, OpenOptions::new().read(true))
-            .ok()?
-            .take(MAX_BYTES)
-            .read_to_string(&mut text)
-            .ok()?;
-        let r: Runs = serde_json::from_str(&text).ok()?;
-        (r.v == VERSION).then_some(r.at)
-    };
-    let read = read();
-    let guessed = read.as_ref().is_none_or(|at| at.iter().any(|t| *t > now));
-    let mut at: Vec<i64> = read
-        .unwrap_or_else(|| vec![now; RUNS])
-        .into_iter()
-        .map(|t| t.min(now))
-        .filter(|t| *t > now - DAY)
-        .collect();
-    at.sort_unstable();
-    (at, guessed)
-}
-
 /// Count a run before it begins, so that one that fails or is cut off counts too. Without a saved count there is no run.
 fn take_run(data_dir: &Path, now: i64) -> Result<(), String> {
     let _one = held(&ONE);
-    let mut at = runs(data_dir, now);
-    let full = at.len() >= RUNS;
-    if !full {
-        at.push(now);
-    }
-    // also when it is full: times that were read as "now" are written down, so that they pass
-    save_runs(data_dir, &at)?;
-    if full {
+    let (mut at, _) = runs(data_dir, now);
+    if at.len() >= RUNS {
         return Err(format!("all {RUNS} runs of the last 24 hours are used"));
     }
-    Ok(())
+    at.push(now);
+    save_runs(data_dir, &at)
 }
 
 /// The one command: fixed arguments, a name from [`Model`], and the text on standard input.

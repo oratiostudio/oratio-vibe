@@ -368,7 +368,7 @@ fn a_text_that_is_not_the_last_shown_or_no_longer_allowed_is_not_sent() {
 #[test]
 fn five_runs_a_day_and_failed_ones_count() {
     let f = fix();
-    let (desk, _, p) = desk(&f);
+    let (desk, a, p) = desk(&f);
     for n in 0..RUNS as i64 {
         let r = desk.write_with(&f.data, p.id, NOW + n, |_, _| Err("no".into()));
         assert_eq!(r, Err("no".into()));
@@ -377,6 +377,14 @@ fn five_runs_a_day_and_failed_ones_count() {
     assert_eq!((s.left, s.next, s.note), (0, Some(NOW + DAY), None));
     // said also to a window that did not wait for the run
     assert_eq!(s.failed.as_deref(), Some("no"));
+    // until the next text is asked for
+    let asked = Asked {
+        days: 7,
+        projects: vec![a],
+        gaps: vec![],
+    };
+    let p = desk.preview(&f.data, &asked, NOW).unwrap();
+    assert_eq!(desk.status(&f.data, NOW + 10).failed, None);
     // also for a desk of a new start of the app, until the first is a day old
     assert!(desk
         .write_with(&f.data, p.id, NOW + DAY - 1, never)
@@ -404,6 +412,22 @@ fn a_damaged_count_or_a_clock_put_back_does_not_give_more_runs_and_passes_after_
         assert_eq!(desk.status(&f.data, NOW + DAY).left, RUNS);
         fs::remove_file(runs_file(&f.data)).unwrap();
     }
+    // a count from two days ahead is not cut down to now: that would free five runs once the clock is right again
+    let t = NOW + 2 * DAY;
+    fs::write(
+        runs_file(&f.data),
+        format!(r#"{{"v":1,"at":[{t},{t},{t},{t},{t}]}}"#),
+    )
+    .unwrap();
+    assert_eq!(desk.status(&f.data, NOW).left, 0);
+    assert_eq!(desk.status(&f.data, t + 60).left, 0);
+    assert_eq!(desk.status(&f.data, t + DAY).left, RUNS);
+    // one that cannot be read is no reason to write over it
+    fs::remove_file(runs_file(&f.data)).unwrap();
+    fs::create_dir(runs_file(&f.data)).unwrap();
+    assert_eq!(desk.status(&f.data, NOW).left, 0);
+    assert!(runs_file(&f.data).is_dir());
+    fs::remove_dir(runs_file(&f.data)).unwrap();
     for text in ["{", r#"{"v":9,"at":[]}"#] {
         fs::write(runs_file(&f.data), text).unwrap();
         assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());

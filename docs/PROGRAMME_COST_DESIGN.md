@@ -55,7 +55,7 @@ Cost features must not appear silently. The following are part of the feature, n
    cost, budget and dollar-limit figures. These are sensitive. Token and minute counts are usage figures: they are shown without
    this notice, but they travel by the same paths below. This app keeps all of them on this computer only and sends them nowhere. They can
    still leave your computer if you commit them to a repository, give them to an AI session, return them through the MCP
-   server, or export a file. Choose below what is allowed."* It lists the paths in section 3 as switches, all off, and
+   server, export a file, or let the program lead read a title that has an amount in it. Choose below what is allowed."* It lists the paths in section 3 as switches, all off, and
    requires an explicit confirm.
 2. **Per-project opt-in.** Cost tracking is enabled per project, never globally.
 3. **Persistent indicator.** A visible "Cost data on" marker on every screen that shows an amount, with a one-click way to

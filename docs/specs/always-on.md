@@ -401,8 +401,8 @@ sign-in of Claude Code.
 - The app keeps the last text that was shown, and only that text can be sent, by its number. The window cannot send a text of its own.
 - Before a run, the settings are read again: a project that was turned off since the text was made stops it.
 - One run at a time, and 5 in any 24 hours. A run is counted before it begins, in `program-lead-runs.json`, so that one that fails or is cut off counts. A
-  count that cannot be read, or lies in the future, counts as used now.
-- A run that failed is said on Home until the next one, also when Home was left meanwhile.
+  count that is damaged or more than 7 days ahead of the clock counts as used now, and one that cannot be read as used until it can.
+- A run that failed is said on Home until the next text is shown, also when Home was left meanwhile.
 - On Windows, when Claude Code was installed with npm, a run that is stopped after 3 minutes may go on by itself until it ends or reaches $0.25.
 - The answer must be the JSON of a run that succeeded. Characters that cannot be seen are taken out, and 4,000 characters are kept, in memory only.
 - Claude Code adds details of its own to what it sends: the date, the system, the path of the folder and the account's email address (seen with version
