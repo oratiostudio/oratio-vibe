@@ -93,8 +93,9 @@ state in the repository. Phase E1 documents it with an example. It is not for pu
 
 ### 4.2 Queue and state store
 
-SQLite in the app's data folder: `jobs`, `job_events`, `runs`, `usage` and `audit`. A run keeps the names of the tool and the
-model of its last turn. A job is one approved queue item. The
+SQLite in the app's data folder: `jobs`, `job_events`, `runs`, `turns`, `usage` and `audit`. A run is one attempt at a job. Each agent
+turn of a run has its own line in `turns`: when it started, its step (`build`, `fix checks` or `fix review`) and the names of its tool
+and model. A job is one approved queue item. The
 existing queue rules and hand-off remain the source of approved items; the ledger file becomes an export of this state.
 
 | State | Meaning | Next | Ledger word |
