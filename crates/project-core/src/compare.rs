@@ -106,10 +106,18 @@ fn count_once(all: &mut [(Compared, Vec<Change>)]) {
     }
 }
 
-/// How much one clone's record says of a change: your verdict first, then what GitHub said.
+/// How much one clone's record says of a change: your verdict first, then each question it answers.
 fn known(c: &Change) -> u8 {
-    let way = !matches!(c.facts.how.kind.as_str(), "" | "unknown");
-    2 * u8::from(!c.verdicts.is_empty()) + u8::from(way)
+    let f = &c.facts;
+    let said = |s: &str| !matches!(s, "" | "unknown" | "pending");
+    let answers = [
+        said(&f.how.kind),
+        said(&f.checks),
+        f.failed_after_merge.is_some() && f.after_open.is_none(),
+        said(&f.review_people),
+    ];
+    let n = answers.into_iter().filter(|known| *known).count() as u8;
+    n + if c.verdicts.is_empty() { 0 } else { 10 }
 }
 
 /// How far the record reaches, and its changes in the period.
@@ -276,6 +284,11 @@ mod tests {
                 ],
             ),
         ];
+        // read by the first while its checks were running
+        let mut early = of("d", "pull", false);
+        early.facts.checks = "pending".into();
+        all[0].1.push(early);
+        all[1].1.push(of("d", "pull", false));
         count_once(&mut all);
         let left = |n: usize| -> Vec<&str> {
             all[n]
@@ -284,7 +297,7 @@ mod tests {
                 .map(|c: &Change| c.facts.sha.as_str())
                 .collect()
         };
-        assert_eq!((left(0), left(1)), (vec!["b"], vec!["a", "c"]));
+        assert_eq!((left(0), left(1)), (vec!["b"], vec!["a", "c", "d"]));
     }
 
     #[test]
