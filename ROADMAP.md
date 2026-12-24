@@ -196,8 +196,8 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 
 - [x] AR1 Agent roles spec and roadmap rows
 - [x] AR2 A command that starts the runner, `project-runner run` (spec 6), depends on AR1 Agent roles spec, and after AO12
-- [~] AR3 The builder gets the error text of a failed check (spec 6), depends on AR1 Agent roles spec
-- [ ] AR4 First real run on a test repository (spec 6), depends on AR2 A command that starts the runner, after AR3, and after owner work: the test repository, its rule and the token
+- [x] AR3 The builder gets the error text of a failed check (spec 6), depends on AR1 Agent roles spec
+- [~] AR4 First real run on a test repository (spec 6), depends on AR2 A command that starts the runner, after AR3, and after owner work: the test repository, its rule and the token
 - [ ] AR5 Private repositories: the runner signs in as a GitHub App (spec 6), depends on Decide on AR5, and after AR4
 - [ ] AR6 Runner settings and a Start button in the app (spec 6), depends on Decide on AR6, and after AR4
 - [ ] AR7 Flows as saved files (spec 5), depends on Decide on AR7, and after AR4
