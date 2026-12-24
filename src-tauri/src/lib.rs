@@ -15,7 +15,7 @@ use project_core::record;
 use project_core::saved::Store;
 use project_core::settings::{self, Saved};
 use project_core::starter::write_starter;
-use project_core::{git::find_bin, scan_project, Project, ScanOptions};
+use project_core::{git::find_bin, program_lead, scan_project, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -1300,6 +1300,35 @@ async fn briefing_cmd(
     blocking(move || project_core::briefing::moved(&data, &projects, since, now_secs())).await
 }
 
+/// Whether the program lead is on, for which projects and with which model. Window only.
+#[tauri::command]
+fn program_lead_cmd(app: tauri::AppHandle) -> Result<program_lead::Lead, String> {
+    Ok(program_lead::read(&data_dir(&app)?))
+}
+
+/// Make one change to the program lead's settings. A project is turned on by its own folder; one that is gone can be turned off.
+#[tauri::command]
+fn set_program_lead_cmd(
+    app: tauri::AppHandle,
+    change: program_lead::Change,
+) -> Result<program_lead::Lead, String> {
+    // kept as the window spells it, so that its tick box finds it again; the folder itself is compared when it counts
+    if let program_lead::Change::Project { path, on: true } = &change {
+        project_dir(path)?;
+    }
+    program_lead::change(&data_dir(&app)?, change)
+}
+
+/// The exact text the program lead would get, for the projects that are turned on. Offline: nothing is sent. Window only.
+#[tauri::command]
+async fn program_lead_preview_cmd(
+    app: tauri::AppHandle,
+    asked: program_lead::Asked,
+) -> Result<program_lead::Preview, String> {
+    let data = data_dir(&app)?;
+    blocking(move || program_lead::preview(&data, &asked, now_secs())).await?
+}
+
 /// Which landed changes wait for a spot check and what was said about the others, from the permanent record. Read on
 /// demand and offline. Window only.
 #[tauri::command]
@@ -1542,6 +1571,9 @@ pub fn run() {
             landed_record_cmd,
             launches_cmd,
             briefing_cmd,
+            program_lead_cmd,
+            set_program_lead_cmd,
+            program_lead_preview_cmd,
             compare_tools_cmd,
             spot_checks_cmd,
             set_spot_checks_cmd,

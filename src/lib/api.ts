@@ -1,6 +1,7 @@
 import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
 import type { Moved } from "./briefing";
+import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview } from "./programLead";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
@@ -200,6 +201,15 @@ export const api = {
   /** Everything in the permanent record, newest first; pass the last page's `next` as `offset`. Works offline. A plain
    *  browser reads /mock/record.json, keyed by project path (one page). */
   /** What landed since a time (in seconds), from the saved records. */
+  /** The program lead's settings. A read never turns anything on. */
+  programLead: (): Promise<Lead> =>
+    isDesktop ? invoke<Lead>("program_lead_cmd")
+      : fetch("/mock/program-lead.json").then((r) => (r.ok ? (r.json() as Promise<Lead>) : LEAD_OFF), () => LEAD_OFF),
+  setProgramLead: (change: LeadChange): Promise<Lead> => (isDesktop ? invoke<Lead>("set_program_lead_cmd", { change }) : needsDesktop("This setting")),
+  /** The exact text the program lead would get. Nothing is sent. */
+  programLeadPreview: (asked: LeadAsked): Promise<LeadPreview> =>
+    isDesktop ? invoke<LeadPreview>("program_lead_preview_cmd", { asked })
+      : fetch("/mock/program-lead-preview.json").then((r) => (r.ok ? (r.json() as Promise<LeadPreview>) : needsDesktop("The preview"))),
   briefing: (projects: { path: string; head: string | null }[], since: number): Promise<Moved[]> =>
     isDesktop ? invoke<Moved[]>("briefing_cmd", { projects, since })
       : fetch("/mock/briefing.json").then((r) => (r.ok ? (r.json() as Promise<Moved[]>) : []), () => []),

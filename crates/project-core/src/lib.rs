@@ -34,6 +34,7 @@ pub mod model;
 pub mod org;
 pub mod parse;
 pub mod prices;
+pub mod program_lead;
 pub mod programme;
 pub mod pull_view;
 pub mod queue;

@@ -226,6 +226,13 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .brief > summary > .hsub { display: block; padding-left: 1.1em; }
 .brief-list { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 8px; }
 .brief-list .hsub { display: block; }
+.lead-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.lead-set { display: grid; gap: 16px; }
+.lead-set fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.lead-set legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.lead-list { list-style: none; margin: 0; padding: 0; }
+.lead-list label { display: flex; align-items: center; gap: 8px; min-height: var(--target); overflow-wrap: anywhere; }
+.lead-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-codeBlock-shorthand, 12px/1.5 ui-monospace, monospace); }
 .hmore > summary { min-height: var(--target); padding: 12px 20px; border-top: 1px solid var(--borderColor-default); cursor: pointer; font-size: var(--font-sub); }
 .strip { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
 .stat { display: flex; flex-direction: column; justify-content: center; min-width: 110px; padding: 12px 18px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); background: var(--surface); }
