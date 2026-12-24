@@ -1265,12 +1265,71 @@ async fn readiness_cmd(
     let data = data_dir(&app);
     blocking(move || {
         let guard = use_gh.then(|| ask_guardrails(&data, &project, use_gh));
+        let survey = data
+            .as_ref()
+            .ok()
+            .and_then(|d| project_core::survey::read(d, &project).ok());
         Readiness {
-            needs: project_core::readiness::read(&project, guard.as_ref()),
+            needs: project_core::readiness::read(&project, guard.as_ref(), survey.as_ref()),
             github: guard.map(|g| g.github.to_string()),
         }
     })
     .await
+}
+
+/// What the owner answered about one checked-out project, from its permanent record. Offline. Window only, like the three below.
+#[tauri::command]
+async fn survey_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+) -> Result<project_core::survey::Survey, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || project_core::survey::read(&data, &project)).await?
+}
+
+/// Accept the notice that comes before the questions. Adds a line to the record.
+#[tauri::command]
+async fn accept_survey_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+) -> Result<project_core::survey::Survey, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || project_core::survey::accept(&data, &project, now_secs())).await?
+}
+
+/// Answer one question with a choice or in own words. Adds a line to the record; nothing is written into the project.
+#[tauri::command]
+async fn answer_survey_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    question: String,
+    choice: Option<String>,
+    text: Option<String>,
+) -> Result<project_core::survey::Survey, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let (choice, text) = (choice.as_deref(), text.as_deref());
+        project_core::survey::answer(&data, &project, &question, choice, text, now_secs())
+    })
+    .await?
+}
+
+/// Set a recommended need aside with a reason, or take that back. Adds a line to the record.
+#[tauri::command]
+async fn set_need_aside_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    need: String,
+    on: bool,
+    why: String,
+) -> Result<project_core::survey::Survey, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || project_core::survey::set_aside(&data, &project, &need, on, &why, now_secs()))
+        .await?
 }
 
 /// What became of the changes made with each coding tool since a time, from the permanent record of each folder. Offline.
@@ -1627,6 +1686,10 @@ pub fn run() {
             toolchain_cmd,
             guardrails_cmd,
             readiness_cmd,
+            survey_cmd,
+            accept_survey_cmd,
+            answer_survey_cmd,
+            set_need_aside_cmd,
             landed_cmd,
             landed_files_cmd,
             landed_record_cmd,

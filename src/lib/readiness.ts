@@ -1,8 +1,8 @@
 // "Is this project ready?": what a project should have before new work starts. Worked out in `readiness.rs`; the words are shared.
 import questions from "../../crates/project-core/src/readiness.json";
 
-export type NeedState = "met" | "missing" | "notChecked";
-export interface Need { id: string; state: NeedState; /** In fixed words. */ detail: string; /** File, tool and language names: as private as an item's text. */ found: string[] }
+export type NeedState = "met" | "missing" | "notChecked" | "setAside";
+export interface Need { id: string; state: NeedState; /** In fixed words. */ detail: string; /** File, tool and language names, and what the owner answered: as private as an item's text. */ found: string[] }
 export interface NeedQuestion { id: string; required: boolean; ask: string; why: string; fix: string }
 
 export const NEED_QUESTIONS: Record<string, NeedQuestion> = Object.fromEntries((questions as NeedQuestion[]).map((q) => [q.id, q]));
@@ -10,9 +10,10 @@ export const NEED_QUESTIONS: Record<string, NeedQuestion> = Object.fromEntries((
 export const NEED_MARK: Record<NeedState, { glyph: string; word: string; tone: string }> = {
   missing: { glyph: "✕", word: "Missing", tone: "danger" },
   notChecked: { glyph: "?", word: "Not checked", tone: "attention" },
+  setAside: { glyph: "–", word: "Set aside", tone: "muted" },
   met: { glyph: "✓", word: "Met", tone: "success" },
 };
-const ORDER: NeedState[] = ["missing", "notChecked", "met"];
+const ORDER: NeedState[] = ["missing", "notChecked", "setAside", "met"];
 
 /** The required or the recommended ones, what is missing first. One this version has no question for is left out. */
 export const needsOf = (all: Need[], required: boolean): Need[] =>

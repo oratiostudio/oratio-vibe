@@ -1,12 +1,12 @@
 //! The permanent record (managed program spec 5.1): one append-only JSON Lines file per project in `<app data>/record/`,
 //! holding what the Landed view saw, later corrections, run approvals, sessions started from the app
-//! ([`crate::launches`]), spot checks ([`crate::spot`]) and how far back the reads reached.
+//! ([`crate::launches`]), spot checks ([`crate::spot`]), the owner's answers about the project ([`crate::survey`]) and how far back the reads reached.
 //!
 //! Writes go to the app's own data folder only, never into a repository. The record file is opened in append mode and
 //! **no code path rewrites, truncates or deletes it**. A lock file beside it keeps two windows from interleaving or
 //! writing the same fact twice. A damaged line is left where it is, counted and reported.
 //!
-//! It holds titles, numbers, commit ids, states, item ids, agent names and the owner's spot check notes. No bodies, diffs, file names or contents,
+//! It holds titles, numbers, commit ids, states, item ids, agent names, the owner's spot check notes and survey answers. No bodies, diffs, file names or contents,
 //! money, or account names. It is one computer's copy and is not tamper-proof.
 //!
 //! **Unknown never replaces known.** A fact that was unknown and is now known is a `changed` line. A fact that was known
@@ -22,6 +22,7 @@ use crate::model::Project;
 use crate::parse::row_id;
 use crate::pull_view::shown;
 use crate::spot;
+use crate::survey;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -414,6 +415,7 @@ fn known_kind(kind: &str) -> bool {
             | "verdict"
             | guardrails::KIND
             | launches::KIND
+            | survey::KIND
     )
 }
 
@@ -426,6 +428,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         "verdict" => spot::valid_verdict(data),
         guardrails::KIND => guardrails::valid(data),
         launches::KIND => launches::valid(data),
+        survey::KIND => survey::valid(data),
         _ => data.is_object(),
     }
 }
@@ -473,6 +476,39 @@ fn load(path: &Path, max: u64) -> Result<Log, String> {
         }
     }
     Ok(log)
+}
+
+/// The lines of one kind, without reading the others: a scan asks this of every project.
+pub(crate) fn events_of(
+    data_dir: &Path,
+    project: &Project,
+    kind: &str,
+) -> Result<Vec<Event>, String> {
+    if !record_dir(data_dir).is_dir() {
+        return Ok(vec![]);
+    }
+    let path = record_file(data_dir, project);
+    refuse_link(&path)?;
+    if !path.exists() {
+        return Ok(vec![]);
+    }
+    let mut bytes = Vec::new();
+    open(&path, OpenOptions::new().read(true))?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("the saved record is larger than the app reads".into());
+    }
+    // as `append` writes it; inside a text the quotes would be escaped
+    let mark = format!("\"kind\":\"{kind}\"");
+    Ok(bytes
+        .split(|b| *b == b'\n')
+        .filter(|l| l.len() <= MAX_LINE)
+        .filter_map(|l| std::str::from_utf8(l).ok().filter(|l| l.contains(&mark)))
+        .filter_map(|l| serde_json::from_str::<Event>(l).ok())
+        .filter(|e| e.v == VERSION && e.kind == kind && valid_data(kind, &e.data))
+        .collect())
 }
 
 /// Add one line per fact at the end of the file. Nothing already there is touched.

@@ -1,6 +1,6 @@
 # Spec: guided start and onboarding
 
-Status: GS1 is built. The owner approved GS1 to GS3 on 2026-12-24 (section 9). GS4 to GS6 are not approved, and no rule in AGENTS.md has
+Status: GS1 and GS2 are built. The owner approved GS1 to GS3 on 2026-12-24 (section 9). GS4 to GS6 are not approved, and no rule in AGENTS.md has
 changed.
 
 ## 1. Goal
@@ -69,6 +69,13 @@ room for an own answer. Back, skip and come back later. Next to it, what is met 
 
 No number is given, because none has been measured.
 
+**As built (GS2).** `survey.rs` in `project-core`, with its words in `survey.json`; "Answer the questions" on Safety, Readiness. It asks only what files
+cannot say: five questions, and two more when the project keeps personal data or takes payments (an own answer about data counts as such data).
+A choice is marked as recommended only where one is safer than the others; none is for the kind of app or where it runs. The questions about goals, design and
+rules come with GS4, which can write their files. A recommended need can be set aside with a reason; a required one cannot. Holding back new items, and
+setting that hold aside, comes with the first step in which the app makes items. Each answer, reason and the accepted notice is one `survey` line of the
+record, by `owner`; "suggested by an AI" comes with GS6. In an audit export the owner's words are left out wherever titles are.
+
 ## 5. Starting a project in the app
 
 1. "New project" on Projects: a name and a folder, chosen with the system's own dialog.
@@ -96,10 +103,10 @@ what is missing on the project's card. It works for every project the app lists,
 - Work in progress goes on. Missing needs hold back new items only, and the owner can set that aside per project.
 
 **As built (GS1).** Safety, Readiness. A scan reads the files' part, so the card can count what is missing; the page adds GitHub's part while "GitHub PRs"
-is on. Only required needs that the files show to be missing are counted on the card, so not an unprotected branch. Until the survey exists (GS2), what only an answer can meet is
-"not checked": the kind of app, the data it keeps and where secrets are kept. Secrets are "missing" when a file such as `.env` is committed or not
+is on. Only required needs that the files show to be missing are counted on the card, so not an unprotected branch. What only an answer can meet is
+"not checked" until it is given: the kind of app, the data it keeps and where secrets are kept. Secrets are "missing" when a file such as `.env` is committed or not
 covered by `.gitignore`. A design document is told from its headings, and tests from a workflow that runs on pull requests and mentions them.
-What only a repository on GitHub can have is left out for others. "Set aside" comes with GS2.
+What only a repository on GitHub can have is left out for others.
 
 ## 7. Over MCP
 

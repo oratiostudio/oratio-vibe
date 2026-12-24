@@ -1,6 +1,7 @@
 import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
 import type { Need } from "./readiness";
+import type { Survey } from "./survey";
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
@@ -160,6 +161,16 @@ export const api = {
   /** What the project should have before new work starts, with GitHub's part. Read-only. A plain browser has only what the scan found. */
   readiness: (project: Project, useGh: boolean): Promise<{ needs: Need[]; github: Guardrails["github"] | null }> =>
     isDesktop ? invoke("readiness_cmd", { project, useGh }) : Promise.resolve({ needs: project.readiness ?? [], github: null }),
+  /** What the owner answered about the project, from its record. A plain browser starts without answers. */
+  survey: (project: Project): Promise<Survey> =>
+    isDesktop ? invoke<Survey>("survey_cmd", { project }) : Promise.resolve({ accepted: null, answers: {}, aside: {} }),
+  acceptSurvey: (project: Project): Promise<Survey> =>
+    isDesktop ? invoke<Survey>("accept_survey_cmd", { project }) : needsDesktop("Answering the questions"),
+  /** Exactly one of `choice` and `text`. */
+  answerSurvey: (project: Project, question: string, choice: string | null, text: string | null): Promise<Survey> =>
+    isDesktop ? invoke<Survey>("answer_survey_cmd", { project, question, choice, text }) : needsDesktop("Saving an answer"),
+  setNeedAside: (project: Project, need: string, on: boolean, why: string): Promise<Survey> =>
+    isDesktop ? invoke<Survey>("set_need_aside_cmd", { project, need, on, why }) : needsDesktop("Setting something aside"),
   /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */
   guardrails: (project: Project, useGh: boolean): Promise<Guardrails> =>
     isDesktop ? invoke<Guardrails>("guardrails_cmd", { project, useGh })

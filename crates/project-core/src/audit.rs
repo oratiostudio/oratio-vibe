@@ -15,6 +15,7 @@ use crate::model::Project;
 use crate::record::{self, Approval, Change, Correction, Log};
 use crate::share::WITHHELD;
 use crate::spot;
+use crate::survey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -145,6 +146,7 @@ struct Report<'a> {
     unchecked: Vec<(String, String)>,
     spot_checks: Vec<SpotLine>,
     guardrails: Vec<(String, String)>,
+    survey: Vec<(String, String)>,
     /// When, the commit it started from, and what is known of it.
     sessions: Vec<(String, String, String)>,
     log: &'a Log,
@@ -739,6 +741,17 @@ fn markdown(r: &Report) -> String {
     if !guardrails.is_empty() {
         o.push_str("\nAn answer is recorded when it is first known and when it changes, not each time it is read.\n");
     }
+    let survey: Vec<String> = r
+        .survey
+        .iter()
+        .map(|(at, detail)| format!("{at} {detail}"))
+        .collect();
+    list(
+        &mut o,
+        "Answers about the project",
+        &survey,
+        "No question was answered and nothing was set aside in this range.",
+    );
     list(
         &mut o,
         "Damaged or unread lines",
@@ -855,6 +868,9 @@ fn csv(r: &Report) -> String {
     for (at, detail) in &r.guardrails {
         note(&mut line, "guardrails", at, "", detail);
     }
+    for (at, detail) in &r.survey {
+        note(&mut line, "answer", at, "", detail);
+    }
     for s in &r.spot_checks {
         note(&mut line, "spot-check", &s.at, &s.sha, &s.detail);
     }
@@ -947,6 +963,11 @@ pub fn export(
         range: range.words(),
         spot_checks: spot_lines(&log, &changes, &grouped, withheld.is_some()),
         sessions: launches::lines(&log, &|at| range.holds(at)),
+        survey: survey::lines(
+            &log,
+            &|at| range.holds(parse_iso(at).unwrap_or(0)),
+            withheld.is_some(),
+        ),
         guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,

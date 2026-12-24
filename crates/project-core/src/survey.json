@@ -1,0 +1,64 @@
+{
+  "disclaimer": [
+    "Projects built with Oratio Vibe generally use more tokens. Design documents, tests, reviews and other guardrails take extra work from your AI tool.",
+    "They are there to make your code and project as safe and secure as they can be, but they are not a guarantee. You can set recommended practices aside; required ones stay on."
+  ],
+  "questions": [
+    {
+      "id": "kind", "need": "kind", "ask": "What kind of app is it?",
+      "choices": [
+        { "id": "web", "label": "Website or web app", "means": "People open it in a browser." },
+        { "id": "phone", "label": "Phone app", "means": "People install it on a phone or tablet, often from an app store." },
+        { "id": "desktop", "label": "Desktop app or game", "means": "People install it on a computer." },
+        { "id": "tool", "label": "Service, script or library", "means": "Other programs or developers use it. It has no screens, or few." }
+      ]
+    },
+    {
+      "id": "runs", "need": "kind", "ask": "Where will it run?",
+      "choices": [
+        { "id": "hosted", "label": "With a hosting service", "means": "The service keeps the servers running and updated. You pay it and follow its rules." },
+        { "id": "own", "label": "On your own server", "means": "You keep it running, updated and secure yourself." },
+        { "id": "device", "label": "Only on the user's device", "means": "There is no server. Each person has their own copy and data." }
+      ]
+    },
+    {
+      "id": "tools", "need": "tools", "ask": "Does it depend on tools or services besides its programming language?",
+      "choices": [
+        { "id": "none", "label": "No", "means": "The code and its packages are all it needs." },
+        { "id": "some", "label": "Yes", "means": "For example a database, Blender, Figma or a paid service. List them in .agentic/project.toml, so the app can check that they are installed." }
+      ]
+    },
+    {
+      "id": "data", "need": "data", "ask": "What data about people does it keep?",
+      "choices": [
+        { "id": "none", "label": "None", "means": "No names, email addresses, accounts, locations or payments.", "recommended": true },
+        { "id": "personal", "label": "Personal data", "means": "For example names, email addresses or accounts. Privacy law can apply." },
+        { "id": "payments", "label": "Payments", "means": "It takes or records payments. Card rules can apply." },
+        { "id": "both", "label": "Personal data and payments", "means": "Both of the above." }
+      ]
+    },
+    {
+      "id": "dataCare", "need": "dataCare", "ask": "How is that data protected and deleted?", "when": { "question": "data", "not": "none" },
+      "choices": [
+        { "id": "provider", "label": "A specialist service keeps it", "means": "For example a sign-in or payment provider. Your app never holds passwords or card numbers.", "recommended": true },
+        { "id": "encrypted", "label": "The app keeps it, encrypted", "means": "You encrypt it, keep as little as you can, and delete it when someone asks or it is no longer needed." }
+      ]
+    },
+    {
+      "id": "dataAccess", "need": "dataAccess", "ask": "Who may see that data?", "when": { "question": "data", "not": "none" },
+      "choices": [
+        { "id": "self", "label": "Only the person it is about", "means": "Nobody else can open it in the app, you included.", "recommended": true },
+        { "id": "staff", "label": "That person, and named staff", "means": "A few people can see it for support, and it is written down who looked." },
+        { "id": "users", "label": "Other users too", "means": "For example public profiles or shared pages. People have to know this and choose it." }
+      ]
+    },
+    {
+      "id": "secrets", "need": "secrets", "ask": "Where are passwords and API keys kept?",
+      "choices": [
+        { "id": "manager", "label": "In a secret manager or the hosting settings", "means": "They are stored encrypted, and you can replace one without changing code.", "recommended": true },
+        { "id": "env", "label": "In a .env file that Git ignores", "means": "Fine on your own computer. Never send it to anyone or add it to the repository." },
+        { "id": "none", "label": "It has none", "means": "It uses no password, key or token." }
+      ]
+    }
+  ]
+}

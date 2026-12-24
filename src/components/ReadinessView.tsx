@@ -1,37 +1,64 @@
 import { Button, Flash } from "@primer/react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { pageStamp } from "../lib/cache";
 import { guardProblem } from "../lib/guardrails";
 import { keepGithub, NEED_MARK, NEED_QUESTIONS, needsOf, readyText, type Need } from "../lib/readiness";
+import { MAX_ANSWER, startLabel, startText, type Survey } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { useCached } from "../lib/useCached";
 import { Freshness } from "./Freshness";
+import { SurveyDialog } from "./Survey";
 
-/** What the project should have before new work starts. The files' part is there at once; GitHub's part follows. Nothing is changed. */
-export function ReadinessView({ p, useGh, masked, onGuardrails }: { p: Project; useGh: boolean; masked: boolean; onGuardrails: () => void }) {
+type Aside = (need: string, on: boolean, why: string) => Promise<void>;
+
+/** What the project should have before new work starts. The files' part is there at once; GitHub's part follows. Nothing in the project is changed. */
+export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p: Project; useGh: boolean; masked: boolean; onGuardrails: () => void; /** Something was saved that the project's card shows too. */ onChanged: () => void }) {
   const { entry, refresh } = useCached<Need[]>(`readiness:${useGh}:${p.path}`, {
     scope: p.path,
     stamp: `${pageStamp(p)} ${JSON.stringify(p.readiness ?? [])}`,
     read: () => api.readiness(p, useGh).then(({ needs, github }) => ({ value: needs, readAt: Date.now(), problem: github ? guardProblem({ github }) : undefined })),
     keep: keepGithub,
   });
+  const [survey, setSurvey] = useState<Survey | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const saved = useRef(false);
+  useEffect(() => {
+    let live = true;
+    setSurvey(null); setUnread(null);
+    api.survey(p).then((s) => { if (live) setSurvey(s); }, (e) => { if (live) setUnread(String(e?.message ?? e)); });
+    return () => { live = false; };
+  }, [p.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Hide private also closes what is open
+  useEffect(() => { if (masked) setAsking(false); }, [masked]);
+  const again = () => { refresh(); onChanged(); };
+  const setAside: Aside = async (need, on, why) => { setSurvey(await api.setNeedAside(p, need, on, why)); again(); };
   const needs = entry.value ?? p.readiness ?? [];
   return (
     <>
       <Freshness entry={entry} onRefresh={refresh} />
       {entry.error && <Flash variant="danger">{masked ? "The list could not be read again." : entry.error}</Flash>}
-      {needs.length > 0 && <ReadinessCard needs={needs} useGh={useGh} masked={masked} onGuardrails={onGuardrails} />}
+      {unread && <p role="alert">⚠ {masked ? "Your saved answers could not be read." : `Your saved answers could not be read: ${unread}`}</p>}
+      {needs.length > 0 && <ReadinessCard needs={needs} survey={survey} useGh={useGh} masked={masked} onGuardrails={onGuardrails} onAsk={() => setAsking(true)} onAside={setAside} />}
+      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { saved.current = true; setSurvey(s); }} onClose={() => { setAsking(false); if (saved.current) { saved.current = false; again(); } }} />}
     </>
   );
 }
 
-export function ReadinessCard({ needs, useGh, masked, onGuardrails }: { needs: Need[]; useGh: boolean; masked: boolean; onGuardrails: () => void }) {
+export function ReadinessCard({ needs, survey, useGh, masked, onGuardrails, onAsk, onAside }: { needs: Need[]; /** null: not read. */ survey: Survey | null; useGh: boolean; masked: boolean; onGuardrails: () => void; onAsk: () => void; onAside: Aside }) {
   const asks = needs.some((n) => n.id === "protected");
-  const list = (required: boolean) => <ul className="hrows">{needsOf(needs, required).map((n) => <Row key={n.id} n={n} masked={masked} onGuardrails={onGuardrails} />)}</ul>;
+  const list = (required: boolean) => <ul className="hrows">{needsOf(needs, required).map((n) => <Row key={n.id} n={n} masked={masked} canSave={!!survey && !masked} onGuardrails={onGuardrails} onAside={onAside} />)}</ul>;
   return (
     <section className="panel" aria-label="Is this project ready?">
       <div className="ph"><h2>Is this project ready?</h2></div>
-      <p className="pnote"><b>{readyText(needs)}</b> The app looks whether each thing is there, not whether it is any good. It changes nothing.</p>
+      <p className="pnote"><b>{readyText(needs)}</b> The app looks whether each thing is there, not whether it is any good. It changes nothing in the project.</p>
+      {survey && (
+        <div className="survey-start">
+          <span>{masked ? 'Turn off "Hide private" to answer questions or set something aside.' : startText(survey)}</span>
+          {!masked && <Button variant={startLabel(survey) === "Change answers" ? "default" : "primary"} onClick={onAsk}>{startLabel(survey)}</Button>}
+        </div>
+      )}
       {!useGh && asks && <p className="pnote" role="note">GitHub PRs is off, so GitHub was not asked how the default branch is protected.</p>}
       <h3 className="hkind">Required</h3>
       {list(true)}
@@ -41,8 +68,17 @@ export function ReadinessCard({ needs, useGh, masked, onGuardrails }: { needs: N
   );
 }
 
-function Row({ n, masked, onGuardrails }: { n: Need; masked: boolean; onGuardrails: () => void }) {
+function Row({ n, masked, canSave, onGuardrails, onAside }: { n: Need; masked: boolean; canSave: boolean; onGuardrails: () => void; onAside: Aside }) {
   const q = NEED_QUESTIONS[n.id], mark = NEED_MARK[n.state];
+  const [why, setWhy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = (on: boolean) => {
+    setBusy(true); setError(null);
+    onAside(n.id, on, on ? why ?? "" : "").then(() => setWhy(null), (e) => setError(String(e?.message ?? e))).finally(() => setBusy(false));
+  };
+  const long = [...(why ?? "")].length > MAX_ANSWER;
+  const open = n.state === "missing" || n.state === "notChecked";
   return (
     <li className="hrow">
       <span className={`kind ${mark.tone}`}><span aria-hidden="true">{mark.glyph}</span> {mark.word}</span>
@@ -52,8 +88,18 @@ function Row({ n, masked, onGuardrails }: { n: Need; masked: boolean; onGuardrai
         {n.state === "missing" && <span className="hsub">{q.why}</span>}
         {/* where secrets are kept is asked only once .gitignore is right, so its fix is done by then */}
         {(n.state === "missing" || (n.state === "notChecked" && n.id !== "secrets")) && <span className="hsub">{q.fix}</span>}
+        {canSave && why !== null && open && (
+          <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (why.trim() && !long && !busy) save(true); }}>
+            <label><span>Why is this not needed?</span><textarea rows={2} autoFocus value={why} onChange={(e) => setWhy(e.target.value)} /></label>
+            {long && <span role="alert">⚠ At most {MAX_ANSWER} characters can be saved.</span>}
+            <div className="survey-acts"><Button type="submit" variant="primary" disabled={!why.trim() || long || busy}>Set aside</Button><Button type="button" onClick={() => { setWhy(null); setError(null); }}>Cancel</Button></div>
+          </form>
+        )}
+        {error && !masked && <span className="hsub" role="alert">⚠ That could not be saved: {error}</span>}
       </div>
       {(n.id === "protected" || n.id === "alerts") && n.state !== "met" && <Button aria-label={`See Guardrails: ${q.ask}`} onClick={onGuardrails}>See Guardrails</Button>}
+      {canSave && !q.required && open && why === null && <Button aria-label={`Set aside: ${q.ask}`} onClick={() => setWhy("")}>Set aside</Button>}
+      {canSave && n.state === "setAside" && <Button disabled={busy} aria-label={`Take back: ${q.ask}`} onClick={() => save(false)}>Take back</Button>}
     </li>
   );
 }

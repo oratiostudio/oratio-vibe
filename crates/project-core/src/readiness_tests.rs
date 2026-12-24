@@ -41,7 +41,7 @@ impl Fix {
         }
     }
     fn need(&self, id: &str) -> Need {
-        one(&read(&self.project(), None), id)
+        one(&read(&self.project(), None, Some(&Survey::default())), id)
     }
 }
 
@@ -61,25 +61,36 @@ fn the_questions_and_the_checks_are_the_same_list_in_the_same_order() {
     let f = Fix::new();
     let mut p = f.project();
     p.remote = Some("https://github.com/o/r".into());
-    let all = read(&p, None);
+    // with personal data, so that the two needs that come with it are there
+    let own: Survey = serde_json::from_str(
+        r#"{"accepted":null,"answers":{"data":{"choice":"both","text":null,"at":""}},"aside":{}}"#,
+    )
+    .unwrap();
+    let all = read(&p, None, Some(&own));
     assert_eq!(all.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ids);
     let required = asked.as_array().unwrap().iter();
-    // the nine the owner decided on 2026-12-24
-    assert_eq!(required.filter(|q| q["required"] == true).count(), 9);
+    // the nine the owner decided on 2026-12-24, and two more with personal data or payments
+    assert_eq!(required.filter(|q| q["required"] == true).count(), 11);
+    let plain = read(&p, None, Some(&Survey::default()));
+    assert!(!plain
+        .iter()
+        .any(|n| n.id.starts_with("dataC") || n.id.starts_with("dataA")));
     // elsewhere than on GitHub, what only GitHub has is not asked for
     p.remote = Some("https://example.com/o/r".into());
-    let other = read(&p, None);
+    let other = read(&p, None, Some(&Survey::default()));
     for id in ["protected", "reviewers", "alerts"] {
         assert!(!other.iter().any(|n| n.id == id));
     }
     p.remote_only = true;
-    assert!(read(&p, None).is_empty());
+    assert!(read(&p, None, Some(&Survey::default())).is_empty());
 }
 
 #[test]
 fn an_empty_project_has_nothing_met() {
     let f = Fix::new();
-    assert!(read(&f.project(), None).iter().all(|n| n.state != Met));
+    assert!(read(&f.project(), None, Some(&Survey::default()))
+        .iter()
+        .all(|n| n.state != Met));
 }
 
 #[test]
@@ -154,7 +165,10 @@ fn only_an_ignore_file_in_the_repository_covers_secrets_and_a_committed_one_is_f
     assert_eq!((n.state, n.found), (Missing, vec![".env".to_string()]));
     let mut p = f.project();
     p.git = false;
-    assert_eq!(one(&read(&p, None), "secrets").state, NotChecked);
+    assert_eq!(
+        one(&read(&p, None, Some(&Survey::default())), "secrets").state,
+        NotChecked
+    );
 }
 
 #[test]
@@ -224,7 +238,7 @@ fn what_github_did_not_say_is_not_checked() {
         ..Default::default()
     };
     let states = |g: &Guardrails| {
-        let all = read(&p, Some(g));
+        let all = read(&p, Some(g), Some(&Survey::default()));
         (one(&all, "protected").state, one(&all, "alerts").state)
     };
     assert_eq!(states(&with(&[])), (NotChecked, NotChecked));
@@ -268,7 +282,7 @@ fn tools_are_met_only_when_listed_and_found() {
 fn a_licence_matters_only_for_public_code() {
     let f = Fix::new();
     let mut p = f.project();
-    let state = |p: &Project| one(&read(p, None), "licence").state;
+    let state = |p: &Project| one(&read(p, None, Some(&Survey::default())), "licence").state;
     assert_eq!(state(&p), NotChecked);
     p.github_visibility = Visibility::Private;
     assert_eq!(state(&p), Met);
@@ -283,7 +297,7 @@ fn reviewers_come_from_the_file_github_uses() {
     let f = Fix::new();
     let mut p = f.project();
     p.remote = Some("https://github.com/o/r".into());
-    let state = || one(&read(&p, None), "reviewers").state;
+    let state = || one(&read(&p, None, Some(&Survey::default())), "reviewers").state;
     assert_eq!(state(), Missing);
     f.put("CODEOWNERS", "* @o\n");
     assert_eq!(state(), Met);
@@ -443,5 +457,22 @@ fn a_log_that_could_not_be_read_is_not_missing() {
         manifest: crate::manifest::read(&f.root()),
         ..f.project()
     };
-    assert_eq!(one(&read(&p, None), "decisions").state, NotChecked);
+    assert_eq!(
+        one(&read(&p, None, Some(&Survey::default())), "decisions").state,
+        NotChecked
+    );
+}
+
+#[test]
+fn secrets_are_met_only_by_an_answer_and_a_gitignore() {
+    let f = Fix::new();
+    let own: Survey = serde_json::from_str(
+        r#"{"accepted":"x","answers":{"secrets":{"choice":"env","text":null,"at":""}},"aside":{}}"#,
+    )
+    .unwrap();
+    let state = || one(&read(&f.project(), None, Some(&own)), "secrets").state;
+    assert_eq!(state(), Missing);
+    f.put(".gitignore", ".env\n.env.*\n");
+    assert_eq!(state(), Met);
+    assert_eq!(f.need("secrets").state, NotChecked);
 }

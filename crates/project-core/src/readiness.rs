@@ -1,13 +1,15 @@
 //! "Is this project ready?" (docs/specs/guided-start.md, sections 3 and 6): one list of what a project should have before new work
-//! starts, for a new project and for one under way. Read-only: files, two `git` queries, and what Guardrails already asked GitHub.
+//! starts, for a new project and for one under way. Read-only: files, two `git` queries, what Guardrails already asked GitHub, and what the
+//! owner answered in the survey ([`crate::survey`]).
 //!
-//! Every need is met, missing or not checked. Finding a file shows that it is there, never that what it says is right, and
+//! Every need is met, missing, not checked, or (only a recommended one) set aside by the owner. Finding a file shows that it is there, never that what it says is right, and
 //! what could not be read is "not checked", which never counts as met. The questions are in `readiness.json`, which the window reads too.
 
 use crate::decisions::LogKind;
 use crate::guardrails::Guardrails;
 use crate::links::visibility_of;
 use crate::manifest::{resolve_inside, ManifestState, Visibility};
+use crate::survey::Survey;
 use crate::toolchain::{self, Availability};
 use crate::visibility::github_repo;
 use crate::{decisions, git, goals, Project};
@@ -40,8 +42,10 @@ pub enum NeedState {
     Met,
     Missing,
     NotChecked,
+    /// The owner said why it is not needed.
+    SetAside,
 }
-use NeedState::{Met, Missing, NotChecked};
+use NeedState::{Met, Missing, NotChecked, SetAside};
 
 /// One need and what was found.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -52,8 +56,32 @@ pub struct Need {
     pub state: NeedState,
     /// In fixed words.
     pub detail: String,
-    /// File, tool and language names. As private as an item's text.
+    /// File, tool and language names, and what the owner answered. As private as an item's text.
     pub found: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    id: String,
+    required: bool,
+    ask: String,
+}
+
+fn asked(id: &str) -> Option<&'static Asked> {
+    static ALL: OnceLock<Vec<Asked>> = OnceLock::new();
+    ALL.get_or_init(|| serde_json::from_str(include_str!("readiness.json")).expect("fixed text"))
+        .iter()
+        .find(|q| q.id == id)
+}
+
+/// The question of a need.
+pub(crate) fn ask_of(id: &str) -> Option<&'static str> {
+    asked(id).map(|q| q.ask.as_str())
+}
+
+/// Required needs stay on.
+pub(crate) fn can_set_aside(id: &str) -> bool {
+    asked(id).is_some_and(|q| !q.required)
 }
 
 type Said = (NeedState, String, Vec<String>);
@@ -67,15 +95,19 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// The list for a checked-out project, in the order of `readiness.json`; empty for one that is not. Without `guard`, what only
-/// GitHub knows is not checked. What only a repository on GitHub can have is left out for any other.
-pub fn read(p: &Project, guard: Option<&Guardrails>) -> Vec<Need> {
+/// GitHub knows is not checked; without `survey`, the saved answers could not be read. What only a repository on GitHub can have is left out for any other.
+pub fn read(p: &Project, guard: Option<&Guardrails>, survey: Option<&Survey>) -> Vec<Need> {
     if p.remote_only {
         return vec![];
     }
     let root = Path::new(&p.path);
     let on_github = p.remote.as_deref().and_then(github_repo).is_some();
     let mut out: Vec<Need> = vec![];
-    let mut add = |id: &str, (state, detail, found): Said| {
+    let mut add = |id: &str, (mut state, mut detail, mut found): Said| {
+        let aside = survey.and_then(|s| s.aside.get(id));
+        if let Some(a) = aside.filter(|_| state != Met && can_set_aside(id)) {
+            (state, detail, found) = (SetAside, "You set this aside".into(), vec![a.why.clone()]);
+        }
         out.push(Need {
             id: id.into(),
             state,
@@ -85,10 +117,15 @@ pub fn read(p: &Project, guard: Option<&Guardrails>) -> Vec<Need> {
     };
     add("purpose", purpose(root));
     add("success", success(root));
-    add("kind", kind(root));
-    add("tools", tools(root));
-    add("data", said(NotChecked, "Nobody was asked yet"));
-    add("secrets", secrets(root, p.git));
+    add("kind", kind(root, survey));
+    add("tools", tools(root, survey));
+    for id in ["data", "dataCare", "dataAccess"] {
+        // the last two only when it keeps such data
+        if id == "data" || survey.is_some_and(|s| s.asks(id)) {
+            add(id, answered(survey, id));
+        }
+    }
+    add("secrets", secrets(root, p.git, survey));
     add("agentRules", agent_rules(root));
     add("tests", pull_tests(root));
     if on_github {
@@ -296,16 +333,36 @@ fn success(root: &Path) -> Said {
     (Met, detail, vec![])
 }
 
-fn kind(root: &Path) -> Said {
-    let found = toolchain::languages(root);
-    if found.is_empty() {
-        return said(NotChecked, "Nobody was asked yet");
+const UNREAD: &str = "The saved answers could not be read";
+
+/// What the owner decided, for a need that no file can meet.
+fn answered(survey: Option<&Survey>, need: &str) -> Said {
+    let Some(s) = survey else {
+        return said(NotChecked, UNREAD);
+    };
+    let (words, open) = s.said(need);
+    match (words.len(), open) {
+        (0, _) => said(NotChecked, "Not answered yet"),
+        (_, 0) => (Met, "You answered".into(), words),
+        (n, _) => (
+            NotChecked,
+            format!("{n} of {} questions answered", n + open),
+            words,
+        ),
     }
-    let detail = "The files show the language, but nobody was asked yet";
-    (NotChecked, detail.into(), found)
 }
 
-fn tools(root: &Path) -> Said {
+fn kind(root: &Path, survey: Option<&Survey>) -> Said {
+    let (state, detail, found) = answered(survey, "kind");
+    let shown = toolchain::languages(root);
+    if survey.is_none() || !found.is_empty() || shown.is_empty() {
+        return (state, detail, found);
+    }
+    let detail = "The files show the language. The rest is not answered yet";
+    (state, detail.into(), shown)
+}
+
+fn tools(root: &Path, survey: Option<&Survey>) -> Said {
     let (listed, whole) = toolchain::declared_status(root);
     let of = |s: Availability| -> Vec<String> {
         listed
@@ -326,10 +383,19 @@ fn tools(root: &Path) -> Said {
         return said(NotChecked, "The list of tools could not be read in full");
     }
     if listed.is_empty() {
-        return said(
-            NotChecked,
-            "None are listed, and nobody was asked yet whether it needs any",
-        );
+        let Some(s) = survey else {
+            return said(NotChecked, UNREAD);
+        };
+        return match s.answers.get("tools") {
+            None => said(
+                NotChecked,
+                "None are listed, and it is not answered yet whether it needs any",
+            ),
+            Some(a) if a.choice.as_deref() == Some("none") => {
+                said(Met, "None are listed, and you said it needs none")
+            }
+            Some(_) => said(Missing, "You said it needs some, but none are listed"),
+        };
     }
     if !unsure.is_empty() {
         let detail = "It cannot be told whether every listed tool is installed";
@@ -362,7 +428,7 @@ fn ignored(root: &Path, files: &[&str]) -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn secrets(root: &Path, is_git: bool) -> Said {
+fn secrets(root: &Path, is_git: bool, survey: Option<&Survey>) -> Said {
     if !is_git {
         return said(NotChecked, "There is no Git here");
     }
@@ -393,10 +459,17 @@ fn secrets(root: &Path, is_git: bool) -> Said {
         let detail = ".gitignore does not cover the files that usually hold secrets";
         return said(Missing, detail);
     }
-    said(
-        NotChecked,
-        ".gitignore covers the usual files. Where secrets are kept will be a question in the survey, which is not built yet",
-    )
+    match answered(survey, "secrets") {
+        (Met, _, words) => {
+            let detail = ".gitignore covers the usual files, and you said where secrets are kept";
+            (Met, detail.into(), words)
+        }
+        _ if survey.is_none() => said(NotChecked, UNREAD),
+        _ => said(
+            NotChecked,
+            ".gitignore covers the usual files. Where secrets are kept is not answered yet",
+        ),
+    }
 }
 
 fn agent_rules(root: &Path) -> Said {

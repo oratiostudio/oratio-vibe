@@ -1,0 +1,239 @@
+use super::*;
+use crate::readiness::{Need, NeedState};
+
+const NOW: i64 = 1_798_000_000;
+
+struct Fix {
+    data: tempfile::TempDir,
+    p: Project,
+    _dir: tempfile::TempDir,
+}
+
+fn fix() -> Fix {
+    let dir = tempfile::tempdir().unwrap();
+    let p = Project {
+        path: dir.path().to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    Fix {
+        data: tempfile::tempdir().unwrap(),
+        p,
+        _dir: dir,
+    }
+}
+
+impl Fix {
+    fn say(&self, q: &str, choice: Option<&str>, text: Option<&str>) -> Result<Survey, String> {
+        answer(self.data.path(), &self.p, q, choice, text, NOW)
+    }
+    fn pick(&self, q: &str, choice: &str) -> Survey {
+        self.say(q, Some(choice), None).unwrap()
+    }
+    fn aside(&self, need: &str, on: bool, why: &str) -> Result<Survey, String> {
+        set_aside(self.data.path(), &self.p, need, on, why, NOW)
+    }
+    fn accept(&self) -> Survey {
+        accept(self.data.path(), &self.p, NOW).unwrap()
+    }
+    fn file(&self) -> String {
+        std::fs::read_to_string(record::record_file(self.data.path(), &self.p)).unwrap_or_default()
+    }
+    fn need(&self, id: &str) -> Need {
+        let s = read(self.data.path(), &self.p).unwrap();
+        let all = readiness::read(&self.p, None, Some(&s));
+        all.into_iter().find(|n| n.id == id).unwrap()
+    }
+}
+
+#[test]
+fn every_question_is_about_a_required_need_and_has_two_to_four_choices() {
+    let mut ids = std::collections::HashSet::new();
+    let raw: Value = serde_json::from_str(include_str!("survey.json")).unwrap();
+    for (q, raw) in questions().iter().zip(raw["questions"].as_array().unwrap()) {
+        assert!(ids.insert(&q.id));
+        assert!(readiness::ask_of(&q.need).is_some(), "{}", q.need);
+        assert!(!readiness::can_set_aside(&q.need));
+        assert!((2..=4).contains(&q.choices.len()));
+        if let Some(w) = &q.when {
+            assert!(ids.contains(&w.question) && fits(&w.question, Some(&w.not)));
+        }
+        // a recommended choice comes first, and there is one at most
+        for (n, c) in raw["choices"].as_array().unwrap().iter().enumerate() {
+            assert!(c["recommended"] != true || n == 0);
+            assert!(!c["means"].as_str().unwrap().is_empty());
+        }
+    }
+}
+
+#[test]
+fn nothing_is_answered_before_the_notice_is_accepted() {
+    let f = fix();
+    assert!(f.say("kind", Some("web"), None).is_err());
+    assert_eq!(f.file(), "");
+    assert!(f.accept().accepted.is_some());
+    let once = f.file();
+    f.accept();
+    assert_eq!(f.file(), once);
+    assert_eq!(f.pick("kind", "web").answers.len(), 1);
+}
+
+#[test]
+fn a_later_answer_counts_and_the_earlier_one_stays() {
+    let f = fix();
+    f.accept();
+    f.pick("kind", "web");
+    let before = f.file();
+    f.pick("kind", "web");
+    assert_eq!(f.file(), before);
+    let s = f.say("kind", None, Some(" A \u{202e}watch app\n")).unwrap();
+    assert_eq!(s.answers["kind"].text.as_deref(), Some("A ?watch app"));
+    assert_eq!(s, read(f.data.path(), &f.p).unwrap());
+    assert!(f.file().starts_with(&before));
+    assert_eq!(f.file().lines().count(), 3);
+}
+
+#[test]
+fn an_answer_has_to_fit_its_question() {
+    let f = fix();
+    f.accept();
+    let long = "x".repeat(MAX_TEXT + 1);
+    for (q, choice, text) in [
+        ("nothing", Some("web"), None),
+        ("kind", Some("none"), None),
+        ("kind", None, None),
+        ("kind", Some("web"), Some("too")),
+        ("kind", None, Some(" \n")),
+        ("kind", None, Some(long.as_str())),
+        // asked only when it keeps such data
+        ("dataCare", Some("provider"), None),
+    ] {
+        assert!(f.say(q, choice, text).is_err(), "{q} {choice:?}");
+    }
+    f.pick("data", "none");
+    assert!(f.say("dataCare", Some("provider"), None).is_err());
+    f.p_remote();
+}
+
+impl Fix {
+    fn p_remote(&self) {
+        let p = Project {
+            remote_only: true,
+            ..self.p.clone()
+        };
+        assert!(accept(self.data.path(), &p, NOW).is_err());
+    }
+}
+
+#[test]
+fn answers_meet_what_no_file_can() {
+    let f = fix();
+    f.accept();
+    assert_eq!(f.need("kind").state, NeedState::NotChecked);
+    f.pick("kind", "web");
+    let n = f.need("kind");
+    assert_eq!(
+        (n.state, n.detail.as_str()),
+        (NeedState::NotChecked, "1 of 2 questions answered")
+    );
+    f.pick("runs", "hosted");
+    let n = f.need("kind");
+    assert_eq!(n.state, NeedState::Met);
+    assert_eq!(n.found, ["Website or web app", "With a hosting service"]);
+
+    f.pick("tools", "some");
+    assert_eq!(f.need("tools").state, NeedState::Missing);
+    f.pick("tools", "none");
+    assert_eq!(f.need("tools").state, NeedState::Met);
+    // where secrets are kept is only half of it: Git has to leave them out too
+    f.pick("secrets", "env");
+    assert_ne!(f.need("secrets").state, NeedState::Met);
+}
+
+#[test]
+fn personal_data_adds_two_needs_and_an_own_answer_is_taken_as_such_data() {
+    let f = fix();
+    f.accept();
+    let has = |id: &str| {
+        let s = read(f.data.path(), &f.p).unwrap();
+        readiness::read(&f.p, None, Some(&s))
+            .iter()
+            .any(|n| n.id == id)
+    };
+    assert!(!has("dataCare"));
+    f.pick("data", "none");
+    assert!(!has("dataCare"));
+    f.say("data", None, Some("Photos of guests")).unwrap();
+    assert!(has("dataCare") && has("dataAccess"));
+    f.pick("dataCare", "provider");
+    assert_eq!(f.need("dataCare").state, NeedState::Met);
+    assert_eq!(f.need("dataAccess").state, NeedState::NotChecked);
+}
+
+#[test]
+fn only_a_recommended_need_can_be_set_aside_and_only_with_a_reason() {
+    let f = fix();
+    for need in ["tests", "nothing"] {
+        assert!(f.aside(need, true, "later").is_err());
+    }
+    assert!(f.aside("risks", true, " ").is_err());
+    f.aside("risks", true, "A toy").unwrap();
+    let n = f.need("risks");
+    assert_eq!(
+        (n.state, n.found),
+        (NeedState::SetAside, vec!["A toy".to_string()])
+    );
+    f.aside("risks", false, "").unwrap();
+    assert_eq!(f.need("risks").state, NeedState::Missing);
+    // what is there counts as there
+    f.aside("risks", true, "A toy").unwrap();
+    std::fs::write(Path::new(&f.p.path).join("LICENSE"), "MIT").unwrap();
+    f.aside("licence", true, "Not now").unwrap();
+    let p = Project {
+        github_visibility: crate::manifest::Visibility::Public,
+        ..f.p.clone()
+    };
+    let s = read(f.data.path(), &p).unwrap();
+    let all = readiness::read(&p, None, Some(&s));
+    let licence = all.iter().find(|n| n.id == "licence").unwrap();
+    assert_eq!(licence.state, NeedState::Met);
+}
+
+#[test]
+fn a_line_that_a_person_wrote_into_the_record_sets_no_required_need_aside() {
+    let f = fix();
+    f.accept();
+    let path = record::record_file(f.data.path(), &f.p);
+    let line = r#"{"v":1,"seq":9,"at":"2026-12-24T00:00:00Z","kind":"survey","data":{"what":"aside","need":"tests","on":true,"why":"x","by":"owner"}}"#;
+    std::fs::write(
+        &path,
+        format!("{}{line}\nnot json \"kind\":\"survey\"\n", f.file()),
+    )
+    .unwrap();
+    assert!(read(f.data.path(), &f.p).unwrap().aside.is_empty());
+}
+
+#[test]
+fn saved_answers_that_cannot_be_read_meet_nothing() {
+    let f = fix();
+    for id in ["kind", "tools", "data"] {
+        let all = readiness::read(&f.p, None, None);
+        let n = all.iter().find(|n| n.id == id).unwrap();
+        assert_eq!(n.state, NeedState::NotChecked);
+        assert!(n.detail.contains("could not be read"), "{id}");
+    }
+}
+
+#[test]
+fn the_audit_lines_leave_private_words_out() {
+    let f = fix();
+    f.accept();
+    f.say("kind", None, Some("Secret thing")).unwrap();
+    f.aside("risks", true, "Secret reason").unwrap();
+    let log = record::log_of(f.data.path(), &f.p).unwrap();
+    assert_eq!((log.unknown, log.damaged.len()), (0, 0));
+    let words = |redact| format!("{:?}", lines(&log, &|_| true, redact));
+    assert!(words(false).contains("Secret thing") && words(false).contains("Secret reason"));
+    assert!(!words(true).contains("Secret"));
+    assert!(words(true).contains("What kind of app is it?"));
+    assert!(lines(&log, &|_| false, false).is_empty());
+}
