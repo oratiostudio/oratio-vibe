@@ -102,7 +102,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   - To add another tool, implement `UsageSource` in `crates/project-core/src/usage.rs` with the same rules and tests.
 - **Cost data and the paths it can leave by.** Cost, budget, dollar-limit and price-table figures are sensitive and keep every
   gate below. Token and minute counts are usage figures: not secret, so they need no notice to display, but they follow the same
-  paths and the MCP and CLI default. The app keeps all of them only in its own storage and data folder and sends nothing anywhere. Defences, each off until the owner turns it on and each covered by tests:
+  paths and the MCP and CLI default. The app keeps all of them only in its own storage and data folder and sends none of these figures anywhere; the program lead (above) sends titles, in which an amount written in an unusual way can remain. Defences, each off until the owner turns it on and each covered by tests:
   - *Notice and opt-in.* A notice listing every path below, with all switches off, must be confirmed before cost tracking can
     be turned on, and it is turned on per project. A missing or malformed setting reads as off.
   - *The hand-off file* carries time limits but not dollar limits unless that path is allowed and ticked; the exact prompt and

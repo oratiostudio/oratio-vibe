@@ -68,8 +68,9 @@ const ARGS: [&str; 18] = [
     "You write one short note from the text you are given. You have no tools.",
     "--max-budget-usd=0.25",
 ];
-/// What the program needs to start and to find the owner's sign-in. No key or token is passed on.
-const PASSED: [&str; 26] = [
+/// What the program needs to start, to connect and to find the owner's sign-in. No key or token of a service is passed on; the
+/// address of a proxy can hold a password for that proxy.
+const PASSED: [&str; 34] = [
     "PATH",
     "HOME",
     "USER",
@@ -96,6 +97,14 @@ const PASSED: [&str; 26] = [
     "ProgramData",
     "ProgramFiles",
     "NUMBER_OF_PROCESSORS",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "NODE_EXTRA_CA_CERTS",
+    "CLAUDE_CODE_GIT_BASH_PATH",
 ];
 
 /// One change to the settings at a time.
@@ -468,6 +477,8 @@ pub struct Note {
 pub struct Status {
     pub note: Option<Note>,
     pub running: bool,
+    /// Why the last run gave no note, if it did not.
+    pub failed: Option<String>,
     /// Runs that are left now.
     pub left: usize,
     /// When there is one more, in seconds, if none is left.
@@ -479,6 +490,7 @@ pub struct Status {
 pub struct Desk {
     shown: Mutex<Option<(Preview, u32)>>,
     note: Mutex<Option<Note>>,
+    failed: Mutex<Option<String>>,
     running: AtomicBool,
     last: AtomicU64,
 }
@@ -505,10 +517,11 @@ impl Desk {
     }
 
     pub fn status(&self, data_dir: &Path, now: i64) -> Status {
-        let runs = runs(data_dir, now);
+        let runs = settled_runs(data_dir, now);
         Status {
             note: held(&self.note).clone(),
             running: self.running.load(Ordering::SeqCst),
+            failed: held(&self.failed).clone(),
             left: RUNS.saturating_sub(runs.len()),
             // the oldest of the last five has to be a day old
             next: (runs.len() >= RUNS).then(|| runs[runs.len() - RUNS] + DAY),
@@ -546,7 +559,11 @@ impl Desk {
         }
         let _running = Running(&self.running);
         take_run(data_dir, now)?;
-        let text = run(lead.model, p.text)?;
+        // kept, so that it is still said when the owner comes back to Home after the run
+        *held(&self.failed) = None;
+        let text = run(lead.model, p.text).inspect_err(|e| {
+            *held(&self.failed) = Some(e.clone());
+        })?;
         *held(&self.note) = Some(Note {
             text,
             at: now,
@@ -572,10 +589,36 @@ struct Runs {
 /// The runs of the last 24 hours, oldest first. A file that cannot be read counts as if all runs were used just now, and a time
 /// that is still to come, after the clock was put back, counts as now.
 fn runs(data_dir: &Path, now: i64) -> Vec<i64> {
+    read_runs(data_dir, now).0
+}
+
+/// As [`runs`]. Times that were only read as "now" are written down, or they would be "now" for ever: the window
+/// starts no run while none is left, so [`take_run`] would not get to it.
+fn settled_runs(data_dir: &Path, now: i64) -> Vec<i64> {
+    let _one = held(&ONE);
+    let (at, guessed) = read_runs(data_dir, now);
+    if guessed {
+        // without a saved count there is still no run
+        let _ = save_runs(data_dir, &at);
+    }
+    at
+}
+
+fn save_runs(data_dir: &Path, at: &[i64]) -> Result<(), String> {
+    let runs = Runs {
+        v: VERSION,
+        at: at.to_vec(),
+    };
+    let bytes = serde_json::to_vec(&runs).map_err(|e| e.to_string())?;
+    settings::replace_file(&runs_file(data_dir), &bytes)
+}
+
+/// The runs, and whether a time among them is not what the file says.
+fn read_runs(data_dir: &Path, now: i64) -> (Vec<i64>, bool) {
     let path = runs_file(data_dir);
     if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
     {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     let read = || -> Option<Vec<i64>> {
         let mut text = String::new();
@@ -587,14 +630,16 @@ fn runs(data_dir: &Path, now: i64) -> Vec<i64> {
         let r: Runs = serde_json::from_str(&text).ok()?;
         (r.v == VERSION).then_some(r.at)
     };
-    let mut at: Vec<i64> = read()
+    let read = read();
+    let guessed = read.as_ref().is_none_or(|at| at.iter().any(|t| *t > now));
+    let mut at: Vec<i64> = read
         .unwrap_or_else(|| vec![now; RUNS])
         .into_iter()
         .map(|t| t.min(now))
         .filter(|t| *t > now - DAY)
         .collect();
     at.sort_unstable();
-    at
+    (at, guessed)
 }
 
 /// Count a run before it begins, so that one that fails or is cut off counts too. Without a saved count there is no run.
@@ -606,8 +651,7 @@ fn take_run(data_dir: &Path, now: i64) -> Result<(), String> {
         at.push(now);
     }
     // also when it is full: times that were read as "now" are written down, so that they pass
-    let bytes = serde_json::to_vec(&Runs { v: VERSION, at }).map_err(|e| e.to_string())?;
-    settings::replace_file(&runs_file(data_dir), &bytes)?;
+    save_runs(data_dir, &at)?;
     if full {
         return Err(format!("all {RUNS} runs of the last 24 hours are used"));
     }
@@ -628,6 +672,8 @@ fn command(bin: &Path, dir: &Path, model: Model) -> Command {
                 .filter_map(|k| Some((k, std::env::var_os(k)?))),
         )
         .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+        // an "@path" in a title stays text: `--restricted` already keeps it from being read
+        .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
         .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
         .env("DISABLE_AUTOUPDATER", "1");
     c

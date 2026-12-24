@@ -375,6 +375,8 @@ fn five_runs_a_day_and_failed_ones_count() {
     }
     let s = desk.status(&f.data, NOW + 10);
     assert_eq!((s.left, s.next, s.note), (0, Some(NOW + DAY), None));
+    // said also to a window that did not wait for the run
+    assert_eq!(s.failed.as_deref(), Some("no"));
     // also for a desk of a new start of the app, until the first is a day old
     assert!(desk
         .write_with(&f.data, p.id, NOW + DAY - 1, never)
@@ -382,6 +384,7 @@ fn five_runs_a_day_and_failed_ones_count() {
     assert_eq!(Desk::default().status(&f.data, NOW + DAY - 1).left, 0);
     let ok = |_, _| Ok("x".to_string());
     desk.write_with(&f.data, p.id, NOW + DAY, ok).unwrap();
+    assert_eq!(desk.status(&f.data, NOW + DAY).failed, None);
     assert!(desk.write_with(&f.data, p.id, NOW + DAY, never).is_err());
 }
 
@@ -395,9 +398,15 @@ fn a_damaged_count_or_a_clock_put_back_does_not_give_more_runs_and_passes_after_
         format!(r#"{{"v":1,"at":[{far},{far},{far},{far},{far}]}}"#),
     ] {
         fs::write(runs_file(&f.data), text).unwrap();
+        // only looked at, as the window does while no run is left
         assert_eq!(desk.status(&f.data, NOW).left, 0);
-        assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());
+        assert_eq!(desk.status(&f.data, NOW + DAY - 1).left, 0);
         assert_eq!(desk.status(&f.data, NOW + DAY).left, RUNS);
+        fs::remove_file(runs_file(&f.data)).unwrap();
+    }
+    for text in ["{", r#"{"v":9,"at":[]}"#] {
+        fs::write(runs_file(&f.data), text).unwrap();
+        assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());
     }
 }
 
@@ -450,6 +459,9 @@ fn the_command_has_fixed_arguments_and_gives_no_tools() {
         assert_eq!(args[tools + 1], "");
         assert!(args.iter().any(|a| a == "--max-budget-usd=0.25"));
         assert_eq!(c.get_current_dir(), Some(dir));
+        // a title with "@path" must not make the program read a file
+        let key = std::ffi::OsStr::new("CLAUDE_CODE_DISABLE_ATTACHMENTS");
+        assert!(c.get_envs().any(|(k, v)| k == key && v.is_some()));
     }
 }
 
@@ -481,4 +493,10 @@ fn the_program_gets_the_text_on_standard_input_in_an_empty_folder_and_no_secrets
         fs::read_dir(f.data.join("program-lead")).unwrap().count(),
         0
     );
+}
+
+#[test]
+fn the_window_shows_the_fixed_instruction_word_for_word() {
+    let at = ARGS.iter().position(|a| *a == "--system-prompt").unwrap();
+    assert!(include_str!("../../../src/components/ProgramLead.tsx").contains(ARGS[at + 1]));
 }

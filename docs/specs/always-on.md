@@ -395,12 +395,15 @@ model, age and the period and number of projects it is about. A run takes from s
 
 **How.** `program_lead.rs` runs `claude -p` once for each click: fixed arguments, no tools, no MCP servers, no settings, skills or CLAUDE.md files, no
 saved session, the chosen model, 3 minutes and $0.25 at most, in a new empty folder in the app's data folder that is removed afterwards. The text goes to
-standard input. Only a short list of variables is passed on, without keys or tokens, so it uses the sign-in of Claude Code.
+standard input. Only a short list of variables is passed on, without keys or tokens (the address of a proxy, which can hold its password, is), so it uses the
+sign-in of Claude Code.
 
 - The app keeps the last text that was shown, and only that text can be sent, by its number. The window cannot send a text of its own.
 - Before a run, the settings are read again: a project that was turned off since the text was made stops it.
 - One run at a time, and 5 in any 24 hours. A run is counted before it begins, in `program-lead-runs.json`, so that one that fails or is cut off counts. A
   count that cannot be read, or lies in the future, counts as used now.
+- A run that failed is said on Home until the next one, also when Home was left meanwhile.
+- On Windows, when Claude Code was installed with npm, a run that is stopped after 3 minutes may go on by itself until it ends or reaches $0.25.
 - The answer must be the JSON of a run that succeeded. Characters that cannot be seen are taken out, and 4,000 characters are kept, in memory only.
 - Claude Code adds details of its own to what it sends: the date, the system, the path of the folder and the account's email address (seen with version
   2.1.345). The window says so.

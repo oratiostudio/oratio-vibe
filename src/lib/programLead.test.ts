@@ -52,7 +52,7 @@ describe("program lead", () => {
     expect(holdsPrivate(made, [project("a", "private")])).toBe(true);
     expect(holdsPrivate(made, [])).toBe(true);
   });
-  const idle: LeadStatus = { note: null, running: false, left: 5, next: null };
+  const idle: LeadStatus = { note: null, running: false, failed: null, left: 5, next: null };
   const noted: LeadStatus = { ...idle, note: { text: "Secret <i>note</i>\nline two", at: NOW / 1000 - 3600, model: "opus", days: 7, projects: ["/r/a"] } };
   it("offers a note only when a chosen project is shown, and says when it is sent", () => {
     const draw = (lead: Lead, here: number, status = idle, o: object = {}) => renderToStaticMarkup(createElement(LeadPanel, { lead, status, here, error: null, hidePrivate: false, noteHidden: false, now: NOW, onSettings: none, onWrite: none, ...o }));
@@ -62,9 +62,12 @@ describe("program lead", () => {
     expect(draw(on("a"), 1)).toContain("You see the text before it is sent");
     // the note is plain text, says who wrote it, and is hidden with the rest of a private project
     expect(draw(on("a"), 1, noted)).toContain("Secret &lt;i&gt;note&lt;/i&gt;");
-    expect(draw(on("a"), 1, noted)).toContain("Written by Opus, 1 h ago, about 1 project and last 7 days.");
+    expect(draw(on("a"), 1, noted)).toContain("Written by Opus, 1 h ago, about 1 project and the last 7 days.");
     expect(draw(on("a"), 1, noted, { hidePrivate: true, noteHidden: true })).not.toContain("Secret");
     expect(draw({ ...on("a"), on: false }, 0, noted)).not.toContain("Secret");
+    // a finished note changes the text that a screen reader announces
+    expect(draw(on("a"), 1, noted)).toContain('role="status">The last note is above.');
+    expect(draw(on("a"), 1, noted, { hidePrivate: true, noteHidden: true })).not.toContain("is above");
     expect(draw(on("a"), 1, idle, { error: "/r/secret", hidePrivate: true })).not.toContain("secret");
     expect(draw(on("a"), 1, { ...idle, running: true })).toContain("Writing a note");
   });
@@ -93,5 +96,6 @@ describe("program lead", () => {
     expect(draw(true, "/r/secret")).not.toContain("secret");
     expect(draw(false)).toContain("Nothing is sent until you click");
     expect(draw(false)).toContain("email address");
+    expect(draw(false)).toContain("You have no tools.");
   });
 });

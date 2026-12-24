@@ -68,7 +68,7 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
   };
   return (
     <>
-      <LeadPanel lead={lead} status={status} here={chosen.length} within={within} error={open ? null : failed ?? error} hidePrivate={hidePrivate} noteHidden={hidePrivate && holdsPrivate(status.note, all)} now={now}
+      <LeadPanel lead={lead} status={status} here={chosen.length} within={within} error={open ? null : failed ?? (status.running ? null : status.failed) ?? error} hidePrivate={hidePrivate} noteHidden={hidePrivate && holdsPrivate(status.note, all)} now={now}
         onSettings={() => { setError(null); setOpen("settings"); }} onWrite={show} />
       {open === "settings" && (
         <Modal label="Program lead settings" contentKey="settings" onClose={close} lead={<b>Program lead settings</b>}>
@@ -77,7 +77,7 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
       )}
       {open === "preview" && (
         <Modal label="What will be sent" contentKey={preview ? "text" : "wait"} onClose={close} lead={<b>What will be sent</b>}
-          footer={<><span className="muted small" role="status">{stop || `Goes to Anthropic, to ${modelName(lead.model)}. ${leftText(status)}`}</span><span className="spacer" /><button type="button" className="act" aria-disabled={!!stop} onClick={send}>Send and write note</button></>}>
+          footer={<div className="lead-foot"><span className="muted small" role="status">{stop || `Goes to Anthropic, to ${modelName(lead.model)}. ${leftText(status)}`}</span><button type="button" className="act" aria-disabled={!!stop} onClick={send}>Send and write note</button></div>}>
           <LeadText preview={preview} error={error} hidden={hidden} />
         </Modal>
       )}
@@ -100,8 +100,8 @@ export function LeadPanel({ lead, status, here, within, error, hidePrivate, note
         </span>
       </div>
       {note && (noteHidden ? <p className="pnote">The note is about a private project. Turn off "Hide private" to see it.</p> : <p className="pnote lead-note">{note.text}</p>)}
-      {note && <p className="pnote small">Written by {modelName(note.model)}, {agoText(note.at * 1000, Math.max(now, note.at * 1000)).replace(/^updated /, "")}, about {note.projects.length} {note.projects.length === 1 ? "project" : "projects"} and {PERIODS.find((p) => p.days === note.days)?.label.toLowerCase() ?? `${note.days} days`}. An AI can be wrong: check before you act on it. It is gone when the app quits.</p>}
-      <p className="pnote small" role="status">{status.running ? "Writing a note… This can take a few minutes." : leadText(lead, here, within)}</p>
+      {note && <p className="pnote small">Written by {modelName(note.model)}, {agoText(note.at * 1000, Math.max(now, note.at * 1000)).replace(/^updated /, "")}, about {note.projects.length} {note.projects.length === 1 ? "project" : "projects"} and the {PERIODS.find((p) => p.days === note.days)?.label.toLowerCase() ?? `last ${note.days} days`}. An AI can be wrong: check before you act on it. It is gone when the app quits.</p>}
+      <p className="pnote small" role="status">{status.running ? "Writing a note… This can take a few minutes." : `${note && !noteHidden ? "The last note is above. " : ""}${leadText(lead, here, within)}`}</p>
       {!note && <p className="pnote small">An AI that writes a short note from "What moved" and "What is stuck", only when you ask. You see the text before it is sent.</p>}
       {error && <p className="pnote small" role="alert">⚠ {hidePrivate ? "That did not work. Turn off \"Hide private\" to see why." : error}</p>}
     </section>
@@ -149,8 +149,8 @@ export function LeadText({ preview, error, hidden }: { preview: LeadPreview | nu
   if (!preview) return <p role="status">Making the text…</p>;
   return (
     <>
-      <p>This is everything the app sends, for {preview.projects.length} {preview.projects.length === 1 ? "project" : "projects"}. Nothing is sent until you click "Send and write note".</p>
-      <p className="muted small">Claude Code adds details of its own: the date, your system, the path of an empty folder it runs in, and your account's email address.</p>
+      <p>This is everything the app sends about your projects, for {preview.projects.length} {preview.projects.length === 1 ? "project" : "projects"}. Nothing is sent until you click "Send and write note".</p>
+      <p className="muted small">Claude Code adds details of its own: the date, your system, the path of an empty folder it runs in, and your account's email address. The app also gives it one fixed instruction: "You write one short note from the text you are given. You have no tools."</p>
       <pre className="lead-text">{preview.text}</pre>
     </>
   );

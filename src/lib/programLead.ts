@@ -17,9 +17,9 @@ export interface LeadShown { path: string; name: string; head: string | null; on
 export interface LeadAsked { days: number; projects: LeadShown[]; gaps: string[] }
 export interface LeadPreview { /** Which text this is: only the last one that was shown can be sent. */ id: number; text: string; projects: string[] }
 export interface LeadNote { text: string; /** In seconds. */ at: number; model: LeadModel; days: number; projects: string[] }
-export interface LeadStatus { note: LeadNote | null; running: boolean; left: number; /** When a run is free again, in seconds. */ next: number | null }
+export interface LeadStatus { note: LeadNote | null; running: boolean; /** Why the last run gave no note. */ failed: string | null; left: number; /** When a run is free again, in seconds. */ next: number | null }
 export const LEAD_RUNS = 5;
-export const NO_STATUS: LeadStatus = { note: null, running: false, left: 0, next: null };
+export const NO_STATUS: LeadStatus = { note: null, running: false, failed: null, left: 0, next: null };
 
 export const modelName = (m: LeadModel): string => m[0].toUpperCase() + m.slice(1);
 
