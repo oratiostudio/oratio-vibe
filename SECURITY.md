@@ -178,7 +178,7 @@ against real GitHub: everything below about them is what the code and its tests 
   servers off, and deny rules for credential places and the runner's own files. **There is no operating system sandbox
   then**, only the tool's own permissions: an agent that is not contained may reach the keychain or your own logins, and
   required review on the default branch is the barrier.
-- **The log of a failed check** is text that the agent's own code printed on GitHub Actions. Its end is handed to the next turn as data between marks, so it can try to
+- **The log of a failed check** is text printed by whatever ran in that job on GitHub Actions: the agent's code, dependencies, tools. Its end is handed to the next turn as data between marks, so it can try to
   instruct the agent; that turn has no more rights than the first. GitHub masks the secrets it knows of in logs, and a log of a public repository is public. The
   runner does not store it; it goes to the agent's provider with the rest of the prompt.
 - **Repository code still runs in CI** on the pushed branch before you review it. The check before a job refuses workflow

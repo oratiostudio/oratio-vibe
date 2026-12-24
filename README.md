@@ -452,7 +452,7 @@ The last six keys are optional.
 You create the token; the runner never does. Pipe it into `project-runner token set` from a password manager's command line
 tool. It is kept in the OS keychain (service `project-explorer-runner`; without a keychain service nothing can start). The
 design asks for a token limited to the listed repositories, with write access to contents and pull requests, read access to
-checks, and no administration or workflow permission. The runner does not check the token's scopes, and the exact set it needs
+checks, and no administration or workflow permission. GitHub offers no permission for checks on fine-grained tokens, so expect one to work on public repositories only. The runner does not check the token's scopes, and the exact set it needs
 is unconfirmed until it is run against real GitHub. It also reads commit statuses, workflow files, rulesets and environments, and,
 for the log of a failed check, needs read access to Actions.
 

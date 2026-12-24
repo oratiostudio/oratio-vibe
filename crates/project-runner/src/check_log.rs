@@ -1,5 +1,5 @@
 //! Why a required check failed, for the agent that is to repair it: the end of the job's log on GitHub Actions. It is text
-//! printed by code the agent wrote, so it is data: cleaned and capped here, and delimited by the adapter. It is never stored.
+//! printed by whatever ran in that job, the agent's code included, so it is data: cleaned and capped here, and delimited by the adapter. It is never stored.
 
 use crate::auto_merge::ACTIONS_APP;
 use crate::github::{GitHub, Reply};
