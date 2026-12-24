@@ -80,6 +80,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | MP8 Decisions and risks | merged | #129 | branch queue/decisions-log; approved by the owner on 2026-12-23 |
 | Release 0.2.0 | merged | #132 | branch queue/release-0.2.0; notes, screenshots and code check; the live check, tag, draft and publishing are the owner's |
 | AO15 Program lead: switch and preview | open | #133 | branch queue/program-lead-preview; approved by the owner on 2026-12-24; sends nothing; the approved rule wording goes in with AO16 |
+| AO16 Program lead: the note | open | PRNUM16 | branch queue/program-lead-note; approved by the owner on 2026-12-24 with the wording for AGENTS.md and SECURITY.md; runs only on a click |
 
 ## Decisions asked
 

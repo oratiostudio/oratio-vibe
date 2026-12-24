@@ -372,12 +372,12 @@ projects where the owner allowed reading them.
 ### AO15: the program lead, switch and preview
 
 **Sees.** On Home, under "What is stuck": "Program lead", which is off. "Set up" has the switch, the model and a tick box for each
-project, with a word for those that are private or not known to be public. "Preview text" shows the exact text the AI would get, for the
-ticked projects that Home shows. Nothing is sent, and the panel says so.
+project, with a word for those that are private or not known to be public. The exact text the AI gets, for the ticked projects that Home
+shows, can be read before anything is sent. In AO15 nothing was sent; AO16 adds that.
 
 **How.** The settings are one small file in the app's data folder, `program-lead.json`; a missing or damaged one means off. The text is made
 in `crates/project-core/src/program_lead.rs`, not in the window: it reads the saved record itself, takes the stuck rows from the window,
-and leaves out every project that is not ticked, whatever the window asks for. No program is started.
+and leaves out every project that is not ticked, whatever the window asks for.
 
 - What a project says is data between two marks, one row for each fact. Line breaks, characters that cannot be seen, and the marks
   themselves are taken out. Amounts of money, tokens and minutes are replaced where they are written in a usual way; an unusual one can stay.
@@ -387,6 +387,26 @@ and leaves out every project that is not ticked, whatever the window asks for. N
 
 **Done when.** A project that is not ticked is never in the text, and the preview is the whole text.
 
+### AO16: the program lead's note
+
+**Sees.** "Write note…" shows the text of AO15, with "Send and write note" under it. The note then stands in the panel as plain text, with its
+model, age and the period and number of projects it is about. A run takes from seconds to a few minutes; Home can be left meanwhile.
+
+**How.** `program_lead.rs` runs `claude -p` once for each click: fixed arguments, no tools, no MCP servers, no settings, skills or CLAUDE.md files, no
+saved session, the chosen model, 3 minutes and $0.25 at most, in a new empty folder in the app's data folder that is removed afterwards. The text goes to
+standard input. Only a short list of variables is passed on, without keys or tokens, so it uses the sign-in of Claude Code.
+
+- The app keeps the last text that was shown, and only that text can be sent, by its number. The window cannot send a text of its own.
+- Before a run, the settings are read again: a project that was turned off since the text was made stops it.
+- One run at a time, and 5 in any 24 hours. A run is counted before it begins, in `program-lead-runs.json`, so that one that fails or is cut off counts. A
+  count that cannot be read, or lies in the future, counts as used now.
+- The answer must be the JSON of a run that succeeded. Characters that cannot be seen are taken out, and 4,000 characters are kept, in memory only.
+- Claude Code adds details of its own to what it sends: the date, the system, the path of the folder and the account's email address (seen with version
+  2.1.345). The window says so.
+- With Hide private on, a text or note about a private project is not shown, and that text cannot be sent.
+
+**Done when.** The text that was shown is what the program gets, a sixth run is refused, and nothing in the app acts on the answer.
+
 ### What was approved
 
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
@@ -394,7 +414,7 @@ landed changes while the page is closed (AO9), and may read model names from the
 section here in its pull request. A rule change that this does not name is asked for first.
 
 The owner approved AO15 and AO16 on 2026-12-24, with these choices and the wording of the rule for AGENTS.md and SECURITY.md. The
-rule goes into those files in AO16, with the code that it allows.
+rule went into those files in AO16, with the code that it allows.
 
 | Question | Decided |
 |---|---|
@@ -415,6 +435,7 @@ rule goes into those files in AO16, with the code that it allows.
 | `managed-program.md`, section 4 | Scans and Home cost nothing more | AO3 |
 | `lead-runner.md`, "As built (D2)" | The runner is asked only while Live is open | AO4 |
 | README, on starting and closing the app | Nothing about running with the window closed | AO5 |
+| README, "Privacy and cost data" | The app sends nothing anywhere | AO16 |
 
 The app itself still opens no connection: GitHub is asked through `gh`. The release check has to include an idle hour with
 the window hidden once AO5 is built.
@@ -426,7 +447,8 @@ the window hidden once AO5 is built.
 - GitHub's hourly limit is shared by the watcher, the pages, the runner and everything else that uses the same sign-in.
   Many projects in motion can use a large part of it, so the watcher keeps a share free for the owner's own clicks.
 - The settings and state files hold a folder path, a switch, repository names, numbers and commit ids. No titles.
-- The program lead's settings hold the folders of the ticked projects and the name of a model. Its preview is not saved.
+- The program lead's settings hold the folders of the ticked projects and the name of a model; its count holds times. Its text and note are not
+  saved. The text goes to Anthropic.
 - A quiet watcher can look like a quiet project. That is why each project shows its age and its failures.
 - A placement on the graph is worked out, not reported. Each piece says how it is known.
 

@@ -1,7 +1,7 @@
 import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
 import type { Moved } from "./briefing";
-import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview } from "./programLead";
+import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
@@ -206,6 +206,11 @@ export const api = {
     isDesktop ? invoke<Lead>("program_lead_cmd")
       : fetch("/mock/program-lead.json").then((r) => (r.ok ? (r.json() as Promise<Lead>) : LEAD_OFF), () => LEAD_OFF),
   setProgramLead: (change: LeadChange): Promise<Lead> => (isDesktop ? invoke<Lead>("set_program_lead_cmd", { change }) : needsDesktop("This setting")),
+  programLeadStatus: (): Promise<LeadStatus> =>
+    isDesktop ? invoke<LeadStatus>("program_lead_status_cmd")
+      : fetch("/mock/program-lead-status.json").then((r) => (r.ok ? (r.json() as Promise<LeadStatus>) : NO_STATUS), () => NO_STATUS),
+  /** Sends the text that was shown as `id` to Claude Code, once. */
+  programLeadWrite: (id: number): Promise<LeadStatus> => (isDesktop ? invoke<LeadStatus>("program_lead_write_cmd", { id }) : needsDesktop("Writing a note")),
   /** The exact text the program lead would get. Nothing is sent. */
   programLeadPreview: (asked: LeadAsked): Promise<LeadPreview> =>
     isDesktop ? invoke<LeadPreview>("program_lead_preview_cmd", { asked })

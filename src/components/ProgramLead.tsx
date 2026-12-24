@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Select } from "@primer/react";
 import { api, isDesktop } from "../lib/api";
 import { isPrivate } from "../lib/org";
-import { chosenOf, holdsPrivate, LEAD_MODELS, LEAD_OFF, leadAsk, leadText, visibilityWord, type Lead, type LeadChange, type LeadModel, type LeadPreview } from "../lib/programLead";
+import { agoText } from "../lib/cache";
+import { PERIODS } from "../lib/briefing";
+import { chosenOf, holdsPrivate, LEAD_MODELS, LEAD_OFF, LEAD_RUNS, leadAsk, leadText, leftText, modelName, NO_STATUS, noSend, visibilityWord, type Lead, type LeadChange, type LeadModel, type LeadPreview, type LeadStatus } from "../lib/programLead";
+import { useNow } from "../lib/useNow";
 import type { Project } from "../lib/types";
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
@@ -16,16 +19,27 @@ interface Props {
 
 const why = (e: unknown) => String((e as Error)?.message ?? e);
 
-/** The program lead's switch, its projects and model, and the exact text it would get. This version sends nothing. */
+/** The program lead: its settings, the exact text it gets, and its note. A note is written only on a click under that text. */
 export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, scanning, within, days, landed }: Props) {
   const [lead, setLead] = useState<Lead | null>(null);
+  const [status, setStatus] = useState<LeadStatus>(NO_STATUS);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState<"settings" | "preview" | null>(null);
   const [preview, setPreview] = useState<LeadPreview | null>(null);
   const [busy, setBusy] = useState(false);
+  const now = useNow();
   /** Goes up when a preview is asked for or closed, so that a late answer is dropped. */
   const asking = useRef(0);
-  useEffect(() => { api.programLead().then(setLead, (e) => { setLead(LEAD_OFF); setError(why(e)); }); }, []);
+  const sending = useRef(false);
+  const look = () => api.programLeadStatus().then((s) => { if (!sending.current) setStatus(s); }, () => { /* what was known stays */ });
+  useEffect(() => { api.programLead().then(setLead, (e) => { setLead(LEAD_OFF); setError(why(e)); }); void look(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // a note that was begun before Home was left
+  useEffect(() => {
+    if (!status.running || sending.current) return;
+    const t = setInterval(() => void look(), 3000);
+    return () => clearInterval(t);
+  }, [status.running]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!lead) return null;
   const chosen = chosenOf(projects, lead);
   const change = (c: LeadChange) => {
@@ -36,42 +50,60 @@ export function ProgramLead({ projects, all, notes, work, useGh, hidePrivate, sc
   const close = () => { asking.current++; setOpen(null); setPreview(null); setError(null); };
   const show = () => {
     const mine = ++asking.current;
-    setPreview(null); setError(null); setOpen("preview");
+    setPreview(null); setError(null); setFailed(null); setOpen("preview");
+    void look();
     api.programLeadPreview(leadAsk(chosen, notes, work, useGh, isDesktop, landed, days, Date.now(), lead.projects.length - chosen.length)).then(
       (p) => { if (mine === asking.current) setPreview(p); },
       (e) => { if (mine === asking.current) setError(why(e)); },
     );
   };
+  const hidden = hidePrivate && (chosen.some(isPrivate) || holdsPrivate(preview, all));
+  const stop = noSend(status, error ? null : preview, hidden, isDesktop);
+  const send = () => {
+    if (stop || !preview || sending.current) return;
+    sending.current = true;
+    setStatus({ ...status, running: true }); setFailed(null); close();
+    api.programLeadWrite(preview.id).then(setStatus, (e) => { setFailed(why(e)); setStatus({ ...status, running: false }); })
+      .finally(() => { sending.current = false; void look(); });
+  };
   return (
     <>
-      <LeadPanel lead={lead} here={chosen.length} within={within} error={open || hidePrivate ? null : error} onSettings={() => { setError(null); setOpen("settings"); }} onPreview={show} />
+      <LeadPanel lead={lead} status={status} here={chosen.length} within={within} error={open ? null : failed ?? error} hidePrivate={hidePrivate} noteHidden={hidePrivate && holdsPrivate(status.note, all)} now={now}
+        onSettings={() => { setError(null); setOpen("settings"); }} onWrite={show} />
       {open === "settings" && (
         <Modal label="Program lead settings" contentKey="settings" onClose={close} lead={<b>Program lead settings</b>}>
           <LeadSettings lead={lead} all={all} scanning={scanning} busy={busy} error={error} hidePrivate={hidePrivate} onChange={change} />
         </Modal>
       )}
       {open === "preview" && (
-        <Modal label="What the program lead would get" contentKey={preview ? "text" : "wait"} onClose={close} lead={<b>What the program lead would get</b>}>
-          <LeadText preview={preview} error={error} hidden={hidePrivate && (chosen.some(isPrivate) || holdsPrivate(preview, all))} />
+        <Modal label="What will be sent" contentKey={preview ? "text" : "wait"} onClose={close} lead={<b>What will be sent</b>}
+          footer={<><span className="muted small" role="status">{stop || `Goes to Anthropic, to ${modelName(lead.model)}. ${leftText(status)}`}</span><span className="spacer" /><button type="button" className="act" aria-disabled={!!stop} onClick={send}>Send and write note</button></>}>
+          <LeadText preview={preview} error={error} hidden={hidden} />
         </Modal>
       )}
     </>
   );
 }
 
-export function LeadPanel({ lead, here, within, error, onSettings, onPreview }: { lead: Lead; /** Chosen projects that Home shows. */ here: number; within?: string; error: string | null; onSettings: () => void; onPreview: () => void }) {
+export function LeadPanel({ lead, status, here, within, error, hidePrivate, noteHidden, now, onSettings, onWrite }: {
+  lead: Lead; status: LeadStatus; /** Chosen projects that Home shows. */ here: number; within?: string; error: string | null; hidePrivate: boolean;
+  /** The note is about a private project, and those are hidden. */ noteHidden: boolean; now: number; onSettings: () => void; onWrite: () => void;
+}) {
+  const note = lead.on ? status.note : null;
   return (
     <section className="panel" aria-label="Program lead">
       <div className="ph">
         <h2>Program lead</h2>
         <span className="lead-acts">
-          {here > 0 && <button type="button" className="act" onClick={onPreview}>Preview text</button>}
+          {here > 0 && <button type="button" className="act" onClick={onWrite}>Write note…</button>}
           <button type="button" className="act" onClick={onSettings}>{lead.on ? "Settings" : "Set up"}</button>
         </span>
       </div>
-      <p className="pnote" role="status">{leadText(lead, here, within)}</p>
-      <p className="pnote small">An AI that will write a short note from "What moved" and "What is stuck". This version only shows the text it would get: nothing is sent.</p>
-      {error && <p className="pnote small" role="alert">⚠ {error}</p>}
+      {note && (noteHidden ? <p className="pnote">The note is about a private project. Turn off "Hide private" to see it.</p> : <p className="pnote lead-note">{note.text}</p>)}
+      {note && <p className="pnote small">Written by {modelName(note.model)}, {agoText(note.at * 1000, Math.max(now, note.at * 1000)).replace(/^updated /, "")}, about {note.projects.length} {note.projects.length === 1 ? "project" : "projects"} and {PERIODS.find((p) => p.days === note.days)?.label.toLowerCase() ?? `${note.days} days`}. An AI can be wrong: check before you act on it. It is gone when the app quits.</p>}
+      <p className="pnote small" role="status">{status.running ? "Writing a note… This can take a few minutes." : leadText(lead, here, within)}</p>
+      {!note && <p className="pnote small">An AI that writes a short note from "What moved" and "What is stuck", only when you ask. You see the text before it is sent.</p>}
+      {error && <p className="pnote small" role="alert">⚠ {hidePrivate ? "That did not work. Turn off \"Hide private\" to see why." : error}</p>}
     </section>
   );
 }
@@ -84,8 +116,9 @@ export function LeadSettings({ lead, all, scanning, busy, error, hidePrivate, on
   return (
     <div className="lead-set">
       <p>
-        In a later version the program lead will send facts to Anthropic, through your own Claude Code sign-in, each time you ask it for a note. That will count toward your Claude usage.
-        It gets the names of the projects you choose, titles of changes and pull requests, counts, checks and what is stuck. It gets no code, files, costs or prompts. <b>This version sends nothing.</b>
+        <b>Each time you ask for a note, facts go to Anthropic</b> through your own Claude Code sign-in, and count toward your Claude usage. It never runs by itself.
+        It gets the names of the projects you choose, titles of changes and pull requests, counts, checks and what is stuck. It gets no code, files, costs or prompts.
+        At most {LEAD_RUNS} notes in 24 hours, each stopped at about $0.25 by Claude Code's own estimate.
       </p>
       <label><input type="checkbox" checked={lead.on} aria-disabled={busy} onChange={(e) => onChange({ set: "on", to: e.target.checked })} /> Turn on the program lead</label>
       <label className="sort">Model: <Select value={lead.model} onChange={(e) => onChange({ set: "model", to: e.target.value as LeadModel })}>{LEAD_MODELS.map((m) => <Select.Option key={m.id} value={m.id}>{m.label}</Select.Option>)}</Select></label>
@@ -116,7 +149,8 @@ export function LeadText({ preview, error, hidden }: { preview: LeadPreview | nu
   if (!preview) return <p role="status">Making the text…</p>;
   return (
     <>
-      <p>This is everything it would get, for {preview.projects.length} {preview.projects.length === 1 ? "project" : "projects"}. Nothing was sent.</p>
+      <p>This is everything the app sends, for {preview.projects.length} {preview.projects.length === 1 ? "project" : "projects"}. Nothing is sent until you click "Send and write note".</p>
+      <p className="muted small">Claude Code adds details of its own: the date, your system, the path of an empty folder it runs in, and your account's email address.</p>
       <pre className="lead-text">{preview.text}</pre>
     </>
   );

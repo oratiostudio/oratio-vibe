@@ -64,6 +64,12 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   is given `--session-id` with a UUID the app makes; only that exact form is accepted, it is quoted like every other argument, and tests
   cover both. The `Oratio-Run` line in a pull request is text anyone can write: it only ties a change to a session in the list, and
   nothing is approved, merged or allowed because of it.
+- **The program lead sends text to Anthropic.** Off until you turn it on, and then only for projects you choose; a missing or
+  damaged setting means off. On your click, the app gives Claude Code the briefing's facts for those projects: project names, titles of
+  changes, pull requests and items, counts, checks and what is stuck. You can see the exact text before it is sent. It goes out through your
+  own Claude Code sign-in and counts toward your usage. For a private project this includes its titles, so each one stays off until you turn
+  it on. Titles are untrusted text and may mislead the note, but Claude gets no tools and nothing acts on its answer. The $0.25 limit is
+  Claude Code's own estimate and can be overshot.
 - **Staying on and opening at login.** Off until the owner chooses them. Opening at login writes the system's own login entry for this
   app (a launch agent on macOS, a desktop file on Linux, a `Run` registry value on Windows), only from the icon's menu, and removes it from there. A
   second start reaches the first one through a local channel (a socket in `/tmp` on macOS, the session bus on Linux, a window

@@ -304,3 +304,181 @@ fn the_window_can_name_each_change() {
     );
     assert!(serde_json::from_str::<Change>(r#"{"set":"model","to":"other"}"#).is_err());
 }
+
+/// A desk with a text that was shown for one project that is turned on.
+fn desk(f: &Fix) -> (Desk, Shown, Preview) {
+    let a = f.project("a", &["Add the menu"]);
+    f.allow(&a);
+    let desk = Desk::default();
+    let asked = Asked {
+        days: 7,
+        projects: vec![a.clone()],
+        gaps: vec![],
+    };
+    let p = desk.preview(&f.data, &asked, NOW).unwrap();
+    (desk, a, p)
+}
+
+fn never(_: Model, _: String) -> Result<String, String> {
+    panic!("nothing may be sent")
+}
+
+#[test]
+fn exactly_the_text_that_was_shown_is_sent_once() {
+    let f = fix();
+    let (desk, a, p) = desk(&f);
+    f.set(Change::Model(Model::Opus));
+    let mut sent = Vec::new();
+    desk.write_with(&f.data, p.id, NOW, |model, text| {
+        // while it runs, a second click starts nothing
+        assert!(desk.status(&f.data, NOW).running);
+        assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());
+        sent.push((model, text));
+        Ok("All is well".into())
+    })
+    .unwrap();
+    assert_eq!(sent, [(Model::Opus, p.text.clone())]);
+    let s = desk.status(&f.data, NOW);
+    assert_eq!((s.running, s.left, s.next), (false, RUNS - 1, None));
+    let note = s.note.unwrap();
+    assert_eq!(note.text, "All is well");
+    assert_eq!((note.model, note.days, note.at), (Model::Opus, 7, NOW));
+    assert_eq!(note.projects, [a.path]);
+}
+
+#[test]
+fn a_text_that_is_not_the_last_shown_or_no_longer_allowed_is_not_sent() {
+    let f = fix();
+    let (desk, a, p) = desk(&f);
+    assert!(Desk::default()
+        .write_with(&f.data, p.id, NOW, never)
+        .is_err());
+    assert!(desk.write_with(&f.data, p.id + 1, NOW, never).is_err());
+    f.set(Change::On(false));
+    assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());
+    f.set(Change::On(true));
+    f.set(Change::Project {
+        path: a.path,
+        on: false,
+    });
+    assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());
+    assert_eq!(desk.status(&f.data, NOW).left, RUNS);
+}
+
+#[test]
+fn five_runs_a_day_and_failed_ones_count() {
+    let f = fix();
+    let (desk, _, p) = desk(&f);
+    for n in 0..RUNS as i64 {
+        let r = desk.write_with(&f.data, p.id, NOW + n, |_, _| Err("no".into()));
+        assert_eq!(r, Err("no".into()));
+    }
+    let s = desk.status(&f.data, NOW + 10);
+    assert_eq!((s.left, s.next, s.note), (0, Some(NOW + DAY), None));
+    // also for a desk of a new start of the app, until the first is a day old
+    assert!(desk
+        .write_with(&f.data, p.id, NOW + DAY - 1, never)
+        .is_err());
+    assert_eq!(Desk::default().status(&f.data, NOW + DAY - 1).left, 0);
+    let ok = |_, _| Ok("x".to_string());
+    desk.write_with(&f.data, p.id, NOW + DAY, ok).unwrap();
+    assert!(desk.write_with(&f.data, p.id, NOW + DAY, never).is_err());
+}
+
+#[test]
+fn a_damaged_count_or_a_clock_put_back_does_not_give_more_runs_and_passes_after_a_day() {
+    let f = fix();
+    let (desk, _, p) = desk(&f);
+    let far = NOW + 400 * DAY;
+    for text in [
+        "{".to_string(),
+        format!(r#"{{"v":1,"at":[{far},{far},{far},{far},{far}]}}"#),
+    ] {
+        fs::write(runs_file(&f.data), text).unwrap();
+        assert_eq!(desk.status(&f.data, NOW).left, 0);
+        assert!(desk.write_with(&f.data, p.id, NOW, never).is_err());
+        assert_eq!(desk.status(&f.data, NOW + DAY).left, RUNS);
+    }
+}
+
+fn said(success: bool, stdout: &str, stderr: &str) -> Result<String, String> {
+    answer(Captured {
+        success,
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+        truncated: false,
+    })
+}
+
+#[test]
+fn the_answer_is_plain_text_and_anything_else_is_an_error() {
+    let ok = |t: &str| {
+        serde_json::json!({"type":"result","subtype":"success","is_error":false,"result":t})
+            .to_string()
+    };
+    let note = said(true, &ok("One\r\ntwo\u{202e}\u{1b}[31m "), "");
+    assert_eq!(note, Ok("One\ntwo[31m".into()));
+    let long = said(true, &ok(&"x".repeat(9_000)), "").unwrap();
+    assert_eq!(long.chars().count(), MAX_NOTE);
+    assert!(said(true, &ok(" "), "").is_err());
+    assert!(said(false, &ok("text"), "").is_err());
+    // not signed in: an error with the kind "success"
+    let login = r#"{"subtype":"success","is_error":true,"result":"Not logged in"}"#;
+    assert_eq!(
+        said(false, login, ""),
+        Err("Claude Code said: Not logged in".into())
+    );
+    let budget = r#"{"subtype":"error_max_budget_usd","is_error":true}"#;
+    assert!(said(false, budget, "").unwrap_err().contains("$0.25"));
+    for text in ["", "plain", "[]", r#"{"result":"x"}"#] {
+        assert!(said(true, text, "").is_err(), "{text}");
+    }
+    assert!(said(false, "", "bad flag")
+        .unwrap_err()
+        .contains("bad flag"));
+}
+
+#[test]
+fn the_command_has_fixed_arguments_and_gives_no_tools() {
+    let dir = Path::new("/tmp");
+    for model in [Model::Haiku, Model::Sonnet, Model::Opus] {
+        let c = command(Path::new("claude"), dir, model);
+        let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy()).collect();
+        assert_eq!(args[..ARGS.len()], ARGS);
+        assert_eq!(args[ARGS.len()..], ["--model", model.name()]);
+        let tools = args.iter().position(|a| a == "--tools").unwrap();
+        assert_eq!(args[tools + 1], "");
+        assert!(args.iter().any(|a| a == "--max-budget-usd=0.25"));
+        assert_eq!(c.get_current_dir(), Some(dir));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_program_gets_the_text_on_standard_input_in_an_empty_folder_and_no_secrets() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fix();
+    let bin = f.tmp.path().join("claude");
+    let seen = f.tmp.path().join("seen");
+    let script = format!(
+        "#!/bin/sh\n{{ ls -A; echo \"args:$*\"; env; cat; }} > '{}'\necho '{}'\n",
+        seen.display(),
+        r#"{"subtype":"success","is_error":false,"result":"done"}"#
+    );
+    fs::write(&bin, script).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    // cargo sets this for a test, and it is not on the list
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let text = "a fact; $(touch x) `id`\n".repeat(3_000);
+    let got = ask(&bin, &f.data, Model::Sonnet, text.clone());
+    assert_eq!(got, Ok("done".into()));
+    let all = fs::read_to_string(&seen).unwrap();
+    assert!(all.starts_with("args:-p "), "the folder is empty");
+    assert!(all.ends_with(&text));
+    assert!(!all.contains("CARGO_MANIFEST_DIR"));
+    assert!(!all.lines().next().unwrap().contains("a fact"));
+    assert_eq!(
+        fs::read_dir(f.data.join("program-lead")).unwrap().count(),
+        0
+    );
+}
