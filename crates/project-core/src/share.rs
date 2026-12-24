@@ -119,6 +119,10 @@ pub fn redact(p: &Project) -> Project {
         e.answer = e.answer.as_ref().map(|_| WITHHELD.to_string());
         e.by = e.by.as_ref().map(|_| WITHHELD.to_string());
     }
+    for g in &mut q.goals.list {
+        g.text = WITHHELD.to_string();
+        g.check = g.check.as_ref().map(|_| WITHHELD.to_string());
+    }
     q.worktree_detail.clear();
     if let manifest::ManifestState::Valid(m) = &mut q.manifest {
         m.links.iter_mut().for_each(|l| l.what = String::new());

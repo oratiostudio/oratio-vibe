@@ -494,8 +494,10 @@ fn build_record(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let goals = project_core::goals::of_items(dir, &items);
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
+        goals,
         project: launch::strip_verbatim(&dir.to_string_lossy()),
         project_name: name,
         created: iso_utc(secs),

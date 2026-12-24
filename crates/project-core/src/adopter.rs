@@ -98,6 +98,8 @@ fn kind_of(rel: &str) -> TrackerKind {
         TrackerKind::Decisions
     } else if n == "risks.md" {
         TrackerKind::Risks
+    } else if n == "goals.md" {
+        TrackerKind::Goals
     } else {
         TrackerKind::Roadmap
     }
@@ -109,6 +111,7 @@ fn kind_name(k: TrackerKind) -> &'static str {
         TrackerKind::Owner => "owner",
         TrackerKind::Decisions => "decisions",
         TrackerKind::Risks => "risks",
+        TrackerKind::Goals => "goals",
         TrackerKind::InFlight => "in-flight",
         TrackerKind::Procedure => "procedure",
     }
@@ -153,7 +156,7 @@ pub fn manifest_starter(p: &Project, visibility: &str) -> String {
         ));
     }
     if seen.is_empty() {
-        out.push_str("\n# No tracker file was found. Add one with a path and a kind:\n# [[trackers]]\n# path = \"ROADMAP.md\"\n# kind = \"roadmap\"   # roadmap | owner | decisions | risks | in-flight | procedure\n");
+        out.push_str("\n# No tracker file was found. Add one with a path and a kind:\n# [[trackers]]\n# path = \"ROADMAP.md\"\n# kind = \"roadmap\"   # roadmap | owner | decisions | risks | goals | in-flight | procedure\n");
     }
     out
 }
@@ -385,7 +388,7 @@ mod tests {
     #[test]
     fn the_draft_never_turns_a_log_into_work() {
         let p = Project {
-            sources: ["ROADMAP.md", "docs/DECISIONS.md", "RISKS.md"]
+            sources: ["ROADMAP.md", "docs/DECISIONS.md", "RISKS.md", "GOALS.md"]
                 .map(String::from)
                 .to_vec(),
             ..Project::default()
@@ -399,7 +402,8 @@ mod tests {
             [
                 TrackerKind::Roadmap,
                 TrackerKind::Decisions,
-                TrackerKind::Risks
+                TrackerKind::Risks,
+                TrackerKind::Goals
             ]
         );
     }
