@@ -584,10 +584,12 @@ mod tests {
 
     #[test]
     fn only_claude_code_gets_a_session_id_and_only_in_one_form() {
-        let id = SessionId::new();
-        assert_ne!(id, SessionId::new());
-        let text = id.as_str();
-        assert_eq!((text.len(), &text[14..15]), (36, "4"));
+        let made = SessionId::new();
+        assert!(made != SessionId::new());
+        assert!(made.as_str().len() == 36 && &made.as_str()[14..15] == "4");
+        // the rest uses a fixed id, so that no real one is ever printed
+        let text = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let id = SessionId::parse(text).unwrap();
         for bad in [
             "",
             "x",
