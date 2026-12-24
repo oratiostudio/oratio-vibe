@@ -33,12 +33,15 @@ export interface Project {
   /** Changes when one of the run logs does. */
   ledgerStamp?: string;
   worktreeDetail?: WorktreeInfo[];
-  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; noTracker?: boolean;
+  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
   remoteOnly?: boolean; remoteVisibility?: Visibility;
   /** What GitHub said about a checked-out repository; "unknown" when it was not asked or could not confirm. */
   githubVisibility?: Visibility;
 }
+/** What the work is for. Texts are as private as an item's. */
+export interface Goal { id: string; text: string; /** null: not written down. */ check: string | null; file: string; line: number }
+export interface Goals { list: Goal[]; /** Item id to the goals its text names. */ cited: Record<string, string[]>; unknown: { item: string; goal: string }[] }
 /** A row of the project's own decision or risk log. Its texts are as private as an item's. */
 export interface DecisionEntry {
   kind: "decision" | "risk"; state: "open" | "closed" | "withdrawn"; /** YYYY-MM-DD */ date: string | null;

@@ -112,6 +112,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         manifest: Default::default(),
         tracked: vec![],
         log: vec![],
+        goals: Default::default(),
         no_tracker: false,
         remote_only: false,
         remote_visibility: Default::default(),
@@ -151,6 +152,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     for (n, it) in p.items.iter_mut().enumerate() {
         it.id = format!("i{n}");
     }
+    p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items);
     for (n, it) in p.code_todos.iter_mut().enumerate() {
         it.id = format!("c{n}");
     }
@@ -214,6 +216,9 @@ fn read_trackers(root: &Path, p: &mut Project) -> bool {
             continue;
         }
         seen_declared.push(rel.clone());
+        if t.kind == crate::manifest::TrackerKind::Goals {
+            continue; // read below: goals are not rows
+        }
         let Some(full) = crate::manifest::resolve_inside(root, &rel) else {
             continue;
         };
@@ -243,6 +248,12 @@ fn read_trackers(root: &Path, p: &mut Project) -> bool {
                     p.tracked.push(TrackedItem { kind: t.kind, item });
                 }
             }
+        }
+    }
+    p.goals.list = crate::goals::read(root);
+    for g in &p.goals.list {
+        if !p.sources.contains(&g.file) {
+            p.sources.push(g.file.clone());
         }
     }
     // logs the manifest does not list are read by name, for the log alone
@@ -310,6 +321,7 @@ pub(crate) fn watched_files(root: &Path) -> Vec<String> {
     let mut files = named_trackers(root, &declared);
     files.extend(declared.iter().map(|t| norm_path(&t.path)));
     files.extend(crate::decisions::NAMED.map(|(f, _)| f.to_string()));
+    files.extend(crate::goals::NAMED.map(String::from));
     files.push(crate::manifest::MANIFEST_PATH.to_string());
     files.extend(crate::ledger::find_ledgers(
         root,
@@ -1290,5 +1302,48 @@ mod tests {
         let shut = crate::share::redact(&p);
         let text = serde_json::to_string(&shut.log).unwrap();
         assert!(!text.contains("Rust") && !text.contains("Leaks"), "{text}");
+    }
+
+    #[test]
+    fn goals_are_no_work_and_are_tied_to_the_items_that_name_them() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("p");
+        fs::create_dir_all(root.join(".github")).unwrap();
+        fs::write(
+            root.join("ROADMAP.md"),
+            "- [x] A1 Cache (G1)\n- [ ] A2 For G9\n- [ ] A3 Other\n",
+        )
+        .unwrap();
+        let scan = || scan_with(&root.to_string_lossy(), Github::Off).unwrap();
+        let before = scan();
+        assert_eq!(before.goals, Default::default());
+        fs::write(
+            root.join("GOALS.md"),
+            "- [ ] G1 Starts fast. Check: under 1 s\n",
+        )
+        .unwrap();
+        let p = scan();
+        assert_eq!(
+            (p.items.len(), p.tracked.len(), p.percent),
+            (3, 0, before.percent)
+        );
+        assert_eq!((p.goals.cited.len(), p.goals.unknown.len()), (1, 1));
+        assert!(watched_files(&root).contains(&"GOALS.md".to_string()));
+        // declared elsewhere, and not as rows a person has to act on
+        fs::create_dir_all(root.join(".agentic")).unwrap();
+        fs::rename(root.join("GOALS.md"), root.join("AIMS.md")).unwrap();
+        fs::write(
+            root.join(".agentic/project.toml"),
+            "schema = 1\n[[trackers]]\npath = \"AIMS.md\"\nkind = \"goals\"\n",
+        )
+        .unwrap();
+        let p = scan();
+        assert_eq!(
+            (p.goals.list.len(), p.tracked.len(), p.items.len()),
+            (1, 0, 3)
+        );
+        let shut = serde_json::to_string(&crate::share::redact(&p).goals).unwrap();
+        assert!(!shut.contains("fast") && !shut.contains("under"), "{shut}");
+        assert!(shut.contains("G1"));
     }
 }

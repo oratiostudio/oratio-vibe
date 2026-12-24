@@ -164,6 +164,9 @@ pub struct Project {
     /// Decisions and risks as the project wrote them down, closed ones included. Never counted as work.
     #[serde(default)]
     pub log: Vec<crate::decisions::LogEntry>,
+    /// What the work is for, and which items say so. Empty without a goals file.
+    #[serde(default)]
+    pub goals: crate::goals::Goals,
     /// No roadmap tracker was found, so progress is unknown rather than 0%.
     #[serde(default)]
     pub no_tracker: bool,

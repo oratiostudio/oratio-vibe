@@ -349,6 +349,9 @@ Items cite a goal id in their text. Nothing is stored by the app.
 
 **Acceptance.** A project without goals looks as before; an unknown goal id is reported.
 
+**As built.** `goals.rs` reads a `goals` file, or `GOALS.md` by name, into a list beside the tracker rows. An unknown id is reported when the row says
+"goal" before it, or when it is numbered like the goals and no row of the project is. The hand-off lists the goals of the approved items inside a data block.
+
 **Size** M. **Depends on** step 1.
 
 ### 6.2 Step 8: dated decisions and risks log

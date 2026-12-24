@@ -436,6 +436,14 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
             Fetched::Absent | Fetched::TooBig => continue,
             Fetched::Failed => return None,
         };
+        if kind == Some(TrackerKind::Goals) {
+            let goals = crate::goals::parse(&rel, &text);
+            if !goals.is_empty() {
+                crate::goals::add(&mut p.goals.list, goals);
+                p.sources.push(rel);
+            }
+            continue;
+        }
         let role = match kind {
             Some(k) => parse::role_for_kind(&rel, k),
             None => match parse::role_for(&rel) {
@@ -479,6 +487,7 @@ fn finish(p: &mut Project, roadmap_found: bool) {
     for (n, it) in p.items.iter_mut().enumerate() {
         it.id = format!("i{n}");
     }
+    p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items);
     p.counts = Counts::default();
     for it in &p.items {
         match it.state {

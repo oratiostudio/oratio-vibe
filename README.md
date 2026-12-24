@@ -517,7 +517,7 @@ visibility = "public"             # public | private | internal; left out, it is
 
 [[trackers]]                      # files to read as trackers, beyond the names found automatically
 path = "OWNER_ACTIONS.md"
-kind = "owner"                    # roadmap | owner | decisions | risks | in-flight | procedure
+kind = "owner"                    # roadmap | owner | decisions | risks | goals | in-flight | procedure
 
 [[links]]                         # this repository's relation to another
 to = "acme/api"                   # owner/name
@@ -547,6 +547,25 @@ branches = ["art/*"]              # optional: branches that need it; * matches a
   decisions repository says `informs = acme/api`; the public `acme/api` says nothing about it). The app does not enforce this: it warns on the
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
 - Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
+
+### Goals
+
+A `GOALS.md` (at the root, in `docs/`, or a file the manifest lists as `goals`) says what the work is for: an id, an outcome and a success check.
+
+```markdown
+| ID | Outcome | Success check |
+|---|---|---|
+| G1 | Opens fast | Under one second with 20 projects |
+```
+
+A list row works too: `- G1 Opens fast. Success check: under one second`. A goal needs an id such as `G1` or `GOAL-1`.
+
+- An item belongs to a goal when its text names the id, for example `- [ ] A7 Cache the scan (G1)`.
+- **Plan**, **Goals** then shows each goal with its success check, the items that name it and how many are done, and the unfinished items that name
+  none. A goal id that is not in the list is reported. Without goals the view is not there.
+- The bar counts items. It does not say that the work serves the goal, or that the goal is reached.
+- Goals are not work: they stay out of progress, the queue and "Needs you". The hand-off of an approved run includes the goals its items name.
+- Text is hidden like item text. For a repository read through GitHub without a clone, only a file that the manifest lists is read.
 
 ### Decisions and risks
 
