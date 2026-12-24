@@ -77,7 +77,7 @@ Each step is one pull request, with tests, and corrects the sentences in the doc
 | AR9 | The review loop | Every path ends in the owner's approval or decision. A restart repeats nothing |
 | AR10 | Roles on the graph | Every state has a word beside its colour. Hide private masks findings |
 | AR11 | A template picker and node settings | A newcomer starts a job without opening a node. Locked nodes cannot be removed |
-| AR12 | Screenshots of every change, made on GitHub's machines | Two runs of the same version give the same pictures |
+| AR12 | Screenshots of every change (where they are made: section 9) | Two runs of the same version give the same pictures |
 | AR13 | The UX reviewer | It runs only when screen files changed. Missing pictures count as "no review" |
 
 ### AR2: the start command
@@ -93,6 +93,7 @@ Each step is one pull request, with tests, and corrects the sentences in the doc
 
 - For a failed required check that is a GitHub Actions job, the runner reads the end of the job's log with its own token and gives it to the builder
   with the check's name. It is data between marks, cleaned of hidden characters and colour codes, and capped. It is never stored.
+- Reading a log needs one more read permission on the token, for Actions. The README's token advice changes in the same pull request.
 - A log that is missing, refused or from another app says so in its place. The turn starts all the same.
 - One further turn for each pushed version whose checks fail, instead of one for the whole job. A turn that changes nothing still
   needs a decision, and the four further turns in all now hold for these as well.
@@ -112,7 +113,7 @@ repository, its rule and the token.
 | Text in the code or a log tells an agent what to do | It is handed over as data, and the runner decides by fixed rules. This lowers the risk and does not remove it, so the owner still merges |
 | The builder edits the rules its reviewer follows | Reviewers get the rules from the default branch. Changes to rules, prompts or checks are flagged to the owner |
 | A loop burns money | Rounds, further turns and the job's limits. Usage arrives after it is spent, so a limit can be passed slightly |
-| Findings leak | They stay in the app's data folder, follow Hide private and are deleted with the job |
+| Findings leak | They are kept in the app's data folder, follow Hide private and are deleted with the job. Whether they also go to the pull request is open (section 9) |
 
 What stays open: the builder is held by Claude Code's own file permissions, not by the operating system. The rule on the default branch is
 the barrier. Auto-merge stays as it is: these reviewers run under the same runner as the builder, so they are not the independent
@@ -120,8 +121,12 @@ review it requires.
 
 ## 8. Rule changes
 
-AR1 to AR4 need no new permission. They only correct sentences that become untrue, such as "No command starts the merge loop". Every other
+AR1 to AR4 need no new permission in AGENTS.md. They only correct sentences that become untrue, such as "No command starts the merge loop". Every other
 step that needs a change to AGENTS.md or SECURITY.md (AR6 and AR8 as planned) brings its wording to the owner first.
+
+Two other specs say today that review happens in the coding agent's own job ([lead-runner.md](lead-runner.md), section 2) and that there is no second
+review agent ([managed-program.md](managed-program.md), sections 2 and 10). AR8 and AR9 would change that, so their new wording is part of what the owner
+approves with those steps. A reviewer never replaces a spot check, which is a person's verdict.
 
 ## 9. What the owner decides
 
@@ -133,8 +138,9 @@ Decided on 2026-12-24:
 
 Open, each before the step that needs it:
 
-4. How the runner is switched on: from the app after confirming the exact text of its settings file, or by hand as today (before AR6).
-5. Where flows are saved: the app's data folder, or each project's repository (before AR7).
-6. Where reviewers' findings go: only the app, or also a comment on the pull request (before AR8).
-7. How the UX reviewer sees the app: screenshots made on GitHub's machines, a container on this computer, or no UX agent (before AR12).
-8. Whether and when to build a canvas.
+4. Whether to build each of AR5 to AR13.
+5. How the runner is switched on: from the app after confirming the exact text of its settings file, or by hand as today (before AR6).
+6. Where flows are saved: the app's data folder, or each project's repository (before AR7).
+7. Where reviewers' findings go: only the app, or also a comment on the pull request (before AR8).
+8. How the UX reviewer sees the app: screenshots made on GitHub's machines, a container on this computer, or no UX agent (before AR12).
+9. Whether and when to build a canvas.
