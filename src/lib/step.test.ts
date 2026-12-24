@@ -76,9 +76,9 @@ describe("the panel of a piece", () => {
     const [w] = workersOf(piece("build", [session]), p, null, false, false, { 5: "claude-x" });
     expect(w.facts.model).toBe("claude-x");
   });
-  it("does not say that the runner works through its jobs today", () => {
-    expect(runnerFacts("approve", false).loop).toContain("nothing starts jobs yet");
-    for (const id of ["build", "checks", "review", "merge"] as const) expect(show({ t: "step", id }, [])).toContain("Nothing starts its jobs yet");
+  it("says that jobs start only while the owner runs the runner", () => {
+    expect(runnerFacts("approve", false).loop).toContain("until project-runner run takes it up");
+    for (const id of ["build", "checks", "review", "merge"] as const) expect(show({ t: "step", id }, [])).toContain("only while project-runner run runs");
   });
   it("promises no second attempt to a job on a further turn", () => {
     const loop = (pr: number | null) => workersOf(piece("build", [{ ...job("building", "build"), pr } as Sign]), p, live(null), false, false)[0].facts.loop;
@@ -118,7 +118,7 @@ describe("the panel of a piece", () => {
   });
   it("keeps the first attempt of a job that is queued again", () => {
     const [w] = workersOf(piece("approve", [job("queued", "approve")]), p, live(null, { tool: "claude", model: "claude-x", used }), false, false);
-    expect(w.facts).toMatchObject({ model: "claude-x", loop: expect.stringMatching(/nothing starts jobs yet.*Attempt 1 of 2/) });
+    expect(w.facts).toMatchObject({ model: "claude-x", loop: expect.stringMatching(/until project-runner run takes it up.*Attempt 1 of 2/) });
   });
   it("does not guess at which step a stopped job is", () => {
     const [w] = workersOf(piece(null, [job("needs decision", null)]), p, live(null), false, false);

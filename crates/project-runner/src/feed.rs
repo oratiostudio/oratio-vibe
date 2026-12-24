@@ -6,7 +6,7 @@
 //! keeps an agent out of that folder covers it too. It is display data: nothing decides anything from
 //! it, and a write that fails never affects the turn.
 //!
-//! [`crate::merge_loop`] calls it for every turn. Nothing in the binary runs that loop yet.
+//! [`crate::merge_loop`] calls it for every turn.
 
 use crate::adapter::{Adapter, AgentEvent, Error, JobSpec, Outcome, Report, StopFlag};
 use crate::store::{is_unsafe_to_show, Job};

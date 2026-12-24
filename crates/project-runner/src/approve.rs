@@ -358,7 +358,7 @@ pub fn command<G: GitHub>(
     .map_err(failed)?;
     write(
         out,
-        format!("Queued as job {job}. Nothing starts it: no command runs the merge loop yet."),
+        format!("Queued as job {job}. `project-runner run` starts it."),
     )
 }
 

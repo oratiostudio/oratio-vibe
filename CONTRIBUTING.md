@@ -37,7 +37,7 @@ Add or update a test for every behaviour you change.
   ways [AGENTS.md](AGENTS.md) lists. A new kind of write needs the owner's approval of new wording there first, and a test.
   Keep it off by default, keep the merge call out, and keep the token away from agents. Tests use fake agents and a fake or
   local GitHub; say in the pull request what was not run against the real tool, and keep the README's "What works today"
-  list true (if you wire up the merge loop, change that list and SECURITY.md in the same pull request).
+  list and SECURITY.md true in the same pull request.
 - Tracker parsing is generic: no rules for one particular project's files. Add a test in `crates/project-core/src/parse.rs`.
 - **The rules live in [AGENTS.md](AGENTS.md)** (`CLAUDE.md` only points to it). Read it before a change: it holds the read-only rule, the
   launcher rule, action pinning and the tracker rule in one place. Specs are in `docs/specs/`; the org view, the manifest and the MCP

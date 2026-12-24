@@ -18,7 +18,7 @@
 //! Codex or a generic ACP agent, can run any command, so nothing is launched with it and no further turn is
 //! started.
 //!
-//! **Nothing calls this yet.** The `project-runner` binary has no command that runs it.
+//! `project-runner run` runs it ([`crate::run`]).
 //!
 //! GitHub is read again on every pass that does anything; the event feed only says when to look. Text from
 //! GitHub (check names, review comments) goes to the agent as delimited data and is never stored.
@@ -33,7 +33,7 @@ use crate::feed;
 use crate::github::{GitHub, Reply};
 use crate::preflight::{self, json, plain_branch, segment, Required, MAX_PAGES, PAGE};
 use crate::publish::{self, NewPullRequest, Switch};
-use crate::settings::{self, AutoMerge, Enabled};
+use crate::settings::{self, AutoMerge, Enabled, Run};
 use crate::state::{DecisionReason, Event, FailReason, State, TurnStep, MAX_ATTEMPTS};
 use crate::stop;
 use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
@@ -473,6 +473,12 @@ fn alive(pid: u32) -> bool {
     }
 }
 
+/// Whether the runner that started a turn is gone. This process works on one thing at a time and looks between turns, so a
+/// turn it left open itself, because its end could not be written, is over as well.
+fn gone(pid: u32) -> bool {
+    pid == std::process::id() || !alive(pid)
+}
+
 /// What the agent of one job must not read: the database and settings, the socket's folder, and what the
 /// runner keeps for every other job. Named one by one, never the data folder, which also holds the job's own clone. Only what exists
 /// now is listed, so what another runner process makes during the turn is not.
@@ -563,6 +569,10 @@ pub struct Runner<'a> {
     pub feed: &'a mut dyn Feed,
     /// When each repository was last read in full.
     pub seen: BTreeMap<String, i64>,
+    /// The `run` part of the settings that `config` was made from. When it changes, nothing more is started with the old one.
+    pub chosen: Option<Run>,
+    /// Told each note at once: a pass can take hours.
+    pub tell: &'a dyn Fn(&Note),
 }
 
 /// One pass over everything.
@@ -576,15 +586,18 @@ struct Pass<'p> {
     /// Whether the agent can be held to the commands it is allowed.
     allowlisted: bool,
     notes: Vec<Note>,
+    tell: &'p dyn Fn(&Note),
 }
 
 impl Pass<'_> {
     fn note(&mut self, repo: &str, job: Option<i64>, what: impl Into<String>) {
-        self.notes.push(Note {
+        let note = Note {
             repository: repo.to_string(),
             job,
             what: what.into(),
-        });
+        };
+        (self.tell)(&note);
+        self.notes.push(note);
     }
 
     /// Applies an event; a refusal is noted, not fatal: the next pass looks again.
@@ -660,6 +673,13 @@ impl Pass<'_> {
 }
 
 impl Runner<'_> {
+    /// Whether the settings still hold what [`Config`] was made from, such as the owner's word that jobs are not contained.
+    fn as_chosen(&self, enabled: &Enabled) -> bool {
+        self.chosen
+            .as_ref()
+            .is_none_or(|c| enabled.run() == Some(c))
+    }
+
     /// One pass: follow pull requests, settle merged jobs, start further turns, and launch the next job where
     /// nothing pauses the repository. Blocks while an agent works.
     pub fn tick(
@@ -673,11 +693,13 @@ impl Runner<'_> {
         let repositories: Vec<String> = enabled.repositories().map(str::to_string).collect();
         let token = self.credentials.get().ok().flatten();
         let Some((token, gh)) = token.and_then(|t| Some((t.clone(), (self.connect)(t)?))) else {
-            return Ok(vec![Note {
+            let note = Note {
                 repository: String::new(),
                 job: None,
                 what: "no token or no gh program, so nothing is read".into(),
-            }]);
+            };
+            (self.tell)(&note);
+            return Ok(vec![note]);
         };
         let mut pass = Pass {
             store,
@@ -688,6 +710,7 @@ impl Runner<'_> {
             stop,
             allowlisted: self.adapter.capabilities().tool_allowlist,
             notes: Vec::new(),
+            tell: self.tell,
         };
         let mut due = Vec::new();
         let mut limited = false;
@@ -729,7 +752,7 @@ impl Runner<'_> {
             }
             // A turn in an earlier repository can take hours: what the owner turned off since is left alone.
             pass.enabled = match settings::load(&self.data_dir) {
-                Ok(enabled) if enabled.allows(&name) => enabled,
+                Ok(enabled) if enabled.allows(&name) && self.as_chosen(&enabled) => enabled,
                 _ => continue,
             };
             self.seen.insert(name.clone(), now);
@@ -792,7 +815,7 @@ impl Runner<'_> {
                     continue;
                 };
                 let workspace = self.workspace;
-                let gone = |run: &StaleRun| !alive(run.pid) && workspace.quiet(&job);
+                let gone = |run: &StaleRun| gone(run.pid) && workspace.quiet(&job);
                 match pass.store.recover_pr(job.id, number, pass.now, gone) {
                     Ok(_) => pass.note(name, Some(job.id), "found its pull request"),
                     Err(e) => pass.note(name, Some(job.id), e.to_string()),
@@ -802,7 +825,7 @@ impl Runner<'_> {
         let jobs = pass.store.jobs()?;
         let workspace = self.workspace;
         let gone = |run: &StaleRun| {
-            !alive(run.pid)
+            gone(run.pid)
                 && jobs
                     .iter()
                     .find(|j| j.id == run.job_id)
@@ -852,9 +875,15 @@ impl Runner<'_> {
         // A turn may have taken hours, so the settings and the default branch are read again first. Turned
         // off or taken off the list since: nothing more is done here, and nothing is sent.
         match settings::load(&self.data_dir) {
-            Ok(enabled) if enabled.allows(name) => pass.enabled = enabled,
+            Ok(enabled) if enabled.allows(name) && self.as_chosen(&enabled) => {
+                pass.enabled = enabled
+            }
             _ => {
-                pass.note(name, None, "no longer on the runner's list");
+                pass.note(
+                    name,
+                    None,
+                    "the settings changed, so nothing more is done with the old ones",
+                );
                 return Ok(());
             }
         }

@@ -127,7 +127,7 @@ export function compareNotes(list: Compared[], asked: number, now: number, by: B
 export type Can = "yes" | "no" | "partly";
 /** What this app can do with each tool. It explains why a number is there for one tool and not for another. */
 export const ABILITIES: { tool: string; signs: Can; launch: Can; sessions: Can; tokens: Can; runner: Can; note: string }[] = [
-  { tool: "Claude", signs: "yes", launch: "yes", sessions: "yes", tokens: "yes", runner: "yes", note: "Tokens are read per project, once you allow it. Nothing starts the lead runner's jobs yet." },
+  { tool: "Claude", signs: "yes", launch: "yes", sessions: "yes", tokens: "yes", runner: "yes", note: "Tokens are read per project, once you allow it. The lead runner works only while you run project-runner run." },
   { tool: "Codex", signs: "partly", launch: "yes", sessions: "no", tokens: "no", runner: "no", note: "Its signs are taken from documentation, and the lead runner refuses it because it cannot be held to a list of allowed commands." },
   { tool: "Copilot, Cursor, Devin, Gemini, Aider", signs: "partly", launch: "no", sessions: "no", tokens: "no", runner: "no", note: "Some of their signs are taken from documentation." },
 ];

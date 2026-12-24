@@ -22,8 +22,15 @@
 //!   turn on GitHub's auto-merge there (see [`crate::auto_merge`]). Off without it. `review_check` and
 //!   `review_app` name the required check of the independent reviewer and the app that alone reports it.
 //!   `"method"` is `"squash"` (the default), `"merge"` or `"rebase"`.
+//!
+//! `run` (optional) is what `project-runner run` needs from the owner (see [`crate::run`]). Without it, or without
+//! `not_contained`, nothing is started:
+//! `"run": { "commit_name": "Runner", "commit_email": "you@example.com", "not_contained": true, "model": "sonnet",
+//! "turn_minutes": 30 }`. The name and email are written into each commit. `not_contained` says that the owner accepts that no operating
+//! system sandbox holds the agent. `model` and `turn_minutes`, the longest one agent turn may take, can be left out.
 
-use crate::limits::{Limits, RawLimits};
+use crate::adapter::is_model;
+use crate::limits::{Limits, RawLimits, MAX_MINUTES};
 use crate::store::is_unsafe_to_show;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +67,46 @@ pub struct AutoMerge {
     pub method: MergeMethod,
 }
 
+/// What the owner chose for the agents that `project-runner run` starts.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    pub commit_name: String,
+    pub commit_email: String,
+    /// The owner accepts that jobs are not contained.
+    #[serde(default)]
+    pub not_contained: bool,
+    pub model: Option<String>,
+    pub turn_minutes: Option<u64>,
+}
+
+impl Run {
+    fn is_valid(&self) -> bool {
+        // They go into git settings and a commit's `Name <email>`.
+        let plain = |s: &str, max: usize| {
+            !s.is_empty()
+                && s.len() <= max
+                && s.trim() == s
+                && !s.contains(['<', '>'])
+                && !s.chars().any(is_unsafe_to_show)
+        };
+        let email = plain(&self.commit_email, 254)
+            && !self.commit_email.contains(char::is_whitespace)
+            && self
+                .commit_email
+                .split_once('@')
+                .is_some_and(|(who, host)| {
+                    !who.is_empty() && !host.is_empty() && !host.contains('@')
+                });
+        email
+            && plain(&self.commit_name, 100)
+            && self.model.as_deref().is_none_or(is_model)
+            && self
+                .turn_minutes
+                .is_none_or(|m| (1..=MAX_MINUTES).contains(&m))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -76,6 +123,7 @@ struct Raw {
     auto_merge: BTreeMap<String, AutoMerge>,
     #[serde(default)]
     limits: RawLimits,
+    run: Option<Run>,
 }
 
 /// Proof that the settings file turned the runner on. Only [`load`] makes one.
@@ -88,9 +136,15 @@ pub struct Enabled {
     reviewers: BTreeMap<String, String>,
     auto_merge: BTreeMap<String, AutoMerge>,
     limits: Limits,
+    run: Option<Run>,
 }
 
 impl Enabled {
+    /// What the owner chose for `project-runner run`, if anything.
+    pub fn run(&self) -> Option<&Run> {
+        self.run.as_ref()
+    }
+
     pub fn repositories(&self) -> impl Iterator<Item = &str> {
         self.repositories.iter().map(String::as_str)
     }
@@ -209,7 +263,11 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
     let raw: Raw = serde_json::from_str(text).map_err(|_| Off::Malformed)?;
     // As above: serde would also read the limits from an array.
     let value: serde_json::Value = serde_json::from_str(text).map_err(|_| Off::Malformed)?;
-    if value.get("limits").is_some_and(|l| !l.is_object()) {
+    if ["limits", "run"]
+        .iter()
+        .any(|k| value.get(k).is_some_and(|v| !v.is_object()))
+        || raw.run.as_ref().is_some_and(|r| !r.is_valid())
+    {
         return Err(Off::Malformed);
     }
     let lists = value.get("auto_merge").and_then(|a| a.as_object());
@@ -289,6 +347,7 @@ pub fn load(data_dir: &Path) -> Result<Enabled, Off> {
         reviewers,
         auto_merge,
         limits,
+        run: raw.run,
     })
 }
 
@@ -480,5 +539,50 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn what_a_run_needs_is_read_strictly() {
+        let run = |text: &str| {
+            load_text(&format!(
+                r#"{{"enabled":true,"repositories":["o/a"],"run":{text}}}"#
+            ))
+        };
+        let given = |more: &str| {
+            run(&format!(
+                r#"{{"commit_name":"A B","commit_email":"a@b.c"{more}}}"#
+            ))
+        };
+        let least = given("").unwrap();
+        let r = least.run().unwrap();
+        assert!(!r.not_contained && r.model.is_none() && r.turn_minutes.is_none());
+        assert!(given(r#","model":"sonnet","turn_minutes":30,"not_contained":true"#).is_ok());
+        for more in [
+            r#","model":"--help""#,
+            r#","model":"a b""#,
+            r#","turn_minutes":0"#,
+            r#","turn_minutes":99999999"#,
+            r#","not_contained":"yes""#,
+            r#","other":1"#,
+        ] {
+            assert_eq!(given(more), Err(Off::Malformed), "{more}");
+        }
+        for (name, email) in [
+            ("", "a@b.c"),
+            (" a", "a@b.c"),
+            ("a<b", "a@b.c"),
+            ("a\\nb", "a@b.c"),
+            ("a", "a"),
+            ("a", "@b"),
+            ("a", "a@b@c"),
+            ("a", "a @b.c"),
+            ("a", "a@b.c>"),
+        ] {
+            let text = format!(r#"{{"commit_name":"{name}","commit_email":"{email}"}}"#);
+            assert_eq!(run(&text), Err(Off::Malformed), "{text}");
+        }
+        for text in [r#"["a","a@b.c"]"#, "true", r#"{"commit_name":"a"}"#] {
+            assert_eq!(run(text), Err(Off::Malformed), "{text}");
+        }
     }
 }

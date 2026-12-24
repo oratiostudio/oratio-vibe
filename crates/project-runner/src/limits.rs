@@ -10,7 +10,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// A week.
-const MAX_MINUTES: u64 = 7 * 24 * 60;
+pub(crate) const MAX_MINUTES: u64 = 7 * 24 * 60;
 const MAX_USD: f64 = 1_000_000.0;
 /// The smallest dollar amount that can be handed to an agent's own limit.
 const CENT: u64 = 10_000;

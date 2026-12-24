@@ -162,12 +162,13 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 Design and threat model: [docs/specs/lead-runner.md](docs/specs/lead-runner.md), section 7. Setup, commands and settings are
 in the [README](README.md#lead-runner-project-runner). The app still starts no unattended session.
 
-**State of this version.** No command starts the merge loop, so the binary launches no agent and
-writes to no repository. You can approve items, which queues them. The agent adapters have not been run against real tools and the GitHub calls have not been run
+**State of this version.** Only `project-runner run`, which you start yourself, launches agents and writes to repositories: it works
+through the items you approved until you stop it. The agent adapters have not been run against real tools and the GitHub calls have not been run
 against real GitHub: everything below about them is what the code and its tests do, not what has been seen in use.
 
 - **Off by default.** Only a `runner.json` you write turns it on, for the repositories it lists. A missing, malformed or
-  partly understood file means off. It is not in the release downloads.
+  partly understood file means off. `run` also needs your commit name and email there and your acknowledgement that the agent is
+  not contained. It is not in the release downloads.
 - **Approval** is your own confirmed action, in the app or typed at a terminal, only while the runner is on and only for a
   listed repository. It reads the item and dev-lead prompt from the default branch with the stored token and records their
   hashes in the database and audit log; the item text is shown, not stored. The terminal requirement and the confirmation
@@ -188,7 +189,8 @@ against real GitHub: everything below about them is what the code and its tests 
   jobs that would hand that code a secret or write permission unless you accept them by name or gate them behind a required
   approval. It reads workflow files strictly but is not a proof.
 - **Limits** on tokens, estimated dollars, turns and minutes, and a global stop, apply to every turn started through the
-  runner. Usage arrives after it is spent, so a limit can be overshot.
+  runner. Usage arrives after it is spent, so a limit can be overshot. The running `project-runner run` enforces them: if it
+  is killed or crashes on macOS or Linux, an agent at work goes on without limits until it ends or you end it.
 - **The local link** is a Unix socket or named pipe for your user only, with a per-start secret. A program running as you and
   not sandboxed can read that secret, and can edit `runner.db`, the settings and the audit log; the log is evidence, not
   tamper-proof.

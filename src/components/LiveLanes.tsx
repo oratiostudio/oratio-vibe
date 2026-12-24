@@ -88,7 +88,7 @@ export function RunnerControls({ stopped, repositories, paused, masked, send, bu
           </p>
         );
       })}
-      <p className="muted small">Stop ends the agent run in progress and sets its job aside. Pause lets a run in progress finish. Nothing starts jobs yet: a queued job waits.</p>
+      <p className="muted small">Stop ends the agent run in progress and sets its job aside. Pause lets a run in progress finish. A queued job starts only while <code>project-runner run</code> runs.</p>
     </section>
   );
 }

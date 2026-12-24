@@ -113,6 +113,8 @@ pub(crate) fn run(mut command: Command, input: Option<Vec<u8>>, timeout: Duratio
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
+    // Ctrl-C is for the runner, which then ends in order: it must not cut off a write that GitHub may have taken.
+    crate::adapter::apart(&mut command);
     let Ok(mut child) = command.spawn() else {
         return Reply::Unreadable;
     };
@@ -217,6 +219,18 @@ mod tests {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         run(command, None, timeout)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_does_not_reach_a_call() {
+        // It goes to the group of the terminal's foreground program, which a call is not in.
+        let Reply::Ok(group) = sh("ps -o pgid= -p $$", Duration::from_secs(20)) else {
+            panic!("not read");
+        };
+        // SAFETY: takes nothing and cannot fail.
+        let ours = unsafe { libc::getpgrp() };
+        assert_ne!(group.trim().parse(), Ok(ours));
     }
 
     #[cfg(unix)]

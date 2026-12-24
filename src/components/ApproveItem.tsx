@@ -19,7 +19,7 @@ export function ApprovalConfirm({ listing, item, onConfirm, onCancel, busy }: {
         {repository} · {file} line {item.line} on {branch}{item.section && ` · ${item.section}`} · dev-lead prompt {prompt.slice(0, 12)}
       </p>
       <p className="muted small">
-        The approval covers the text above and that prompt as they are now; if either changes, the job waits for you. It queues one job. Nothing starts it yet.
+        The approval covers the text above and that prompt as they are now; if either changes, the job waits for you. It queues one job, which starts only while <code>project-runner run</code> runs.
       </p>
       <p className="controls">
         <button type="button" className="act" disabled={busy || !item.digest} onClick={() => item.digest && onConfirm({ type: "approve", repository, file, itemId: item.itemId, digest: item.digest })}>

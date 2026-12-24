@@ -12,7 +12,7 @@ word (never colour alone), and detail only opens when you click.
 It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
 
 The repository also holds a separate program, the [lead runner](#lead-runner-project-runner), meant to work through approved items
-unattended. It is off by default, the app does not install or start it, and in this version it starts no agent.
+unattended. It is off by default, the app does not install or start it, and it works only while you run `project-runner run`.
 
 ## Screenshots
 
@@ -97,7 +97,7 @@ same details dialog.
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Each group has one line per project: how many pieces of work stand on each step of its [graph](#graph-where-the-work-stands), how many stand on no step, and which projects of the group it depends on, declared or worked out from its task list. A count that a source could not feed reads "not known". Create and edit groups here. Click a group to see its projects. |
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
-| Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
+| Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner run` or `serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Timeline in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
 | Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. **Compare the tools** at the top counts, from the [saved record](#the-saved-record-and-the-audit-export), what became of the changes made with each tool: whether they came through a pull request, passed their checks, broke a check after landing, were reviewed and passed your spot checks. It names what it leaves out and does not rank. **By: Model** counts the same for the models that the commits name, beside the tokens each used according to the usage logs you allowed. Reporting only. |
@@ -420,9 +420,9 @@ and the default branch is green. Design: [docs/specs/lead-runner.md](docs/specs/
 
 **What works today, and what does not.**
 
-- **Nothing in the binary starts the merge loop.** The loop (worktrees, agent turns, push, pull request, auto-merge) is library
-  code exercised by tests. No command runs it, so `project-runner` launches no agent and writes to no repository.
-- **You can approve a job, and it then waits.** Approval queues one tracker item ([below](#approve-an-item)); nothing starts it.
+- **`project-runner run` works through the items you approved** ([below](#start-it)), one agent at a time, until you stop it. No other command
+  starts an agent or writes to a repository.
+- **It has only been tested with stand-ins** for the agent and GitHub. Try it on a repository you can afford to lose first.
 - **The agent adapters have not been run against real tools.** Claude Code's flags were checked against its help and
   documentation but no session was run; the Codex and ACP adapters have only met fake programs.
 - **The GitHub calls have not been run against real GitHub.**
@@ -435,7 +435,8 @@ It is not in the release downloads. Build it with `cargo build --release -p proj
 | `project-runner approve owner/name` | Lists the unfinished items on the default branch; with an item id, shows it and queues it once you confirm ([below](#approve-an-item)) |
 | `project-runner token set`, `status`, `delete` | Stores the GitHub token (read from standard input), says whether one is stored, deletes it |
 | `project-runner check owner/name` | Reads from GitHub whether a job could start there, and which gaps it finds in the review path would keep auto-merge off (not every auto-merge condition) |
-| `project-runner serve` | Answers the app over a local socket (a named pipe on Windows) until you stop it |
+| `project-runner run` | Works through the approved items and answers the app, until Ctrl-C ([below](#start-it)) |
+| `project-runner serve` | Only answers the app, over a local socket (a named pipe on Windows), until you stop it. It starts no agent |
 | `project-runner stop`, `resume` | Sets and lifts the global stop; works with the runner on or off |
 | `project-runner export` | Rewrites the runner's ledger files in the app's data folder |
 
@@ -457,9 +458,10 @@ It is off unless you write `runner.json` in the app's data folder yourself; noth
 | `pull_request_checks` | Required checks that only run on pull requests: `{"owner/name": ["e2e"]}` |
 | `reviewers` | The account whose review comments start a further turn: `{"owner/name": "login"}`. Do not name the token's own account. Anyone with write access to the repository can edit those comments |
 | `auto_merge` | Lets the runner ask GitHub to auto-merge, per repository (below) |
+| `run` | What `project-runner run` needs from you ([below](#start-it)) |
 
 Every repository named in another key must be in `repositories`. An unknown key, a bad value or a file over 64 KiB means off.
-The last five keys are optional.
+The last six keys are optional.
 
 ### Token and protections you set up
 
@@ -482,13 +484,38 @@ Before you let it run anything, require a review on the default branch and code-
 `CLAUDE.md`, `prompts/`, `.claude/`, `.mcp.json`, `.codex/` and `.cursor/`. The runner's check does not require either for a
 job to start; they are your barrier against an agent that is not contained.
 
+### Start it
+
+`project-runner run` starts nothing until `runner.json` also has a `run` part:
+
+```json
+"run": { "commit_name": "Runner", "commit_email": "you@example.com", "not_contained": true, "model": "sonnet", "turn_minutes": 30 }
+```
+
+| Key | Meaning |
+|---|---|
+| `commit_name`, `commit_email` | Written into every commit of the runner, so anyone who can see the repository can read them |
+| `not_contained` | Must be `true`. You accept that no operating system sandbox holds the agent, only Claude Code's own permissions ([SECURITY.md](SECURITY.md#the-lead-runner-project-runner)) |
+| `model` | Optional. Without it Claude Code uses its own default |
+| `turn_minutes` | Optional, 60 by default: the longest one agent turn may take. The limits of the job hold as well |
+
+It also needs a stored token, `gh` signed in, and Claude Code signed in; the agent's work counts toward your Claude usage. Between two
+jobs it asks GitHub for news of each repository about once a minute, and picks up what you approve within a minute or two. While an agent works it does nothing else, except that it
+answers the app like `serve`. It prints each step of a job. Only one of `run` and `serve` can run at a time. The computer has to stay awake.
+
+**Ctrl-C** ends a running agent, parks its job and then ends the command. A clone or push that is under way is finished first, which can take
+minutes. Turning the runner off in `runner.json` does the same. A parked job without a pull request can be started again with **Retry** in the app, while `run` or `serve` runs. One that already has an open pull request is not started again: finish, merge or close that pull request yourself.
+
+**If the command is killed or crashes** on macOS or Linux, the agent may go on by itself, without the runner's limits and out of reach of the global stop, until it ends or you end it. The
+next `run` notices the lost job about five minutes after the last sign of it, once nothing runs in its worktree any more. On Windows the agent ends with the command, but the lost job is not noticed.
+
 ### Approve an item
 
 Approval needs the runner on, the repository in `repositories` and a stored token. The item and the dev-lead prompt
 (`prompts/dev-lead.md`) are read from the default branch on GitHub, not from your checkout.
 
 - **In the app:** on the **Live** tab, open **Approve an item**, choose the repository and task list file (`ROADMAP.md` by
-  default), **Read items**, **Approve…**, then **Approve and queue**. `project-runner serve` must be running.
+  default), **Read items**, **Approve…**, then **Approve and queue**. `project-runner run` or `serve` must be running.
 - **On the command line:** `project-runner approve owner/name` lists the items; `project-runner approve owner/name i3` shows
   one and asks you to type `approve`. It refuses without a terminal. Add `--file path.md` for another tracker.
 
@@ -500,7 +527,7 @@ of a file are listed. An item with a job that is not done cannot be approved twi
 
 ### What it may write
 
-This is the library's limit, set in [AGENTS.md](AGENTS.md); today no command reaches the repository or GitHub parts.
+The limit is set in [AGENTS.md](AGENTS.md). Only `project-runner run` reaches the repository and GitHub parts.
 
 - **In the app's data folder:** its database (`runner.db`), its own clones and job worktrees, scratch and lock files, ledger
   files, the socket's `control/` folder, `stop` and `paused/` files. Never a checkout you work in.
@@ -515,9 +542,10 @@ This is the library's limit, set in [AGENTS.md](AGENTS.md); today no command rea
 
 ### Controls and audit log
 
-The app's **Live** tab works while `project-runner serve` runs. **Stop all** sets the global stop and **Undo Stop all**
+The app's **Live** tab works while `project-runner run` or `serve` runs. **Stop all** sets the global stop and **Undo Stop all**
 lifts it: while it is set, no agent turn starts and a running one is ended and its job parked. **Pause** holds one repository
-(a running turn finishes) and **Resume** releases it. **Stop** parks one job and **Retry** requeues it. None of them starts an agent. If `serve` is not running,
+(a running turn finishes) and **Resume** releases it. **Stop** parks one job and **Retry** requeues it. None of them starts an agent by itself: `run` picks up what they
+change. If neither is running,
 `project-runner stop` still works.
 
 **History of changes** (the audit log) on that tab shows the newest 100 entries from the runner's database: job changes, your stops and pauses, and,
@@ -727,7 +755,8 @@ Cost tracking is optional, off for every project, and about figures that are com
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. Opening [Guardrails](#guardrails) asks about the branch rules and security settings. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
   if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).
   To show the window that is already there, a second start of the app talks to the first one on this computer only.
-  The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
+  The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`, `approve` or `serve`.
+  `project-runner run` also clones, pushes and opens pull requests with it, and starts Claude Code, which sends the job's code and texts to its provider.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" under Cost
   removes all of them and says what it removed.
