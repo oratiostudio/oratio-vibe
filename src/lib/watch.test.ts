@@ -7,7 +7,7 @@ import { firstSettings, NOTHING, notRead, take, UNREADABLE, type Action, type Wa
 
 const found = (...paths: string[]) => paths.map((path) => ({ path, name: path }) as Found);
 const list = (generation: number, paths: string[] | null, o: object = {}): Action => ({ kind: "list", generation, root: "/w", useGh: true, found: paths && found(...paths), error: null, githubWait: null, paused: false, searching: true, ...o });
-const update = (path: string, o: Partial<WatchUpdate> = {}): Action => ({ kind: "project", generation: 1, path, error: null, readAt: 1, waiting: false, githubAt: null, githubError: null, github: null, ...o });
+const update = (path: string, o: Partial<WatchUpdate> = {}): Action => ({ kind: "project", generation: 1, path, error: null, recordedAt: null, recordError: null, readAt: 1, waiting: false, githubAt: null, githubError: null, github: null, ...o });
 const data = (name: string) => ({ name }) as Project;
 const run = (...a: Action[]): Watched => a.reduce(take, NOTHING);
 
@@ -99,6 +99,13 @@ describe("how a project's last looks went", () => {
     expect(draw({ error: "/secret/path" })).toContain("/secret/path");
     expect(draw({ error: "/secret/path" }, true)).not.toContain("secret");
     expect(draw({ githubError: "no access to secret" }, true)).not.toContain("secret");
+  });
+  it("says that what landed could not be saved, after what matters more", () => {
+    expect(draw({ recordError: "/secret/disk" })).toContain("could not be saved to the record. (/secret/disk)");
+    expect(draw({ recordError: "/secret/disk" }, true)).not.toContain("secret");
+    expect(draw({ recordError: "x", githubError: "y" })).toContain("GitHub could not be read");
+    const s = run(list(1, ["/a"]), update("/a", { project: data("a"), recordedAt: 5, recordError: "x" }));
+    expect(s.notes["/a"]).toMatchObject({ recordedAt: 5, recordError: "x" });
   });
   it("announces the failure without its age", () => {
     const said = /role="status">([^<]*)</.exec(draw({ error: "x", readAt: 60_000 }))![1];

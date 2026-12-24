@@ -199,6 +199,10 @@ than one page holds. While Landed is read the first time, the saved record is sh
 **Landed**, under Activity on a project page, is a record of what actually got in. There is one row per merged pull request, or per commit
 that went in without one, newest first. It is read when you open it, again when it is due (see above), and when you press **Read again**.
 
+While "GitHub PRs" is on, the app also saves by itself what landed in the projects checked out here: when the default branch has a new commit, and once more when
+that commit's checks have ended. So the saved record and Spot checks know what landed while this page was closed. If the app itself
+was closed for long, it reads back up to ten pages; older gaps are named in the export. "Pause reading by itself" stops this too.
+
 Each row says when it landed, how (a pull request number, or straight to the default branch), the checks, the review, signs of a
 coding agent, and the work items it cites. Open a row for the rest: whether the account that merged it is the one that opened it
 (no account is named), bot reviews, the linked items, risky files or weakened tests, and a link to GitHub.
@@ -225,7 +229,7 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 
 ### The saved record and the audit export
 
-Each time the list is read, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
+Each time the list is read, by you or by the app itself, what it shows is saved on this computer, so it stays after GitHub's list has moved on. A line in the
 view says how many changes are saved and since when. **Saved record** lists all of them with later corrections, your spot checks and
 your run approvals, and works offline.
 
@@ -603,7 +607,7 @@ Cost tracking is optional, off for every project, and about figures that are com
 - **It sends nothing anywhere.** It has no server, account or telemetry and makes no network requests of its own. The only
   outbound actions are your clicks (opening a `https://github.com/` link) and two other programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is running, also with its window closed if you let it stay on (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
-  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
+  the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
   if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).
   To show the window that is already there, a second start of the app talks to the first one on this computer only.
   The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.

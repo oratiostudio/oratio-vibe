@@ -16,12 +16,14 @@ export interface WatchUpdate {
   waiting: boolean;
   githubAt: number | null; githubError: string | null;
   github: GithubLook | null;
+  /** When what landed was last saved by itself, and why it could not be. */
+  recordedAt: number | null; recordError: string | null;
 }
 export type WatchEvent = ({ kind: "list" } & WatchList) | ({ kind: "project" } & WatchUpdate) | ({ kind: "work" } & Work);
 export interface Snapshot { list: WatchList | null; projects: WatchUpdate[]; work: Work | null }
 
 /** How a project's last looks went. Apart from the slots, so that a new age does not redraw what is made from the projects. */
-export interface Note { error: string | null; readAt: number | null; githubAt: number | null; githubError: string | null; github: GithubLook | null }
+export interface Note { error: string | null; readAt: number | null; githubAt: number | null; githubError: string | null; github: GithubLook | null; /** When what landed was last saved by itself. */ recordedAt?: number | null; recordError?: string | null }
 
 export interface Watched {
   generation: number;
@@ -68,7 +70,7 @@ function takeProject(s: Watched, u: WatchUpdate): Watched {
   const data = u.project ?? old.data;
   const slot: Slot = { data, loading: u.waiting, error: data ? undefined : u.error ?? undefined };
   const sameSlot = slot.data === old.data && slot.loading === old.loading && slot.error === old.error;
-  const note: Note = { error: u.error, readAt: u.readAt, githubAt: u.githubAt, githubError: u.githubError, github: u.github };
+  const note: Note = { error: u.error, readAt: u.readAt, githubAt: u.githubAt, githubError: u.githubError, github: u.github, recordedAt: u.recordedAt, recordError: u.recordError };
   return settled({ ...s, slots: sameSlot ? s.slots : { ...s.slots, [u.path]: slot }, notes: { ...s.notes, [u.path]: note } });
 }
 

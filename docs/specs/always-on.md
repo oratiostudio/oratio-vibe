@@ -257,6 +257,29 @@ between the same two projects hides one that was worked out.
 
 ## 7. AO9 to AO16
 
+### AO9: landed changes saved while you are away
+
+**Sees.** Nothing new to open. "Saved record" and Spot checks hold what landed while nobody looked, and Landed says that the app
+saves by itself. A project whose record could not be written says so on its card and page.
+
+**How.** After a whole look at GitHub (AO3) the watcher knows the newest commit of the default branch and how its checks stand.
+If the record lacks either, it reads what the Landed view reads and saves it with the same code (`keep_up.rs`,
+`landed.rs`, `record.rs`).
+
+- It is owed by the record, not by memory: a restart reads nothing again for a commit that is saved.
+- A new record begins with the newest page. After an absence it reads back to what is saved, ten pages at most; what is then
+  still missing stays a gap that the export names.
+- A read back that was broken off is finished the next time: the record shows where it stopped.
+- One project at a time. Not in a pause, not while GitHub asks to wait, not with "GitHub PRs" off. A pause or a wait also stops
+  one that is under way before its next question. A failure is tried again less and less often.
+- Without GitHub's answer nothing is saved: git alone cannot tell how a change landed.
+- It covers the checkouts that the scan lists, not repositories without one, and it writes only to the app's data folder.
+
+**Done when.** A pull request merged with the page closed is in the saved record and, if flagged, in Spot checks. A commit that is
+saved with its checks ended is not asked about again.
+
+### What was approved
+
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
 landed changes while the page is closed (AO9), and may read model names from the usage logs (AO13). Each gets its own
 section here in its pull request. A rule change that this does not name is asked for first.
@@ -266,7 +289,6 @@ them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has d
 
 | Step | In a few words | What had to be decided |
 |---|---|---|
-| AO9 | Landed changes saved while you are away | Whether the record may be written when no page was opened |
 | AO10 | A briefing without AI: what moved, what is stuck, what needs you | Whether it is wanted after using the graph |
 | AO11, AO12 | A comparison of tools; the runner keeps tool, model and step | Whether runner work waits for MP4 |
 | AO13, AO14 | Model names from usage logs, and results by model | Whether a name may leave a reader that gives only numbers |
@@ -280,6 +302,7 @@ them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has d
 | README, "Privacy and cost data"; CONTRIBUTING.md, release check | When GitHub is asked | AO2, and AO3 for what is asked |
 | README, the Home row | "Needs you" comes from what the scan already read | AO4 |
 | README, on what is kept and when it is read again | A return to the window reads again | AO2 |
+| README, "Landed" and "What is kept"; `managed-program.md`, 5.1 and 10 | The record is written only when the Landed view loads | AO9 |
 | `managed-program.md`, section 4 | Scans and Home cost nothing more | AO3 |
 | `lead-runner.md`, "As built (D2)" | The runner is asked only while Live is open | AO4 |
 | README, on starting and closing the app | Nothing about running with the window closed | AO5 |

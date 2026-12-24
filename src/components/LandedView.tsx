@@ -6,7 +6,7 @@ import { ago, STATE_META } from "../lib/format";
 import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
-import { ExportRecord, HIDDEN_WARNING, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
+import { ExportRecord, HIDDEN_WARNING, onGithub, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
 import { pages } from "../lib/cache";
 import { useLanded } from "../lib/useLanded";
 import { Freshness } from "./Freshness";
@@ -16,7 +16,7 @@ import type { Landed, LandedRow, LandedRowFiles, Project } from "../lib/types";
 export const Said = ({ m }: { m: Mark }) => <span data-tone={m.tone}><span aria-hidden="true">{m.glyph}</span> {m.word}</span>;
 
 /** Read when the tab is shown, then kept: see `lib/cache`. Every read saves what it saw to the record. Read-only. */
-export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean }) {
+export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recordedAt }: { p: Project; useGh: boolean; hidePrivate: boolean; onItem?: (id: string) => void; active?: boolean; /** When the app last saved what landed by itself. */ recordedAt?: number | null }) {
   const { key, entry, refresh } = useLanded(p, useGh, active);
   const landed = entry.value ?? null;
   // the older page being read, and why one could not be
@@ -49,6 +49,14 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
     window.addEventListener("pe-run-approved", f);
     return () => { live = false; window.removeEventListener("pe-run-approved", f); };
   }, [p, key]);
+
+  // the app saved more by itself: the counts and the saved list follow, without asking GitHub
+  useEffect(() => {
+    if (!recordedAt || !pages.get<Landed>(key)?.value?.record) return;
+    let live = true;
+    api.landedRecord(p, 0).then(({ status }) => { if (live) pages.update<Landed>(key, (l) => ({ ...l, record: status })); }, () => {});
+    return () => { live = false; };
+  }, [recordedAt, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Forget what is in flight for the list shown. */
   const forget = () => {
@@ -109,7 +117,7 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true }: { p
       {landed?.olderKept && <p className="muted small">The older changes you loaded are as they were when loaded; only the newest page is refreshed.</p>}
       {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
       <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
-      {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} />}
+      {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} online={onGithub(p)} />}
       {view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {!landed && <SavedFirst key={p.path} p={p} masked={masked} failed={!entry.busy && !!entry.error} />}
         {landed && <LandedList landed={landed} masked={masked} filter={filter} onFilter={setFilter} open={open} checking={checking} onToggle={toggle} onItem={onItem} itemIds={new Set(p.items.map((i) => i.id))} />}

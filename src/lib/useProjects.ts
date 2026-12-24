@@ -19,7 +19,7 @@ async function readSample(root: string, useGh: boolean, send: (a: Action) => voi
     const queue = [...found];
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
-        const u: WatchUpdate = { generation, path: f.path, error: null, readAt: Date.now(), waiting: false, githubAt: null, githubError: null, github: null };
+        const u: WatchUpdate = { generation, path: f.path, error: null, readAt: Date.now(), waiting: false, githubAt: null, githubError: null, github: null, recordedAt: null, recordError: null };
         await api.scan(f.path).then((project) => send({ kind: "project", ...u, project }), (e) => send({ kind: "project", ...u, error: said(e) }));
       }
     }));
