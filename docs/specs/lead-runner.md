@@ -247,8 +247,8 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
 
 **As built (D2).** The app asks the socket for `status` about every 15 s while it is running and not paused, for Home and the project cards. The Live tab asks it for `live` every 5 s while it is open, and a panel on the graph that shows a job asks once, and again when the job changes state: the 20 jobs that matter most,
 each with what its agent reported (tokens, estimate, containment warning, latest 20 steps), its tool and model, and what it used of its limits. `project-runner` keeps that
-report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
-command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and
+report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it,
+so while only `serve` has run the lanes show state, time and pull request only. Checks and the flags for build or check files and
 removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.
 The flags are hints from file names and diff lines.
 
@@ -266,7 +266,7 @@ again, only for a listed repository. `pause` and `resume` hold one repository (a
 folder): no launch or fix turn starts there, and a running turn finishes. `stopAll` and `resumeAll` set and lift the
 global stop of C5; `stopAll` also works with the runner turned off. **None of them launches an agent**: nothing does
 until the merge loop (C4). `approve` is still refused, because approving needs the tracker row and the dev-lead prompt
-read from the default branch. The controls work only while `serve` runs; `project-runner stop` works without it. The
+read from the default branch. The controls work only while `serve` or `run` runs; `project-runner stop` works without it. The
 audit log gains `stop all`, `resume all`, `pause` and `resume` lines, which have no job; a line that lets more happen is
 written before the change (and the change is refused if it cannot be), one that stops something after it. `project-runner
 stop` and `resume` write the same lines when they can, and never fail for want of one. The tab shows the newest 100 lines.
@@ -282,8 +282,7 @@ cannot be approved, and nor can one with hidden or invisible characters. The com
 confirmation at a terminal. Neither can approve an existing job again after its row changed (`Store::reapprove`); the changed
 row can be approved as a new job. Approving starts nothing.
 
-**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it, but no
-command runs the loop yet. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
+**As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
 building, from job events; a recovered turn counts only to its last heartbeat). `project-runner export` rewrites them. The files carry no dollar figure: the
 dollar counter the runner's database keeps to enforce limits (C5) is not exported, and "delete every cost record" does
@@ -307,7 +306,10 @@ laptop catches up.
 
 ### 5.1 As built (phase C4)
 
-`project-runner::merge_loop` is this flow as a library. No command runs it yet.
+`project-runner::merge_loop` is this flow as a library. `project-runner run` runs it ([agent-roles.md](agent-roles.md), AR2): a pass about every 30
+seconds between jobs, the app's socket answered from the same program, and Ctrl-C handled as a stop of the caller's, which parks a running job.
+Its own calls to `gh` and `git` are in process groups of their own, so that Ctrl-C does not cut off a write. The cleanup of a merged job
+through `worktree-core` is not: Ctrl-C during it can leave a finished worktree behind.
 
 - Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
   recorded in the live feed (D2). The loop adds no usage of its own.

@@ -305,8 +305,8 @@ pub(super) fn watch(
     }
 }
 
-/// The checks every adapter makes on the program and the job before anything is started.
-pub(super) fn check_job(program: &Path, job: &JobSpec) -> Result<(), Error> {
+/// Whether an adapter would start this program at all.
+pub fn check_program(program: &Path) -> Result<(), Error> {
     let bad = Error::Invalid;
     if !program.is_absolute() || !program.is_file() {
         return Err(bad("the agent program is not a full path to a file"));
@@ -319,6 +319,13 @@ pub(super) fn check_job(program: &Path, job: &JobSpec) -> Result<(), Error> {
     {
         return Err(bad("the agent program must be an .exe file"));
     }
+    Ok(())
+}
+
+/// The checks every adapter makes on the program and the job before anything is started.
+pub(super) fn check_job(program: &Path, job: &JobSpec) -> Result<(), Error> {
+    let bad = Error::Invalid;
+    check_program(program)?;
     if !job.worktree.is_absolute() || !job.worktree.join(".git").exists() {
         return Err(bad("the worktree is not a full path to a git checkout"));
     }
@@ -351,13 +358,17 @@ pub(super) fn check_job(program: &Path, job: &JobSpec) -> Result<(), Error> {
 }
 
 /// A model name that cannot be read as anything else on a command line.
-pub(super) fn check_model(model: &str) -> Result<(), Error> {
-    let plain = model.starts_with(|c: char| c.is_ascii_alphanumeric())
+pub(crate) fn is_model(model: &str) -> bool {
+    model.starts_with(|c: char| c.is_ascii_alphanumeric())
         && model.len() <= 100
         && model
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._:[]".contains(&b));
-    if plain {
+            .all(|b| b.is_ascii_alphanumeric() || b"-._:[]".contains(&b))
+}
+
+/// The same as an adapter's error.
+pub(super) fn check_model(model: &str) -> Result<(), Error> {
+    if is_model(model) {
         Ok(())
     } else {
         Err(Error::Invalid("the model name has other characters"))

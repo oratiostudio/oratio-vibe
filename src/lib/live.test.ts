@@ -191,7 +191,7 @@ describe("approving an item", () => {
     let cancelled = 0;
     const props = { listing, item, onConfirm: (c: RunnerControl) => sent.push(c), onCancel: () => { cancelled++; }, busy: false };
     const html = renderToStaticMarkup(createElement(ApprovalConfirm, props));
-    for (const s of ["Add the export button", "o/a", "ROADMAP.md line 4 on main", "abcdef012345", "Nothing starts it yet"]) expect(html).toContain(s);
+    for (const s of ["Add the export button", "o/a", "ROADMAP.md line 4 on main", "abcdef012345", "which starts only while"]) expect(html).toContain(s);
     expect(sent).toEqual([]);
     const [approve, cancel] = buttons(createElement(ApprovalConfirm, props));
     cancel.click();
@@ -210,7 +210,7 @@ describe("approving an item", () => {
   it("says what happened", () => {
     const approve: RunnerControl = { type: "approve", repository: "o/a", file: "ROADMAP.md", itemId: "i1", digest: "d1" };
     expect(refusedNote(approve, { type: "refused", reason: "changed" })).toMatch(/^Approve o\/a: .*changed since you read it/);
-    expect(doneNote(approve, null)).toMatch(/Nothing starts it yet/);
+    expect(doneNote(approve, null)).toMatch(/starts only while project-runner run runs/);
     expect(listingNote({ type: "refused", reason: "noToken" })).toMatch(/token set/);
     expect(listingNote({ type: "refused", reason: "invalid" })).toMatch(/Markdown file/);
   });

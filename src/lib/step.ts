@@ -14,8 +14,8 @@ const FURTHER_TURN = "A further turn on an open pull request. If it fails, the j
 const NOT_KEPT = "Not known: the runner did not keep it for this job.";
 const NONE_RAN = "None: no agent has run for this job.";
 const PANEL_SAYS = "The panel of a job says which one ran.";
-/** lead-runner.md 5.1: no command runs the loop these limits belong to. */
-export const NOT_STARTED = "This is how the runner is built to work. Nothing starts its jobs yet, so they stay queued.";
+/** agent-roles.md, AR2: the owner starts the loop these limits belong to. */
+export const ONLY_WHILE_RUN = "This happens only while project-runner run runs. The app never starts it.";
 /** A step without an agent has neither tool nor model to know. */
 const agentless = (at: Place): boolean => at === "approve" || at === "merge";
 
@@ -26,7 +26,7 @@ const usual = (hidden: boolean): string => `Unless runner.json says otherwise th
 function runnerLoop(at: Place): string {
   const most = "A job gets at most four further turns in all.";
   switch (at) {
-    case "approve": return "Nothing repeats. The job stays queued: nothing starts jobs yet.";
+    case "approve": return "Nothing repeats. The job stays queued until project-runner run takes it up.";
     case "build": return "One attempt, and a second one if the first fails. After that it needs your decision. So does a job that reaches a limit. The limits cover all its attempts and turns.";
     case "pullOpen":
     case "checks": return `A required check that fails gets one further turn, and a second failure needs your decision. ${most}`;

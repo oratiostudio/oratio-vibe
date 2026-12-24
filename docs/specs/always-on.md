@@ -33,7 +33,7 @@ Checked against main at commit 0ae5c88.
   It works out each open pull request's checks but has no function that returns them.
 - `sessions.rs` lists Claude Code sessions with their folder, state and what they wait for. Only Hand to agent asks, every
   10 seconds while it is shown. A session in a worktree outside the project folder is not matched to the project.
-- The runner answers on a local socket. No command starts its merge loop, so today its jobs stay queued.
+- The runner answers on a local socket. Its jobs stay queued until the owner starts `project-runner run` ([agent-roles.md](agent-roles.md), AR2).
 - "Needs you" on Home is worked out in the window from the scan (`src/lib/needs.ts`).
 - Cleanup scans again before it lists and before it removes. Approving a run does not: it saves the rows the window sends.
 - An item is tied to work when its row cites an open pull request, or when a branch name matches its words (`queue.rs`,

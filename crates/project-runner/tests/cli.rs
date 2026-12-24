@@ -97,6 +97,45 @@ fn serve_refuses_while_the_runner_is_off() {
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
 }
 
+const READY: &str = r#"{"enabled":true,"repositories":["o/a"],"run":{"commit_name":"R","commit_email":"r@example.invalid","not_contained":true}}"#;
+
+#[test]
+fn run_does_nothing_until_it_is_set_up() {
+    let d = tempfile::tempdir().unwrap();
+    let refused = |why: &str| {
+        let o = run(d.path(), &["run"]);
+        assert_eq!(o.status.code(), Some(1));
+        let said = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert!(said.contains(why), "{said}");
+    };
+    refused("The runner is off");
+    let file = d.path().join("runner.json");
+    fs::write(&file, r#"{"enabled":true,"repositories":["o/a"]}"#).unwrap();
+    refused("`run` part");
+    assert!(out(&run(d.path(), &["status"])).contains("cannot start"));
+    fs::write(&file, READY.replace("true}}", "false}}")).unwrap();
+    refused("`not_contained`");
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    fs::write(&file, READY).unwrap();
+    assert!(out(&run(d.path(), &["status"])).contains("`project-runner run` works"));
+}
+
+#[test]
+fn run_refuses_beside_another_runner() {
+    #[cfg(unix)]
+    let d = tempfile::Builder::new()
+        .prefix("pr")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("runner.json"), READY).unwrap();
+    let _other = runner_link::Server::bind(d.path()).unwrap();
+    let o = run(d.path(), &["run"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("another runner"));
+}
+
 #[test]
 fn serve_answers_the_app() {
     // A short folder: a socket's path is limited to about 100 bytes.
