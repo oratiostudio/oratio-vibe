@@ -164,7 +164,7 @@ Two panels say what happened while you were away. They are put together from fac
 
 ### The program lead
 
-Under the briefing is the **Program lead**: an AI that writes a short note from those two panels, only when you ask. It is off until you turn
+At the top of Home, under the number cards, is the **Program lead**: an AI that writes a short note from those two panels, only when you ask. It is off until you turn
 it on under *Set up*, where you also tick the projects it may use, one by one, and pick a model (Haiku, Sonnet or Opus). It needs Claude
 Code, signed in.
 

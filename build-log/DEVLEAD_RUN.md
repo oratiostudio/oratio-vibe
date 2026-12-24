@@ -84,7 +84,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | One line per agent turn | merged | #134 | branch queue/turn-records; approved by the owner on 2026-12-24, before AR2; no rule change |
 | AR1 Agent roles spec and roadmap rows | merged | #135 | branch queue/agent-roles-spec; documents only; AR1 to AR4 approved by the owner on 2026-12-24, AR5 to AR13 not |
 | AR2 Start command | merged | #136 | branch queue/runner-run; approved by the owner on 2026-12-24; no rule change |
-| AR3 Error text of a failed check | open | #137 | branch queue/failed-check-log; approved by the owner on 2026-12-24; no rule change |
+| AR3 Error text of a failed check | merged | #137 | branch queue/failed-check-log; approved by the owner on 2026-12-24; no rule change |
+| Program lead panel at the top of Home | open | PRLEADTOP | branch queue/lead-panel-top; asked for by the owner on 2026-12-24 |
 
 ## Decisions asked
 
