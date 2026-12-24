@@ -960,6 +960,13 @@ fn plain(q: &Ask) -> Answer {
     }
 }
 
+/// As [`plain`], with nothing missing: an answer without the issues counts as a failed one and is asked for again.
+fn whole(q: &Ask) -> Answer {
+    let mut answer = plain(q);
+    answer.facts.issues = Some(vec![]);
+    answer
+}
+
 /// Nothing runs that began before.
 fn at_rest(w: &Watcher) -> bool {
     let st = w.0.lock();
@@ -1108,7 +1115,7 @@ fn what_a_scan_in_a_pause_asked_of_github_comes_after_its_wait() {
         let first = count.fetch_add(1, Ordering::SeqCst) == 0;
         Answer {
             wait_until: first.then(|| millis() as u64 / 1000 + 2),
-            ..plain(&q)
+            ..whole(&q)
         }
     });
     let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
@@ -1138,4 +1145,74 @@ fn a_scan_during_a_search_is_read_also_when_a_pause_follows() {
         let read = |p: &Update| p.project.as_ref().is_some_and(|p| p.gh == "ok");
         !all.is_empty() && all.iter().all(read)
     });
+}
+
+#[test]
+fn a_question_on_its_way_when_github_asks_to_wait_is_not_asked_again() {
+    let (_t, root) = folder(&["a", "b"]);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, both) = (asked.clone(), Arc::new(std::sync::Barrier::new(2)));
+    let told = Arc::new(AtomicUsize::new(0));
+    let tell = told.clone();
+    let github = only_github(move |q| {
+        let n = count.fetch_add(1, Ordering::SeqCst);
+        if n < 2 {
+            both.wait();
+        }
+        if n == 1 {
+            // answers once the other one's wait is known
+            while tell.load(Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        Answer {
+            wait_until: (n == 0).then(|| millis() as u64 / 1000 + 2),
+            ..whole(&q)
+        }
+    });
+    let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
+    w.pause(true);
+    w.watch(settings(&root, true));
+    until("the wait", || w.0.lock().github_wait.is_some());
+    told.store(1, Ordering::SeqCst);
+    until("the wait is over", || {
+        at_rest(&w) && w.0.lock().github_wait.is_none()
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_question_on_its_way_that_then_fails_is_asked_after_the_wait() {
+    let (_t, root) = folder(&["a", "b"]);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, both) = (asked.clone(), Arc::new(std::sync::Barrier::new(2)));
+    let told = Arc::new(AtomicUsize::new(0));
+    let tell = told.clone();
+    let github = only_github(move |q| {
+        let n = count.fetch_add(1, Ordering::SeqCst);
+        if n < 2 {
+            both.wait();
+        }
+        let mut answer = whole(&q);
+        if n == 1 {
+            while tell.load(Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            answer.facts.gh = "error: refused".into();
+        }
+        answer.wait_until = (n == 0).then(|| millis() as u64 / 1000 + 2);
+        answer
+    });
+    let w = Watcher::start_with(None, |_| {}, github, fast()).unwrap();
+    w.pause(true);
+    w.watch(settings(&root, true));
+    until("the wait", || w.0.lock().github_wait.is_some());
+    told.store(1, Ordering::SeqCst);
+    until("both answers", || {
+        let all = w.snapshot().projects;
+        let read = |p: &Update| p.project.as_ref().is_some_and(|p| p.gh == "ok");
+        all.len() == 2 && all.iter().all(read)
+    });
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
 }
