@@ -186,8 +186,8 @@ fn only_projects_that_are_turned_on_are_in_the_text() {
     assert!(p.text.contains("Add the menu (pull request #1)"));
     assert!(p.text.contains("- Checks failed: PR #4 Fix the menu"));
     assert!(p.text.contains("Landed: 1, needs a look: 0"));
-    for secret in ["secret-app", "Hidden", &f.tmp.path().to_string_lossy()] {
-        assert!(!p.text.contains(secret), "{secret}");
+    for left_out in ["secret-app", "Hidden", &f.tmp.path().to_string_lossy()] {
+        assert!(!p.text.contains(left_out), "{left_out}");
     }
     // a relative or unknown spelling of a folder is not turned on by it
     b.path = "secret-app".into();

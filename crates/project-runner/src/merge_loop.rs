@@ -34,7 +34,7 @@ use crate::github::{GitHub, Reply};
 use crate::preflight::{self, json, plain_branch, segment, Required, MAX_PAGES, PAGE};
 use crate::publish::{self, NewPullRequest, Switch};
 use crate::settings::{self, AutoMerge, Enabled};
-use crate::state::{DecisionReason, Event, FailReason, State, MAX_ATTEMPTS};
+use crate::state::{DecisionReason, Event, FailReason, State, TurnStep, MAX_ATTEMPTS};
 use crate::stop;
 use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
 use crate::supervise::{self, TurnEnd};
@@ -421,6 +421,13 @@ struct Feedback {
     new: Vec<(Mark, u64, String)>,
     /// Something of theirs is not handled, or not all of it could be read.
     outstanding: bool,
+}
+
+/// What a further turn is for, and what its agent is given.
+#[derive(Clone, Copy)]
+struct Further<'a> {
+    step: TurnStep,
+    why: &'a str,
 }
 
 /// What the loop knows about a repository during one pass.
@@ -1261,7 +1268,11 @@ impl Runner<'_> {
                             "These required checks fail on the pull request:\n{}",
                             failed.join("\n")
                         );
-                        self.fix(pass, repo, &job, &why, &[(Mark::Checks, pull.head)])?;
+                        let further = Further {
+                            step: TurnStep::FixChecks,
+                            why: &why,
+                        };
+                        self.fix(pass, repo, &job, further, &[(Mark::Checks, pull.head)])?;
                     }
                 }
             }
@@ -1387,7 +1398,11 @@ impl Runner<'_> {
             marks.push((mark, id.to_string()));
         }
         let why = format!("The reviewer's comments:\n{text}");
-        self.fix(pass, repo, job, &why, &marks)
+        let further = Further {
+            step: TurnStep::FixReview,
+            why: &why,
+        };
+        self.fix(pass, repo, job, further, &marks)
     }
 
     fn approved(
@@ -1651,7 +1666,7 @@ impl Runner<'_> {
         pass: &mut Pass,
         repo: &Repo,
         job: &Job,
-        why: &str,
+        further: Further,
         marks: &[(Mark, String)],
     ) -> store::Result<()> {
         let found = match self.approved(pass, repo, job)? {
@@ -1704,7 +1719,7 @@ impl Runner<'_> {
             .workspace
             .resume(&pass.enabled, &job, &text, &pass.token)
         {
-            Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(why)),
+            Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(further)),
             Err(refused) => {
                 pass.note(&repo.name, Some(job.id), refused.0);
                 pass.apply(&job, Event::Fail(FailReason::SetupError));
@@ -1721,9 +1736,9 @@ impl Runner<'_> {
         job: &Job,
         worktree: &JobWorktree,
         found: &Approved,
-        feedback: Option<&str>,
+        further: Option<Further>,
     ) -> store::Result<()> {
-        let done = self.supervised(pass, repo, job, worktree, found, feedback);
+        let done = self.supervised(pass, repo, job, worktree, found, further);
         if done.is_err() {
             let _ = pass
                 .store
@@ -1739,7 +1754,7 @@ impl Runner<'_> {
         job: &Job,
         worktree: &JobWorktree,
         found: &Approved,
-        feedback: Option<&str>,
+        further: Option<Further>,
     ) -> store::Result<()> {
         let scratch = self
             .data_dir
@@ -1755,7 +1770,8 @@ impl Runner<'_> {
             item_text: found.items[found.at].text.clone(),
             tracker_file: found.file.clone(),
             lead_prompt: found.prompt.clone(),
-            feedback: feedback.map(str::to_string),
+            step: further.map_or(TurnStep::Build, |f| f.step),
+            feedback: further.map(|f| f.why.to_string()),
             model: self.config.model.clone(),
             // No shell, so no command: one runs `ls` or `cat` with no allow rule, which is more than
             // `AGENTS.md` lets the agent run. The runner commits what the agent leaves.
