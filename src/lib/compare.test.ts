@@ -32,16 +32,17 @@ describe("comparing the tools", () => {
     expect(toolName("<b>new")).toBe("Another tool");
   });
   it("says what the numbers leave out", () => {
-    const notes = compareNotes([of("/a", [tool("claude", 3, { weak: 1 })], { several: 1, bots: 2, whole: false }), of("/b", [], { readTo: null })], 3).join("\n");
+    const notes = compareNotes([of("/a", [tool("claude", 3, { weak: 1 })], { several: 1, bots: 2, whole: false }), of("/b", [], { readTo: null })], 3, 1).join("\n");
     for (const part of ["still being read", "1 project has no saved record", "a part of this period", "Under 10 changes", "easy to imitate", "counted under each", "2 changes by bots"]) expect(notes).toContain(part);
-    expect(compareNotes([of("/a", [tool("claude", 20)])], 1)).toEqual([]);
+    expect(compareNotes([of("/a", [tool("claude", 20)])], 1, 1)).toEqual([]);
+    expect(compareNotes([of("/a", [tool("claude", 20)])], 1, 90_000)).toEqual(["For 1 project nothing from the last day was read. What landed since the last look may be missing."]);
   });
   it("draws the table, and says when there is nothing", () => {
-    const html = renderToStaticMarkup(createElement(CompareTable, { list: [of("/a", [tool("claude", 20, { passed: 18, noChecks: 1, spotPassed: 2 })])], asked: 1 }));
+    const html = renderToStaticMarkup(createElement(CompareTable, { list: [of("/a", [tool("claude", 20, { passed: 18, noChecks: 1, spotPassed: 2 })])], asked: 1, now: 1 }));
     expect(html).toContain("18 of 20 (90%), 1 without checks");
     expect(html).toContain("2 passed, 0 failed");
     expect(html).toContain("not a ranking");
-    expect(renderToStaticMarkup(createElement(CompareTable, { list: [], asked: 0 }))).toContain("No saved change");
+    expect(renderToStaticMarkup(createElement(CompareTable, { list: [], asked: 0, now: 1 }))).toContain("No saved change");
   });
   it("lists as startable what the launcher offers", () => {
     const startable = ABILITIES.filter((a) => a.launch === "yes").map((a) => a.tool);

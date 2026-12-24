@@ -34,27 +34,29 @@ export const share = (part: number, of: number): string => (of === 0 ? "—" : `
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** What the numbers leave out, or could mislead about. */
-export function compareNotes(list: Compared[], asked: number): string[] {
+export function compareNotes(list: Compared[], asked: number, now: number): string[] {
   const rows = addUp(list);
   const unread = list.filter((c) => c.error || c.readTo === null).length;
   const part = list.filter((c) => !c.error && c.readTo !== null && !c.whole).length;
+  const old = list.filter((c) => !c.error && c.readTo !== null && c.readTo < now - 86_400).length;
   const sum = (k: "several" | "bots") => list.reduce((s, c) => s + c[k], 0);
   const weak = rows.reduce((s, t) => s + t.weak, 0);
   return [
     ...(list.length < asked ? ["Some projects are still being read."] : []),
     ...(unread ? [`${n(unread, "project has", "projects have")} no saved record that could be read.`] : []),
     ...(part ? [`For ${n(part, "project")} a part of this period was not read.`] : []),
+    ...(old ? [`For ${n(old, "project")} nothing from the last day was read. What landed since the last look may be missing.`] : []),
     ...(rows.some((t) => t.tool !== null && t.changes < FEW) ? [`Under ${FEW} changes say little about a tool.`] : []),
     ...(weak ? [`${n(weak, "change")} ${weak === 1 ? "has" : "have"} only a sign that is easy to imitate, such as a branch name.`] : []),
     ...(sum("several") ? [`${n(sum("several"), "change")} signed by more than one tool ${sum("several") === 1 ? "is" : "are"} counted under each.`] : []),
-    ...(sum("bots") ? [`${n(sum("bots"), "change")} by bots such as Dependabot ${sum("bots") === 1 ? "is" : "are"} left out.`] : []),
+    ...(sum("bots") ? [`${n(sum("bots"), "change")} by bots such as Dependabot, or bots without a sign of a tool, ${sum("bots") === 1 ? "is" : "are"} left out.`] : []),
   ];
 }
 
 export type Can = "yes" | "no" | "partly";
 /** What this app can do with each tool. It explains why a number is there for one tool and not for another. */
 export const ABILITIES: { tool: string; signs: Can; launch: Can; sessions: Can; tokens: Can; runner: Can; note: string }[] = [
-  { tool: "Claude", signs: "yes", launch: "yes", sessions: "yes", tokens: "yes", runner: "yes", note: "Tokens are read per project, once you allow it." },
+  { tool: "Claude", signs: "yes", launch: "yes", sessions: "yes", tokens: "yes", runner: "yes", note: "Tokens are read per project, once you allow it. Nothing starts the lead runner's jobs yet." },
   { tool: "Codex", signs: "partly", launch: "yes", sessions: "no", tokens: "no", runner: "no", note: "Its signs are taken from documentation, and the lead runner refuses it because it cannot be held to a list of allowed commands." },
   { tool: "Copilot, Cursor, Devin, Gemini, Aider", signs: "partly", launch: "no", sessions: "no", tokens: "no", runner: "no", note: "Some of their signs are taken from documentation." },
 ];

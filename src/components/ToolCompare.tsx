@@ -9,7 +9,7 @@ export function ToolCompare({ projects, hidePrivate }: { projects: Project[]; hi
   const [days, setDays] = useState(COMPARE_PERIODS[0].days);
   const [got, setGot] = useState<{ key: string; list: Compared[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const paths = projects.filter((p) => p.git && p.gh !== "no-remote").map((p) => p.path);
+  const paths = projects.filter((p) => p.git).map((p) => p.path);
   const key = JSON.stringify([days, paths]);
   useEffect(() => {
     let live = true;
@@ -28,13 +28,13 @@ export function ToolCompare({ projects, hidePrivate }: { projects: Project[]; hi
         <label className="sort">Period: <Select value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>{COMPARE_PERIODS.map((p) => <Select.Option key={p.days} value={String(p.days)}>{p.label}</Select.Option>)}</Select></label>
       </div>
       {error ? <p className="pnote" role="alert">⚠ The saved records could not be read{hidePrivate ? "" : `: ${error}`}.</p>
-        : got?.key === key ? <CompareTable list={got.list} asked={paths.length} /> : <p className="pnote" role="status">Reading the saved records…</p>}
+        : got?.key === key ? <CompareTable list={got.list} asked={paths.length} now={Math.floor(Date.now() / 1000)} /> : <p className="pnote" role="status">Reading the saved records…</p>}
       <Abilities />
     </section>
   );
 }
 
-export function CompareTable({ list, asked }: { list: Compared[]; asked: number }) {
+export function CompareTable({ list, asked, now }: { list: Compared[]; asked: number; /** In seconds. */ now: number }) {
   const rows = addUp(list);
   return (
     <div className="pnote">
@@ -57,7 +57,7 @@ export function CompareTable({ list, asked }: { list: Compared[]; asked: number 
           </tbody>
         </table>
       )}
-      <ul className="muted small">{compareNotes(list, asked).map((x) => <li key={x}>{x}</li>)}</ul>
+      <ul className="muted small">{compareNotes(list, asked, now).map((x) => <li key={x}>{x}</li>)}</ul>
     </div>
   );
 }
@@ -69,7 +69,7 @@ function Abilities() {
       <summary>What this app can do with each tool</summary>
       <div className="pnote">
         <table className="agents">
-          <thead><tr><th>Tool</th><th>Told by its signs</th><th>Started from here</th><th>Sessions seen</th><th>Tokens read</th><th>Run by the lead runner</th><th>Note</th></tr></thead>
+          <thead><tr><th>Tool</th><th>Told by its signs</th><th>Started from here</th><th>Sessions seen</th><th>Tokens read</th><th>Allowed in the lead runner</th><th>Note</th></tr></thead>
           <tbody>{ABILITIES.map((a) => <tr key={a.tool}><th scope="row">{a.tool}</th><td>{cell(a.signs)}</td><td>{cell(a.launch)}</td><td>{cell(a.sessions)}</td><td>{cell(a.tokens)}</td><td>{cell(a.runner)}</td><td>{a.note}</td></tr>)}</tbody>
         </table>
       </div>
