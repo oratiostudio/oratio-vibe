@@ -8,7 +8,7 @@ import { TOOLS } from "./tool";
 const tool = (name: string | null, changes: number, o: Partial<ToolCount> = {}): ToolCount => ({
   tool: name, changes, weak: 0, byPull: changes, wayKnown: changes, passed: changes, checked: changes, noChecks: 0, broke: 0, afterKnown: changes, reviewed: 0, reviewKnown: changes, spotPassed: 0, spotFailed: 0, ...o,
 });
-const of = (path: string, tools: ToolCount[], o: Partial<Compared> = {}): Compared => ({ path, tools, several: 0, bots: 0, readTo: 1, whole: true, error: null, ...o });
+const of = (path: string, tools: ToolCount[], o: Partial<Compared> = {}): Compared => ({ path, tools, several: 0, bots: 0, readTo: 1, askedAt: 1, whole: true, error: null, ...o });
 
 describe("comparing the tools", () => {
   it("adds up the projects, most changes first and no sign last", () => {
@@ -36,6 +36,8 @@ describe("comparing the tools", () => {
     for (const part of ["still being read", "1 project has no saved record", "a part of this period", "Under 10 changes", "easy to imitate", "counted under each", "2 changes by bots"]) expect(notes).toContain(part);
     expect(compareNotes([of("/a", [tool("claude", 20)])], 1, 1)).toEqual([]);
     expect(compareNotes([of("/a", [tool("claude", 20)])], 1, 90_000)).toEqual(["For 1 project nothing from the last day was read. What landed since the last look may be missing."]);
+    // read from git alone: when is not kept
+    expect(compareNotes([of("/a", [tool("claude", 20)], { askedAt: null })], 1, 90_000).join()).toContain("never answered in full");
   });
   it("draws the table, and says when there is nothing", () => {
     const html = renderToStaticMarkup(createElement(CompareTable, { list: [of("/a", [tool("claude", 20, { passed: 18, noChecks: 1, spotPassed: 2 })])], asked: 1, now: 1 }));

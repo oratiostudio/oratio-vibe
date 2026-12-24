@@ -7,7 +7,7 @@ export interface ToolCount {
   byPull: number; wayKnown: number; passed: number; checked: number; noChecks: number; broke: number; afterKnown: number;
   reviewed: number; reviewKnown: number; spotPassed: number; spotFailed: number;
 }
-export interface Compared { path: string; tools: ToolCount[]; several: number; bots: number; readTo: number | null; whole: boolean; error: string | null }
+export interface Compared { path: string; tools: ToolCount[]; several: number; bots: number; readTo: number | null; /** When GitHub last answered in full; null when it never did. */ askedAt: number | null; whole: boolean; error: string | null }
 
 export const COMPARE_PERIODS = [{ days: 30, label: "Last 30 days" }, { days: 90, label: "Last 90 days" }, { days: 365, label: "Last year" }];
 /** Under this many changes a share says little. */
@@ -38,7 +38,9 @@ export function compareNotes(list: Compared[], asked: number, now: number): stri
   const rows = addUp(list);
   const unread = list.filter((c) => c.error || c.readTo === null).length;
   const part = list.filter((c) => !c.error && c.readTo !== null && !c.whole).length;
-  const old = list.filter((c) => !c.error && c.readTo !== null && c.readTo < now - 86_400).length;
+  const read = list.filter((c) => !c.error && c.readTo !== null);
+  const old = read.filter((c) => c.askedAt !== null && c.askedAt < now - 86_400).length;
+  const undated = read.filter((c) => c.askedAt === null).length;
   const sum = (k: "several" | "bots") => list.reduce((s, c) => s + c[k], 0);
   const weak = rows.reduce((s, t) => s + t.weak, 0);
   return [
@@ -46,6 +48,7 @@ export function compareNotes(list: Compared[], asked: number, now: number): stri
     ...(unread ? [`${n(unread, "project has", "projects have")} no saved record that could be read.`] : []),
     ...(part ? [`For ${n(part, "project")} a part of this period was not read.`] : []),
     ...(old ? [`For ${n(old, "project")} nothing from the last day was read. What landed since the last look may be missing.`] : []),
+    ...(undated ? [`For ${n(undated, "project")} GitHub never answered in full, so newer changes may be missing.`] : []),
     ...(rows.some((t) => t.tool !== null && t.changes < FEW) ? [`Under ${FEW} changes say little about a tool.`] : []),
     ...(weak ? [`${n(weak, "change")} ${weak === 1 ? "has" : "have"} only a sign that is easy to imitate, such as a branch name.`] : []),
     ...(sum("several") ? [`${n(sum("several"), "change")} signed by more than one tool ${sum("several") === 1 ? "is" : "are"} counted under each.`] : []),

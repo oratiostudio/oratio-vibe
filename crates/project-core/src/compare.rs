@@ -7,7 +7,7 @@
 use crate::record::{self, Change, Log};
 use crate::Project;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// Counts of landed changes. Of each question only what is known is in its two numbers, so a missing fact is neither.
@@ -49,43 +49,78 @@ pub struct Compared {
     pub bots: u32,
     /// How far the record reaches, in seconds; `None` when nothing was read.
     pub read_to: Option<i64>,
+    /// The last time GitHub answered in full, in seconds: until then nothing newer is missing.
+    pub asked_at: Option<i64>,
     /// Nothing between the start of the period and `read_to` is missing.
     pub whole: bool,
     pub error: Option<String>,
 }
 
-/// One answer for each folder, in the same order. A change in two clones of a repository counts once, for the first.
+/// One answer for each folder, in the same order. A change in two clones of a repository counts once, from
+/// the clone that knows more of it.
 pub fn compare(data_dir: &Path, paths: &[String], since: i64, now: i64) -> Vec<Compared> {
-    let mut seen = HashSet::new();
     let each = |path: &String| {
         let project = Project {
             path: path.clone(),
             ..Default::default()
         };
         match record::log_of(data_dir, &project) {
-            Ok(log) => of_log(path, &log, since, now, &mut seen),
-            Err(e) => Compared {
-                path: path.clone(),
-                error: Some(e),
-                ..Default::default()
-            },
+            Ok(log) => of_log(path, &log, since, now),
+            Err(e) => {
+                let failed = Compared {
+                    path: path.clone(),
+                    error: Some(e),
+                    ..Default::default()
+                };
+                (failed, Vec::new())
+            }
         }
     };
-    paths.iter().map(each).collect()
+    let mut all: Vec<(Compared, Vec<Change>)> = paths.iter().map(each).collect();
+    let mut best: HashMap<String, (u8, usize)> = HashMap::new();
+    for (n, (_, changes)) in all.iter().enumerate() {
+        for c in changes {
+            let had = best.entry(c.facts.sha.clone()).or_insert((known(c), n));
+            if known(c) > had.0 {
+                *had = (known(c), n);
+            }
+        }
+    }
+    for (n, (_, changes)) in all.iter_mut().enumerate() {
+        changes.retain(|c| best[&c.facts.sha].1 == n);
+    }
+    all.into_iter()
+        .map(|(read, changes)| Compared {
+            path: read.path,
+            read_to: read.read_to,
+            asked_at: read.asked_at,
+            whole: read.whole,
+            error: read.error,
+            ..count(&changes)
+        })
+        .collect()
 }
 
-fn of_log(path: &str, log: &Log, since: i64, now: i64, seen: &mut HashSet<String>) -> Compared {
+/// How much one clone's record says of a change: your verdict first, then what GitHub said.
+fn known(c: &Change) -> u8 {
+    let way = !matches!(c.facts.how.kind.as_str(), "" | "unknown");
+    2 * u8::from(!c.verdicts.is_empty()) + u8::from(way)
+}
+
+/// How far the record reaches, and its changes in the period.
+fn of_log(path: &str, log: &Log, since: i64, now: i64) -> (Compared, Vec<Change>) {
     let mut changes = record::entries(log).0;
     changes.retain(|c| c.facts.part_of.is_none() && c.time() >= since);
-    changes.retain(|c| seen.insert(c.facts.sha.clone()));
-    // what GitHub said only in part is counted too, so it is read
+    // what GitHub said only in part, or git alone, is counted too, so it is read
     let last = record::coverage(log, false, now).pop();
-    Compared {
+    let read = Compared {
         path: path.to_string(),
         read_to: last.map(|s| s.to),
+        asked_at: record::coverage(log, true, now).pop().map(|s| s.to),
         whole: last.is_some_and(|s| s.from <= since) && !log.truncated && log.damaged.is_empty(),
-        ..count(&changes)
-    }
+        ..Default::default()
+    };
+    (read, changes)
 }
 
 fn count(changes: &[Change]) -> Compared {
@@ -133,8 +168,8 @@ fn add(n: &mut Count, c: &Change) {
     n.changes += 1;
     n.way_known += one(f.how.kind != "unknown" && !f.how.kind.is_empty());
     n.by_pull += one(f.how.kind == "pull");
-    // without a pull request, the checks ran on the commit that had landed
-    if f.how.kind == "direct" || (f.how.kind == "otherBranch" && f.how.number.is_none()) {
+    // without a pull request into the default branch, the checks ran on the commit that had landed
+    if matches!(f.how.kind.as_str(), "direct" | "otherBranch") {
         n.after_known += one(matches!(f.checks.as_str(), "passed" | "failed"));
         n.broke += one(f.checks == "failed");
     } else {
@@ -259,9 +294,20 @@ mod tests {
                 f.checks = checks.into();
             })
         };
-        let c = count(&[push("passed"), push("failed"), push("pending")]);
+        // as when a branch that took a pull request reaches the default branch
+        let through = |f: &mut Facts| {
+            f.how.kind = "otherBranch".into();
+            f.how.number = Some(12);
+            f.failed_after_merge = None;
+        };
+        let c = count(&[
+            push("passed"),
+            push("failed"),
+            push("pending"),
+            change(claude(), through),
+        ]);
         let t = &c.tools[0];
-        assert_eq!((t.passed, t.checked, t.broke, t.after_known), (0, 0, 1, 2));
+        assert_eq!((t.passed, t.checked, t.broke, t.after_known), (0, 0, 1, 3));
     }
 
     #[test]

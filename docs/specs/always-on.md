@@ -310,7 +310,8 @@ or 90 days or the last year, and a list of what the app can do with each tool.
   given from 10 changes on.
 - It names what it leaves out: periods not read, bots without a sign of a tool, weak signs, and changes signed by two tools, which
   count for each.
-- The checks of a direct push ran after it landed, so they count as that. A change in two clones counts once.
+- The checks of a direct push ran after it landed, so they count as that. A change in two clones counts once, from the
+  clone that knows more of it.
 - There is no order of merit and no score. The projects and the tasks differ, and anyone can type a sign.
 
 **Done when.** The counts match "Saved record" for the period, and an unknown fact is in neither number.

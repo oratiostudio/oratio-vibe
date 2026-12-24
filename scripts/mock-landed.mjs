@@ -133,7 +133,7 @@ const count = (tool, changes, o) => ({
   reviewed: 0, reviewKnown: changes, spotPassed: 0, spotFailed: 0, ...o,
 });
 writeFileSync(at("compare.json"), JSON.stringify(projects.map((p, n) => ({
-  path: p.path, several: n % 2, bots: 3, readTo: START, whole: n % 3 !== 2, error: null,
+  path: p.path, several: n % 2, bots: 3, readTo: START, askedAt: START, whole: n % 3 !== 2, error: null,
   tools: [count(null, 6, { byPull: 2, checked: 2, passed: 1, noChecks: 4 }), count("claude", 24, { passed: 22, broke: 1, spotPassed: 3, spotFailed: 1 }), count("codex", 4, { weak: 2, passed: 3 })],
 })), null, 1));
 writeFileSync(at("landed.json"), byProject(page));
