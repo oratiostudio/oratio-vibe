@@ -281,6 +281,123 @@ fn unsurveyed_trailer(name: &str, email: &str) -> Option<Agent> {
     }
 }
 
+/// The models that these trailers name, each once: `Claude Opus 5.6`, or what Aider puts in brackets. Only the family and
+/// the version of a Claude model are kept, and nothing that is not written as a model's name.
+pub(crate) fn models(trailers: &[Trailer]) -> Vec<String> {
+    let mut out = Vec::new();
+    for t in trailers {
+        if !t.key.eq_ignore_ascii_case("co-authored-by") {
+            continue;
+        }
+        let name = t.name.as_deref().unwrap_or("").trim();
+        let email = t.email.as_deref().map(str::trim).unwrap_or("");
+        let version = |w: &&str| {
+            w.len() <= 8
+                && w.starts_with(|c: char| c.is_ascii_digit())
+                && w.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        };
+        let model = if claude_model_name(name)
+            && (email.is_empty() || vendor_address(email) == Some(Agent::Claude))
+        {
+            let words = name.split_whitespace();
+            let family = words.clone().take(2);
+            let kept: Vec<&str> = family
+                .chain(words.skip(2).take(1).filter(version))
+                .collect();
+            Some(kept.join(" "))
+        } else {
+            name.strip_prefix("aider (")
+                .and_then(|n| n.strip_suffix(')'))
+                .and_then(known_model)
+                .map(String::from)
+        };
+        if let Some(m) = model.filter(|m| !out.contains(m)) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+/// The id of a model of a known family, without the provider's path in front. A commit's text is anyone's, so every word of
+/// the id has to be one that such ids are made of.
+fn known_model(name: &str) -> Option<&str> {
+    const FAMILIES: [&str; 18] = [
+        "claude",
+        "sonnet",
+        "opus",
+        "haiku",
+        "fable",
+        "gpt",
+        "chatgpt",
+        "o",
+        "gemini",
+        "gemma",
+        "deepseek",
+        "qwen",
+        "llama",
+        "mistral",
+        "mixtral",
+        "codestral",
+        "devstral",
+        "grok",
+    ];
+    const WORDS: [&str; 34] = [
+        "us",
+        "eu",
+        "anthropic",
+        "meta",
+        "openai",
+        "google",
+        "mini",
+        "nano",
+        "micro",
+        "small",
+        "medium",
+        "large",
+        "max",
+        "plus",
+        "pro",
+        "ultra",
+        "turbo",
+        "fast",
+        "flash",
+        "lite",
+        "high",
+        "low",
+        "chat",
+        "code",
+        "codex",
+        "coder",
+        "instruct",
+        "reasoner",
+        "reasoning",
+        "thinking",
+        "preview",
+        "latest",
+        "exp",
+        "free",
+    ];
+    let id = name.rsplit('/').next().filter(|id| id.len() <= 80)?;
+    let lower = id.to_ascii_lowercase();
+    let mut family = false;
+    for word in lower.split(['-', '.', ':', '@', '_']) {
+        if !word.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return None;
+        }
+        let letters = word.trim_matches(|c: char| c.is_ascii_digit());
+        let numbered = letters.len() < word.len();
+        let is_family =
+            FAMILIES.contains(&letters) && (letters != "o" || word.starts_with('o') && numbered);
+        // a version or a size: `v2`, `r1`, `4o`, `30b`, `20241022`
+        let is_number = numbered && letters.len() <= 1;
+        if !(is_family || is_number || WORDS.contains(&word)) {
+            return None;
+        }
+        family |= is_family;
+    }
+    family.then_some(id)
+}
+
 /// `Claude <model family> ...`. A bare `Claude` or any other second word can be a person's name.
 fn claude_model_name(name: &str) -> bool {
     let mut words = name.split_whitespace();

@@ -96,6 +96,8 @@ pub struct Facts {
     pub commits: u32,
     pub how: HowFact,
     pub agents: Vec<Sign>,
+    /// The models that its commits name. Empty when they name none, and in lines written before this was kept.
+    pub models: Vec<String>,
     pub bot: Option<String>,
     pub merged_by: String,
     pub checks: String,
@@ -545,6 +547,7 @@ fn facts_of(row: &Row) -> Facts {
                 confidence: word(a.confidence),
             })
             .collect(),
+        models: row.models.clone(),
         bot: row.bot.map(str::to_string),
         merged_by: row.merged_by.to_string(),
         checks: row.checks.to_string(),
@@ -584,6 +587,12 @@ fn better_files(old: &Option<FilesFact>, new: Option<FilesFact>) -> Option<Files
 /// which may be the cancelled one already recorded.
 fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
     let mut next = old.clone();
+    // only added, and git alone knows them as well as GitHub does
+    for m in &new.models {
+        if !next.models.contains(m) {
+            next.models.push(m.clone());
+        }
+    }
     // nothing is known of how it landed: what git alone says never replaces anything
     if new.how.kind == "unknown" {
         return next;

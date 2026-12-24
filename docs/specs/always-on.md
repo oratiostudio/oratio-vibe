@@ -347,6 +347,28 @@ the app lists the sessions once more, finds the session by its process id, and r
 
 **Done when.** The split adds up to the total, and a session's panel names its model or says why not.
 
+### AO14: tokens and results by model
+
+**Sees.** The comparison on the Agents page can also be shown by model: what became of the changes, as in AO11, and beside it the
+tokens each model used in the period.
+
+**How.** The model of a landed change comes from its commits: tools write it in the `Co-Authored-By` line, such as "Claude Opus
+5.6". The permanent record keeps that name with the other facts of a change. Tokens come from the usage logs (AO13), only for
+projects where the owner allowed reading them.
+
+- Kept are the family and the version of a Claude model, and the id of a model that Aider puts in brackets, without the
+  provider's path, when it is of a known family and made only of words such ids use. The rest of the line is dropped.
+- A change that names two models counts for each. One with a sign of a tool but no model has its own row. Work without a sign of
+  a tool is not in this table.
+- A change saved before this step has no name until Landed reads it again; the name is then added as a correction.
+- The tokens of a model are what it used in the period in the project's folder and the worktrees it has now, also for work that
+  never landed. Worktrees that are gone and the lead runner's jobs are not in it. So they are not the cost of the changes in the
+  same row, and the table says so. Two checkouts of one repository are read once.
+- Tokens follow Hide amounts. There are no dollars here: the price table has one price for all models, so a cost by model would be
+  wrong.
+
+**Done when.** The changes match "Saved record" for the period, and the tokens match the split under Cost for the same time.
+
 ### What was approved
 
 The owner approved AO9 to AO14 on 2026-12-23, with MP4 (the guardrails card) before AO11 and AO12, and with it: the app may save
@@ -358,7 +380,6 @@ them goes into AGENTS.md, SECURITY.md or `lead-runner.md` before the owner has d
 
 | Step | In a few words | What had to be decided |
 |---|---|---|
-| AO14 | Tokens and results by model | Where the model of a landed change comes from |
 | AO15, AO16 | A program lead: an AI that writes a note from the briefing's facts | Whether it may run by itself, what it may read, its model and daily limit |
 
 ## 8. Sentences that become untrue

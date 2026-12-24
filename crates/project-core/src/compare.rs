@@ -43,6 +43,11 @@ pub struct Count {
 pub struct Compared {
     pub path: String,
     pub tools: Vec<Count>,
+    /// The same for each model that the commits name, `tool` being its name, and `None` for work with a sign of a tool that
+    /// names no model.
+    pub models: Vec<Count>,
+    /// Changes that name more than one model: counted under each.
+    pub several_models: u32,
     /// Changes signed by more than one tool: counted under each.
     pub several: u32,
     /// Changes by dependency bots, and by others without a sign of a tool, in no row.
@@ -106,7 +111,8 @@ fn count_once(all: &mut [(Compared, Vec<Change>)]) {
     }
 }
 
-/// How much one clone's record says of a change: your verdict first, then each question it answers.
+/// How much one clone's record says of a change: your verdict first, then each question it answers,
+/// then the model.
 fn known(c: &Change) -> u8 {
     let f = &c.facts;
     let said = |s: &str| !matches!(s, "" | "unknown" | "pending");
@@ -117,7 +123,8 @@ fn known(c: &Change) -> u8 {
         said(&f.review_people),
     ];
     let n = answers.into_iter().filter(|known| *known).count() as u8;
-    n + if c.verdicts.is_empty() { 0 } else { 10 }
+    let verdict = if c.verdicts.is_empty() { 0 } else { 10 };
+    (n + verdict) * 2 + u8::from(!f.models.is_empty())
 }
 
 /// How far the record reaches, and its changes in the period.
@@ -138,6 +145,7 @@ fn of_log(path: &str, log: &Log, since: i64, now: i64) -> (Compared, Vec<Change>
 
 fn count(changes: &[Change]) -> Compared {
     let mut by: BTreeMap<Option<&str>, Count> = BTreeMap::new();
+    let mut by_model: BTreeMap<Option<&str>, Count> = BTreeMap::new();
     let mut out = Compared::default();
     for c in changes {
         let mut tools: BTreeMap<Option<&str>, bool> = BTreeMap::new();
@@ -155,6 +163,14 @@ fn count(changes: &[Change]) -> Compared {
                 continue;
             }
         }
+        let named = &c.facts.models;
+        out.several_models += u32::from(named.len() > 1);
+        for m in named {
+            add(by_model.entry(Some(m)).or_default(), c);
+        }
+        if named.is_empty() && !tools.is_empty() {
+            add(by_model.entry(None).or_default(), c);
+        }
         out.several += u32::from(tools.len() > 1);
         if tools.is_empty() {
             tools.insert(None, false);
@@ -165,13 +181,16 @@ fn count(changes: &[Change]) -> Compared {
             add(n, c);
         }
     }
-    out.tools = by
-        .into_iter()
-        .map(|(tool, n)| Count {
-            tool: tool.map(String::from),
-            ..n
-        })
-        .collect();
+    let rows = |by: BTreeMap<Option<&str>, Count>| {
+        by.into_iter()
+            .map(|(tool, n)| Count {
+                tool: tool.map(String::from),
+                ..n
+            })
+            .collect()
+    };
+    out.tools = rows(by);
+    out.models = rows(by_model);
     out
 }
 
@@ -248,6 +267,35 @@ mod tests {
 
     fn claude() -> Vec<Sign> {
         vec![sign("claude", "authored", "high")]
+    }
+
+    #[test]
+    fn changes_are_counted_under_the_model_their_commits_name() {
+        let named = |models: &[&str]| {
+            let models: Vec<String> = models.iter().map(|m| m.to_string()).collect();
+            change(claude(), move |f| f.models = models.clone())
+        };
+        let c = count(&[
+            named(&["Claude Opus 5.6"]),
+            named(&["Claude Opus 5.6", "Claude Sonnet 5.6"]),
+            named(&[]),
+            // no sign of a tool: in no row
+            change(vec![], |_| {}),
+        ]);
+        let rows: Vec<_> = c
+            .models
+            .iter()
+            .map(|t| (t.tool.as_deref(), t.changes, t.passed))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (None, 1, 1),
+                (Some("Claude Opus 5.6"), 2, 2),
+                (Some("Claude Sonnet 5.6"), 1, 1)
+            ]
+        );
+        assert_eq!((c.several_models, c.tools.len()), (1, 2));
     }
 
     #[test]

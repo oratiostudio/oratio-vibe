@@ -91,7 +91,7 @@ written to the project until you click the button.
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Timeline in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
-| Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. **Compare the tools** at the top counts, from the [saved record](#the-saved-record-and-the-audit-export), what became of the changes made with each tool: whether they came through a pull request, passed their checks, broke a check after landing, were reviewed and passed your spot checks. It names what it leaves out and does not rank. Reporting only. |
+| Agents | Agents in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. **Compare the tools** at the top counts, from the [saved record](#the-saved-record-and-the-audit-export), what became of the changes made with each tool: whether they came through a pull request, passed their checks, broke a check after landing, were reviewed and passed your spot checks. It names what it leaves out and does not rank. **By: Model** counts the same for the models that the commits name, beside the tokens each used according to the usage logs you allowed. Reporting only. |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
@@ -260,7 +260,7 @@ view says how many changes are saved and since when. **Saved record** lists all 
 your run approvals, and works offline.
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, approvals, changes to the guardrails and your spot checks with their notes:
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, changes to the guardrails and your spot checks with their notes:
   no descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.

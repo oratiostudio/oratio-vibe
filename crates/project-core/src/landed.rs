@@ -14,7 +14,9 @@
 //! record ([`crate::record`]), whose export is the one file it can leave in.
 
 use crate::activity::{commit_signals, parse_iso, text_flags};
-use crate::agents::{classify, roll_up, Account, Attribution, Kind as Record, Signals};
+use crate::agents::{
+    classify, models, roll_up, Account, Attribution, Kind as Record, Signals, Trailer,
+};
 use crate::git::{self, find_bin, run_capture};
 use crate::manifest::Visibility;
 use crate::model::{Item, Kind, Project, State};
@@ -180,6 +182,8 @@ pub struct Row {
     pub how: How,
     /// Empty means unknown, never "a person".
     pub agents: Vec<Attribution>,
+    /// The models that the commits name themselves.
+    pub models: Vec<String>,
     /// `dependabot`, `renovate` or `other` when a bot opened the pull request.
     pub bot: Option<&'static str>,
     /// Who merged against who opened: `same`, `another`, `unknown`, or `notApplicable` without a pull request.
@@ -815,11 +819,9 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
         .and_then(|p| parse_iso(str_of(&p["mergedAt"])))
         .or_else(|| parse_iso(str_of(&top["committedDate"])));
 
-    let mut parts: Vec<_> = g
-        .commits
-        .iter()
-        .map(|c| classify(Record::Commit, &signals(c)))
-        .collect();
+    let own: Vec<Signals> = g.commits.iter().map(|c| signals(c)).collect();
+    let mut parts: Vec<_> = own.iter().map(|s| classify(Record::Commit, s)).collect();
+    let mut trailers: Vec<Trailer> = own.into_iter().flat_map(|s| s.trailers).collect();
     let mut texts: Vec<&str> = g
         .commits
         .iter()
@@ -842,7 +844,9 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
         text_flags(&mut s, body);
         parts.push(classify(Record::PullRequest, &s));
         for n in nodes(&p["recent"]) {
-            parts.push(classify(Record::Commit, &signals(&n["commit"])));
+            let s = signals(&n["commit"]);
+            parts.push(classify(Record::Commit, &s));
+            trailers.extend(s.trailers);
         }
         texts.push(str_of(&p["title"]));
         if matches!(bot_name(&p["author"]), Some("dependabot" | "renovate")) {
@@ -903,6 +907,7 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
         commits: g.commits.len() as u32,
         how: g.how.clone(),
         agents: roll_up(&parts).agents,
+        models: models(&trailers),
         bot: pull.and_then(|p| bot_name(&p["author"])),
         merged_by,
         checks,
@@ -1290,6 +1295,7 @@ fn local(root: &Path, why: &'static str, from: Option<&str>, items: &[&Item]) ->
                     base: None,
                 },
                 agents: classify(Record::Commit, &s).agents,
+                models: models(&s.trailers),
                 bot: None,
                 merged_by: "unknown",
                 checks: "unknown",
