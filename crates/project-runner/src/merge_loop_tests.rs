@@ -1849,12 +1849,13 @@ fn a_stop_during_a_turn_of_run_parks_the_job_and_a_later_run_goes_on() {
     w.agent.meanwhile(|| {});
     w.signal.set(Signal::Unchanged);
     let dir = w.tmp.path().to_path_buf();
-    w.work(3, &|n| {
+    let (_, ended) = w.work(3, &|n| {
         if n == 1 {
             let mut s = Store::open(&dir).unwrap();
             s.apply(id, Event::Requeue, 5000).unwrap();
         }
     });
+    assert_eq!(ended, Ok(()));
     assert_eq!((w.turns(), state(&w.store(), id)), (2, State::PrOpen));
 }
 
@@ -1873,7 +1874,7 @@ fn a_run_that_was_killed_in_a_turn_is_noticed_by_the_next_one() {
         .unwrap();
     drop(db);
     w.now = 1000 + STALE_SECS + 60;
-    w.work(2, &|_| {});
+    assert_eq!(w.work(2, &|_| {}).1, Ok(()));
     let s = w.store();
     assert_eq!(state(&s, id), State::PrOpen);
     assert_eq!((s.job(id).unwrap().attempts, w.turns()), (2, 1));
