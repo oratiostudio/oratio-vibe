@@ -444,7 +444,8 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
             },
         };
         let found = parse::parse_markdown(&rel, &text, &role);
-        if found.is_empty() {
+        let logged = kind.is_some_and(|k| crate::scan::add_log(&mut p, &rel, &text, k));
+        if found.is_empty() && !logged {
             continue;
         }
         p.sources.push(rel);

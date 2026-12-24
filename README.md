@@ -532,7 +532,7 @@ visibility = "public"             # public | private | internal; left out, it is
 
 [[trackers]]                      # files to read as trackers, beyond the names found automatically
 path = "OWNER_ACTIONS.md"
-kind = "owner"                    # roadmap | owner | decisions | in-flight | procedure
+kind = "owner"                    # roadmap | owner | decisions | risks | in-flight | procedure
 
 [[links]]                         # this repository's relation to another
 to = "acme/api"                   # owner/name
@@ -549,7 +549,7 @@ branches = ["art/*"]              # optional: branches that need it; * matches a
 ```
 
 - **Tracker kinds.** `roadmap` rows are work (progress ring and queue, as before). `owner` and `decisions` rows are things only a person can do
-  or decide: open ones feed "Needs you" and stay out of progress and the queue. `in-flight` rows are claims. `procedure` is a reusable
+  or decide: open ones feed "Needs you" and stay out of progress and the queue. `risks` rows are listed under [Decisions and risks](#decisions-and-risks) and ask nothing of you by themselves. `in-flight` rows are claims. `procedure` is a reusable
   checklist: listed, and kept out of progress and the queue. A row id at the start of a row (`Q54`, `HD-131`) is kept as the item's reference.
   A repository with no tracker shows **No tracker**, not 0%.
 - **Limits.** The file is read only if it is a regular file (not a symlink) of at most 64 KiB; at most 40 trackers, 100 links and 20 docs per
@@ -562,6 +562,27 @@ branches = ["art/*"]              # optional: branches that need it; * matches a
   decisions repository says `informs = acme/api`; the public `acme/api` says nothing about it). The app does not enforce this: it warns on the
   project card when a public or unknown-visibility manifest names a repository it knows to be private, and when a `docs` path points outside the repository.
 - Full rules: [docs/specs/org-view.md](docs/specs/org-view.md), sections 4 and 11.
+
+### Decisions and risks
+
+**Plan**, **Decisions and risks** on a project lists what the project wrote down, closed rows included: open ones first, then the newest. The
+Program page lists them for a whole group. The app only reads the files and never writes them.
+
+- It reads files the manifest lists as `decisions` or `risks`. Without a manifest it reads `DECISIONS.md` and `RISKS.md`, at the root or in `docs/`, for this
+  list alone. An open decision also shows under "Needs you" only when the manifest lists its file. In a repository read through GitHub
+  without a clone, only listed files are read.
+- **A table** is read by its column names: a question, decision or risk; an answer or mitigation; a date (`YYYY-MM-DD`); by, who or owner; a status; an id; and a work item. For example:
+
+  ```markdown
+  | ID | Date | Risk | Mitigation | Owner | Status |
+  |---|---|---|---|---|---|
+  | R1 | 2026-03-01 | A key ends up in the code | Secret scanning is on | me | open |
+  ```
+
+- **A list row** can be `- [x] Q5 Which database, decided by the owner on 2026-03-01: SQLite`.
+- A plain bullet with neither a box nor a date is taken as explanation and is not listed. At most 500 rows are read.
+- What is missing is shown as not recorded. A row with more cells than its table has columns is left out, because which cell is which cannot be told.
+- Text is hidden like item text: with **Hide private**, and in command-line output for a repository that is not shared.
 
 ## Toolchain
 

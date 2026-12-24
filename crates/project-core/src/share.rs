@@ -114,6 +114,11 @@ pub fn redact(p: &Project) -> Project {
         .on_hold
         .iter_mut()
         .for_each(|h| h.reason = safe_reason(&h.reason));
+    for e in &mut q.log {
+        e.text = WITHHELD.to_string();
+        e.answer = e.answer.as_ref().map(|_| WITHHELD.to_string());
+        e.by = e.by.as_ref().map(|_| WITHHELD.to_string());
+    }
     q.worktree_detail.clear();
     if let manifest::ManifestState::Valid(m) = &mut q.manifest {
         m.links.iter_mut().for_each(|l| l.what = String::new());

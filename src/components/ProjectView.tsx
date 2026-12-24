@@ -29,6 +29,7 @@ import type { Work } from "../lib/work";
 import { WatchNote } from "./WatchNote";
 import { BranchChecks, Checks } from "./Checks";
 import { pullChecks, type GithubLook } from "../lib/checks";
+import { DecisionLog } from "./DecisionLog";
 import { GuardrailsView } from "./GuardrailsView";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
@@ -148,6 +149,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "flow" && (

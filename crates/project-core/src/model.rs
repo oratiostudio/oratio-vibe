@@ -161,6 +161,9 @@ pub struct Project {
     /// never count toward progress or the queue.
     #[serde(default)]
     pub tracked: Vec<TrackedItem>,
+    /// Decisions and risks as the project wrote them down, closed ones included. Never counted as work.
+    #[serde(default)]
+    pub log: Vec<crate::decisions::LogEntry>,
     /// No roadmap tracker was found, so progress is unknown rather than 0%.
     #[serde(default)]
     pub no_tracker: bool,

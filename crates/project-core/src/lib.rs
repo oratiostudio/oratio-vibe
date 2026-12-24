@@ -12,6 +12,7 @@ pub mod briefing;
 pub mod changes;
 pub mod cleanup;
 pub mod compare;
+pub mod decisions;
 pub mod discover;
 pub mod events;
 pub mod export;
