@@ -97,7 +97,7 @@ Each step is one pull request, with tests, and corrects the sentences in the doc
 - A log that is missing, refused or from another app says so in its place. The turn starts all the same.
 - One further turn for each pushed version whose checks fail, instead of one for the whole job. A turn that changes nothing still
   needs a decision, and the four further turns in all now hold for these as well.
-- The log is text from code the agent wrote. It can hold instructions. The builder has no command line and no token, and the owner still merges.
+- The log is text from whatever ran in the job, such as the agent's code or a dependency. It can hold instructions. The builder has no command line and no token, and the owner still merges.
 
 ### AR4: the first real run
 

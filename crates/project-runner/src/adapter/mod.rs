@@ -41,7 +41,7 @@ pub struct JobSpec {
     pub lead_prompt: String,
     /// What the turn is for.
     pub step: TurnStep,
-    /// What a further turn is given: failing check names or the owner's review comments. Goes in as delimited
+    /// What a further turn is given: the failed checks with the end of their logs, or the owner's review comments. Untrusted text: goes in as delimited
     /// data, and is never stored.
     pub feedback: Option<String>,
     pub model: Option<String>,

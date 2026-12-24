@@ -21,7 +21,7 @@
 //! `project-runner run` runs it ([`crate::run`]).
 //!
 //! GitHub is read again on every pass that does anything; the event feed only says when to look. Text from
-//! GitHub (check names, review comments) goes to the agent as delimited data and is never stored.
+//! GitHub (check names, the logs of failed checks, review comments) goes to the agent as delimited data and is never stored.
 
 use crate::adapter::{
     Adapter, AgentEvent, Capabilities, Containment, Error as AgentFailed, JobSpec, Outcome, Report,
@@ -894,7 +894,11 @@ impl Runner<'_> {
                 pass.enabled = enabled
             }
             _ => {
-                pass.note(name, None, "no longer on the runner's list");
+                pass.note(
+                    name,
+                    None,
+                    "the settings changed, so nothing more is done with the old ones",
+                );
                 return Ok(());
             }
         }

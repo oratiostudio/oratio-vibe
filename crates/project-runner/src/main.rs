@@ -15,7 +15,7 @@ use project_runner::settings::{self, Off};
 use project_runner::stop;
 use project_runner::store::{database_file, is_unsafe_to_show, Store};
 use std::cell::RefCell;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -255,7 +255,8 @@ fn work() -> ExitCode {
     let said = RefCell::new(run::Said::default());
     let tell = |note: &Note| {
         if let Some(line) = said.borrow_mut().line(note, now()) {
-            println!("{line}");
+            // The terminal may be gone: that must not end the loop between two steps of a job.
+            let _ = writeln!(std::io::stdout(), "{line}");
         }
     };
     let mut runner = Runner {
@@ -280,7 +281,8 @@ fn work() -> ExitCode {
     });
     match done {
         Ok(()) => {
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "Stopped. If a job was being worked on, it is parked (see `project-runner jobs`)."
             );
             ExitCode::SUCCESS

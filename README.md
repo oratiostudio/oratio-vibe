@@ -452,7 +452,7 @@ The last six keys are optional.
 You create the token; the runner never does. Pipe it into `project-runner token set` from a password manager's command line
 tool. It is kept in the OS keychain (service `project-explorer-runner`; without a keychain service nothing can start). The
 design asks for a token limited to the listed repositories, with write access to contents and pull requests, read access to
-checks, and no administration or workflow permission. The runner does not check the token's scopes, and the exact set it needs
+checks, and no administration or workflow permission. GitHub offers no permission for checks on fine-grained tokens, so expect one to work on public repositories only. The runner does not check the token's scopes, and the exact set it needs
 is unconfirmed until it is run against real GitHub. It also reads commit statuses, workflow files, rulesets and environments, and,
 for the log of a failed check, needs read access to Actions.
 
@@ -485,7 +485,7 @@ job to start; they are your barrier against an agent that is not contained.
 | `turn_minutes` | Optional, 60 by default: the longest one agent turn may take. The limits of the job hold as well |
 
 It also needs a stored token, `gh` signed in, and Claude Code signed in; the agent's work counts toward your Claude usage. Between two
-jobs it asks GitHub for news of each repository about once a minute, and picks up what you approve or pause within about half a minute. While an agent works it does nothing else, except that it
+jobs it asks GitHub for news of each repository about once a minute, and picks up what you approve within a minute or two. While an agent works it does nothing else, except that it
 answers the app like `serve`. It prints each step of a job. Only one of `run` and `serve` can run at a time. The computer has to stay awake.
 
 **Ctrl-C** ends a running agent, parks its job and then ends the command. A clone or push that is under way is finished first, which can take
