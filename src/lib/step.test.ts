@@ -96,13 +96,22 @@ describe("the panel of a piece", () => {
     expect(facts({ tool: "another" }).tool).toBe("another");
   });
   it("says at which step a stopped job stopped, and that nothing repeats there", () => {
-    const stopped = (state: string, place: Place, at: string) => ({ ...job(state, place), stoppedAt: at }) as Sign;
+    const stopped = (state: string, place: Place, at: string, pr: number | null = null) => ({ ...job(state, place), pr, stoppedAt: at }) as Sign;
     const [w] = workersOf(piece("build", [stopped("needs decision", "build", "building")]), p, live(null, { used }), false, false);
     expect(w.title).toBe("Runner job 4: needs your decision, stopped at Build");
     expect(w.facts.loop).toBe("Stopped at Build. It goes on only when you queue it again. Attempt 1 of 2. Used so far: 12,000 of 2,000,000 tokens, 9 of 100 turns, 5 of 60 minutes.");
+    // it can go on in other ways, and a merged job cannot be queued again
+    const says = (s: Sign) => workersOf(piece("build", [s]), p, live(null, { used }), false, false)[0].facts.loop;
+    expect(says(stopped("failed", "build", "building"))).toContain("tries it again while it has an attempt left");
+    expect(says(stopped("needs decision", "checks", "checks pending", 7))).toContain("when its pull request is merged");
+    expect(says(stopped("needs decision", "merge", "merged", 7))).toContain("Stopped at Merge. It is done when the default branch is green again. Attempt");
     // set aside before anything ran
     const [q] = workersOf(piece("approve", [stopped("parked", "approve", "queued")]), p, live(null, { used: { ...used, attempts: 0 } }), false, false);
     expect(q.facts).toEqual({ loop: "Stopped at Approve. It goes on only when you queue it again. No attempt yet.", tool: "None: no agent has run for this job.", model: "None: no agent has run for this job." });
+  });
+  it("keeps the first attempt of a job that is queued again", () => {
+    const [w] = workersOf(piece("approve", [job("queued", "approve")]), p, live(null, { tool: "claude", model: "claude-x", used }), false, false);
+    expect(w.facts).toMatchObject({ model: "claude-x", loop: expect.stringMatching(/nothing starts jobs yet.*Attempt 1 of 2/) });
   });
   it("does not guess at which step a stopped job is", () => {
     const [w] = workersOf(piece(null, [job("needs decision", null)]), p, live(null), false, false);

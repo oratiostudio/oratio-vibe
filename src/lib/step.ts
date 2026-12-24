@@ -84,10 +84,18 @@ export function reported(live: Reports, id: number, hidden: boolean): { tool: st
   };
 }
 
-/** What repeats for a job, and what it used of its limits. A stopped job goes on only when it is queued again. */
+/** What a stopped job waits for. */
+function goesOn(s: Extract<Sign, { from: "job" }>): string {
+  if (s.stoppedAt === "merged") return "It is done when the default branch is green again.";
+  if (s.pr !== null) return "It goes on when its pull request is merged. Once that is closed, you can queue it again.";
+  if (s.state === "failed") return "The runner tries it again while it has an attempt left. After that, it goes on only when you queue it again.";
+  return "It goes on only when you queue it again.";
+}
+
+/** What repeats for a job, and what it used of its limits. */
 function jobLoop(s: Extract<Sign, { from: "job" }>, used: string, hidden: boolean): string {
   const stopped = !s.place || s.stoppedAt;
-  const rule = !s.place ? "Stopped. The runner does not say at which step." : s.stoppedAt ? `Stopped at ${PLACE_WORDS[s.place]}. It goes on only when you queue it again.` : s.place === "build" && s.pr !== null ? FURTHER_TURN : runnerLoop(s.place);
+  const rule = !s.place ? "Stopped. The runner does not say at which step." : s.stoppedAt ? `Stopped at ${PLACE_WORDS[s.place]}. ${goesOn(s)}` : s.place === "build" && s.pr !== null ? FURTHER_TURN : runnerLoop(s.place);
   return [rule, used || (!stopped && s.place === "build" && s.pr === null ? usual(hidden) : "")].filter(Boolean).join(" ");
 }
 
@@ -107,6 +115,10 @@ export const placeText = (at: Place | null): string =>
 
 export interface Worker { key: string; title: string; facts: Fact; tokens: string | null }
 
+/** A job that waits in the queue for its second attempt has a first one to show. */
+const ranBefore = (live: Reports, id: number): boolean =>
+  live?.type === "live" && (live.jobs.find((x) => x.job.id === id)?.used?.attempts ?? 0) > 0;
+
 /** Who works on a piece, with what is known of each. */
 export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Reports, masked: boolean, hidden: boolean): Worker[] {
   return x.signs.flatMap((s, n): Worker[] => {
@@ -114,7 +126,7 @@ export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Report
     const l = signLine(s, x.place, masked);
     const title = `${l.what}: ${l.word}`;
     if (s.from === "session") return [{ key: `s${s.pid}-${n}`, title, facts: sessionFacts(x.place ?? "build", !!p.leadPrompt), tokens: null }];
-    if (s.place === "approve" && !s.stoppedAt) return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
+    if (s.place === "approve" && !s.stoppedAt && !ranBefore(live, s.id)) return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
     // no agent works on a merged job either, but one did
     const { tool, model, tokens, used } = reported(live, s.id, hidden);
     return [{ key: `j${s.id}`, title, facts: { loop: jobLoop(s, used, hidden), tool, model }, tokens }];

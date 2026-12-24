@@ -35,12 +35,13 @@ const GITHUB_WAIT: Duration = Duration::from_millis(3500);
 /// Opens the socket, only if the settings file turns the runner on.
 pub fn bind(data_dir: &Path) -> Result<Server, String> {
     settings::load(data_dir).map_err(|why| format!("The runner is off: {why}."))?;
-    // The reads never change the database, so one from an older version is brought up to date here. One that cannot be
-    // is reported by the reads.
+    let server = Server::bind(data_dir).map_err(|e| format!("The runner cannot listen: {e}."))?;
+    // The reads never change the database, so one from an older version is brought up to date here, once no other runner
+    // is listening: an older one could not read it any more. One that cannot be is reported by the reads.
     if store::database_file(data_dir).exists() {
         let _ = Store::open(data_dir);
     }
-    Server::bind(data_dir).map_err(|e| format!("The runner cannot listen: {e}."))
+    Ok(server)
 }
 
 /// The settings are read for every request, so turning the runner off takes effect at once.
@@ -588,7 +589,11 @@ mod tests {
         .unwrap();
         drop(old);
         let status = || handle(d.path(), Request::Status {});
+        // not while another runner is listening, which could not read it any more
+        let other = Server::bind(d.path()).unwrap();
+        assert!(bind(d.path()).is_err());
         assert_eq!(status(), refused(Refusal::Unavailable));
+        drop(other);
         let _server = bind(d.path()).unwrap();
         assert!(matches!(status(), Reply::Status { jobs, .. } if jobs.len() == 1));
     }

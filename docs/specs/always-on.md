@@ -201,8 +201,8 @@ sessions and the runner's jobs, and says where each piece of work is and how tha
 - "Review" means that the checks passed and it is still open. The app does not read whether someone approved it.
 - Work leaves Merge when the default branch is green after it. A default branch with no checks, or only skipped ones, has
   nothing to wait for, so the work leaves then too. If the branch's result is not known, the work stays and says so.
-- The runner's states blocked, parked, needs decision and failed do not say at which step the job stopped. Such a job is
-  marked with that word and "step not known". A finished job is not shown.
+- A job that is blocked, parked, failed or needs a decision is marked with that word at the step where it stopped (since
+  AO12). When an older runner does not say which, it is "step not known". A finished job is not shown.
 - Two sources can disagree. The one further along wins, and the piece names both.
 - Work that cannot be tied to an item goes in a "Not linked" row with its pull request number or branch. A merged pull
   request is tied by its number alone, since the app keeps no titles or branch names of merges.
