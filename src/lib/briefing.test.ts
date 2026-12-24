@@ -156,6 +156,8 @@ describe("days where the clocks skip midnight", () => {
       const starts = perBin([], 30, Date.parse("2026-09-20T15:00:00Z")).map((b) => new Date(b.from));
       expect(starts.some((d) => d.getMonth() === 8 && d.getTimezoneOffset() === 180)).toBe(true);
       expect(starts.filter((d) => d.getHours() !== 0).length).toBeLessThanOrEqual(1);
+      // half an hour into the day after, that day has its column
+      expect(new Date(perBin([], 7, Date.parse("2026-09-07T03:30:00Z")).at(-1)!.from).getDate()).toBe(7);
     } finally { vi.unstubAllEnvs(); }
   });
 });
