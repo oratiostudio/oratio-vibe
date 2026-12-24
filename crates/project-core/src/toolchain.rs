@@ -238,8 +238,8 @@ fn command_status(root: &Path, command: Option<&str>, machine: &Machine) -> Avai
     if c.contains('$') || c.starts_with('~') {
         return Availability::Unknown;
     }
-    // looking at a network share would connect to whatever host the project names
-    if c.starts_with("\\\\") || c.starts_with("//") {
+    // looking at a network share would connect to whatever host the project names; Windows takes either slash
+    if c.chars().take_while(|x| matches!(x, '/' | '\\')).count() > 1 {
         return Availability::Unknown;
     }
     let spaced = c.chars().any(char::is_whitespace);

@@ -341,6 +341,8 @@ fn headings_about_other_things_do_not_count() {
         "## What the app won't do",
         "## What it is not",
         "## We will not",
+        "## Won't do",
+        "## 3. Not doing",
     ] {
         assert_eq!(gaps(&format!("## Target users\n{not}\n")), [""; 0], "{not}");
     }
@@ -412,6 +414,8 @@ fn licence_files_go_by_their_usual_names() {
         ("LICENSE-APACHE-2.0", true),
         ("MIT-LICENSE.txt", true),
         ("UNLICENSE", true),
+        ("LICENSE.MIT", true),
+        ("LICENSE.markdown", true),
         ("LICENSES/MIT.txt", true),
         ("license-header.js", false),
         ("license.config.js", false),
@@ -421,4 +425,23 @@ fn licence_files_go_by_their_usual_names() {
         f.put(name, "x");
         assert_eq!(!licence_files(&f.root()).0.is_empty(), is, "{name}");
     }
+}
+
+#[test]
+fn a_log_that_could_not_be_read_is_not_missing() {
+    let f = Fix::new();
+    let long = "x".repeat(MAX_BYTES as usize + 1);
+    assert_eq!(f.need("risks").state, Missing);
+    f.put("RISKS.md", &long);
+    assert_eq!(f.need("risks").state, NotChecked);
+    f.put(
+        ".agentic/project.toml",
+        "schema = 1\n[[trackers]]\npath = \"docs/adr.md\"\nkind = \"decisions\"\n",
+    );
+    f.put("docs/adr.md", &long);
+    let p = Project {
+        manifest: crate::manifest::read(&f.root()),
+        ..f.project()
+    };
+    assert_eq!(one(&read(&p, None), "decisions").state, NotChecked);
 }

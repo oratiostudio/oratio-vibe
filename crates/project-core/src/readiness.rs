@@ -7,7 +7,7 @@
 use crate::decisions::LogKind;
 use crate::guardrails::Guardrails;
 use crate::links::visibility_of;
-use crate::manifest::{resolve_inside, Visibility};
+use crate::manifest::{resolve_inside, ManifestState, Visibility};
 use crate::toolchain::{self, Availability};
 use crate::visibility::github_repo;
 use crate::{decisions, git, goals, Project};
@@ -208,7 +208,7 @@ fn uncovered(md: &str) -> Vec<&'static str> {
         let start = r"^#+[\s\d.):-]*";
         [
             &format!(
-                r"\bnon[- ]?goals?\b|\b(?:out of|not in) scope\b|{start}(?:known )?limit(?:s|ations)\W*$|\bwhat (?:the )?(?:[\w-]+ ){{1,2}}{no}\b|{start}(?:it|this|we) {no}\b"
+                r"\bnon[- ]?goals?\b|\b(?:out of|not in) scope\b|{start}(?:known )?limit(?:s|ations)\W*$|\bwhat (?:the )?(?:[\w-]+ ){{1,2}}{no}\b|{start}(?:it|this|we) {no}\b|{start}(?:will not|won['’]t|not) do(?:ing)?\b"
             ),
             // "When sync does not start" is about a fault
             r"\b(?:when|if)\b",
@@ -543,11 +543,19 @@ fn alerts(guard: Option<&Guardrails>) -> Said {
 
 fn logged(root: &Path, p: &Project, kind: LogKind) -> Said {
     let unread = || {
-        decisions::NAMED.iter().any(|(f, k)| {
-            decisions::kind_of(*k) == Some(kind)
-                && resolve_inside(root, f).is_some()
-                && text(root, f).is_none()
-        })
+        let listed = match &p.manifest {
+            ManifestState::Valid(m) => m.trackers.as_slice(),
+            _ => &[],
+        };
+        listed
+            .iter()
+            .map(|t| (t.path.as_str(), t.kind))
+            .chain(decisions::NAMED)
+            .any(|(f, k)| {
+                decisions::kind_of(k) == Some(kind)
+                    && resolve_inside(root, f).is_some()
+                    && text(root, f).is_none()
+            })
     };
     match p.log.iter().filter(|e| e.kind == kind).count() {
         0 if unread() => said(NotChecked, "The file for them could not be read"),
@@ -583,24 +591,23 @@ fn reviewers(root: &Path) -> Said {
 }
 
 fn licence_files(root: &Path) -> (Vec<String>, bool) {
-    const WORDS: [&str; 2] = ["license", "licence"];
+    const CODE: [&str; 16] = [
+        "cjs", "css", "go", "java", "js", "json", "jsx", "mjs", "py", "rb", "rs", "sh", "toml",
+        "ts", "tsx", "yml",
+    ];
+    // "LICENSE.MIT" and "LICENSE-APACHE-2.0", but not "license-header.js"
     let named = |n: &str| {
         let n = n.to_lowercase();
-        let base = [".md", ".txt", ".rst", ".html"]
-            .iter()
-            .find_map(|x| n.strip_suffix(x))
-            .unwrap_or(&n);
-        // "LICENSE-APACHE-2.0", but not "license-header.js"
-        let kind = base
-            .rsplit_once('.')
-            .is_none_or(|(_, x)| x.chars().all(|c| c.is_ascii_digit()));
-        ["copying", "unlicense", "unlicence"].contains(&base)
-            || WORDS.iter().any(|w| {
-                base == *w
-                    || kind
-                        && !base.contains("header")
-                        && (base.starts_with(&format!("{w}-")) || base.ends_with(&format!("-{w}")))
-            })
+        let (stem, end) = n.split_once('.').unwrap_or((&n, ""));
+        let code = CODE.contains(&end.rsplit('.').next().unwrap_or(end));
+        !code
+            && !stem.contains("header")
+            && (["copying", "unlicense", "unlicence"].contains(&stem)
+                || ["license", "licence"].iter().any(|w| {
+                    stem == *w
+                        || stem.starts_with(&format!("{w}-"))
+                        || stem.ends_with(&format!("-{w}"))
+                }))
     };
     let (all, whole) = names(root, "");
     // the REUSE way: a folder with the text of each
