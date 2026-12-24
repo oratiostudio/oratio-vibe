@@ -68,7 +68,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | AO8 Graph on Program | merged | #118 | branch queue/graph-program; two rounds of AI review, the last fix to what counts as fully read not reviewed again; not tried in the running app |
 | AO5 The app stays on after the window closes | merged | #119 | branch queue/stay-on; owner approved the second package on 2026-12-23; tried by hand on a Mac, nobody has looked on Windows or Linux |
 | AO9 Landed changes saved while the page is closed | merged | #120 | branch queue/keep-landed; approved by the owner on 2026-12-23; also fixes a gap the record named although it had been read |
-| AO10 Briefing without AI | open | #121 | branch queue/briefing; approved by the owner on 2026-12-23 |
+| AO10 Briefing without AI | merged | #121 | branch queue/briefing; approved by the owner on 2026-12-23 |
 | MP4 Guardrails card | open | MP4PR | branch queue/guardrails; the runner's rules for branch protection moved into project-core, its tests unchanged; read from this repository once, as an administrator |
 
 ## Decisions asked
