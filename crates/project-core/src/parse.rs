@@ -87,7 +87,7 @@ pub fn role_for_kind(rel: &str, kind: crate::manifest::TrackerKind) -> FileRole 
     match kind {
         K::Roadmap => role_for(rel).unwrap_or(base),
         // open rows are things a person must do or decide: a bare bullet is open
-        K::Owner | K::Decisions => FileRole {
+        K::Owner | K::Decisions | K::Risks => FileRole {
             default_state: Some(State::Todo),
             ..base
         },

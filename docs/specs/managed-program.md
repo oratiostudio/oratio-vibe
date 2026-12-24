@@ -367,6 +367,10 @@ shape (own file or same file, see open questions). Read from committed Markdown;
 
 **Acceptance.** Old decision files still read the same; closed rows show; a missing date shows as not recorded.
 
+**As built.** `decisions.rs` reads the log beside the tracker rows, so what counts as work or needs the owner is unchanged. The manifest has a new kind,
+`risks`; `DECISIONS.md` and `RISKS.md` are also read by name, for the log alone. The list is under Plan in a project and in each group on Program.
+A repository read through GitHub gives only the files its manifest lists, so no request is added.
+
 **Size** M. **Depends on** nothing.
 
 ### 6.3 Step 9: status report export

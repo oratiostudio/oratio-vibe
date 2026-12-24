@@ -111,6 +111,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         ledger_stamp: String::new(),
         manifest: Default::default(),
         tracked: vec![],
+        log: vec![],
         no_tracker: false,
         remote_only: false,
         remote_visibility: Default::default(),
@@ -227,7 +228,8 @@ fn read_trackers(root: &Path, p: &mut Project) -> bool {
         };
         let role = parse::role_for_kind(&rel, t.kind);
         let found = parse::parse_markdown(&rel, &text, &role);
-        if found.is_empty() {
+        let logged = add_log(p, &rel, &text, t.kind);
+        if found.is_empty() && !logged {
             continue;
         }
         p.sources.push(rel);
@@ -243,10 +245,39 @@ fn read_trackers(root: &Path, p: &mut Project) -> bool {
             }
         }
     }
+    // logs the manifest does not list are read by name, for the log alone
+    for (rel, kind) in crate::decisions::NAMED {
+        if seen_declared.iter().any(|d| d.eq_ignore_ascii_case(rel)) {
+            continue;
+        }
+        let text = crate::manifest::resolve_inside(root, rel)
+            .filter(|f| fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
+            .and_then(|f| fs::read_to_string(f).ok());
+        if text.is_some_and(|t| add_log(p, rel, &t, kind)) {
+            p.sources.push(rel.to_string());
+        }
+    }
     for (n, t) in p.tracked.iter_mut().enumerate() {
         t.item.id = format!("t{n}");
     }
     roadmap_found
+}
+
+/// Add the decisions or risks of one file to the project's log. False when it holds none.
+pub(crate) fn add_log(
+    p: &mut Project,
+    rel: &str,
+    text: &str,
+    kind: crate::manifest::TrackerKind,
+) -> bool {
+    let Some(kind) = crate::decisions::kind_of(kind) else {
+        return false;
+    };
+    let found = crate::decisions::parse(rel, text, kind);
+    let any = !found.is_empty();
+    p.log.extend(found);
+    p.log.truncate(crate::decisions::MAX_ENTRIES);
+    any
 }
 
 fn norm_path(s: &str) -> String {
@@ -278,6 +309,7 @@ pub(crate) fn watched_files(root: &Path) -> Vec<String> {
     let declared = declared_trackers(&crate::manifest::read(root));
     let mut files = named_trackers(root, &declared);
     files.extend(declared.iter().map(|t| norm_path(&t.path)));
+    files.extend(crate::decisions::NAMED.map(|(f, _)| f.to_string()));
     files.push(crate::manifest::MANIFEST_PATH.to_string());
     files.extend(crate::ledger::find_ledgers(
         root,
@@ -1221,5 +1253,42 @@ mod tests {
             .items
             .iter()
             .any(|i| i.file == "docs/RELEASE_CHECKLIST.md"));
+    }
+
+    #[test]
+    fn logs_are_read_by_name_or_by_manifest_and_never_count_as_work() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("p");
+        fs::create_dir_all(root.join(".github")).unwrap();
+        fs::write(root.join("ROADMAP.md"), "- [ ] A1 work\n").unwrap();
+        fs::write(
+            root.join("RISKS.md"),
+            "| Risk | Status |\n|--|--|\n| Leaks | open |\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("DECISIONS.md"),
+            "- [x] Q1 Use Rust\n- [ ] Q2 Host?\n",
+        )
+        .unwrap();
+        let p = scan_with(&root.to_string_lossy(), Github::Off).unwrap();
+        assert_eq!((p.items.len(), p.tracked.len(), p.log.len()), (1, 0, 3));
+        assert!(watched_files(&root).contains(&"RISKS.md".to_string()));
+        assert!(p.sources.contains(&"RISKS.md".to_string()));
+
+        // declared: the open decision is also something the owner has to do, the open risk is not
+        fs::create_dir_all(root.join(".agentic")).unwrap();
+        fs::write(
+            root.join(".agentic/project.toml"),
+            "schema = 1\n[[trackers]]\npath = \"DECISIONS.md\"\nkind = \"decisions\"\n[[trackers]]\npath = \"RISKS.md\"\nkind = \"risks\"\n",
+        )
+        .unwrap();
+        let p = scan_with(&root.to_string_lossy(), Github::Off).unwrap();
+        assert_eq!((p.items.len(), p.tracked.len(), p.log.len()), (1, 3, 3));
+        let asked = crate::org::needs_you(&[&p]);
+        assert_eq!(asked.len(), 1);
+        let shut = crate::share::redact(&p);
+        let text = serde_json::to_string(&shut.log).unwrap();
+        assert!(!text.contains("Rust") && !text.contains("Leaks"), "{text}");
     }
 }
