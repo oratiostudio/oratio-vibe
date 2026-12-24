@@ -17,6 +17,7 @@
 pub mod adapter;
 pub mod approve;
 pub mod auto_merge;
+mod check_log;
 pub mod control;
 pub mod credentials;
 pub mod feed;

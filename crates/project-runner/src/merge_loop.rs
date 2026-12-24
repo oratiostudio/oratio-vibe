@@ -28,6 +28,7 @@ use crate::adapter::{
     StopFlag, Timeouts,
 };
 use crate::auto_merge;
+use crate::check_log::{explain, Failed};
 use crate::credentials::{CredentialStore, Token};
 use crate::feed;
 use crate::github::{GitHub, Reply};
@@ -295,7 +296,7 @@ pub struct Note {
 enum Colour {
     Green,
     /// The required checks that failed.
-    Red(Vec<String>),
+    Red(Vec<Failed>),
     Pending,
     Unknown,
 }
@@ -354,7 +355,14 @@ fn colour(gh: &dyn GitHub, repo: &str, sha: &str, required: &Required) -> Colour
             );
         }
         if results.iter().flatten().any(|c| FAILED.contains(c)) {
-            failed.push(context.clone());
+            let red = runs.iter().filter(|r| {
+                r["name"] == context.as_str()
+                    && app.is_none_or(|a| r["app"]["id"].as_i64() == Some(a))
+                    && r["conclusion"]
+                        .as_str()
+                        .is_some_and(|c| FAILED.contains(&c))
+            });
+            failed.push(Failed::new(context, red));
         } else if results.is_empty() || results.iter().any(|c| *c != Some("success")) {
             pending = true;
         }
@@ -430,6 +438,13 @@ fn setup_failed(stop: &StopFlag) -> Event {
     } else {
         Event::Fail(FailReason::SetupError)
     }
+}
+
+/// Whether the job may still get a further turn.
+fn turn_left(pass: &Pass, job: &Job) -> store::Result<bool> {
+    let events = pass.store.events(job.id)?;
+    let turns = events.iter().filter(|e| e.event == "fix requested");
+    Ok(turns.count() < MAX_FIX_TURNS)
 }
 
 /// What a further turn is for, and what its agent is given.
@@ -1270,13 +1285,15 @@ impl Runner<'_> {
                     if tried.contains(&pull.head) {
                         // The turn changed nothing.
                         pass.apply(&job, Event::NeedsDecision(DecisionReason::CannotContinue));
-                    } else if !tried.is_empty() {
-                        pass.apply(&job, Event::NeedsDecision(DecisionReason::RepeatedFailure));
+                    } else if !turn_left(pass, &job)? {
+                        pass.apply(&job, Event::NeedsDecision(DecisionReason::LimitHit));
                     } else {
-                        let why = format!(
-                            "These required checks fail on the pull request:\n{}",
-                            failed.join("\n")
-                        );
+                        let (why, unread) = explain(pass.gh.as_ref(), &repo.name, &failed);
+                        for name in unread {
+                            let what =
+                                format!("the log of the failed check {name} could not be read");
+                            pass.note(&repo.name, Some(job.id), what);
+                        }
                         let further = Further {
                             step: TurnStep::FixChecks,
                             why: &why,
@@ -1377,13 +1394,7 @@ impl Runner<'_> {
         if found.is_empty() {
             return Ok(());
         }
-        let turns = pass
-            .store
-            .events(job.id)?
-            .iter()
-            .filter(|e| e.event == "fix requested")
-            .count();
-        if turns >= MAX_FIX_TURNS {
+        if !turn_left(pass, job)? {
             pass.apply(job, Event::NeedsDecision(DecisionReason::LimitHit));
             return Ok(());
         }
