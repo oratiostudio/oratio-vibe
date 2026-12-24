@@ -63,7 +63,7 @@ function Row({ g, a, masked }: { g: Guardrails; a: GuardAnswer; masked: boolean 
         <span className="htitle">{q.ask}</span>
         {(a.detail || a.state === "unknown") && <span className="hsub">{a.detail || "GitHub did not say"}{checks}.</span>}
         {a.state === "no" && <span className="hsub">{q.why}</span>}
-        {a.state !== "yes" && <span className="hsub">{a.state === "unknown" ? "To check it yourself: " : "To fix it: "}{q.steps}</span>}
+        {a.state !== "yes" && <span className="hsub">{a.state === "unknown" ? "See it in the settings. If it is off: " : "To fix it: "}{q.steps}</span>}
       </div>
       {a.state !== "yes" && url && <Button aria-label={`Open the settings on GitHub: ${q.ask}`} onClick={() => api.openUrl(url)}>Open settings</Button>}
     </li>

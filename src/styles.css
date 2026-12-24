@@ -682,6 +682,7 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 
 /* how old a page's answer is */
 .fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fresh + .panel { margin-top: 12px; }
 
 /* Spot checks: uses the Landed rows */
 .sc-set { padding: 16px; }

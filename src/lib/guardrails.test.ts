@@ -30,7 +30,7 @@ describe("guardrails", () => {
     const off = draw(card(() => "no"));
     for (const id of IDS) expect(off).toContain(QUESTIONS[id].steps);
     const unknown = draw(card(() => "unknown"));
-    expect(unknown).toContain("To check it yourself");
+    expect(unknown).toContain("If it is off");
     expect(unknown).not.toContain(QUESTIONS.checks.why);
   });
   it("links only to the repository on GitHub", () => {
