@@ -5,7 +5,7 @@ import { useAmounts } from "../lib/amounts";
 import { errorText, UNLOCK } from "../lib/board";
 import { usageLogsOn, USAGE_TOOL } from "../lib/cost";
 import { pieceView, signLine, type Graph, type Piece } from "../lib/graph";
-import { NOT_STARTED, placeText, runnerFacts, sessionFacts, stepOf, tiedBy, workersOf, type Fact, type Reports, type SessionModels, type StepId } from "../lib/step";
+import { ONLY_WHILE_RUN, placeText, runnerFacts, sessionFacts, stepOf, tiedBy, workersOf, type Fact, type Reports, type SessionModels, type StepId } from "../lib/step";
 import type { Project, Sel } from "../lib/types";
 import { Modal } from "./Modal";
 
@@ -64,7 +64,7 @@ function StepBody({ id, p, count, masked }: { id: StepId; p: Project; count: num
       <p>{s.what}. {count === 0 ? "Nothing stands here now." : `${count} here now.`}</p>
       <h3 className="h3">When the lead runner does it</h3>
       <Facts f={runnerFacts(id, hidden)} />
-      {id !== "approve" && <p className="muted small">{NOT_STARTED}</p>}
+      {id !== "approve" && <p className="muted small">{ONLY_WHILE_RUN}</p>}
       <h3 className="h3">In a session you started</h3>
       <Facts f={sessionFacts(id, !!p.leadPrompt)} />
       {id !== "approve" && <PromptLink p={p} masked={masked} />}

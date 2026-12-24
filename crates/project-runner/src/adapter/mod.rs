@@ -16,7 +16,9 @@ pub(crate) mod process;
 mod stream;
 
 use crate::state::TurnStep;
+pub use common::check_program;
 pub(crate) use common::is_model;
+pub(crate) use process::prepare as apart;
 use project_core::prices::PriceTable;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

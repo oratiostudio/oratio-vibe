@@ -12,7 +12,7 @@ word (never colour alone), and detail only opens when you click.
 It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
 
 The repository also holds a separate program, the [lead runner](#lead-runner-project-runner), meant to work through approved items
-unattended. It is off by default, the app does not install or start it, and in this version it starts no agent.
+unattended. It is off by default, the app does not install or start it, and it works only while you run `project-runner run`.
 
 ## Screenshots
 
@@ -483,12 +483,15 @@ job to start; they are your barrier against an agent that is not contained.
 | `model` | Optional. Without it Claude Code uses its own default |
 | `turn_minutes` | Optional, 60 by default: the longest one agent turn may take. The limits of the job hold as well |
 
-It also needs a stored token, `gh` signed in, and Claude Code signed in; the agent's work counts toward your Claude usage. It looks at the repositories
-about every 30 seconds, prints what changes, and answers the app like `serve`. Only one of `run` and `serve` can run at a time. The
-computer has to stay awake.
+It also needs a stored token, `gh` signed in, and Claude Code signed in; the agent's work counts toward your Claude usage. Between two
+jobs it asks GitHub for news of each repository about once a minute, and picks up what you approve or pause within about half a minute. While an agent works it does nothing else, except that it
+answers the app like `serve`. It prints each step of a job. Only one of `run` and `serve` can run at a time. The computer has to stay awake.
 
-**Ctrl-C** ends a running agent, parks its job and then ends the command, which can take some seconds. Start a parked job again with **Retry** in the app. If the command is killed
-instead, the agent may go on by itself for a while; the next `run` notices the lost job after about five minutes, though not on Windows. Turning the runner off in `runner.json` ends it too.
+**Ctrl-C** ends a running agent, parks its job and then ends the command. A clone or push that is under way is finished first, which can take
+minutes. Turning the runner off in `runner.json` does the same. A parked job without a pull request can be started again with **Retry** in the app, while `run` or `serve` runs. One that already has an open pull request is not started again: finish, merge or close that pull request yourself.
+
+**If the command is killed or crashes** on macOS or Linux, the agent may go on by itself, without the runner's limits and out of reach of the global stop, until it ends or you end it. The
+next `run` notices the lost job about five minutes after the last sign of it, once nothing runs in its worktree any more. On Windows the agent ends with the command, but the lost job is not noticed.
 
 ### Approve an item
 
@@ -736,7 +739,8 @@ Cost tracking is optional, off for every project, and about figures that are com
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. Opening [Guardrails](#guardrails) asks about the branch rules and security settings. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
   if Claude Code is installed, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).
   To show the window that is already there, a second start of the app talks to the first one on this computer only.
-  The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`.
+  The separate `project-runner` binary, if you turn it on, asks GitHub with your stored token when you run `check`, `approve` or `serve`.
+  `project-runner run` also clones, pushes and opens pull requests with it, and starts Claude Code, which sends the job's code and texts to its provider.
 - **It keeps cost data on this computer only.** Switches and budgets are in the app's own storage; run costs, the price table,
   programme budgets, permissions and exported reports are in the app's data folder. "Delete every cost record" under Cost
   removes all of them and says what it removed.

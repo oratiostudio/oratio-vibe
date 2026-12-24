@@ -9,7 +9,7 @@ An approved item goes to a builder. GitHub's checks run on what it pushed. A cod
 UX reviewer when screens changed. What must be fixed goes back to the builder. When everything is clear, the owner merges.
 
 The runner ([lead-runner.md](lead-runner.md)) has most of the parts for the first half: approval by hash, a worktree per job, limits, stops,
-an audit log. No command starts it, and it has never met a real agent or real GitHub. So the first stage proves one builder on a
+an audit log. When this was written no command started it (AR2 adds one), and it has never met a real agent or real GitHub. So the first stage proves one builder on a
 test repository, and the owner chooses the rest after seeing it.
 
 ## 2. Non-goals
@@ -21,7 +21,7 @@ test repository, and the owner chooses the rest after seeing it.
 
 ## 3. What exists today
 
-Checked against main at commit c5170e9.
+Checked against main at commit c5170e9, before AR2.
 
 - `merge_loop.rs` launches a builder, pushes, opens a pull request and starts a further turn for a failing required check or for the review
   comments of an account the owner named. The `project-runner` binary has no command that runs it.

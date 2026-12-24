@@ -182,7 +182,8 @@ against real GitHub: everything below about them is what the code and its tests 
   jobs that would hand that code a secret or write permission unless you accept them by name or gate them behind a required
   approval. It reads workflow files strictly but is not a proof.
 - **Limits** on tokens, estimated dollars, turns and minutes, and a global stop, apply to every turn started through the
-  runner. Usage arrives after it is spent, so a limit can be overshot.
+  runner. Usage arrives after it is spent, so a limit can be overshot. The running `project-runner run` enforces them: if it
+  is killed or crashes on macOS or Linux, an agent at work goes on without limits until it ends or you end it.
 - **The local link** is a Unix socket or named pipe for your user only, with a per-start secret. A program running as you and
   not sandboxed can read that secret, and can edit `runner.db`, the settings and the audit log; the log is evidence, not
   tamper-proof.

@@ -307,7 +307,8 @@ laptop catches up.
 ### 5.1 As built (phase C4)
 
 `project-runner::merge_loop` is this flow as a library. `project-runner run` runs it ([agent-roles.md](agent-roles.md), AR2): a pass about every 30
-seconds, the app's socket answered from the same program, and Ctrl-C handled as a stop of the caller's, which parks a running job.
+seconds between jobs, the app's socket answered from the same program, and Ctrl-C handled as a stop of the caller's, which parks a running job.
+Calls to `gh` and `git` are in process groups of their own, so that Ctrl-C does not cut off a write.
 
 - Every agent turn goes through `supervise::run_turn` (C5), which alone records usage and sends heartbeats, and is
   recorded in the live feed (D2). The loop adds no usage of its own.

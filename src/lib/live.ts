@@ -122,7 +122,7 @@ export const listingNote = (r: RunnerRefused): string =>
  * "Stop all" works but the next read is refused and nothing on screen would change.
  */
 export const doneNote = (control: RunnerControl | null, live: RunnerLive | null): string | null =>
-  control?.type === "approve" ? "Approved and queued. Nothing starts it yet."
+  control?.type === "approve" ? "Approved and queued. It starts only while project-runner run runs."
     : control?.type === "stopAll" && live?.type !== "live" ? "Stop all is on." : null;
 
 export const pullKey = (j: LiveJob): string | null => (j.job.pr === null ? null : `${j.job.repository}#${j.job.pr}`);
