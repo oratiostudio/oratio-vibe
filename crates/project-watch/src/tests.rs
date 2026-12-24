@@ -839,6 +839,7 @@ fn job(repository: &str, state: &str) -> runner_link::JobSummary {
         state: state.into(),
         pr: None,
         updated_at: 0,
+        stopped_at: None,
     }
 }
 

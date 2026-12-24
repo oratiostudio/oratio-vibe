@@ -172,7 +172,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] AO9 Landed changes saved while the page is closed (spec 7), depends on AO5 The app stays on
 - [x] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on AO4 Sessions and runner jobs
 - [x] AO11 Harness view comparing the tools (spec 7), depends on MP4 Guardrails card
-- [ ] AO12 Runner keeps harness, model and step (spec 7), depends on MP4 Guardrails card, and after AO6
+- [x] AO12 Runner keeps harness, model and step (spec 7), depends on MP4 Guardrails card, and after AO6
 - [ ] AO13 Model names from usage logs (spec 7)
 - [ ] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
 - [ ] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10

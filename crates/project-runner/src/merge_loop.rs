@@ -57,7 +57,7 @@ const STALE_SECS: i64 = 300;
 /// The most times auto-merge is asked for on one head.
 const MAX_AUTO_MERGE_REQUESTS: usize = 3;
 /// The most further turns one job gets, whatever asks for them.
-const MAX_FIX_TURNS: usize = 4;
+pub(crate) const MAX_FIX_TURNS: usize = 4;
 const MAX_FEEDBACK: usize = 6000;
 const EARLIER_TURN: &str = "an earlier agent turn in this repository is still ending";
 /// How far GitHub's clock and this machine's may differ.

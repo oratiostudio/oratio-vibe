@@ -11,7 +11,7 @@ interface Read<T> {
   /** Null when it never was read: then nothing is known. */
   readAt: number | null;
 }
-export interface RunnerJob { path: string | null; id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number }
+export interface RunnerJob { path: string | null; id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number; /** The state a stopped job was in before it stopped. */ stoppedAt?: string | null }
 export interface Work {
   generation: number;
   sessions: Read<{ list: Session[]; elsewhere: Record<Session["status"], number> }>;

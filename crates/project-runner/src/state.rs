@@ -70,6 +70,14 @@ impl State {
         }
     }
 
+    /// States in which nothing goes on until the job is queued again.
+    pub fn is_stopped(self) -> bool {
+        matches!(
+            self,
+            State::Parked | State::Blocked | State::NeedsDecision | State::Failed
+        )
+    }
+
     /// States in which a job holds its repository's run lock, once it was launched.
     pub fn is_running(self) -> bool {
         matches!(

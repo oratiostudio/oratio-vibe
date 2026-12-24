@@ -149,12 +149,17 @@ export interface LiveFeed {
   estimatedUsdMicros: number | null; estimateIncomplete: boolean; notContained: string | null; stepCount: number; steps: LiveStep[];
 }
 export interface LiveJob {
-  job: { id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number };
+  job: { id: number; repository: string; itemId: string; state: string; pr: number | null; updatedAt: number; stoppedAt?: string | null };
   createdAt: number; feed: LiveFeed | null;
+  /** Of the job's last turn. A runner from before it kept these leaves them out. */
+  tool?: string | null; model?: string | null;
+  used?: { attempts: number; furtherTurns: number; tokens: number; turns: number; seconds: number } | null;
 }
+/** What every job may use, over all its attempts and further turns. Tokens without cache reads. */
+export interface JobLimits { attempts: number; furtherTurns: number; tokens: number; turns: number; minutes: number }
 export type RunnerRefused = { type: "refused"; reason: "off" | "invalid" | "notEnabled" | "unsupported" | "unavailable" | "notPossible" | "noToken" | "unreadable" | "changed" | "duplicate" };
 export type RunnerLive =
-  | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean; stopped: boolean; repositories: string[]; paused: string[] }
+  | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean; stopped: boolean; repositories: string[]; paused: string[]; limits?: JobLimits | null }
   | RunnerRefused;
 /** One unfinished tracker row. `digest` is null when it cannot be shown in full, so it cannot be approved. */
 export interface RunnerCandidate { itemId: string; text: string; line: number; section: string; digest: string | null }

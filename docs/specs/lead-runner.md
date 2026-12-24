@@ -93,7 +93,8 @@ state in the repository. Phase E1 documents it with an example. It is not for pu
 
 ### 4.2 Queue and state store
 
-SQLite in the app's data folder: `jobs`, `job_events`, `runs`, `usage` and `audit`. A job is one approved queue item. The
+SQLite in the app's data folder: `jobs`, `job_events`, `runs`, `usage` and `audit`. A run keeps the names of the tool and the
+model of its last turn. A job is one approved queue item. The
 existing queue rules and hand-off remain the source of approved items; the ledger file becomes an export of this state.
 
 | State | Meaning | Next | Ledger word |
@@ -244,7 +245,7 @@ The existing rules hold: every state has a glyph and a word, never colour alone;
 - **Ledger export:** the runner writes the state out in the existing ledger format, so `ledger.rs` reads it unchanged.
 
 **As built (D2).** The app asks the socket for `status` about every 15 s while it is running and not paused, for Home and the project cards. The Live tab asks it for `live` every 5 s while it is open, and a panel on the graph that shows a job asks once, and again when the job changes state: the 20 jobs that matter most,
-each with what its agent reported (tokens, estimate, containment warning, latest 20 steps). `project-runner` keeps that
+each with what its agent reported (tokens, estimate, containment warning, latest 20 steps), its tool and model, and what it used of its limits. `project-runner` keeps that
 report in `control/live/`, written by `feed::run_recorded` around an adapter turn. The merge loop (C4) calls it, but no
 command runs the loop yet, so until one does the lanes show state, time and pull request only. Checks and the flags for build or check files and
 removed or skipped tests are read by the app through `gh` queries (`project-core::pull_view`), only with "GitHub PRs" on.

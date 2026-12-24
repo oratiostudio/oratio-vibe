@@ -2,7 +2,7 @@
 import { tokenText } from "./live";
 import { PLACE_WORDS, signLine, STEPS, type Piece, type Place, type Sign } from "./graph";
 import { MASK } from "./amounts";
-import type { Project, RunnerLive } from "./types";
+import type { JobLimits, LiveJob, Project, RunnerLive } from "./types";
 
 type StepId = (typeof STEPS)[number]["id"];
 
@@ -11,18 +11,23 @@ export interface Fact { loop: string; tool: string; model: string }
 const NO_AGENT = "None: no agent works at this step.";
 /** The runner sets a job back to building when a check or a review asks for more. */
 const FURTHER_TURN = "A further turn on an open pull request. If it fails, the job needs your decision. A job gets at most four further turns in all.";
-const NOT_REPORTED = "Not known: the runner does not report it yet.";
+const NOT_KEPT = "Not known: the runner did not keep it for this job.";
+const NONE_RAN = "None: no agent has run for this job.";
+const PANEL_SAYS = "The panel of a job says which one ran.";
 /** lead-runner.md 5.1: no command runs the loop these limits belong to. */
 export const NOT_STARTED = "This is how the runner is built to work. Nothing starts its jobs yet, so they stay queued.";
 /** A step without an agent has neither tool nor model to know. */
 const agentless = (at: Place): boolean => at === "approve" || at === "merge";
 
-/** The runner's fixed limits, as docs/specs/lead-runner.md has them (4.3 and 5.1). A job's own count is not reported. */
-function runnerLoop(at: Place, hidden: boolean): string {
+/** The limits of a job when runner.json names no others. */
+const usual = (hidden: boolean): string => `Unless runner.json says otherwise they are ${hidden ? MASK : "2,000,000"} tokens, 100 turns and 60 minutes, and there is one on cost.`;
+
+/** The runner's fixed rules, as docs/specs/lead-runner.md has them (4.3 and 5.1). */
+function runnerLoop(at: Place): string {
   const most = "A job gets at most four further turns in all.";
   switch (at) {
     case "approve": return "Nothing repeats. The job stays queued: nothing starts jobs yet.";
-    case "build": return `One attempt, and a second one if the first fails. After that it needs your decision. So does a job that reaches a limit. The limits cover all its attempts and turns. Unless runner.json says otherwise they are ${hidden ? MASK : "2,000,000"} tokens, 100 turns and 60 minutes, and there is one on cost.`;
+    case "build": return "One attempt, and a second one if the first fails. After that it needs your decision. So does a job that reaches a limit. The limits cover all its attempts and turns.";
     case "pullOpen":
     case "checks": return `A required check that fails gets one further turn, and a second failure needs your decision. ${most}`;
     case "review": return `A review comment starts a further turn, only when it is from an account that runner.json names. ${most}`;
@@ -31,9 +36,9 @@ function runnerLoop(at: Place, hidden: boolean): string {
 }
 
 export const runnerFacts = (at: Place, hidden: boolean): Fact => ({
-  loop: runnerLoop(at, hidden),
-  tool: agentless(at) ? NO_AGENT : NOT_REPORTED,
-  model: agentless(at) ? NO_AGENT : "The one its agent reports. The panel of a job says which.",
+  loop: at === "build" ? `${runnerLoop(at)} ${usual(hidden)}` : runnerLoop(at),
+  tool: agentless(at) ? NO_AGENT : PANEL_SAYS,
+  model: agentless(at) ? NO_AGENT : PANEL_SAYS,
 });
 
 /** `prompt`: the project has a lead prompt file. */
@@ -46,17 +51,52 @@ export function sessionFacts(at: Place, prompt: boolean): Fact {
 /** What the runner said about its jobs, `undefined` while it is being asked, `null` when it could not be. */
 export type Reports = RunnerLive | null | undefined;
 
-/** A job's model and tokens, as its agent reported them. */
-export function reported(live: Reports, id: number, hidden: boolean): { model: string; tokens: string } {
-  const both = (t: string) => ({ model: t, tokens: t });
-  if (live === undefined) return both("Asking the runner…");
-  if (live === null || live.type !== "live") return both("Not known: the runner's report could not be read.");
-  const found = live.jobs.find((j) => j.job.id === id);
+/** The adapters of the runner, by their names in its records. */
+const TOOLS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", acp: "An agent over ACP" };
+
+/** What a job used of its limits, without the one on cost. */
+function usedText({ used: u }: LiveJob, most: JobLimits | null | undefined, hidden: boolean): string {
+  if (!u || !most) return "";
+  if (!u.attempts) return "No attempt yet.";
+  const n = (v: number) => v.toLocaleString("en-US");
+  const attempt = u.attempts > most.attempts ? `Attempt ${u.attempts}: you queued it again after the ${most.attempts} it gets by itself.` : `Attempt ${u.attempts} of ${most.attempts}.`;
+  const further = u.furtherTurns ? ` Further turns: ${u.furtherTurns} of ${most.furtherTurns}.` : "";
+  const tokens = hidden ? MASK : `${n(u.tokens)} of ${n(most.tokens)}`;
+  return `${attempt}${further} Used so far: ${tokens} tokens, ${n(u.turns)} of ${n(most.turns)} turns, ${n(Math.floor(u.seconds / 60))} of ${n(most.minutes)} minutes.`;
+}
+
+/** What the runner kept of a job, and what its agent reported. `used` is empty when it is not known. */
+export function reported(live: Reports, id: number, hidden: boolean): { tool: string; model: string; tokens: string; used: string } {
+  const all = (t: string) => ({ tool: t, model: t, tokens: t, used: "" });
+  if (live === undefined) return all("Asking the runner…");
+  if (live === null || live.type !== "live") return all("Not known: the runner's report could not be read.");
+  const j = live.jobs.find((x) => x.job.id === id);
   // it answers with the jobs that matter most
-  if (!found) return both("Not known: this job is not in the runner's answer.");
-  const feed = found.feed;
-  if (!feed) return both("Not known: there is no report from its agent.");
-  return { model: feed.model ?? "Not known: its agent did not name it.", tokens: tokenText(feed.tokens, hidden) };
+  if (!j) return all("Not known: this job is not in the runner's answer.");
+  const used = usedText(j, live.limits, hidden);
+  if (j.used?.attempts === 0) return { ...all(NONE_RAN), used };
+  const model = j.model ?? j.feed?.model;
+  return {
+    tool: j.tool ? TOOLS[j.tool] ?? j.tool : NOT_KEPT,
+    model: model ?? (j.feed ? "Not known: its agent did not name it." : "Not known: there is no report from its agent."),
+    tokens: j.feed ? tokenText(j.feed.tokens, hidden) : "Not known: there is no report from its agent.",
+    used,
+  };
+}
+
+/** What a stopped job waits for. */
+function goesOn(s: Extract<Sign, { from: "job" }>): string {
+  if (s.stoppedAt === "merged") return "It is done when the default branch and the required checks of its pull request are green.";
+  if (s.pr !== null) return "It goes on when its pull request is merged. Once that is closed, you can queue it again.";
+  if (s.state === "failed") return "The runner tries it again while it has an attempt left. After that, it goes on only when you queue it again.";
+  return "It goes on only when you queue it again.";
+}
+
+/** What repeats for a job, and what it used of its limits. */
+function jobLoop(s: Extract<Sign, { from: "job" }>, used: string, hidden: boolean): string {
+  const stopped = !s.place || s.stoppedAt;
+  const rule = !s.place ? "Stopped. The runner does not say at which step." : s.stoppedAt ? `Stopped at ${PLACE_WORDS[s.place]}. ${goesOn(s)}` : s.place === "build" && s.pr !== null ? FURTHER_TURN : runnerLoop(s.place);
+  return [rule, used || (!stopped && s.place === "build" && s.pr === null ? usual(hidden) : "")].filter(Boolean).join(" ");
 }
 
 const BY: Record<NonNullable<Sign["by"]>, string> = {
@@ -75,17 +115,21 @@ export const placeText = (at: Place | null): string =>
 
 export interface Worker { key: string; title: string; facts: Fact; tokens: string | null }
 
-/** Who works on a piece, with what is known of each. `at` of a stopped job is not known, so neither is its loop. */
+/** A job that waits in the queue for its second attempt has a first one to show. */
+const ranBefore = (live: Reports, id: number): boolean =>
+  live?.type === "live" && (live.jobs.find((x) => x.job.id === id)?.used?.attempts ?? 0) > 0;
+
+/** Who works on a piece, with what is known of each. */
 export function workersOf(x: Piece, p: Pick<Project, "leadPrompt">, live: Reports, masked: boolean, hidden: boolean): Worker[] {
   return x.signs.flatMap((s, n): Worker[] => {
     if (s.from !== "job" && s.from !== "session") return [];
     const l = signLine(s, x.place, masked);
     const title = `${l.what}: ${l.word}`;
     if (s.from === "session") return [{ key: `s${s.pid}-${n}`, title, facts: sessionFacts(x.place ?? "build", !!p.leadPrompt), tokens: null }];
-    if (s.place === "approve") return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
+    if (s.place === "approve" && !s.stoppedAt && !ranBefore(live, s.id)) return [{ key: `j${s.id}`, title, facts: runnerFacts(s.place, hidden), tokens: null }];
     // no agent works on a merged job either, but one did
-    const { model, tokens } = reported(live, s.id, hidden);
-    return [{ key: `j${s.id}`, title, facts: { loop: s.place === "build" && s.pr !== null ? FURTHER_TURN : s.place ? runnerLoop(s.place, hidden) : "Stopped. The runner does not say at which step.", tool: NOT_REPORTED, model }, tokens }];
+    const { tool, model, tokens, used } = reported(live, s.id, hidden);
+    return [{ key: `j${s.id}`, title, facts: { loop: jobLoop(s, used, hidden), tool, model }, tokens }];
   });
 }
 

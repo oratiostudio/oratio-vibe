@@ -104,6 +104,9 @@ pub enum Reply {
         /// Those of them the owner paused.
         #[serde(default)]
         paused: Vec<String>,
+        /// What each job may use. `None` from a runner that does not say.
+        #[serde(default)]
+        limits: Option<Limits>,
     },
     /// Newest first.
     Audit {
@@ -188,6 +191,33 @@ pub struct JobSummary {
     pub state: String,
     pub pr: Option<u32>,
     pub updated_at: i64,
+    /// The state a stopped job was in before it stopped.
+    #[serde(default)]
+    pub stopped_at: Option<String>,
+}
+
+/// What every job may use, over all its attempts and further turns. The limit on cost is left out: a dollar figure is
+/// shown only behind the app's cost switches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Limits {
+    pub attempts: u32,
+    pub further_turns: u32,
+    /// Without cache reads.
+    pub tokens: u64,
+    pub turns: u64,
+    pub minutes: u64,
+}
+
+/// What one job used of them. Its time is counted while an agent works.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Used {
+    pub attempts: u32,
+    pub further_turns: u32,
+    pub tokens: u64,
+    pub turns: u64,
+    pub seconds: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,6 +227,14 @@ pub struct LiveJob {
     pub created_at: i64,
     /// `None` when no agent reported anything for the job.
     pub feed: Option<Feed>,
+    /// The tool of the job's last turn, by the name of the runner's adapter.
+    #[serde(default)]
+    pub tool: Option<String>,
+    /// The model that turn's agent named.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub used: Option<Used>,
 }
 
 /// Token counts in the four classes.

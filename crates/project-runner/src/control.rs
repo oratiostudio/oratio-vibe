@@ -8,11 +8,16 @@
 
 use crate::credentials::{CredentialStore, Keychain, Token};
 use crate::github::{Gh, GitHub};
+use crate::merge_loop::MAX_FIX_TURNS;
+use crate::state::MAX_ATTEMPTS;
 use crate::state::{Event, State};
-use crate::store::{self, is_unsafe_to_show, Job, Store};
+use crate::store::{self, is_unsafe_to_show, Job, JobFacts, Store};
 use crate::{approve, feed, settings, stop};
-use runner_link::{AuditRecord, JobSummary, LiveJob, Refusal, Reply, Request, Server, MAX_REPLY};
+use runner_link::{
+    AuditRecord, JobSummary, Limits, LiveJob, Refusal, Reply, Request, Server, Used, MAX_REPLY,
+};
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -30,7 +35,13 @@ const GITHUB_WAIT: Duration = Duration::from_millis(3500);
 /// Opens the socket, only if the settings file turns the runner on.
 pub fn bind(data_dir: &Path) -> Result<Server, String> {
     settings::load(data_dir).map_err(|why| format!("The runner is off: {why}."))?;
-    Server::bind(data_dir).map_err(|e| format!("The runner cannot listen: {e}."))
+    let server = Server::bind(data_dir).map_err(|e| format!("The runner cannot listen: {e}."))?;
+    // The reads never change the database, so one from an older version is brought up to date here, once no other runner
+    // is listening: an older one could not read it any more. One that cannot be is reported by the reads.
+    if store::database_file(data_dir).exists() {
+        let _ = Store::open(data_dir);
+    }
+    Ok(server)
 }
 
 /// The settings are read for every request, so turning the runner off takes effect at once.
@@ -207,14 +218,51 @@ fn reported(mut jobs: Vec<Job>, max: usize) -> Vec<Job> {
     jobs
 }
 
-fn read_jobs(data_dir: &Path) -> Result<(Vec<Job>, u32), Refusal> {
-    let read = || -> crate::store::Result<_> {
-        Ok(
-            match Store::open_read_only_within(data_dir, DATABASE_WAIT)? {
-                Some(store) => (store.jobs()?, store.running()?),
-                None => (Vec::new(), 0),
-            },
-        )
+struct Records {
+    jobs: Vec<Job>,
+    running: u32,
+    /// There were more than `max`.
+    truncated: bool,
+    facts: BTreeMap<i64, JobFacts>,
+    used: BTreeMap<i64, Used>,
+}
+
+impl Records {
+    fn facts(&self, j: &Job) -> JobFacts {
+        self.facts.get(&j.id).cloned().unwrap_or_default()
+    }
+}
+
+/// The jobs to report. What they used is read only `with_usage`.
+fn read_jobs(data_dir: &Path, max: usize, with_usage: bool) -> Result<Records, Refusal> {
+    let read = || -> store::Result<_> {
+        let mut r = Records {
+            jobs: Vec::new(),
+            running: 0,
+            truncated: false,
+            facts: BTreeMap::new(),
+            used: BTreeMap::new(),
+        };
+        let Some(store) = Store::open_read_only_within(data_dir, DATABASE_WAIT)? else {
+            return Ok(r);
+        };
+        let jobs = store.jobs()?;
+        r.truncated = jobs.len() > max;
+        r.jobs = reported(jobs, max);
+        r.running = store.running()?;
+        r.facts = store.facts()?;
+        for j in r.jobs.iter().filter(|_| with_usage) {
+            let spent = store.spent(j.id)?;
+            let used = Used {
+                attempts: j.attempts,
+                further_turns: r.facts(j).further_turns,
+                tokens: spent.tokens.billable(),
+                turns: spent.turns,
+                seconds: spent.duration.as_secs(),
+            };
+            r.used.insert(j.id, used);
+        }
+        Ok(r)
     };
     read().map_err(|_| Refusal::Unavailable)
 }
@@ -227,7 +275,7 @@ fn shown(s: &str) -> String {
         .collect()
 }
 
-fn summary(j: &Job) -> JobSummary {
+fn summary(j: &Job, facts: &JobFacts) -> JobSummary {
     JobSummary {
         id: j.id,
         repository: shown(&j.repository),
@@ -235,30 +283,44 @@ fn summary(j: &Job) -> JobSummary {
         state: j.state.code().to_string(),
         pr: j.pr.map(|p| p.number),
         updated_at: j.updated_at,
+        stopped_at: facts.stopped_at.map(|s| s.code().to_string()),
     }
 }
 
 fn status(data_dir: &Path) -> Result<Reply, Refusal> {
-    let (jobs, running) = read_jobs(data_dir)?;
-    let truncated = jobs.len() > MAX_JOBS;
+    let r = read_jobs(data_dir, MAX_JOBS, false)?;
     Ok(Reply::Status {
-        jobs: reported(jobs, MAX_JOBS).iter().map(summary).collect(),
-        running,
-        truncated,
+        jobs: r.jobs.iter().map(|j| summary(j, &r.facts(j))).collect(),
+        running: r.running,
+        truncated: r.truncated,
     })
 }
 
 fn live(data_dir: &Path, enabled: &settings::Enabled) -> Result<Reply, Refusal> {
-    let (jobs, running) = read_jobs(data_dir)?;
-    let truncated = jobs.len() > MAX_LIVE_JOBS;
-    let jobs = reported(jobs, MAX_LIVE_JOBS)
+    let r = read_jobs(data_dir, MAX_LIVE_JOBS, true)?;
+    let jobs = r
+        .jobs
         .iter()
-        .map(|j| LiveJob {
-            job: summary(j),
-            created_at: j.created_at,
-            feed: feed::read(data_dir, j),
+        .map(|j| {
+            let facts = r.facts(j);
+            LiveJob {
+                job: summary(j, &facts),
+                created_at: j.created_at,
+                feed: feed::read(data_dir, j),
+                tool: facts.tool.as_deref().map(shown),
+                model: facts.model.as_deref().map(shown),
+                used: r.used.get(&j.id).copied(),
+            }
         })
         .collect();
+    let of = enabled.limits();
+    let limits = Some(Limits {
+        attempts: MAX_ATTEMPTS,
+        further_turns: MAX_FIX_TURNS as u32,
+        tokens: of.tokens,
+        turns: of.turns,
+        minutes: of.minutes,
+    });
     let repositories: Vec<String> = enabled.repositories().map(String::from).collect();
     let paused = repositories
         .iter()
@@ -267,11 +329,12 @@ fn live(data_dir: &Path, enabled: &settings::Enabled) -> Result<Reply, Refusal> 
         .collect();
     Ok(fitted(Reply::Live {
         jobs,
-        running,
-        truncated,
+        running: r.running,
+        truncated: r.truncated,
         stopped: stop::is_stopped(data_dir),
         repositories,
         paused,
+        limits,
     }))
 }
 
@@ -463,6 +526,7 @@ mod tests {
             stopped,
             repositories,
             paused,
+            limits,
         } = reply
         else {
             panic!("not live")
@@ -476,6 +540,62 @@ mod tests {
         assert_eq!((feed.step_count, feed.steps.len()), (3, 3));
         assert_eq!(feed.session_id.as_deref(), Some("s"));
         assert!(jobs[1].feed.is_none());
+        let most = limits.unwrap();
+        assert_eq!(
+            (most.attempts, most.tokens, most.turns),
+            (2, 2_000_000, 100)
+        );
+        // nothing was launched, so nothing ran
+        assert_eq!(
+            (&jobs[0].tool, jobs[0].used),
+            (&None, Some(Used::default()))
+        );
+    }
+
+    #[test]
+    fn a_stopped_job_says_where_it_stopped_and_what_ran() {
+        let d = folder(Some(ON));
+        let mut store = Store::open(d.path()).unwrap();
+        approve(&mut store, 1);
+        store
+            .launch(1, "ROADMAP.md", "item text 1", b"prompt", 2)
+            .unwrap();
+        let run = store.held_run(1).unwrap();
+        store.set_tool(run, "claude-code").unwrap();
+        store.set_model(run, "claude-x").unwrap();
+        store.apply(1, Event::AgentStarted, 3).unwrap();
+        store.apply(1, Event::Park, 4).unwrap();
+        let Reply::Status { jobs, .. } = handle(d.path(), Request::Status {}) else {
+            panic!("not a status")
+        };
+        assert_eq!(jobs[0].state, "parked");
+        assert_eq!(jobs[0].stopped_at.as_deref(), Some("building"));
+        let Reply::Live { jobs, .. } = handle(d.path(), Request::Live {}) else {
+            panic!("not live")
+        };
+        assert_eq!(jobs[0].tool.as_deref(), Some("claude-code"));
+        assert_eq!(jobs[0].model.as_deref(), Some("claude-x"));
+        assert_eq!(jobs[0].used.unwrap().attempts, 1);
+    }
+
+    #[test]
+    fn a_database_from_an_older_version_is_brought_up_to_date_when_the_runner_starts() {
+        let d = folder(Some(ON));
+        approve(&mut Store::open(d.path()).unwrap(), 1);
+        let old = rusqlite::Connection::open(store::database_file(d.path())).unwrap();
+        old.execute_batch(
+            "ALTER TABLE runs DROP COLUMN tool; ALTER TABLE runs DROP COLUMN model; PRAGMA user_version=4;",
+        )
+        .unwrap();
+        drop(old);
+        let status = || handle(d.path(), Request::Status {});
+        // not while another runner is listening, which could not read it any more
+        let other = Server::bind(d.path()).unwrap();
+        assert!(bind(d.path()).is_err());
+        assert_eq!(status(), refused(Refusal::Unavailable));
+        drop(other);
+        let _server = bind(d.path()).unwrap();
+        assert!(matches!(status(), Reply::Status { jobs, .. } if jobs.len() == 1));
     }
 
     #[test]

@@ -13,7 +13,8 @@ const p = {
 const job = (state: string, place: Place | null) => ({ from: "job", id: 4, state, pr: 7, place, by: "number" }) as Sign;
 const session = { from: "session", branch: "claude/llama", pid: 5, name: "feed the llama", status: "waiting", waitingFor: "llama approval", place: "build", by: "branch" } as Sign;
 const piece = (place: Place | null, signs: Sign[], itemId: string | null = "i0"): Piece => ({ key: "k", itemId, place, signs });
-const live = (feed: object | null): Reports => ({ type: "live", jobs: [{ job: { id: 4 }, createdAt: 0, feed }], running: 1, truncated: false, stopped: false, repositories: [], paused: [] }) as unknown as Reports;
+const limits = { attempts: 2, furtherTurns: 4, tokens: 2_000_000, turns: 100, minutes: 60 };
+const live = (feed: object | null, kept: object = {}): Reports => ({ type: "live", jobs: [{ job: { id: 4 }, createdAt: 0, feed, ...kept }], running: 1, truncated: false, stopped: false, repositories: [], paused: [], limits }) as unknown as Reports;
 const tokens = { input: 1200, output: 30, cacheCreation: 4, cacheRead: 9 };
 const text = (h: string) => [...h.matchAll(/>([^<]+)/g)].map((m) => m[1]).join(" ");
 const show = (panel: Panel, pieces: Piece[], masked = false, l: Reports = undefined, project = p) =>
@@ -30,7 +31,7 @@ describe("the panel of a step", () => {
   });
   it("does not claim a tool for the runner, or a model for a session", () => {
     for (const at of ["build", "checks", "review"] as const) {
-      expect(runnerFacts(at, false).tool).toMatch(/^Not known/);
+      expect(runnerFacts(at, false).tool).toContain("The panel of a job says");
       expect(sessionFacts(at, true)).toMatchObject({ tool: "Claude Code", model: expect.stringMatching(/^Not known/) });
     }
   });
@@ -51,7 +52,7 @@ describe("the panel of a step", () => {
 describe("the panel of a piece", () => {
   const at: Panel = { t: "piece", key: "k" };
   it("gives the model its agent reported, or says why it is not known", () => {
-    expect(reported(live({ model: "claude-x", tokens }), 4, false)).toEqual({ model: "claude-x", tokens: expect.stringContaining("1,234 tokens") });
+    expect(reported(live({ model: "claude-x", tokens }), 4, false)).toMatchObject({ model: "claude-x", tokens: expect.stringContaining("1,234 tokens") });
     expect(reported(live({ model: "claude-x", tokens }), 4, true).tokens).toBe("Tokens ••••");
     expect(reported(live({ model: null, tokens }), 4, false).model).toMatch(/^Not known/);
     for (const l of [live(null), null, { type: "refused", reason: "off" } as Reports]) expect(reported(l, 4, false).model).toMatch(/^Not known/);
@@ -77,6 +78,40 @@ describe("the panel of a piece", () => {
     expect(loop(7)).toContain("If it fails, the job needs your decision.");
     expect(loop(7)).not.toContain("second one");
     expect(loop(null)).toContain("a second one if the first fails");
+  });
+  const used = { attempts: 1, furtherTurns: 0, tokens: 12_000, turns: 9, seconds: 330 };
+  it("gives the tool and the model the runner kept, and what the job used of its limits", () => {
+    const facts = (kept: object, hidden = false) => workersOf(piece("build", [{ ...job("building", "build"), pr: null } as Sign]), p, live({ model: "old", tokens }, kept), false, hidden)[0].facts;
+    const f = facts({ tool: "claude-code", model: "claude-x", used });
+    expect(f).toMatchObject({ tool: "Claude Code", model: "claude-x" });
+    expect(f.loop).toContain("Attempt 1 of 2. Used so far: 12,000 of 2,000,000 tokens, 9 of 100 turns, 5 of 60 minutes.");
+    // its own limits stand there, not the usual ones
+    expect(f.loop).not.toContain("Unless runner.json");
+    expect(facts({ used }, true).loop).toContain("•••• tokens");
+    expect(facts({ used }, true).loop).not.toContain("12,000");
+    expect(facts({ used: { ...used, attempts: 2, furtherTurns: 1 } }).loop).toContain("Attempt 2 of 2. Further turns: 1 of 4.");
+    expect(facts({ used: { ...used, attempts: 3 } }).loop).toContain("Attempt 3: you queued it again after the 2 it gets by itself.");
+    // a runner from before
+    expect(facts({})).toMatchObject({ tool: expect.stringMatching(/^Not known/), model: "old", loop: expect.stringContaining("Unless runner.json") });
+    expect(facts({ tool: "another" }).tool).toBe("another");
+  });
+  it("says at which step a stopped job stopped, and that nothing repeats there", () => {
+    const stopped = (state: string, place: Place, at: string, pr: number | null = null) => ({ ...job(state, place), pr, stoppedAt: at }) as Sign;
+    const [w] = workersOf(piece("build", [stopped("needs decision", "build", "building")]), p, live(null, { used }), false, false);
+    expect(w.title).toBe("Runner job 4: needs your decision, stopped at Build");
+    expect(w.facts.loop).toBe("Stopped at Build. It goes on only when you queue it again. Attempt 1 of 2. Used so far: 12,000 of 2,000,000 tokens, 9 of 100 turns, 5 of 60 minutes.");
+    // it can go on in other ways, and a merged job cannot be queued again
+    const says = (s: Sign) => workersOf(piece("build", [s]), p, live(null, { used }), false, false)[0].facts.loop;
+    expect(says(stopped("failed", "build", "building"))).toContain("tries it again while it has an attempt left");
+    expect(says(stopped("needs decision", "checks", "checks pending", 7))).toContain("when its pull request is merged");
+    expect(says(stopped("needs decision", "merge", "merged", 7))).toContain("Stopped at Merge. It is done when the default branch and the required checks of its pull request are green. Attempt");
+    // set aside before anything ran
+    const [q] = workersOf(piece("approve", [stopped("parked", "approve", "queued")]), p, live(null, { used: { ...used, attempts: 0 } }), false, false);
+    expect(q.facts).toEqual({ loop: "Stopped at Approve. It goes on only when you queue it again. No attempt yet.", tool: "None: no agent has run for this job.", model: "None: no agent has run for this job." });
+  });
+  it("keeps the first attempt of a job that is queued again", () => {
+    const [w] = workersOf(piece("approve", [job("queued", "approve")]), p, live(null, { tool: "claude", model: "claude-x", used }), false, false);
+    expect(w.facts).toMatchObject({ model: "claude-x", loop: expect.stringMatching(/nothing starts jobs yet.*Attempt 1 of 2/) });
   });
   it("does not guess at which step a stopped job is", () => {
     const [w] = workersOf(piece(null, [job("needs decision", null)]), p, live(null), false, false);

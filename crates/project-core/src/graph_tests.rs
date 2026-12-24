@@ -78,6 +78,7 @@ fn job(id: u64, state: &str, pr: Option<u32>) -> Job {
         id,
         state: state.into(),
         pr,
+        stopped_at: None,
     }
 }
 
@@ -214,6 +215,20 @@ fn every_state_of_a_runner_job_has_its_place_or_none() {
         let mut g = given(&[]);
         g.jobs = vec![job(4, state, None)];
         assert_eq!(places(&run(g)), [("job:4", place)], "{state}");
+    }
+    // a stopped job stands where it stopped
+    for (at, place) in [
+        ("queued", A),
+        ("building", B),
+        ("merged", Some(Place::Merge)),
+        ("a newer word", None),
+    ] {
+        let mut g = given(&[]);
+        g.jobs = vec![Job {
+            stopped_at: Some(at.into()),
+            ..job(4, "needs decision", None)
+        }];
+        assert_eq!(places(&run(g)), [("job:4", place)], "{at}");
     }
     let mut g = given(&[]);
     g.jobs = vec![job(4, "done", None)];
@@ -395,7 +410,7 @@ fn the_window_reads_these_names() {
             { "from": "branch", "name": "x", "worktree": false, "runner": false, "place": "build", "by": "number" },
             { "from": "pull", "number": 7, "draft": false, "checks": "unknown", "place": "pullOpen", "by": "number" },
             { "from": "session", "branch": "x", "pid": 5, "name": "s", "status": "busy", "waitingFor": null, "place": "build", "by": "number" },
-            { "from": "job", "id": 2, "state": "building", "pr": 7, "place": "build", "by": null },
+            { "from": "job", "id": 2, "state": "building", "stoppedAt": null, "pr": 7, "place": "build", "by": null },
         ] }], "held": 0, "oldBranches": 0 })
     );
 }

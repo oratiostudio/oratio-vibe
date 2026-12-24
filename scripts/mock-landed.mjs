@@ -85,7 +85,7 @@ const graphOf = (p) => {
   const pull = (number, place, checks, o = {}) => ({ from: "pull", number, draft: false, checks, place, by: "number", ...o });
   const branch = (name, by = null) => ({ from: "branch", name, worktree: true, runner: false, place: "build", by });
   const session = (pid, status, by, waitingFor = null) => ({ from: "session", branch: "claude/work", pid, name: `Session ${pid}`, status, waitingFor, place: "build", by });
-  const job = (id, state, place, pr = null) => ({ from: "job", id, state, pr, place, by: pr && "number" });
+  const job = (id, state, place, pr = null, stoppedAt = null) => ({ from: "job", id, state, pr, stoppedAt, place, by: pr && "number" });
   const work = [
     ["build", [branch("claude/work", "words"), session(1, "waiting", "words", "permission to run a command")]],
     ["build", [branch("queue/draft", "branch"), pull(41, "build", "failed", { draft: true, by: "branch" })]],
