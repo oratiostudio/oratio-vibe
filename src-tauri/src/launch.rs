@@ -606,10 +606,7 @@ mod tests {
         );
         assert_eq!(c(Tool::Codex), "cd '/p' && 'x' 'do it'");
         let w = powershell_command(Path::new("C:/p"), Tool::Claude, "x", Some(&id), "a'b");
-        assert!(
-            w.ends_with(&format!("& 'x' '--session-id' '{text}' 'a''b'")),
-            "{w}"
-        );
+        assert!(w.ends_with(&format!("& 'x' '--session-id' '{text}' 'a''b'")));
         for t in [Tool::Claude, Tool::Codex, Tool::ClaudeDesktop] {
             assert_eq!(Tool::parse(t.id()), Ok(t));
         }
