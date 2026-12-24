@@ -598,6 +598,12 @@ fn a_cancelled_skipped_or_missing_check_is_not_green() {
     assert_eq!(w.turns(), 0);
 }
 
+/// What each turn of the job was for.
+fn steps(s: &Store, id: i64) -> Vec<TurnStep> {
+    let turns = s.turns(id).unwrap();
+    turns.into_iter().map(|t| t.step.unwrap()).collect()
+}
+
 #[test]
 fn a_failing_check_gets_one_further_turn_and_a_second_failure_pauses() {
     let mut w = World::new();
@@ -608,6 +614,7 @@ fn a_failing_check_gets_one_further_turn_and_a_second_failure_pauses() {
     let why = w.agent.turn(1).feedback.clone().unwrap();
     assert!(why.contains("test"), "{why}");
     assert_eq!(w.ws.called("resume"), 1);
+    assert_eq!(steps(&s, id), [TurnStep::Build, TurnStep::FixChecks]);
     // The same pull request, not another one.
     assert_eq!(w.ws.opened.borrow().len(), 1);
     assert_eq!(state(&s, id), State::PrOpen);
@@ -688,6 +695,7 @@ fn review_comments_that_do_not_fit_are_kept_for_a_later_turn() {
     w.tick(&mut s);
     let first = w.agent.turn(1).feedback.clone().unwrap();
     assert!(first.contains("Please rework") && !first.contains("yyy"));
+    assert_eq!(steps(&s, id), [TurnStep::Build, TurnStep::FixReview]);
     assert_eq!(s.marks(id, Mark::Line).unwrap(), ["1"]);
 
     w.hub.pull(7, 102, "open", false);

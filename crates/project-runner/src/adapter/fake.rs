@@ -80,6 +80,7 @@ mod tests {
             item_text: String::new(),
             tracker_file: String::new(),
             lead_prompt: String::new(),
+            step: crate::state::TurnStep::Build,
             feedback: None,
             model: None,
             shell: true,

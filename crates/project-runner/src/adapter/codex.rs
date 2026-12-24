@@ -474,6 +474,7 @@ mod tests {
             item_text: "Do it".into(),
             tracker_file: "ROADMAP.md".into(),
             lead_prompt: "Lead.".into(),
+            step: crate::state::TurnStep::Build,
             feedback: None,
             model: None,
             shell: true,

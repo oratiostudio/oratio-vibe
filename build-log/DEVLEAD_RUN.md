@@ -79,6 +79,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | MP7 Goals | merged | #130 | branch queue/goals; approved by the owner on 2026-12-23 |
 | MP8 Decisions and risks | merged | #129 | branch queue/decisions-log; approved by the owner on 2026-12-23 |
 | Release 0.2.0 | open | #132 | branch queue/release-0.2.0; notes, screenshots and code check; the live check, tag, draft and publishing are the owner's |
+| One line per agent turn | open | #134 | branch queue/turn-records; approved by the owner on 2026-12-24, before AR2; no rule change |
 
 ## Decisions asked
 
