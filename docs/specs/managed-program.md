@@ -32,8 +32,8 @@ that, and only the owner can set them.
 - Home and the Org view leave Dependabot and Renovate pull requests out (`src/lib/needs.ts`, `src/lib/org.ts`).
 - Approving a run writes a hand-off and a JSON run record into the app data folder. The other launch buttons record
   nothing. The record has no base commit, tool, session id or result.
-- The runner has an append-only audit table and a branch protection check (`preflight.rs`), for runner jobs only, and no
-  command starts its merge loop.
+- The runner has an append-only audit table and a branch protection check (`preflight.rs`), for runner jobs only. `project-runner run`
+  starts its merge loop ([agent-roles.md](agent-roles.md), AR2).
 - A `decisions` tracker kind exists. There is no goals kind, risk log, milestone, date or owner field.
 
 Each step below says what the owner sees, what is read and stored, what is reused, which rules and privacy limits it
