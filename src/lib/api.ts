@@ -1,3 +1,4 @@
+import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
 import type { Moved } from "./briefing";
 import type { Ask } from "./cache";
@@ -196,6 +197,10 @@ export const api = {
   briefing: (projects: { path: string; head: string | null }[], since: number): Promise<Moved[]> =>
     isDesktop ? invoke<Moved[]>("briefing_cmd", { projects, since })
       : fetch("/mock/briefing.json").then((r) => (r.ok ? (r.json() as Promise<Moved[]>) : []), () => []),
+  /** What became of the changes made with each tool, from the saved records. A plain browser reads /mock/compare.json. */
+  compareTools: (paths: string[], since: number): Promise<Compared[]> =>
+    isDesktop ? invoke<Compared[]>("compare_tools_cmd", { paths, since })
+      : fetch("/mock/compare.json").then((r) => (r.ok ? (r.json() as Promise<Compared[]>) : []), () => []),
   landedRecord: (project: Project, offset = 0): Promise<RecordPage> =>
     isDesktop
       ? invoke<RecordPage>("landed_record_cmd", { project, offset })

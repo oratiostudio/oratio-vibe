@@ -1167,6 +1167,18 @@ async fn guardrails_cmd(
     .await
 }
 
+/// What became of the changes made with each coding tool since a time, from the permanent record of each folder. Offline.
+/// Window only.
+#[tauri::command]
+async fn compare_tools_cmd(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+    since: i64,
+) -> Result<Vec<project_core::compare::Compared>, String> {
+    let data = data_dir(&app)?;
+    blocking(move || project_core::compare::compare(&data, &paths, since, now_secs())).await
+}
+
 /// Delete the answers from GitHub that are saved to spare asking again, and forget those held in memory. The record
 /// and everything else in the data folder stays.
 #[tauri::command]
@@ -1389,6 +1401,7 @@ pub fn run() {
             landed_files_cmd,
             landed_record_cmd,
             briefing_cmd,
+            compare_tools_cmd,
             spot_checks_cmd,
             set_spot_checks_cmd,
             spot_verdict_cmd,

@@ -8,6 +8,7 @@ import { githubProblem, inTurn, LIFETIME_MS, MOVING_MS, pages, pageStamp, commit
 import { useOnReturn } from "../lib/useCached";
 import { Freshness } from "./Freshness";
 import { AgentTables } from "./AgentTables";
+import { ToolCompare } from "./ToolCompare";
 
 /** One line for all the repositories shown: the oldest answer, and the worst of what went wrong. */
 function together(entries: (Entry<unknown> | undefined)[]): Entry<unknown> {
@@ -80,6 +81,7 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
         )}
       </div>
       <p className="muted small">Read from pull request, commit and branch metadata. Anyone can type a commit note or a branch name, so this is for reporting only.</p>
+      <ToolCompare projects={projects} hidePrivate={hidePrivate} />
       <AgentTables repos={repos} hidePrivate={hidePrivate} />
     </div>
   );
