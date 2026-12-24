@@ -25,6 +25,7 @@ fn row(n: i64) -> Row {
             base: None,
         },
         agents: vec![],
+        models: vec![],
         bot: None,
         merged_by: "same",
         checks: "passed",

@@ -440,6 +440,7 @@ fn field_words(field: &str) -> &str {
         "reviewBots" => "bot review",
         "items" => "linked items",
         "agents" => "agent signs",
+        "models" => "models named",
         "files" => "changed files",
         "also" => "other commits",
         "partOf" => "part of",
@@ -486,7 +487,7 @@ fn value_words(field: &str, v: &Value) -> String {
         ("when", _) => v.as_i64().map(iso_utc).unwrap_or_default(),
         ("items", _) => list(|x| &x["id"]),
         ("agents", _) => list(|x| &x["agent"]),
-        ("also", _) => list(|x| x),
+        ("also" | "models", _) => list(|x| x),
         ("files", _) => {
             let mut words = vec![text(&v["state"])];
             for (kind, n) in v["flags"].as_object().into_iter().flatten() {

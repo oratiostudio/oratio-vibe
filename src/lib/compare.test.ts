@@ -2,13 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CompareTable } from "../components/ToolCompare";
-import { ABILITIES, addUp, compareNotes, share, toolName, type Compared, type ToolCount } from "./compare";
+import { ABILITIES, addUp, compareNotes, modelLabel, modelRows, readTokens, share, tokenNotes, tokensBy, toolName, type Compared, type ToolCount } from "./compare";
+import { AmountsProvider } from "./amounts";
 import { TOOLS } from "./tool";
 
 const tool = (name: string | null, changes: number, o: Partial<ToolCount> = {}): ToolCount => ({
   tool: name, changes, weak: 0, byPull: changes, wayKnown: changes, passed: changes, checked: changes, noChecks: 0, broke: 0, afterKnown: changes, reviewed: 0, reviewKnown: changes, spotPassed: 0, spotFailed: 0, ...o,
 });
-const of = (path: string, tools: ToolCount[], o: Partial<Compared> = {}): Compared => ({ path, tools, several: 0, bots: 0, readTo: 1, askedAt: 1, whole: true, error: null, ...o });
+const of = (path: string, tools: ToolCount[], o: Partial<Compared> = {}): Compared => ({ path, tools, models: [], severalModels: 0, several: 0, bots: 0, readTo: 1, askedAt: 1, whole: true, error: null, ...o });
 
 describe("comparing the tools", () => {
   it("adds up the projects, most changes first and no sign last", () => {
@@ -45,6 +46,30 @@ describe("comparing the tools", () => {
     expect(html).toContain("2 passed, 0 failed");
     expect(html).toContain("not a ranking");
     expect(renderToStaticMarkup(createElement(CompareTable, { list: [], asked: 0, now: 1 }))).toContain("No saved change");
+  });
+  const use = (model: string | null, input: number) => ({ model, input, output: 1, cacheCreation: 1, cacheRead: 99, messages: 1 });
+  it("calls a model in the logs what the commits call it", () => {
+    const names = { "claude-opus-5-6": "Claude Opus 5.6", "claude-opus-5-6[1m]": "Claude Opus 5.6", "claude-sonnet-4-20250514": "Claude Sonnet 4", "claude-3-5-sonnet-20241022": "Claude Sonnet 3.5", "us.anthropic.claude-haiku-4-5-20251001-v1:0": "Claude Haiku 4.5", "gpt-5": "gpt-5" };
+    for (const [id, name] of Object.entries(names)) expect(modelLabel(id)).toBe(name);
+  });
+  it("puts tokens beside the results of a model, and lists a model that only used tokens", () => {
+    const list = [of("/a", [], { models: [tool(null, 4), tool("Claude Opus 5.6", 3)] })];
+    const got = { use: [use("claude-opus-5-6", 8), use("claude-opus-5-6[1m]", 88), use("claude-haiku-5-5", 1)], read: 1, off: 1, failed: 0, skippedFiles: 0 };
+    expect(modelRows(list, tokensBy(got.use)).map((r) => [r.tool, r.changes])).toEqual([["Claude Opus 5.6", 3], ["Claude Haiku 5.5", 0], [null, 4]]);
+    const draw = (tokens: typeof got | null) => renderToStaticMarkup(createElement(AmountsProvider, null, createElement(CompareTable, { list, asked: 1, now: 1, by: "model", tokens })));
+    expect(draw(got)).toMatch(/Claude Opus 5\.6<\/th><td>100 tokens/);
+    expect(draw(got)).toContain("No model named");
+    expect(draw(got)).toContain("not the cost of the changes");
+    expect(draw(null)).toContain("Reading…");
+    expect(tokenNotes(got)[0]).toContain("1 project has no tokens here");
+  });
+  it("reads only the logs that may be read, and two checkouts of one repository once", async () => {
+    const asked: string[] = [];
+    const t = await readTokens(["/a", "/b", "/off", "/bad"], (p) => p !== "/off",
+      async (p) => ({ tool: "x", folders: p === "/a" ? ["1", "2"] : p === "/b" ? ["2", "1"] : ["3"] }),
+      async (p) => { asked.push(p); if (p === "/bad") throw new Error("no"); return { input: 1, output: 1, cacheCreation: 1, cacheRead: 1, messages: 1, sessions: 1, filesSkipped: 2, byModel: [use("m", 1)] }; });
+    expect(asked).toEqual(["/a", "/bad"]);
+    expect(t).toEqual({ use: [use("m", 1)], read: 1, off: 1, failed: 1, skippedFiles: 2 });
   });
   it("lists as startable what the launcher offers", () => {
     const startable = ABILITIES.filter((a) => a.launch === "yes").map((a) => a.tool);

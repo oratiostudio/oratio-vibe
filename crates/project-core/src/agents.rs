@@ -281,6 +281,43 @@ fn unsurveyed_trailer(name: &str, email: &str) -> Option<Agent> {
     }
 }
 
+/// The models that these trailers name, each once: `Claude Opus 5.6`, or what Aider puts in brackets. Only the family and
+/// the version of a Claude model are kept, and nothing that is not written as a model's name.
+pub(crate) fn models(trailers: &[Trailer]) -> Vec<String> {
+    let mut out = Vec::new();
+    for t in trailers {
+        if !t.key.eq_ignore_ascii_case("co-authored-by") {
+            continue;
+        }
+        let name = t.name.as_deref().unwrap_or("").trim();
+        let email = t.email.as_deref().map(str::trim).unwrap_or("");
+        let version = |w: &&str| {
+            w.len() <= 8
+                && w.starts_with(|c: char| c.is_ascii_digit())
+                && w.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        };
+        let model = if claude_model_name(name)
+            && (email.is_empty() || vendor_address(email) == Some(Agent::Claude))
+        {
+            let words = name.split_whitespace();
+            let family = words.clone().take(2);
+            let kept: Vec<&str> = family
+                .chain(words.skip(2).take(1).filter(version))
+                .collect();
+            Some(kept.join(" "))
+        } else {
+            name.strip_prefix("aider (")
+                .and_then(|n| n.strip_suffix(')'))
+                .filter(|n| crate::usage::is_model_name(n))
+                .map(String::from)
+        };
+        if let Some(m) = model.filter(|m| !out.contains(m)) {
+            out.push(m);
+        }
+    }
+    out
+}
+
 /// `Claude <model family> ...`. A bare `Claude` or any other second word can be a person's name.
 fn claude_model_name(name: &str) -> bool {
     let mut words = name.split_whitespace();
