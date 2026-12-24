@@ -177,7 +177,7 @@ Godot fits 2D and smaller 3D games: it is lighter and its 2D tools are stronger.
 ### What to check before the export
 
 - Scale and rotation are applied in Blender.
-- Curves from an SVG are converted to a mesh, and the geometry is cleaned up. The import brings in the shapes only, not fills, gradients or text.
+- Curves from an SVG are converted to a mesh, and the geometry is cleaned up. The import brings in shapes, and plain fill colours as materials, but no gradients or text.
 - Complex materials are baked to image textures. The glTF export keeps only the materials it knows, not free node setups.
 - The PNG still has its transparency.
 
