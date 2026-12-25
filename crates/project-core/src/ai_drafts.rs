@@ -8,6 +8,7 @@
 //! picks it, and the app notes it here once the files are created.
 
 use crate::handoff::sanitize;
+use crate::program_lead::unseen;
 use crate::project_draft::{GoalText, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT};
 use crate::readiness::NeedState;
 use crate::spot::clean_note;
@@ -143,9 +144,14 @@ fn find<'a>(all: &'a mut [Idea], id: &str) -> Result<&'a mut Idea, String> {
     })
 }
 
+/// Text from an AI without what the owner could not see: it would go into their files unnoticed.
+fn visible(s: &str) -> String {
+    s.chars().filter(|c| !unseen(*c)).collect()
+}
+
 /// One line of text from an AI.
 fn line(s: &str, what: &str, most: usize) -> Result<String, String> {
-    let s = crate::pull_view::plain_text(&sanitize(s)).replace("<!--", "< !--");
+    let s = crate::pull_view::plain_text(&sanitize(&visible(s))).replace("<!--", "< !--");
     sized(s, what, most)
 }
 
@@ -161,8 +167,7 @@ fn sized(s: String, what: &str, most: usize) -> Result<String, String> {
 
 /// Some lines of text from an AI.
 fn prose(s: &str, what: &str) -> Result<String, String> {
-    // the length first: cleaning cuts at its own limit
-    sized(s.trim().into(), what, MAX_TEXT)?;
+    let s = visible(s);
     let lines = s.trim().lines().map(crate::pull_view::plain_text);
     sized(lines.collect::<Vec<_>>().join("\n"), what, MAX_TEXT)
 }
@@ -265,7 +270,9 @@ pub fn suggest(data_dir: &Path, s: &Suggestion, now: i64) -> Result<Value, Strin
         if !s.goals.is_empty() {
             return Err("goals belong to the question goals".into());
         }
-        let (text, names) = survey::checked(q, s.choice.as_deref(), s.text.as_deref(), &s.names)?;
+        let own = s.text.as_deref().map(visible);
+        let names: Vec<String> = s.names.iter().map(|n| visible(n)).collect();
+        let (text, names) = survey::checked(q, s.choice.as_deref(), own.as_deref(), &names)?;
         Part::Answer(Suggested {
             choice: s.choice.clone(),
             text: text.map(|t| clean_note(&t)),
@@ -359,8 +366,10 @@ pub fn suggest_items(
 
 /// An item without the list mark or box that an AI may put before it.
 fn open_box(s: &str) -> &str {
-    let s = s.trim().trim_start_matches(['-', '*', ' ']);
-    s.strip_prefix("[ ]").unwrap_or(s)
+    let s = s.trim();
+    let marked = s.strip_prefix("- ").or_else(|| s.strip_prefix("* "));
+    let s = marked.unwrap_or(s).trim_start();
+    s.strip_prefix("[ ] ").unwrap_or(s)
 }
 
 /// Refused while a required need is not met. `true` when only GitHub could say whether the default branch is protected, which this server
@@ -418,7 +427,8 @@ fn as_survey(d: &Idea) -> Survey {
     }
 }
 
-/// What the tool that writes a draft is told about it. Never what the owner did with it.
+/// What the tool that writes a draft is told about it. Whether the project was created shows in what the tools refuse; which
+/// suggestions the owner took or changed is never told.
 fn told(d: &Idea) -> Value {
     let mut texts: Vec<&str> = TEXTS
         .into_iter()

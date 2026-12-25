@@ -24,6 +24,7 @@ allowed is decided by `worktree-core` at the moment it runs.
   `git worktree prune` itself. Every write is a call into `worktree_core::actions`.
 - **No writes from `project-core`, the CLI or the MCP server.** They stay read-only. An agent connected over MCP can see
   cleanup candidates but cannot act on them. Cleanup exists only in the desktop app, behind a person's confirmation.
+  (Since GS6 the MCP server can save drafts of new projects in the app's data folder, once the owner allows it, and still writes to no repository: [guided-start](guided-start.md) section 7.)
 - **No way around a refusal.** Oratio Vibe adds no force flag or "trust me" parameter, and does not pass its own
   evidence into a write call (section 6 explains how squash-merge proof works instead).
 - **No remote changes.** No remote branch deletion, no `git fetch` started by Oratio Vibe for cleanup, no closing of
@@ -139,7 +140,7 @@ A worktree that links to nothing is shown as **unlinked**, not guessed at.
 ### 5.5 MCP and CLI
 
 `project-cli scan --json` and the MCP snapshot include `worktreeDetail` and the cleanup *candidates* (section 6.2), marked
-read-only. There is no MCP or CLI write tool.
+read-only. There is no MCP or CLI tool for it.
 
 ## 6. Cleanup candidates
 
@@ -196,7 +197,7 @@ Branch names, PR titles, item text and ledger notes are attacker-controlled text
 
 | Threat | Mitigation |
 |---|---|
-| Item or PR text persuades an agent (over MCP) to delete work | MCP and CLI have no write tools |
+| Item or PR text persuades an agent (over MCP) to delete work | MCP and CLI have no tool that writes to a repository |
 | A crafted ledger row or item marks unfinished work as done, so a branch looks like a candidate | intent only *adds* a reason; `worktree-core` still has to call it removable, and re-checks at run time |
 | A forged "merged" PR on a remote the repo's config points at | the PR-merge check (phase 5) requires the PR's head commit to equal the local tip, so it can only vouch for commits that GitHub reports merged on that same remote, the one the owner pushes to |
 | Hostile repo config runs code during a snapshot | handled by `worktree-core`'s hardened git environment, which Oratio Vibe now inherits |

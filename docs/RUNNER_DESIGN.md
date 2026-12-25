@@ -23,7 +23,7 @@ work.
 
 ## 2. Non-goals
 
-- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is the one exception; `project-core` and the MCP server still never write to a repository.) `project-core`, the app and the MCP server stay read-only. There is no new crate that
+- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is the one exception; `project-core` and the MCP server still never write to a repository.) `project-core`, the app and the MCP server stay read-only toward repositories. There is no new crate that
   can write to a repository or start a session by itself.
 - **Cleanup is not part of the run queue.** When an item is merged the app shows a link to open the project in worktree-explorer. Removing
   worktrees and branches is a separate, opt-in feature (see the worktree integration spec): read-only by default, per project,

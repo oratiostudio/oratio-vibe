@@ -1,6 +1,6 @@
 import { Button } from "@primer/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Suggested } from "../lib/aiDrafts";
+import { asSuggested, type Suggested } from "../lib/aiDrafts";
 import { api } from "../lib/api";
 import { answerText, asked, isAnswered, isChanged, MAX_ANSWER, namesOf, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
 import type { Project } from "../lib/types";
@@ -89,7 +89,7 @@ export function QuestionForm({ q, survey, suggestion, busy, error, head, onBack,
   const asking = !!leaving;
   useEffect(() => { if (asking) ask.current?.focus(); }, [asking]);
   return (
-    <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : [], !!hint && !changed); }}>
+    <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : [], asSuggested(hint, pick, text, which ? names : "")); }}>
       <h3 ref={head} tabIndex={-1} id="survey-ask">{q.ask}</h3>
       {hint && <p role="note"><b>An AI tool suggests the answer below.</b> It counts only once you press Save. Change it if it is not right.</p>}
       <div role="radiogroup" aria-labelledby="survey-ask" className="survey-picks">

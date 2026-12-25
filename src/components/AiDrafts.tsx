@@ -39,6 +39,8 @@ export function AiDraftsDialog({ state, hidePrivate, onChange, onReview, onClose
 export function DraftList({ drafts, on, busy, onReview, onRemove }: { drafts: AiDraft[]; on: boolean; busy: boolean; onReview: (d: AiDraft) => void; onRemove: (id: string) => void }) {
   const c = useCopy();
   const [asking, setAsking] = useState<string | null>(null);
+  // the keyboard goes along when the buttons change
+  const [kept, setKept] = useState<string | null>(null);
   const now = Date.now() / 1000;
   if (!drafts.length) return <p className="muted">{on ? "No drafts yet. Ask your AI tool to draft a project with Oratio Vibe." : "No drafts."}</p>;
   return (
@@ -53,14 +55,14 @@ export function DraftList({ drafts, on, busy, onReview, onRemove }: { drafts: Ai
           <div className="survey-acts">
             {asking === d.id ? (
               <>
-                <Button variant="danger" disabled={busy} aria-label={`Delete the draft: ${d.name}`} onClick={() => { setAsking(null); onRemove(d.id); }}>Delete the draft</Button>
-                <Button onClick={() => setAsking(null)}>Keep it</Button>
+                <Button key="yes" variant="danger" disabled={busy} aria-label={`Delete the draft: ${d.name}`} onClick={() => { setAsking(null); onRemove(d.id); }}>Delete the draft</Button>
+                <Button key="no" autoFocus aria-label={`Keep it: ${d.name}`} onClick={() => { setKept(d.id); setAsking(null); }}>Keep it</Button>
               </>
             ) : (
               <>
                 {!d.project && <Button variant="primary" aria-label={`Review: ${d.name}`} onClick={() => onReview(d)}>Review</Button>}
                 {d.items.length > 0 && <Button aria-label={`Copy the work items: ${d.name}`} onClick={() => c.copy(d.id, rowsText(d.items))}>{c.done === d.id ? "Copied ✓" : "Copy items"}</Button>}
-                <Button disabled={busy} aria-label={`Delete: ${d.name}`} onClick={() => setAsking(d.id)}>Delete</Button>
+                <Button key="delete" autoFocus={kept === d.id} disabled={busy} aria-label={`Delete: ${d.name}`} onClick={() => setAsking(d.id)}>Delete</Button>
               </>
             )}
           </div>

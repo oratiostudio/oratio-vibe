@@ -1,5 +1,6 @@
 /** Projects that a connected AI tool drafted over MCP, for the owner to confirm (docs/specs/guided-start.md, section 7). */
 import { emptyAbout, type About } from "./newProject";
+import { isChanged } from "./survey";
 
 export interface Suggested { choice: string | null; text: string | null; names: string[] }
 export interface AiDraft {
@@ -23,6 +24,15 @@ export const aboutOf = (d: AiDraft): About => ({ name: d.name, purpose: d.texts.
 
 /** What an AI wrote for the form. */
 export const wroteAbout = (d: AiDraft): boolean => Object.keys(d.texts).length + d.goals.length > 0;
+
+/** Whether the owner saves what an AI suggested as it was. */
+export const asSuggested = (hint: Suggested | undefined, pick: string | null, text: string, names: string): boolean => !!hint && !isChanged({ ...hint, at: "" }, pick, text, names);
+
+/** After the files were created: mark the draft as used. What went wrong with that, if anything; the files are there either way. */
+export async function markUsed(idea: AiDraft | undefined, failed: string | null | undefined, project: string, link: (id: string, project: string) => Promise<void>): Promise<string | null> {
+  if (!idea || failed) return null;
+  return link(idea.id, project).then(() => null, (e) => String((e as Error)?.message ?? e));
+}
 
 export function draftText(d: AiDraft): string {
   const answers = Object.keys(d.answers).length, texts = Object.keys(d.texts).length + (d.goals.length ? 1 : 0), items = d.items.length;

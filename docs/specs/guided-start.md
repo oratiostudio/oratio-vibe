@@ -159,8 +159,10 @@ suggestions filled in and marked as an AI's: the owner still picks the folder, a
   as a suggestion, and so is a question that the suggestions so far do not raise.
 - "Required needs are met" can only be read from a folder, so `suggest_items` works once the owner created the project from the draft. It reads the needs that
   the owner cannot set aside. Branch protection is not asked for over MCP: the answer says that it was not checked.
+- When the chosen folder already has every file, "Use this project for the draft" marks the draft as used without creating anything.
+- Characters that show nothing are taken out of an AI's text, so the owner approves only what they can see.
 - Accepted items are copied by the owner. Adding them from the app comes with MP11.
-- All 20 drafts count, also those that became a project, until the owner deletes them. The tools are told what is still open, never what the owner did with it.
+- All 20 drafts count, also those that became a project, until the owner deletes them. The tools learn what is still open and whether the project was created, never which suggestions the owner took or changed.
 
 ## 8. Steps
 

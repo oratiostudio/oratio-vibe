@@ -1,6 +1,6 @@
 import { Button, Flash, TextInput } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
-import { aboutOf, wroteAbout, type AiDraft } from "../lib/aiDrafts";
+import { aboutOf, markUsed, wroteAbout, type AiDraft } from "../lib/aiDrafts";
 import { api } from "../lib/api";
 import { asksGoals, asksPurpose, emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, moved, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder, type Step } from "../lib/newProject";
 import { openCount, startText, type Survey } from "../lib/survey";
@@ -47,8 +47,10 @@ export function NewProject({ hidePrivate, idea, onClose, onOpen }: { hidePrivate
   const go = (to: Stage) => { setError(null); setLeaving(false); setStage(to); };
   const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p!, about, null)); setStage("preview"); });
   const create = () => run(async () => { const m = await api.createProjectFiles(p!, about, null, draft!.digest);
-    if (idea && !m.error) await api.linkAiDraft(idea.id, p!.path).catch((e) => setNotLinked(said(e)));
+    setNotLinked(await markUsed(idea, m.error, p!.path, api.linkAiDraft));
     setMade(m); setStage("done"); });
+  /** Every file was there already, so nothing is created: the owner says that the draft is about this project. */
+  const adopt = () => run(async () => { await api.linkAiDraft(idea!.id, p!.path); if (folder!.listed) onOpen(p!.path); else onClose(); });
   const close = () => {
     if (busy) return;
     if (stage === "done") { if (folder!.listed) onOpen(p!.path); else onClose(); return; }
@@ -104,6 +106,7 @@ export function NewProject({ hidePrivate, idea, onClose, onOpen }: { hidePrivate
             {stage === "about" && <Button variant="primary" disabled={busy || missing(about).length > 0} onClick={preview}>{busy ? "Preparing…" : "Show the files"}</Button>}
             {stage === "about" && <Button disabled={busy} onClick={() => go("folder")}>Back</Button>}
             {stage === "preview" && draft && newFiles(draft).length > 0 && <Button variant="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : `Create ${newFiles(draft).length} ${newFiles(draft).length === 1 ? "file" : "files"}`}</Button>}
+            {stage === "preview" && idea && draft && newFiles(draft).length === 0 && <Button variant="primary" disabled={busy} onClick={adopt}>Use this project for the draft</Button>}
             {stage === "preview" && <Button disabled={busy} onClick={() => go("about")}>Back</Button>}
             {stage === "done" && <Button variant="primary" onClick={close}>{folder!.listed ? "Open the project" : "Close"}</Button>}
           </div>

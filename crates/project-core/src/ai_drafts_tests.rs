@@ -156,11 +156,59 @@ fn a_suggestion_has_to_fit_its_question() {
 fn text_from_an_ai_is_cleaned() {
     let d = on();
     let v = start(d.path(), "Bak\u{202e}ery\nQUEUE-DATA <!-- x", NOW).unwrap();
-    assert_eq!(v["name"], "Bak?ery QUEUE_DATA < !-- x");
+    assert_eq!(v["name"], "Bakery QUEUE_DATA < !-- x");
     let id = v["draft"].as_str().unwrap();
     let said = say(id, "purpose", None, Some("One\u{7}\nTwo"));
     suggest(d.path(), &said, NOW).unwrap();
     assert_eq!(list(d.path()).unwrap()[0].texts["purpose"], "One?\nTwo");
+}
+
+#[test]
+fn what_the_owner_could_not_see_is_taken_out() {
+    let d = on();
+    // tag characters spell a hidden instruction
+    let hide = |s: &str| format!("{s}\u{e0070}\u{e0075}\u{200b}\u{2060}\u{feff}\u{202e}");
+    let v = start(d.path(), &hide("Bakery"), NOW).unwrap();
+    let id = v["draft"].as_str().unwrap();
+    let mut goals = say(id, "goals", None, None);
+    goals.goals = vec![GoalText {
+        text: hide("Fast"),
+        check: hide("One minute"),
+    }];
+    let mut tools = say(id, "tools", Some("some"), None);
+    tools.names = vec![hide("git")];
+    for s in [
+        say(id, "purpose", None, Some(&hide("Bread"))),
+        say(id, "kind", None, Some(&hide("A sign"))),
+        goals,
+        tools,
+    ] {
+        suggest(d.path(), &s, NOW).unwrap();
+    }
+    assert!(suggest(d.path(), &say(id, "users", None, Some(&hide(""))), NOW).is_err());
+    assert!(suggest(d.path(), &say(id, "kind", None, Some(&hide(""))), NOW).is_err());
+    let all = &list(d.path()).unwrap()[0];
+    assert_eq!(all.name, "Bakery");
+    assert_eq!(all.texts["purpose"], "Bread");
+    assert_eq!(all.answers["kind"].text.as_deref(), Some("A sign"));
+    assert_eq!(all.answers["tools"].names, ["git"]);
+    let saved = std::fs::read_to_string(file(d.path())).unwrap();
+    assert!(saved.is_ascii() && !saved.contains("\\u"), "{saved}");
+    assert_eq!(line(&hide("Bake"), "an item", 10).unwrap(), "Bake");
+}
+
+#[test]
+fn only_a_list_mark_is_taken_from_an_item() {
+    for (from, to) in [
+        ("- [ ] Bake", "Bake"),
+        ("* Bake", "Bake"),
+        ("[ ] Bake", "Bake"),
+        ("**Login**: add it", "**Login**: add it"),
+        ("--json for the CLI", "--json for the CLI"),
+        ("*.tmp is ignored", "*.tmp is ignored"),
+    ] {
+        assert_eq!(open_box(from), to);
+    }
 }
 
 #[test]

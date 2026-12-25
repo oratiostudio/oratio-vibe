@@ -56,7 +56,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - Three tools of the MCP server save drafts of new projects (`crates/project-core/src/ai_drafts.rs`): one file in the app's data folder, and only
   while the owner's switch "Let connected AI tools draft projects" is on. The switch is read at every call; missing or malformed means off.
   A draft holds suggestions. No tool can answer a survey question, accept the notice, name a folder or create a file: only a click in the
-  window does. Text is cleaned, capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
+  window does. Text is cleaned (characters that show nothing are taken out), capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
   are kept. Tests cover the switch, the limits and that nothing is written into a project. As with the allow lists, the switch is a default
   for well-behaved callers, not a barrier against a program that can write the owner's files itself.
 - Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
