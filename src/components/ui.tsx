@@ -4,19 +4,34 @@ import type { Counts, State } from "../lib/types";
 import { LANES, STATE_META } from "../lib/format";
 
 /** Progress ring: the number is always printed, colour is only reinforcement. */
-export function Ring({ percent, size = 64, empty = false }: { percent: number; size?: number; empty?: boolean }) {
+/** The share done in the middle; with `counts`, the ring is split by state in the same colours as the labels beside it. */
+export function Ring({ percent, size = 64, empty = false, counts }: { percent: number; size?: number; empty?: boolean; counts?: Counts }) {
   const stroke = Math.max(6, size / 9);
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
+  const total = counts ? counts.done + counts.partial + counts.todo + counts.blocked : 0;
+  // done, then in progress, then blocked; what is left (next) stays the grey track
+  const parts = counts && total > 0
+    ? ([["done", counts.done, "var(--fgColor-success)"], ["now", counts.partial, "var(--fgColor-accent)"], ["blocked", counts.blocked, "var(--fgColor-danger)"]] as const).filter(([, n]) => n > 0)
+    : [["done", percent, "var(--fgColor-success)"] as const];
+  const whole = counts && total > 0 ? total : 100;
+  let at = 0;
+  const label = empty ? "No roadmap items found" : counts && total > 0
+    ? `${percent}% done: ${counts.done} done, ${counts.partial} now, ${counts.blocked} blocked, ${counts.todo} next`
+    : `${percent}% done`;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={empty ? "No roadmap items found" : `${percent}% done`}>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--borderColor-muted)" strokeWidth={stroke} />
-      {!empty && (
-        <circle
-          cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--fgColor-success)" strokeWidth={stroke} strokeLinecap="round"
-          strokeDasharray={`${(c * percent) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      )}
+      {!empty && parts.map(([k, n, colour]) => {
+        const len = (c * n) / whole;
+        const gap = parts.length > 1 ? Math.min(2, len / 2) : 0;
+        const el = (
+          <circle key={k} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={colour} strokeWidth={stroke}
+            strokeDasharray={`${Math.max(0, len - gap)} ${c}`} strokeDashoffset={-at} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+        );
+        at += len;
+        return el;
+      })}
       <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={size * (empty ? 0.3 : 0.28)} fontWeight={700} fill="var(--fgColor-default)">
         {empty ? "—" : `${percent}%`}
       </text>

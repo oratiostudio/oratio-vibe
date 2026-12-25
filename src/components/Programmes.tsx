@@ -155,10 +155,10 @@ function Editor({ all, value, canBudget, onSave, onCancel, onDelete }: {
     onSave({ name: name.trim(), projects: [...all.filter((a) => sel.has(a.path)).map((a) => a.path), ...unseen], budgetUsd: canBudget ? b : value.budgetUsd ?? null });
   };
   return (
-    <div className="box costbox" role="group" aria-label="Edit project group">
+    <div className="box costbox groupform" role="group" aria-label="Edit project group">
       <FormControl><FormControl.Label>Name</FormControl.Label><TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} /></FormControl>
       <fieldset className="costswitches">
-        <legend className="small">Projects</legend>
+        <legend>Projects</legend>
         <div className="progpick">
           {all.map((p) => (
             <FormControl key={p.path}>

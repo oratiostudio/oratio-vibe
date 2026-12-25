@@ -31,7 +31,7 @@ export function TimelineView({ slots, project, useGh, hidePrivate }: { slots?: R
 
   return (
     <div className="orgview tl">
-      <div className="tl-head">
+      <div className={project ? "tl-head in-project" : "tl-head"}>
         <h2>Timeline</h2>
         {projects.length > 1 ? (
           <Select aria-label="Project" value={current.path} onChange={(e) => setPath(e.target.value)}>

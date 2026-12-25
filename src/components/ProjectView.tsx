@@ -38,7 +38,7 @@ import { GuardrailsView } from "./GuardrailsView";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
 import { MermaidView } from "./MermaidView";
-import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
+import { AgentBadge, Pill, Ring, useCopy } from "./ui";
 
 export function ProjectView({ p, note, work = null, warnings = [], themeTick, initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
   p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
@@ -112,11 +112,10 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
       <div className="pv-main">
         <button className="back" onClick={onBack}>← Back</button>
         <header className="pv-head">
-          <Ring percent={p.percent} size={96} empty={none} />
+          <Ring percent={p.percent} size={96} empty={none} counts={p.counts} />
           <div className="pv-title">
             <h1>{p.name} <AgentBadge agentic={p.agentic} signals={p.signals} /></h1>
             <div className="pills"><Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} /><Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} /></div>
-            <Bar counts={p.counts} />
             <p className="muted small">
               {p.git ? <>⑂ {!p.branch ? "detached" : masked && p.branch !== p.defaultBranch ? PRIVATE_BRANCH.toLowerCase() : p.branch}{p.dirty > 0 && <> · ● {p.dirty} uncommitted</>} · last commit {ago(p.lastCommitTs)} · {p.worktrees} worktree{p.worktrees === 1 ? "" : "s"}</> : "No git history (has .github only)"}
               {p.signals.length > 0 && <> · signs of AI agents: {p.signals.join(", ")}</>}
@@ -202,6 +201,11 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
     return { s, total: total.length, all: total.filter((i) => matchesQuery(i, query, masked)) };
   });
   const found = lanes.reduce((n, l) => n + l.all.length, 0);
+  // a source line on every card is noise when the whole board comes from one file or section
+  const sources = new Set(p.items.map((i) => itemView(i, masked).short ?? ""));
+  const showSource = sources.size > 1;
+  // an empty lane shrinks to a narrow strip, so the others get the width (the phone layouts ignore this)
+  const cols = lanes.map((l) => (l.total === 0 && !searching ? "minmax(110px, .4fr)" : "minmax(0, 1fr)")).join(" ");
   return (
     <>
       <div className="boardsearch" role="search">
@@ -210,17 +214,17 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
         {searching && <button type="button" className="act" onClick={() => onQuery("")}>Clear search</button>}
         <span className="muted small" role="status">{searching ? `${found} of ${p.items.length} items match` : ""}</span>
       </div>
-      <div className="board">
+      <div className="board" style={{ "--cols": cols } as React.CSSProperties}>
         {lanes.map(({ s, total, all }) => {
           const m = STATE_META[s];
           const collapsed = s === "done" && !doneOpen;
           const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
           return (
             <section key={s} className={`lane ${m.lane}`} aria-label={m.label}>
-              <h2><span aria-hidden>{m.glyph}</span> {m.label} <span className="count">{searching ? `${all.length} of ${total}` : total}</span></h2>
+              <h2><span aria-hidden>{m.glyph}</span> {m.label} {searching && <span className="count">{all.length} of {total}</span>}</h2>
               {all.length === 0 && <p className="muted small">{searching && total > 0 ? "No matches." : "Nothing here."}</p>}
               {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
-              {list.map((i) => <Card key={keys.get(i.id)} i={i} p={p} masked={masked} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
+              {list.map((i) => <Card key={keys.get(i.id)} i={i} p={p} masked={masked} showSource={showSource} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
               {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
             </section>
           );
@@ -230,14 +234,14 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
   );
 }
 
-function Card({ i, p, on, onSel, wt, masked }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean }) {
+function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean; showSource: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
   const v = itemView(i, masked);
   return (
     <button className={`icard${on ? " on" : ""}`} data-item={i.id} title={v.section ? `${v.full}\n${v.section}` : v.full} onClick={() => onSel({ t: "item", id: i.id })}>
       <span className="itext">{v.tag && <span className="idtag">{v.tag}</span>} {v.rest}</span>
-      {(v.short || open.length > 0) && (
-        <span className="imeta isec"><span>{v.short}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
+      {((showSource && v.short) || open.length > 0) && (
+        <span className="imeta isec"><span>{showSource ? v.short : ""}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
       )}
       {wt && <span className="imeta wtline">{worktreeText(wt, masked)}</span>}
     </button>
@@ -319,8 +323,8 @@ export function CodeTodos({ p, sel, onSel, masked }: { p: Project; sel: Sel | nu
   if (p.codeTodoTotal === 0) return <p className="muted">No TODO / FIXME / HACK comments in tracked files.</p>;
   return (
     <div>
-      <p className="muted small">{p.codeTodoTotal} comments in code{p.codeTodoTotal > p.codeTodos.length ? `, showing the first ${p.codeTodos.length}` : ""}. These are not counted in the progress ring.
-        {" "}<button className="linkbtn" onClick={() => c.copy("todos", p.codeTodos.map((i) => `${i.file}:${i.line} ${i.tag} ${i.text}`).join("\n"))}>{c.done === "todos" ? "Copied ✓" : "Copy list"}</button></p>
+      <p className="muted small todobar">{p.codeTodoTotal} comments in code{p.codeTodoTotal > p.codeTodos.length ? `, showing the first ${p.codeTodos.length}` : ""}. These are not counted in the progress ring.
+        {" "}<Button onClick={() => c.copy("todos", p.codeTodos.map((i) => `${i.file}:${i.line} ${i.tag} ${i.text}`).join("\n"))}>{c.done === "todos" ? "Copied ✓" : "Copy list"}</Button></p>
       <div className="list">
         {p.codeTodos.map((i) => (
           <button key={i.id} className={`row${sel?.t === "item" && sel.id === i.id ? " on" : ""}`} onClick={() => onSel({ t: "item", id: i.id })}>

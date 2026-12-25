@@ -1,7 +1,7 @@
 import { Button, Flash, TextInput } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
 import { aboutOf, markUsed, wroteAbout, type AiDraft } from "../lib/aiDrafts";
-import { api } from "../lib/api";
+import { api, isDesktop } from "../lib/api";
 import { asksGoals, asksPurpose, emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, moved, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder, type Step } from "../lib/newProject";
 import { openCount, startText, type Survey } from "../lib/survey";
 import { Modal } from "./Modal";
@@ -82,7 +82,8 @@ export function NewProject({ hidePrivate, idea, onClose, onOpen }: { hidePrivate
               <h3 ref={head} tabIndex={-1}>Where will the project live?</h3>
               {idea && <p><b>{idea.name}</b> was drafted by an AI tool. You confirm each answer and text yourself; nothing is decided yet.</p>}
               <p>Choose a folder that is a Git repository, new or already under way. Then answer a few questions, and the app drafts the files a project should start with. You see every file before anything is written.</p>
-              <div><Button variant={folder ? "default" : "primary"} disabled={busy} onClick={choose}>{folder ? "Choose another folder" : "Choose folder…"}</Button></div>
+              <div><Button variant={folder ? "default" : "primary"} disabled={busy || !isDesktop} onClick={choose}>{folder ? "Choose another folder" : "Choose folder…"}</Button></div>
+              {!isDesktop && <p className="muted small">Choosing a folder needs the desktop app.</p>}
               {folder && <p><b>{folder.name}</b><br /><span className="muted small">{folder.path}</span></p>}
               {folder && !p && (folder.inside
                 ? <p role="alert">⚠ This folder is a part of another repository, {folder.inside}. Choose a folder outside it.</p>
