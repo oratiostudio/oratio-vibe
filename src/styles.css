@@ -773,6 +773,8 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .survey-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .survey-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 0 20px 14px; }
 .newp .starterbox { margin: 8px 0 0; }
+.newp-git { display: grid; gap: 12px; justify-items: start; }
+.newp-git .starterbox { margin: 0; width: 100%; box-sizing: border-box; }
 .newp-goal { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); justify-items: start; }
 .newp-files details { border-top: 1px solid var(--borderColor-default); padding: 8px 0; }
 .newp-files summary { min-height: var(--target); display: list-item; align-content: center; font-weight: 600; cursor: pointer; }

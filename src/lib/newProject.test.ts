@@ -28,14 +28,16 @@ describe("new project", () => {
     expect(renderToStaticMarkup(createElement(Files, { draft: { ...draft, files: draft.files.slice(1) } }))).toContain("nothing to create");
   });
   it("lists what is left for the owner", () => {
-    const steps = nextSteps(["GOALS.md"], { remote: null }, false).map((s) => s.text + (s.command ?? "")).join("\n");
+    const steps = nextSteps(["GOALS.md"], { remote: null }, false, true).map((s) => s.text + (s.command ?? "")).join("\n");
     expect(steps).toMatch(/git add GOALS.md\ngit commit[^]*Create an empty repository[^]*runs the tests/);
-    const docs = nextSteps([], { remote: "x" }, true).map((s) => s.text + (s.command ?? "")).join("\n");
+    const docs = nextSteps([], { remote: "x" }, true, false).map((s) => s.text + (s.command ?? "")).join("\n");
     expect(docs).toContain("git push");
+    expect(docs).toContain("Folder to scan");
+    expect(steps).not.toContain("Folder to scan");
     expect(docs).not.toMatch(/git add|runs the tests/);
   });
   it("tells when it stopped half way", () => {
-    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, remote: null, documents: false }));
+    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, remote: null, documents: false, listed: true }));
     expect(html).toContain("Not every file could be created");
     expect(html).toContain("Created before that: GOALS.md");
     expect(html).toContain("has no line about them: locked");

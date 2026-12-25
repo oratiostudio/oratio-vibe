@@ -24,6 +24,8 @@ pub struct Folder {
     pub project: Option<Project>,
     /// The root of the repository that this folder is only a part of.
     pub inside: Option<String>,
+    /// Whether the folder that is scanned has it among its projects, so that the app can show it.
+    pub listed: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -36,8 +38,8 @@ pub struct Created {
     pub not_noted: Option<String>,
 }
 
-/// Look at a folder. Read-only.
-pub fn look(path: &str, home: Option<&Path>) -> Result<Folder, String> {
+/// Look at a folder. `scanned` is the folder whose projects the app shows. Read-only.
+pub fn look(path: &str, home: Option<&Path>, scanned: Option<&str>) -> Result<Folder, String> {
     let dir = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
     if !dir.is_dir() {
         return Err(format!("{path} is not a folder"));
@@ -47,6 +49,9 @@ pub fn look(path: &str, home: Option<&Path>) -> Result<Folder, String> {
     let (Some(name), false) = (name, own.as_deref() == Some(&dir)) else {
         return Err("Choose a folder of its own for the project".into());
     };
+    if dir.join(".git").is_file() {
+        return Err("This folder is a second checkout of a repository, or a part of one. Choose its main folder".into());
+    }
     let git = dir.join(".git").exists();
     let above = dir.ancestors().skip(1).find(|a| a.join(".git").exists());
     let project = if git {
@@ -58,7 +63,12 @@ pub fn look(path: &str, home: Option<&Path>) -> Result<Folder, String> {
     } else {
         None
     };
+    let listed = git
+        && scanned
+            .and_then(|root| project_core::discover::discover(root).ok())
+            .is_some_and(|found| found.iter().any(|f| Path::new(&f.path) == dir));
     Ok(Folder {
+        listed,
         path: dir.to_string_lossy().into_owned(),
         name: name.into(),
         project,
@@ -200,7 +210,7 @@ mod tests {
 
     impl Fix {
         fn p(&self) -> Project {
-            look(&self.dir.path().to_string_lossy(), None)
+            look(&self.dir.path().to_string_lossy(), None, None)
                 .unwrap()
                 .project
                 .unwrap()
@@ -342,14 +352,38 @@ mod tests {
     fn a_folder_without_git_or_inside_another_repository_is_said() {
         let f = fix();
         let path = |p: &Path| p.to_string_lossy().into_owned();
-        assert!(look(&path(f.dir.path()), Some(f.dir.path())).is_err());
+        assert!(look(&path(f.dir.path()), Some(f.dir.path()), None).is_err());
         let sub = f.dir.path().join("part");
         std::fs::create_dir(&sub).unwrap();
-        let found = look(&path(&sub), None).unwrap();
+        let found = look(&path(&sub), None, None).unwrap();
         assert!(found.project.is_none() && found.inside.is_some());
         assert_eq!(found.name, "part");
         std::fs::write(f.dir.path().join("a.txt"), "").unwrap();
-        assert!(look(&path(&f.dir.path().join("a.txt")), None).is_err());
-        assert!(look("/", None).is_err());
+        assert!(look(&path(&f.dir.path().join("a.txt")), None, None).is_err());
+        assert!(look("/", None, None).is_err());
+    }
+
+    #[test]
+    fn it_says_whether_the_app_shows_the_folder() {
+        let f = fix();
+        let all = tempfile::tempdir().unwrap();
+        let own = all.path().join("own");
+        std::fs::create_dir(&own).unwrap();
+        project_core::git::run(&own, &["init", "-q"]).unwrap();
+        let root = all.path().to_string_lossy().into_owned();
+        let listed = |p: &Path| {
+            look(&p.to_string_lossy(), None, Some(&root))
+                .unwrap()
+                .listed
+        };
+        assert!(listed(&own) && !listed(f.dir.path()));
+        assert!(!look(&own.to_string_lossy(), None, None).unwrap().listed);
+        // the second checkout of a repository shares its record with the first
+        let second = all.path().join("second");
+        std::fs::create_dir(&second).unwrap();
+        std::fs::write(second.join(".git"), "gitdir: x").unwrap();
+        assert!(look(&second.to_string_lossy(), None, None)
+            .unwrap_err()
+            .contains("main folder"));
     }
 }

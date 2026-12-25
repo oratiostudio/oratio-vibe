@@ -11,7 +11,7 @@ const STEP: Partial<Record<Stage, string>> = { folder: "Step 1 of 4: Folder", qu
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
 /** A new project, step by step. Nothing is written into the folder before "Create" on the last step. */
-export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: boolean; onClose: () => void; /** Files were created, or the owner wants to see the project. */ onOpen: (path: string) => void }) {
+export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: boolean; onClose: () => void; /** Files were created in a project that the app shows. */ onOpen: (path: string) => void }) {
   const [stage, setStage] = useState<Stage>("folder");
   const [folder, setFolder] = useState<Folder | null>(null);
   const [survey, setSurvey] = useState<Survey | null>(null);
@@ -41,7 +41,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   const create = () => run(async () => { setMade(await api.createProjectFiles(p!, about, draft!.digest)); setStage("done"); });
   const close = () => {
     if (busy) return;
-    if (stage === "done") { onOpen(p!.path); return; }
+    if (stage === "done") { if (folder!.listed) onOpen(p!.path); else onClose(); return; }
     if (!leaving && wrote(about, folder?.name ?? "")) { setLeaving(true); return; }
     onClose();
   };
@@ -54,34 +54,36 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   return (
     <Modal label="New project" contentKey={`${stage}${leaving}`} onClose={close} lead={<b>{STEP[stage] ?? "New project"}</b>}>
       <div className="survey newp">
+        {/* on top: the page starts there again when this shows */}
+        {leaving && (
+          <div className="newp-git" role="alert">
+            <p><b>What you wrote about the project is not saved.</b> Your answers to the questions are.</p>
+            <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(false)}>Keep editing</Button><Button onClick={onClose}>Close and lose it</Button></div>
+          </div>
+        )}
         {hidePrivate ? <p>Turn off &quot;Hide private&quot; first: this shows the folder, your answers and the files.</p>
           : stage === "folder" ? (
             <>
               <h3 ref={head} tabIndex={-1}>Where will the project live?</h3>
               <p>Choose a folder that is a Git repository, new or already under way. Then answer a few questions, and the app drafts the files a project should start with. You see every file before anything is written.</p>
-              <div><Button variant={p ? "default" : "primary"} disabled={busy} onClick={choose}>{folder ? "Choose another folder" : "Choose folder…"}</Button></div>
+              <div><Button variant={folder ? "default" : "primary"} disabled={busy} onClick={choose}>{folder ? "Choose another folder" : "Choose folder…"}</Button></div>
               {folder && <p><b>{folder.name}</b><br /><span className="muted small">{folder.path}</span></p>}
               {folder && !p && (folder.inside
                 ? <p role="alert">⚠ This folder is a part of another repository, {folder.inside}. Choose a folder outside it.</p>
                 : (
-                  <div role="alert">
+                  <div className="newp-git" role="alert">
                     <p>⚠ This folder has no Git yet. Git keeps every version of your files, so that a mistake can be undone. Open a terminal in the folder and run:</p>
                     <pre className="starterbox" tabIndex={0}>git init</pre>
-                    <Button disabled={busy} onClick={() => look(folder.path)}>Check again</Button>
+                    <Button variant="primary" disabled={busy} onClick={() => look(folder.path)}>Check again</Button>
                   </div>
                 ))}
               {p && survey && <p>{startText(survey)}</p>}
             </>
           ) : stage === "about" ? <AboutForm about={about} head={head} onChange={(a) => { setAbout(a); setLeaving(false); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
-          : made && p ? <Done made={made} remote={p.remote} documents={survey?.answers.kind?.choice === "docs"} head={head} /> : null}
+          : made && p ? <Done made={made} remote={p.remote} listed={folder!.listed} documents={survey?.answers.kind?.choice === "docs"} head={head} /> : null}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
-        {leaving ? (
-          <>
-            <p role="alert"><b>What you wrote about the project is not saved.</b> Your answers to the questions are.</p>
-            <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(false)}>Keep editing</Button><Button onClick={onClose}>Close and lose it</Button></div>
-          </>
-        ) : !hidePrivate && (
+        {!hidePrivate && !leaving && (
           <div className="survey-acts">
             {stage === "folder" && p && survey && <Button variant="primary" disabled={busy} onClick={() => go(answered ? "about" : "questions")}>{answered ? "Go on" : "Go on to the questions"}</Button>}
             {stage === "folder" && p && answered && <Button disabled={busy} onClick={() => go("questions")}>Change answers</Button>}
@@ -89,7 +91,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
             {stage === "about" && <Button disabled={busy} onClick={() => go("folder")}>Back</Button>}
             {stage === "preview" && draft && newFiles(draft).length > 0 && <Button variant="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : `Create ${newFiles(draft).length} ${newFiles(draft).length === 1 ? "file" : "files"}`}</Button>}
             {stage === "preview" && <Button disabled={busy} onClick={() => go("about")}>Back</Button>}
-            {stage === "done" && <Button variant="primary" onClick={close}>Open the project</Button>}
+            {stage === "done" && <Button variant="primary" onClick={close}>{folder!.listed ? "Open the project" : "Close"}</Button>}
           </div>
         )}
       </div>
@@ -149,14 +151,14 @@ export function Files({ draft, head }: { draft: Draft; head?: Head }) {
   );
 }
 
-export function Done({ made, remote, documents, head }: { made: Created; remote: string | null; documents: boolean; head?: Head }) {
+export function Done({ made, remote, documents, listed, head }: { made: Created; remote: string | null; documents: boolean; listed: boolean; head?: Head }) {
   return (
     <>
       <h3 ref={head} tabIndex={-1}>{made.error ? "Not every file could be created" : `${made.created.length} ${made.created.length === 1 ? "file was" : "files were"} created`}</h3>
       {made.error && <p role="alert">⚠ It stopped here: {made.error}. {made.created.length ? `Created before that: ${made.created.join(", ")}.` : "No file was finished."}</p>}
       {made.notNoted && <p role="alert">⚠ The files are there, but the project&apos;s record has no line about them: {made.notNoted}</p>}
       <p><b>What is left for you</b></p>
-      <ol className="newp-steps">{nextSteps(made.created, { remote }, documents).map((s) => <li key={s.text}>{s.text}{s.command && <pre className="starterbox" tabIndex={0}>{s.command}</pre>}</li>)}</ol>
+      <ol className="newp-steps">{nextSteps(made.created, { remote }, documents, listed).map((s) => <li key={s.text}>{s.text}{s.command && <pre className="starterbox" tabIndex={0}>{s.command}</pre>}</li>)}</ol>
     </>
   );
 }

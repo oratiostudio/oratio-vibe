@@ -786,8 +786,19 @@ fn append_adopter_snippet(project: String) -> Result<String, String> {
 
 /// Look at the folder the owner chose for a new project. Read-only.
 #[tauri::command]
-async fn new_project_folder_cmd(path: String) -> Result<project_files::Folder, String> {
-    blocking(move || project_files::look(&path, Some(home_dir().as_ref()))).await?
+async fn new_project_folder_cmd(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<project_files::Folder, String> {
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let scanned = match settings::read(&data) {
+            Saved::Read(s) => Some(s.root),
+            _ => None,
+        };
+        project_files::look(&path, Some(home_dir().as_ref()), scanned.as_deref())
+    })
+    .await?
 }
 
 /// The files the project would start with, exactly as they would be written. Read-only.
