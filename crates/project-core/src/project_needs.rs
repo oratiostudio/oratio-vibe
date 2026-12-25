@@ -9,7 +9,7 @@ use crate::share::text_open;
 use crate::Project;
 use serde_json::{json, Value};
 
-const HOW: &str = "Ask the owner the questions that are still open, one at a time, with their choices, and say what each choice means. Do not answer for the owner and do not guess. This server cannot save an answer: the owner answers in the app, on the project's Safety tab under Readiness, and accepts the notice there first. \"notChecked\" never counts as met, and \"met\" means that something is there, not that it is any good. A required need cannot be set aside. In a fix, \"Answer the questions\" and \"Guardrails\" are both on that Safety tab, and \"Hand to agent\" is on the Plan tab. Texts are written to the owner: \"you\" is the owner, not you.";
+const HOW: &str = "Ask the owner the questions that are still open, one at a time, with their choices, and say what each choice means. Do not answer for the owner and do not guess. This server cannot save an answer: the owner answers in the app, on the project's Safety tab under Readiness, and accepts the notice there first. \"notChecked\" never counts as met, and \"met\" means that something is there, not that it is any good. The owner cannot set a required need aside; only tests are, by themselves, where the owner said that a project holds only documents. In a fix, \"Answer the questions\" and \"Guardrails\" are both on that Safety tab, and \"Hand to agent\" is on the Plan tab. Texts are written to the owner: \"you\" is the owner, not you.";
 const NEW: &str = "This is the list for a project that does not exist yet, so nothing was looked at. Once its folder is among the scanned ones, pass its name to see what is met.";
 const GITHUB: &str = "GitHub was not asked how the default branch is protected or whether alerts are on, so those are notChecked. The app's Readiness page can ask.";
 const HIDDEN: &str = "This repository's text is withheld, so names are left out and the list is as if the owner had answered nothing and set nothing aside. They may have, so ask them whether they did before you ask the questions. The owner can turn on \"share private items\" for it in the app.";
@@ -88,6 +88,10 @@ pub fn project_needs(p: Option<&Project>) -> Result<Value, String> {
             count(NeedState::NotChecked),
         );
         out["required"] = json!({ "met": met, "missing": missing, "notChecked": unknown });
+        let aside = count(NeedState::SetAside);
+        if aside > 0 {
+            out["required"]["setAside"] = json!(aside);
+        }
         if all.iter().any(|n| n.id == "protected") {
             out["github"] = json!(GITHUB);
         }
@@ -184,6 +188,16 @@ mod tests {
     }
 
     #[test]
+    fn documents_need_no_tests_and_are_not_asked_where_they_run() {
+        let (_d, p) = project(json!({ "kind": "docs" }));
+        let v = project_needs(Some(&p)).unwrap();
+        assert_eq!(row(&v, "kind")["state"], "met");
+        assert_eq!(row(&v, "tests")["state"], "setAside");
+        assert_eq!(v["required"]["setAside"], 1);
+        assert!(!ids(&v, "questions").contains(&"runs".to_string()));
+    }
+
+    #[test]
     fn an_answered_question_is_not_asked_again() {
         let (_d, p) = project(
             json!({ "kind": "web", "secrets": "manager", "tools": "own:Only crates", "data": "none" }),
@@ -201,6 +215,8 @@ mod tests {
             p.github_visibility = Visibility::Unknown;
             project_needs(Some(&p)).unwrap()
         };
+        let docs = hidden(json!({ "kind": "docs" }));
+        assert_eq!(docs, hidden(json!({})));
         let one = hidden(json!({ "kind": "web", "data": "none", "tools": "none" }));
         let other = hidden(
             json!({ "kind": "own:Secret", "data": "both", "dataCare": "own:Secret", "tools": "some" }),

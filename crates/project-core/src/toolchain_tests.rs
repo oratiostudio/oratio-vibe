@@ -660,3 +660,23 @@ fn a_named_program_is_found_by_its_command_its_usual_name_or_as_a_server() {
     // it cannot be told
     assert_eq!(look("docker"), Availability::Unknown);
 }
+
+#[test]
+fn a_closing_optional_is_told_from_the_name() {
+    for (s, name, optional) in [
+        ("OBS Studio optional", "OBS Studio", true),
+        ("gh (Optional)", "gh", true),
+        ("gh, optional", "gh", true),
+        ("optional", "optional", false),
+        (" optional ", "optional", false),
+        ("(optional)", "(optional)", false),
+        ("nonoptional", "nonoptional", false),
+        (
+            "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}",
+            "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}",
+            false,
+        ),
+    ] {
+        assert_eq!(optional_name(s), (name, optional), "{s}");
+    }
+}

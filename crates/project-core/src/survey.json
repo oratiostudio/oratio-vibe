@@ -10,11 +10,12 @@
         { "id": "web", "label": "Website or web app", "means": "People open it in a browser." },
         { "id": "phone", "label": "Phone app", "means": "People install it on a phone or tablet, often from an app store." },
         { "id": "desktop", "label": "Desktop app or game", "means": "People install it on a computer." },
-        { "id": "tool", "label": "Service, script or library", "means": "Other programs or developers use it. It has no screens, or few." }
+        { "id": "tool", "label": "Service, script or library", "means": "Other programs or developers use it. It has no screens, or few." },
+        { "id": "docs", "label": "Documents or decisions, no app", "means": "For example notes, plans or a decision log. Nothing in it runs, so tests are not asked for." }
       ]
     },
     {
-      "id": "runs", "need": "kind", "ask": "Where will it run?",
+      "id": "runs", "need": "kind", "ask": "Where will it run?", "when": { "question": "kind", "not": "docs", "early": true },
       "choices": [
         { "id": "hosted", "label": "With a hosting service", "means": "The service keeps the servers running and updated. You pay it and follow its rules." },
         { "id": "own", "label": "On your own server", "means": "You keep it running, updated and secure yourself." },
@@ -25,7 +26,7 @@
       "id": "tools", "need": "tools", "ask": "Does it need other programs installed to run, or to be worked on?",
       "choices": [
         { "id": "none", "label": "No", "means": "Its programming language and its packages are all it needs. A service on the internet, such as Stripe, does not count: the app cannot check one." },
-        { "id": "some", "label": "Yes", "means": "Also command-line programs, such as the GitHub CLI or Docker, and apps such as Blender. The app then looks for them on this computer.", "names": "Which ones? One on each line. For a command-line program, write the command, such as gh." }
+        { "id": "some", "label": "Yes", "means": "Also command-line programs, such as the GitHub CLI or Docker, and apps such as Blender. The app then looks for them on this computer.", "names": "Which ones? One on each line. For a command-line program, write the command, such as gh. Write \"optional\" after one it can do without." }
       ]
     },
     {

@@ -106,7 +106,7 @@ function Row({ n, masked, canSave, onGuardrails, onAside }: { n: Need; masked: b
       </div>
       {(n.id === "protected" || n.id === "alerts") && n.state !== "met" && <Button aria-label={`See Guardrails: ${q.ask}`} onClick={onGuardrails}>See Guardrails</Button>}
       {canSave && !q.required && open && why === null && <Button aria-label={`Set aside: ${q.ask}`} onClick={() => setWhy("")}>Set aside</Button>}
-      {canSave && n.state === "setAside" && <Button disabled={busy} aria-label={`Take back: ${q.ask}`} onClick={() => save(false)}>Take back</Button>}
+      {canSave && !q.required && n.state === "setAside" && <Button disabled={busy} aria-label={`Take back: ${q.ask}`} onClick={() => save(false)}>Take back</Button>}
     </li>
   );
 }

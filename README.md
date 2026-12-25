@@ -286,6 +286,9 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
   app looks whether each is on this computer and runs none of them. One it cannot find is "not checked", since it may go by another name. Apps are looked for on
   macOS only; on Windows and Linux only programs on the search path can be found. Those listed under `[[tools]]` in `.agentic/project.toml` count as well. Named
   programs show here, not under Toolchain.
+- **Optional programs.** Write "optional" after a name ("OBS Studio optional"): it is looked for as well, but never holds the project back.
+- **Documents.** For a project of notes, plans or decisions, choose "Documents or decisions, no app". It is not asked where it runs, and tests on pull
+  requests are set aside. Everything else still applies. Choose another kind to have them back.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
 - Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Nothing is written
   into the project. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They

@@ -61,6 +61,11 @@ describe("readiness", () => {
     expect(draw(needs)).not.toContain("Take back");
     expect(draw(needs, { survey, masked: true })).not.toMatch(/Take back|A toy|Answer the questions/);
   });
+  it("leaves tests out of the count for documents, and offers no way to take that back", () => {
+    const needs = [need("tests", "setAside"), need("kind", "met")];
+    expect(readyText(needs)).toBe("All 1 required things are there.");
+    expect(draw(needs, { survey: { accepted: null, answers: {}, aside: {} } })).not.toContain("Take back");
+  });
   it("says GitHub was not asked, but only for a project on GitHub", () => {
     expect(draw([need("protected", "notChecked")], { useGh: false })).toContain("GitHub was not asked");
     expect(draw([need("protected", "notChecked")])).not.toContain("GitHub PRs is off");

@@ -53,7 +53,7 @@ Some answers add needs. Personal data or payments adds "how it is protected and 
 
 ## 4. The survey
 
-**Sees.** One question at a time, with two to four choices, the recommended one first and marked, a sentence on what each means, and
+**Sees.** One question at a time, with two to five choices, the recommended one first and marked, a sentence on what each means, and
 room for an own answer. Back, skip and come back later. Next to it, what is met and what is missing.
 
 - The questions come from the list in section 3. No AI is needed to answer them.
@@ -76,6 +76,10 @@ rules come with GS4, which can write their files. A recommended need can be set 
 setting that hold aside, comes with the first step in which the app makes items. Each answer, reason and the accepted notice is one `survey` line of the
 record, by `owner`; "suggested by an AI" comes with GS6. In an audit export the owner's words are left out wherever titles are.
 A "yes" to other programs asks which ones, and the app looks for them (added on 2026-12-24, after the owner's first try: the GitHub CLI had no place to go).
+
+**Two changes of 2026-12-24**, after the owner had answered for two more projects. "Documents or decisions, no app" is a kind: it is not asked where it runs, and tests on
+every pull request are not required of it. That is the one exception to "all nine are required", approved by the owner. And a program can be marked
+"optional" after its name, so that it never holds a project back.
 
 ## 5. Starting a project in the app
 

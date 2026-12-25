@@ -2,7 +2,7 @@
 import words from "../../crates/project-core/src/survey.json";
 
 export interface SurveyChoice { id: string; label: string; means: string; recommended?: boolean; /** The question for the names that belong to this answer. */ names?: string }
-export interface SurveyQuestion { id: string; need: string; ask: string; /** Asked only once `question` has another answer than `not`. */ when?: { question: string; not: string }; choices: SurveyChoice[] }
+export interface SurveyQuestion { id: string; need: string; ask: string; /** Asked only once `question` has another answer than `not`; with `early` also while it has none. */ when?: { question: string; not: string; early?: boolean }; choices: SurveyChoice[] }
 export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; /** Programs. */ names?: string[]; at: string }
 export interface Survey { /** When the notice was accepted. */ accepted: string | null; answers: Record<string, SurveyAnswer>; aside: Record<string, { why: string; at: string }> }
 
@@ -10,9 +10,9 @@ export const NOTICE: string[] = words.disclaimer;
 export const MAX_ANSWER = 500;
 const ALL = words.questions as SurveyQuestion[];
 
-/** The questions asked now: two of them depend on an earlier answer. */
+/** The questions asked now: some depend on an earlier answer. */
 export const asked = (s: Survey): SurveyQuestion[] =>
-  ALL.filter((q) => !q.when || (s.answers[q.when.question] && s.answers[q.when.question].choice !== q.when.not));
+  ALL.filter(({ when }) => !when || (s.answers[when.question] ? s.answers[when.question].choice !== when.not : !!when.early));
 
 /** Answered, and with names where the answer asks for them. */
 export function isAnswered(s: Survey, q: SurveyQuestion): boolean {
@@ -20,8 +20,8 @@ export function isAnswered(s: Survey, q: SurveyQuestion): boolean {
   return !!a && (!q.choices.find((c) => c.id === a.choice)?.names || !!a.names?.length);
 }
 
-/** One name on each line; a comma also ends one. */
-export const namesOf = (text: string): string[] => [...new Set(text.split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
+/** One name on each line; a comma also ends one, but not before "optional", which belongs to the name. */
+export const namesOf = (text: string): string[] => [...new Set(text.replace(/,[^\S\n]*(?=\(?optional\)?[^\S\n]*(?:[\n,]|$))/gi, " ").split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
 
 export const openCount = (s: Survey): number => asked(s).filter((q) => !isAnswered(s, q)).length;
 
