@@ -3,7 +3,7 @@ import words from "../../crates/project-core/src/survey.json";
 
 export interface SurveyChoice { id: string; label: string; means: string; recommended?: boolean; /** The question for the names that belong to this answer. */ names?: string }
 export interface SurveyQuestion { id: string; need: string; ask: string; /** Asked only once `question` has another answer than `not`; with `early` also while it has none. */ when?: { question: string; not: string; early?: boolean }; choices: SurveyChoice[] }
-export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; /** Programs. */ names?: string[]; at: string }
+export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; /** Programs. */ names?: string[]; /** Saved as an AI tool had suggested it. */ suggested?: boolean; at: string }
 export interface Survey { /** When the notice was accepted. */ accepted: string | null; answers: Record<string, SurveyAnswer>; aside: Record<string, { why: string; at: string }> }
 
 export const NOTICE: string[] = words.disclaimer;

@@ -20,6 +20,7 @@ spec adds that, for any person or team, with no rule specific to one organisatio
 
 - **No server, account or shared store.** Each person scans their own checkouts. Committed manifests keep views consistent.
 - **No write tools in this app's MCP server or command line.** They stay read-only (section 8.3).
+  (Since GS6 the MCP server can save drafts of new projects in the app's data folder, once the owner allows it, and still writes to no repository: [guided-start](guided-start.md) section 7.)
 - **No project-specific parsing.** A project describes its own files in its manifest; the parser stays generic.
 - **No cloning.** A repository that is not checked out is read through `gh`, opt-in, or shown as a placeholder (section 6).
 - **No private text in a public repository.** The manifest rules (section 4.3) exist to keep this true.
@@ -190,7 +191,7 @@ is advice: it never widens what cleanup offers. Candidate rules stay as in `docs
 
 ### 9.2 Cleanup over MCP: hand off
 
-This app's MCP server gets no write tool. `get_cleanup_candidates` names, for each candidate, the worktree-explorer MCP tool
+This app's MCP server gets no tool that writes to a repository. `get_cleanup_candidates` names, for each candidate, the worktree-explorer MCP tool
 and arguments (`remove_worktree` or `delete_branch`, repository, path or name). The agent calls worktree-explorer, which
 re-checks everything and may refuse. If worktree-explorer's server is not connected, the answer says so and gives the
 desktop app as the route. The rule in `CLAUDE.md` and the README ("no cleanup over MCP or the command line") stays true.

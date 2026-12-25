@@ -31,6 +31,7 @@ Coding agents are driven through their own headless modes.
 
 - **The app and the MCP server do not start acting.** `crates/project-core` stays read-only, the MCP server gets no write
   tool, and the runner is a separate binary that does nothing until the owner turns it on.
+  (Since GS6 the MCP server can save drafts of new projects in the app's data folder, once the owner allows it, and still writes to no repository: [guided-start](guided-start.md) section 7.)
 - **The runner never merges.** It has no merge call. At most it turns on GitHub's own auto-merge (section 4.3).
 - **No hosted service, inbound port, webhook server or tunnel.**
 - **No LLM in the control loop.** Planning and review happen inside a job, in the coding agent.

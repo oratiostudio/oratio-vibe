@@ -779,6 +779,14 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .newp-files details { border-top: 1px solid var(--borderColor-default); padding: 8px 0; }
 .newp-files summary { min-height: var(--target); display: list-item; align-content: center; font-weight: 600; cursor: pointer; }
 .newp-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
+.ai-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 20px; }
+.ai-switch { display: flex; align-items: flex-start; gap: 10px; min-height: var(--target); cursor: pointer; }
+.ai-switch input { margin-top: 4px; flex: none; }
+.ai-switch .hsub { display: block; }
+.ai-list li { flex-wrap: wrap; }
+.ai-list summary { min-height: var(--target); display: list-item; align-content: center; cursor: pointer; }
+.ai-items { margin: 0; padding-left: 1.4em; }
+.ai-list .ai-items li { display: list-item; padding: 4px 0; border: 0; }
 .gap-files { margin: 0; padding: 0; border: 0; min-width: 0; }
 .gap-files legend { padding: 0; }
 .gap-files legend, .newp h4 { margin: 0; font-size: 14px; font-weight: 600; }

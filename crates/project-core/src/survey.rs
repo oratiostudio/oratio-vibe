@@ -80,6 +80,9 @@ enum Line {
         /// Programs that belong to the choice.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         names: Vec<String>,
+        /// The owner saved it as a connected AI tool had suggested it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        suggested: bool,
         by: String,
     },
     Aside {
@@ -101,6 +104,9 @@ pub struct Answer {
     pub text: Option<String>,
     #[serde(default)]
     pub names: Vec<String>,
+    /// Saved as a connected AI tool had suggested it.
+    #[serde(default)]
+    pub suggested: bool,
     pub at: String,
 }
 
@@ -149,6 +155,19 @@ impl Survey {
         };
         let all = questions().iter().filter(|q| self.applies(q));
         all.filter(|q| !done(q)).count()
+    }
+
+    /// Whether this question is asked now.
+    pub(crate) fn asked_now(&self, id: &str) -> bool {
+        question(id).is_some_and(|q| self.applies(q))
+    }
+
+    /// The questions asked now that have no answer.
+    pub(crate) fn open_now(&self) -> Vec<&'static str> {
+        let all = questions().iter().filter(|q| self.applies(q));
+        all.filter(|q| !self.answers.contains_key(&q.id))
+            .map(|q| q.id.as_str())
+            .collect()
     }
 
     /// Each question that counts now, its answer in words and when it was given.
@@ -211,6 +230,7 @@ impl Survey {
                     choice,
                     text,
                     names,
+                    suggested,
                     ..
                 }) if fits(&question, choice.as_deref()) => {
                     // anyone can edit the file, and the names are used to look for programs
@@ -222,6 +242,7 @@ impl Survey {
                             choice,
                             text,
                             names,
+                            suggested,
                             at,
                         },
                     );
@@ -358,16 +379,13 @@ fn names_of(names: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Answer one question with one of its choices, or in own words. `names` goes with a choice that asks for them.
-pub fn answer(
-    data_dir: &Path,
-    project: &Project,
+/// Whether this can be the answer to a question, and its text and names, cleaned.
+pub(crate) fn checked(
     id: &str,
     choice: Option<&str>,
     text: Option<&str>,
     names: &[String],
-    now: i64,
-) -> Result<Survey, String> {
+) -> Result<(Option<String>, Vec<String>), String> {
     let q = question(id).ok_or("there is no such question")?;
     let text = match (choice, text) {
         (Some(_), None) if fits(id, choice) => None,
@@ -387,6 +405,36 @@ pub fn answer(
         (false, []) => vec![],
         _ => return Err("this answer takes no names".into()),
     };
+    Ok((text, names))
+}
+
+/// Answer one question with one of its choices, or in own words. `names` goes with a choice that asks for them.
+pub fn answer(
+    data_dir: &Path,
+    project: &Project,
+    id: &str,
+    choice: Option<&str>,
+    text: Option<&str>,
+    names: &[String],
+    now: i64,
+) -> Result<Survey, String> {
+    confirm(data_dir, project, id, choice, text, names, false, now)
+}
+
+/// As [`answer`]. `suggested`: the owner saved, unchanged, what a connected AI tool had suggested, and the record says so.
+#[allow(clippy::too_many_arguments)]
+pub fn confirm(
+    data_dir: &Path,
+    project: &Project,
+    id: &str,
+    choice: Option<&str>,
+    text: Option<&str>,
+    names: &[String],
+    suggested: bool,
+    now: i64,
+) -> Result<Survey, String> {
+    let q = question(id).ok_or("there is no such question")?;
+    let (text, names) = checked(id, choice, text, names)?;
     add(data_dir, project, now, |s| {
         if s.accepted.is_none() {
             return Err("the notice has to be accepted first".into());
@@ -401,6 +449,7 @@ pub fn answer(
                 choice: choice.map(String::from),
                 text: text.clone(),
                 names: names.clone(),
+                suggested,
                 by: OWNER.into(),
             }),
         )
@@ -479,6 +528,7 @@ fn words_of_line(line: Line) -> String {
             choice,
             text,
             names,
+            suggested,
             by,
         } => match question(&id).filter(|_| fits(&id, choice.as_deref())) {
             Some(q) => {
@@ -489,10 +539,16 @@ fn words_of_line(line: Line) -> String {
                         choice,
                         text,
                         names,
+                        suggested,
                         at,
                     },
                 ));
-                format!("{by} answered \"{}\": {said}", q.ask)
+                let ai = if suggested {
+                    " (suggested by an AI tool)"
+                } else {
+                    ""
+                };
+                format!("{by} answered \"{}\"{ai}: {said}", q.ask)
             }
             None => format!("{by} answered a question of another version"),
         },

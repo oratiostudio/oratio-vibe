@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod adopter;
 pub mod agents;
+pub mod ai_drafts;
 pub mod audit;
 pub mod branch_rules;
 pub mod briefing;

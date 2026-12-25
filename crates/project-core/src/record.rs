@@ -377,7 +377,10 @@ pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
 }
 
 /// Hold the record of one project while `work` runs, so that reading what is there and adding to it is one step.
-fn locked<T>(path: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn locked<T>(
+    path: &Path,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     let dir = path.parent().ok_or("the record has no folder")?;
     make_dir(dir)?;
     let _one = WRITER.lock().unwrap_or_else(|e| e.into_inner());

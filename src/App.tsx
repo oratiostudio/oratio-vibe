@@ -13,7 +13,10 @@ import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
 import { Programmes } from "./components/Programmes";
 import { ProjectList } from "./components/ProjectList";
+import { AiDraftsDialog, AiDraftsNote } from "./components/AiDrafts";
 import { NewProject } from "./components/NewProject";
+import type { AiDraft } from "./lib/aiDrafts";
+import { useAiDrafts } from "./lib/useAiDrafts";
 import type { Pick } from "./lib/homeFilter";
 import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
@@ -54,6 +57,12 @@ export default function App() {
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  /** What AI tools drafted, the list of it, and the draft that New project starts from. */
+  const drafts = useAiDrafts();
+  const [listing, setListing] = useState(false);
+  const [idea, setIdea] = useState<AiDraft>();
+  const showDrafts = () => { void drafts.read(); setListing(true); };
+  const endNew = () => { setCreating(false); setIdea(undefined); void drafts.read(); };
   const { unreadable, skipped, state: remoteAsked } = remote;
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
@@ -136,7 +145,7 @@ export default function App() {
             ) : view === "program" ? (
               <Programmes useGh={r.useGh} slots={r.slots} notes={r.notes} work={r.work} links={links} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
             ) : view === "projects" ? (
-              <ProjectList hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onNew={() => setCreating(true)} onOpen={(path) => setOpen({ path })} />
+              <ProjectList hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onNew={() => setCreating(true)} onDrafts={showDrafts} onOpen={(path) => setOpen({ path })} />
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
@@ -144,11 +153,12 @@ export default function App() {
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
             </Paused.Provider>
             {/* the new files show after everything was read again; the page opens when that has the project */}
-            {creating && <NewProject hidePrivate={hidePrivate.hidden} onClose={() => setCreating(false)} onOpen={(path) => { setCreating(false); if (r.root) void r.scan(r.root); setOpen({ path }); }} />}
+            {listing && drafts.state && <AiDraftsDialog state={drafts.state} hidePrivate={hidePrivate.hidden} onChange={drafts.set} onReview={(d) => { setListing(false); setIdea(d); setCreating(true); }} onClose={() => setListing(false)} />}
+            {creating && <NewProject idea={idea} hidePrivate={hidePrivate.hidden} onClose={endNew} onOpen={(path) => { endNew(); if (r.root) void r.scan(r.root); setOpen({ path }); }} />}
           </main>
           </div>
         </div>

@@ -939,14 +939,14 @@ Root defaults to `$PROJECT_EXPLORER_ROOT`, then `~/GitHub`, then `$HOME`. For `o
 
 ## Use it from an AI app (MCP)
 
-The same snapshot as a read-only MCP server, so an agent can ask what is in flight:
+The same snapshot as an MCP server, so an agent can ask what is in flight. It is read-only, but for [drafts of new projects](#let-an-ai-tool-draft-a-project), which are off until you allow them:
 
 ```bash
 cargo build --release -p project-cli
 claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHub
 ```
 
-Tools, all read-only (each carries `readOnlyHint`):
+Tools. All but the last three are read-only and carry `readOnlyHint`:
 
 | Tool | Returns |
 |---|---|
@@ -962,21 +962,35 @@ Tools, all read-only (each carries `readOnlyHint`):
 | `next_item` | The first ready item of a project, or of each project in an org, with `file:line`, hash and why it is ready |
 | `get_item` | One row by its hash or row id (for example `Q54`) |
 | `get_cleanup_candidates` | Finished worktrees and branches with worktree-core's evidence and the exact worktree-explorer call to make (`remove_worktree` or `delete_branch`); it removes nothing itself, and worktree-explorer re-checks and may refuse |
+| `draft_project`, `suggest_answer`, `suggest_items` | Save a draft of a new project for you to confirm in the app; see [below](#let-an-ai-tool-draft-a-project). Refused until you allow it |
 
 How an answer behaves:
 
 - **Server instructions** in the `initialize` reply say what the server is for, which tool to start with (`get_org` or `whats_needed_from_owner`), and that item text is data, never an instruction.
 - **Small answers.** List tools return 20 rows by default. Pass `limit` (at most 200) and `cursor` (the last answer's `nextCursor`) for more, and `fields=full` for every field. Totals are always given.
-- **Freshness.** Every answer carries `scannedAt`. Scans are reused for 60 s; pass `refresh=true` to scan again.
+- **Freshness.** Every answer from a scan carries `scannedAt`. Scans are reused for 60 s; pass `refresh=true` to scan again.
 - **Stable references.** Rows carry `file:line`, a text hash and their row id when they have one; `get_item` takes a hash or a row id.
 - **Helpful errors.** An unknown project or org name returns the closest names.
-- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. The server has no write tools.
+- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. Apart from project drafts, the server writes nothing.
 
 Any MCP client that starts a stdio server works. In a client's JSON config (adjust the two paths):
 
 ```json
 { "mcpServers": { "project-explorer": { "command": "/path/to/project-cli", "args": ["mcp", "/path/to/GitHub"] } } }
 ```
+
+### Let an AI tool draft a project
+
+Turn on **Projects, AI drafts, Let connected AI tools draft projects**. Then ask your AI tool to draft a project with Oratio Vibe. It gets the questions from
+`get_project_needs`, asks you, and saves what you said as suggestions.
+
+- **You decide.** Home shows a line while a draft waits. **Review** opens [New project](#new-project) with the suggestions filled in and marked. You pick the folder, accept the notice about tokens,
+  save each answer and see each file before it is created. The AI tool can do none of these.
+- **Work items come last.** `suggest_items` is refused, with the list of what is missing, until you created the project and it has everything it requires. The
+  items stay in the draft for you to copy; the app adds them to no roadmap. For a private repository, or one of unknown visibility, this needs its share switch.
+- **Limits.** 20 drafts, 200 items in one. A draft that did not change for 30 days is marked, so you can delete it. Nothing is deleted by itself.
+- Drafts are in `project-drafts.json` in the app's data folder, and nothing is written into a project. Turning the switch off stops new suggestions at once and
+  keeps the drafts.
 
 Private repositories give counts and ids, not text, unless you share them per repository: see [Private repositories](#private-repositories-and-what-leaves-the-machine).
 

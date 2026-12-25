@@ -784,6 +784,58 @@ fn append_adopter_snippet(project: String) -> Result<String, String> {
     project_core::adopter::append_adopter(&project_dir(&project)?)
 }
 
+/// What connected AI tools drafted, and whether the owner allows it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AiDrafts {
+    on: bool,
+    drafts: Vec<project_core::ai_drafts::Idea>,
+    /// Why the drafts could not be read.
+    error: Option<String>,
+}
+
+fn ai_drafts(data: &Path) -> AiDrafts {
+    let (drafts, error) = match project_core::ai_drafts::list(data) {
+        Ok(all) => (all, None),
+        Err(e) => (vec![], Some(e)),
+    };
+    AiDrafts {
+        on: project_core::ai_drafts::allowed(data),
+        drafts,
+        error,
+    }
+}
+
+/// Read-only. Window only, like the three below.
+#[tauri::command]
+fn ai_drafts_cmd(app: tauri::AppHandle) -> Result<AiDrafts, String> {
+    Ok(ai_drafts(&data_dir(&app)?))
+}
+
+/// Let connected AI tools draft projects over MCP, or stop that. Off until the owner turns it on here.
+#[tauri::command]
+fn allow_ai_drafts_cmd(app: tauri::AppHandle, on: bool) -> Result<AiDrafts, String> {
+    let data = data_dir(&app)?;
+    project_core::ai_drafts::allow(&data, on)?;
+    Ok(ai_drafts(&data))
+}
+
+/// Delete one draft from the app's data folder, on the owner's click. The project made from it, if any, stays as it is.
+#[tauri::command]
+fn remove_ai_draft_cmd(app: tauri::AppHandle, id: String) -> Result<AiDrafts, String> {
+    let data = data_dir(&app)?;
+    project_core::ai_drafts::remove(&data, &id)?;
+    Ok(ai_drafts(&data))
+}
+
+/// Note in a draft which project the owner created from it.
+#[tauri::command]
+fn link_ai_draft_cmd(app: tauri::AppHandle, id: String, project: String) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    let dir = launch::strip_verbatim(&dir.to_string_lossy());
+    project_core::ai_drafts::link(&data_dir(&app)?, &id, &dir, now_secs())
+}
+
 /// Look at the folder the owner chose for a new project. Read-only.
 #[tauri::command]
 async fn new_project_folder_cmd(
@@ -1370,12 +1422,22 @@ async fn answer_survey_cmd(
     choice: Option<String>,
     text: Option<String>,
     names: Vec<String>,
+    suggested: bool,
 ) -> Result<project_core::survey::Survey, String> {
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || {
         let (choice, text) = (choice.as_deref(), text.as_deref());
-        project_core::survey::answer(&data, &project, &question, choice, text, &names, now_secs())
+        project_core::survey::confirm(
+            &data,
+            &project,
+            &question,
+            choice,
+            text,
+            &names,
+            suggested,
+            now_secs(),
+        )
     })
     .await?
 }
@@ -1772,6 +1834,10 @@ pub fn run() {
             export_status_cmd,
             append_adopter_snippet,
             new_project_folder_cmd,
+            ai_drafts_cmd,
+            allow_ai_drafts_cmd,
+            remove_ai_draft_cmd,
+            link_ai_draft_cmd,
             lacking_files_cmd,
             preview_project_files_cmd,
             create_project_files_cmd,
