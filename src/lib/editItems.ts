@@ -1,0 +1,50 @@
+/** Changing and adding work items in a tracker file (docs/specs/managed-program.md, section 6.5). The words and choices; `edit_items.rs` plans, `project_files.rs` writes. */
+import { needsOf, type Need } from "./readiness";
+import type { Item, State } from "./types";
+
+type At = { file: string; line: number };
+export type Edit =
+  | ({ type: "state"; hash: string; to: State } & At)
+  | ({ type: "priority"; hash: string; to: string | null } & At)
+  | ({ type: "answer"; text: string; answer: string } & At)
+  | { type: "add"; file: string; after: number; items: string[] };
+/** What would change, as shown before it is saved. */
+export interface Change { file: string; /** From 1. */ line: number; above: string[]; removed: string[]; added: string[]; below: string[]; digest: string }
+/** The states and priorities it can be given; `null` takes the priority away. */
+export interface ItemRow { state: State; states: State[]; priority: string | null; priorities: (string | null)[] }
+/** `section`: null is the end of the file. */
+export interface Place { file: string; after: number; section: string | null; open: number }
+export interface Gate { /** What is required and not met. */ left: string[]; aside: { why: string; at: string } | null; /** It has items already, so the hold can be set aside. */ underWay: boolean }
+export interface AddItemsInfo { places: Place[]; gate: Gate }
+export interface SavedEdit { file: string; line: number; notNoted: string | null }
+
+/** The need that `set_need_aside_cmd` takes for the hold on new items. As `HOLD` in `survey.rs`. */
+export const HOLD = "newItems";
+/** As in `edit_items.rs`. */
+export const MAX_ITEMS = 50;
+export const MAX_ITEM_TEXT = 300;
+
+export const canEdit = (i: Pick<Item, "kind">): boolean => i.kind === "checkbox" || i.kind === "table";
+export const isHeld = (g: Gate): boolean => g.left.length > 0 && !(g.aside && g.underWay);
+
+/** One item a line. A list or checkbox mark that was pasted along is not part of it. */
+export const itemLines = (text: string): string[] => text.split("\n").map((l) => l.replace(/^\s*(?:[-*+]\s+)?(?:\[ \]\s+)?/, "").trim()).filter(Boolean);
+
+/** Why these cannot be added, or null. */
+export function itemsProblem(items: string[]): string | null {
+  if (items.length > MAX_ITEMS) return `At most ${MAX_ITEMS} items can be added at once.`;
+  const long = items.filter((i) => [...i].length > MAX_ITEM_TEXT).length;
+  return long ? `${long === 1 ? "One item is" : `${long} items are`} longer than ${MAX_ITEM_TEXT} characters.` : null;
+}
+
+export const placeText = (p: Place): string => `${p.file}, ${p.section === null ? "at the end" : `under "${p.section}"`}${p.open ? ` (${p.open} open)` : ""}`;
+/** Where there is unfinished work first. */
+export const firstPlace = (all: Place[]): number => Math.max(0, all.findIndex((p) => p.open > 0));
+
+export const savedText = (s: SavedEdit): string => `Saved in ${s.file}, line ${s.line}. It is not committed yet.`;
+
+/** For an item that is in progress while something required is known to be missing. Under way means "started", whoever started it. */
+export function earlyText(i: Pick<Item, "state" | "kind">, needs: Need[] | undefined): string {
+  const n = needsOf(needs ?? [], true).filter((x) => x.state === "missing").length;
+  return n && i.state === "partial" && canEdit(i) ? `Started before the project was ready: ${n} required ${n === 1 ? "thing is" : "things are"} missing.` : "";
+}

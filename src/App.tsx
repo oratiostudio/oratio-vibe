@@ -36,7 +36,7 @@ const THEMES: ThemeChoice[] = ["system", "light", "dark"];
 export default function App() {
   const { choice, setChoice, tick } = useTheme();
   const r = useProjects();
-  const [open, setOpen] = useState<{ path: string; item?: string } | null>(null);
+  const [open, setOpen] = useState<{ path: string; item?: string; add?: string[] } | null>(null);
   const slot = open ? r.slots[open.path] : undefined;
   const [draft, setDraft] = useState<string | null>(null);
   const programmes = useProgrammes();
@@ -139,7 +139,7 @@ export default function App() {
             {r.unread && view !== "live" ? (
               <div className="empty">Nothing was read since the app was opened, because reading is paused. Scan reads everything once.</div>
             ) : open && slot?.data ? (
-              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} themeTick={tick} initialItem={open.item} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
+              <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} themeTick={tick} initialItem={open.item} initialAdd={open.add} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (
               <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
             ) : view === "program" ? (
@@ -157,7 +157,7 @@ export default function App() {
             )}
             </Paused.Provider>
             {/* the new files show after everything was read again; the page opens when that has the project */}
-            {listing && drafts.state && <AiDraftsDialog state={drafts.state} hidePrivate={hidePrivate.hidden} onChange={drafts.set} onReview={(d) => { setListing(false); setIdea(d); setCreating(true); }} onClose={() => setListing(false)} />}
+            {listing && drafts.state && <AiDraftsDialog shown={(path) => !!r.slots[path]?.data} state={drafts.state} hidePrivate={hidePrivate.hidden} onChange={drafts.set} onReview={(d) => { setListing(false); setIdea(d); setCreating(true); }} onAdd={(d) => { setListing(false); setOpen({ path: d.project!, add: d.items }); }} onClose={() => setListing(false)} />}
             {creating && <NewProject idea={idea} hidePrivate={hidePrivate.hidden} onClose={endNew} onOpen={(path) => { endNew(); if (r.root) void r.scan(r.root); setOpen({ path }); }} />}
           </main>
           </div>

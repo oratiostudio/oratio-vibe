@@ -1,6 +1,6 @@
 # Spec: guided start and onboarding
 
-Status: GS1 to GS6 are built. The owner approved GS1 to GS3, and later the write rule for GS4 to GS6 and MP11, on 2026-12-24 (section 9).
+Status: GS1 to GS6 are built, and so is MP11, which brought the hold on new items. The owner approved GS1 to GS3, and later the write rule for GS4 to GS6 and MP11, on 2026-12-24 (section 9).
 
 ## 1. Goal
 
@@ -98,7 +98,7 @@ questions need a repository. The files need every question answered and every te
 still asks for a choice where only one can be judged. The words come from `project_draft.rs` in `project-core`, and `project_files.rs` in the app writes
 them, only if the preview is still true. A file that does the same under another name (`PRD.md`, `docs/GOALS.md`, a roadmap, backlog, plan or to-do list) is kept and used instead. The survey's
 answers become the first rows of `DECISIONS.md`. `RISKS.md` has no row, so that need stays open until the owner writes one. Each creation is one `files` line of the record and shows in the audit export.
-Step 6 comes with MP11, the first step in which the app makes items: until then the app has no "Add items" to hold back.
+Step 6 came with MP11: "Add items" waits until the required needs are met.
 
 **What the gate can do.** It holds back what the app itself creates and hands to an agent. It cannot stop someone, or an agent, from
 writing a row into `ROADMAP.md` directly. Such a row shows "started before the project was ready".
@@ -125,8 +125,12 @@ need; preview, checks and writing are those of GS4. `DESIGN.md`, `DECISIONS.md` 
 question answered; the others do not. The rules name only files that are there or picked, point to older rules such as `CLAUDE.md`, and leave the
 build commands open. A roadmap is offered only where no work items were found. `.agentic/project.toml` is not offered: it says which files are read, and the app has
 a draft of it that goes by what is there. *Only you*: GitHub's settings with their steps, programs to install, a licence. *Work for an agent*: fixed
-texts to copy into the roadmap; MP11 adds them from the app. A file that exists but falls short, such as a design document without a heading, becomes work, not a draft. What is "not checked" is not
-offered. The hold on new items comes with MP11 too.
+texts to copy into the roadmap or, since MP11, to add from the app. A file that exists but falls short, such as a design document without a heading, becomes work, not a draft. What is "not checked" is not
+offered.
+
+**As built (the hold, with MP11).** "Add items" waits for every required need that is missing or not checked. An unprotected or unread default branch is judged as over MCP: only when
+GitHub said that it is not protected. A project that has work items can set the hold aside with a reason, kept in the record as `newItems` and taken back in the same place; one without items
+cannot. Changing the state or priority of an item is never held back. An item in progress in a project with something required missing shows "Started before the project was ready".
 
 ## 7. Over MCP
 
@@ -161,7 +165,7 @@ suggestions filled in and marked as an AI's: the owner still picks the folder, a
   the owner cannot set aside. Branch protection is not asked for over MCP: the answer says that it was not checked.
 - When the chosen folder already has every file, "Use this project for the draft" marks the draft as used without creating anything.
 - Characters that show nothing are taken out of an AI's text, so the owner approves only what they can see.
-- Accepted items are copied by the owner. Adding them from the app comes with MP11.
+- Accepted items are copied by the owner, or added to the project made from the draft with "Add items", which shows the change first.
 - All 20 drafts count, also those that became a project, until the owner deletes them. The tools learn what is still open and whether the project was created, never which suggestions the owner took or changed.
 
 ## 8. Steps

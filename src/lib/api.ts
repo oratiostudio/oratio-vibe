@@ -4,12 +4,13 @@ import type { AiDrafts } from "./aiDrafts";
 import type { Need } from "./readiness";
 import type { About, Created, Draft, Folder } from "./newProject";
 import type { Survey } from "./survey";
+import type { AddItemsInfo, Change, Edit, ItemRow, SavedEdit } from "./editItems";
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
-import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
+import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Item, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -187,6 +188,17 @@ export const api = {
   /** Create the files of that preview. `shown` is its digest: when anything is another by now, nothing is written. */
   createProjectFiles: (project: Project, about: About, only: string[] | null, shown: string): Promise<Created> =>
     isDesktop ? invoke<Created>("create_project_files_cmd", { project, about, only, shown }) : needsDesktop("A new project"),
+  /** Whether the app may change items in this project's tracker files. A plain browser never may. */
+  editItems: (project: string): Promise<boolean> => (isDesktop ? invoke<boolean>("edit_items_cmd", { project }) : Promise.resolve(false)),
+  setEditItems: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_edit_items_cmd", { project, on }) : needsDesktop("Editing items")),
+  /** What one item can be changed to. Read-only, like the two after it. */
+  itemRow: (project: string, i: Pick<Item, "file" | "line" | "hash">): Promise<ItemRow> =>
+    isDesktop ? invoke<ItemRow>("item_row_cmd", { project, file: i.file, line: i.line, hash: i.hash }) : needsDesktop("Editing items"),
+  previewItemEdit: (project: string, edit: Edit): Promise<Change> => (isDesktop ? invoke<Change>("preview_item_edit_cmd", { project, edit }) : needsDesktop("Editing items")),
+  addItems: (project: string, useGh: boolean): Promise<AddItemsInfo> => (isDesktop ? invoke<AddItemsInfo>("add_items_cmd", { project, useGh }) : needsDesktop("Adding items")),
+  /** Save that preview into the project's file. `shown` is its digest: when the file is another by now, nothing is written. */
+  saveItemEdit: (project: string, edit: Edit, shown: string, useGh: boolean): Promise<SavedEdit> =>
+    isDesktop ? invoke<SavedEdit>("save_item_edit_cmd", { project, edit, shown, useGh }) : needsDesktop("Editing items"),
   setNeedAside: (project: Project, need: string, on: boolean, why: string): Promise<Survey> =>
     isDesktop ? invoke<Survey>("set_need_aside_cmd", { project, need, on, why }) : needsDesktop("Setting something aside"),
   /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */

@@ -1,0 +1,246 @@
+import { Button, Flash, Select } from "@primer/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, isDesktop } from "../lib/api";
+import { firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, placeText, savedText, type AddItemsInfo, type Change, type Edit, type Gate, type ItemRow, type SavedEdit } from "../lib/editItems";
+import { STATE_META } from "../lib/format";
+import { MAX_ANSWER } from "../lib/survey";
+import type { DecisionEntry, Item, Project, State } from "../lib/types";
+import { Modal } from "./Modal";
+
+const message = (e: unknown) => String((e as Error)?.message ?? e);
+
+/** The "Edit items" switch of one project. */
+export interface Editing { on: boolean; set: (on: boolean) => Promise<void>; error: string | null; useGh: boolean; /** A file was changed: read the project again. */ onSaved: () => void }
+
+export function useEditing(path: string, useGh: boolean, onSaved: () => void): Editing {
+  const [on, setOn] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setOn(false); setError(null);
+    api.editItems(path).then((v) => { if (live) setOn(v); }, (e) => { if (live) setError(message(e)); });
+    return () => { live = false; };
+  }, [path]);
+  const set = useCallback(async (v: boolean) => {
+    setError(null);
+    try { await api.setEditItems(path, v); setOn(v); } catch (e) { setError(message(e)); }
+  }, [path]);
+  return { on, set, error, useGh, onSaved };
+}
+
+export function EditSwitch({ name, edit }: { name: string; edit: Pick<Editing, "on" | "set" | "error"> }) {
+  return (
+    <>
+      <label className="ai-switch"><input type="checkbox" checked={edit.on} disabled={!isDesktop} onChange={(e) => void edit.set(e.target.checked)} /> <span><b>Edit items</b><span className="hsub">Lets you change and add items of {name} here. You see every change to a file before it is saved, and nothing is committed or sent to GitHub.</span></span></label>
+      {edit.error && <Flash variant="danger"><span role="alert">{edit.error}</span></Flash>}
+    </>
+  );
+}
+
+/** The lines that would be taken out and added, with those around them. */
+export function ChangePreview({ change }: { change: Change }) {
+  const line = (sign: string, word: string, texts: string[], cls: string) => texts.map((t, n) => (
+    <div key={`${cls}${n}`} className={`cline ${cls}`}><span aria-hidden="true">{sign}</span>{word && <span className="sr">{word}: </span>}<code>{t || " "}</code></div>
+  ));
+  return (
+    <figure className="cprev">
+      <figcaption><b>{change.file}</b>, line {change.line}</figcaption>
+      <div className="cbox" tabIndex={0} role="group" aria-label="The change">
+        {line(" ", "", change.above, "stay")}{line("−", "Taken out", change.removed, "out")}{line("+", "Added", change.added, "in")}{line(" ", "", change.below, "stay later")}
+      </div>
+    </figure>
+  );
+}
+
+/** Preview, then save. One change at a time. */
+function useChange(project: string, edit: Editing, onDone?: (s: SavedEdit) => void) {
+  const [plan, setPlan] = useState<{ edit: Edit; change: Change } | null>(null);
+  const [saved, setSaved] = useState<SavedEdit | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // only the newest choice counts
+  const asked = useRef(0);
+  useEffect(() => () => { asked.current = -1; }, []);
+  const run = async (f: (mine: () => boolean) => Promise<void>) => {
+    const n = ++asked.current, mine = () => asked.current === n;
+    setBusy(true); setError(null); setSaved(null);
+    try { await f(mine); } catch (e) { if (mine()) { setPlan(null); setError(message(e)); } } finally { if (mine()) setBusy(false); }
+  };
+  return {
+    plan, saved, error, busy,
+    show: (e: Edit) => run(async (mine) => { const change = await api.previewItemEdit(project, e); if (mine()) setPlan({ edit: e, change }); }),
+    save: () => plan && run(async (mine) => {
+      const s = await api.saveItemEdit(project, plan.edit, plan.change.digest, edit.useGh);
+      // also when the dialog was closed meanwhile: the file is another one now
+      edit.onSaved();
+      if (mine()) { setPlan(null); setSaved(s); onDone?.(s); }
+    }),
+    drop: () => { asked.current++; setPlan(null); setError(null); setBusy(false); },
+  };
+}
+type Changing = ReturnType<typeof useChange>;
+
+export function SavedNote({ saved }: { saved: SavedEdit }) {
+  return <Flash variant={saved.notNoted ? "warning" : "success"}><span role="status">{savedText(saved)}{saved.notNoted && ` The saved record has no line about it: ${saved.notNoted}`}</span></Flash>;
+}
+
+function Confirm({ c, onCancel }: { c: Changing; onCancel?: () => void }) {
+  return (
+    <>
+      {c.plan && <ChangePreview change={c.plan.change} />}
+      {c.plan && <div className="survey-acts"><Button variant="primary" disabled={c.busy} onClick={() => void c.save()}>{c.busy ? "Saving…" : "Save the change"}</Button><Button disabled={c.busy} onClick={() => { c.drop(); onCancel?.(); }}>Cancel</Button></div>}
+      {c.error && <Flash variant="danger"><span role="alert">{c.error}</span></Flash>}
+      {c.saved && <SavedNote saved={c.saved} />}
+    </>
+  );
+}
+
+const STATES: State[] = ["todo", "partial", "done", "blocked"];
+/** The board's name for it, and what it means. */
+const stateText = (s: State) => STATE_META[s].label + (s === "todo" ? " (not started)" : s === "partial" ? " (in progress)" : "");
+
+/** The state and priority of one item, on its page. */
+export function ItemEdit({ p, it, edit }: { p: Project; it: Item; edit: Editing }) {
+  const [row, setRow] = useState<ItemRow | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const c = useChange(p.path, edit);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let live = true;
+    setWhy(null);
+    api.itemRow(p.path, it).then((r) => { if (live) setRow(r); }, (e) => { if (live) { setRow(null); setWhy(message(e)); } });
+    return () => { live = false; };
+  }, [p.path, it.file, it.line, it.hash, it.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the button that saved is gone
+  useEffect(() => { if (c.saved) box.current?.focus(); }, [c.saved]);
+  const at = { file: it.file, line: it.line, hash: it.hash };
+  return (
+    <section className="iedit" aria-label="Change this item" ref={box} tabIndex={-1}>
+      <h3>Change this item</h3>
+      {why && !c.saved && <p className="muted small">{why}</p>}
+      {row && <ItemChoices row={row} chosen={c.plan?.edit} busy={c.busy} onState={(to) => void c.show({ type: "state", ...at, to })} onPriority={(to) => void c.show({ type: "priority", ...at, to })} onKeep={c.drop} />}
+      <Confirm c={c} onCancel={() => box.current?.focus()} />
+    </section>
+  );
+}
+
+/** Only what the file can be made to say. */
+export function ItemChoices({ row, chosen, busy, onState, onPriority, onKeep }: { row: ItemRow; chosen?: Edit; busy: boolean; onState: (s: State) => void; onPriority: (p: string | null) => void; onKeep: () => void }) {
+  const state = chosen?.type === "state" ? chosen.to : row.state;
+  const prio = chosen?.type === "priority" ? chosen.to : row.priority;
+  const prios = [null, "P0", "P1", "P2", "P3"].filter((x) => x === row.priority || row.priorities.includes(x));
+  return (
+    <div className="ichoices">
+      <label><span>State</span><Select value={state} disabled={busy || !row.states.length} onChange={(e) => { const to = e.target.value as State; if (to === row.state) onKeep(); else onState(to); }}>
+        {STATES.filter((s) => s === row.state || row.states.includes(s)).map((s) => <Select.Option key={s} value={s}>{stateText(s)}</Select.Option>)}
+      </Select></label>
+      <label><span>Priority</span><Select value={prio ?? ""} disabled={busy || !row.priorities.length} onChange={(e) => { const to = e.target.value || null; if (to === row.priority) onKeep(); else onPriority(to); }}>
+        {prios.map((x) => <Select.Option key={x ?? ""} value={x ?? ""}>{x ?? "None"}</Select.Option>)}
+      </Select></label>
+      {(!row.states.length || !row.priorities.length) && <p className="hsub">What cannot be chosen here can only be changed in the file.</p>}
+    </div>
+  );
+}
+
+/** Answer one open decision in its file. */
+export function AnswerDecision({ p, e, edit }: { p: Project; e: DecisionEntry; edit: Editing }) {
+  const [text, setText] = useState<string | null>(null);
+  const c = useChange(p.path, edit, () => setText(null));
+  const box = useRef<HTMLDivElement>(null);
+  // the button that saved is gone
+  useEffect(() => { if (c.saved) box.current?.focus(); }, [c.saved]);
+  const long = [...(text ?? "")].length > MAX_ITEM_TEXT;
+  const shut = () => { c.drop(); setText(null); box.current?.focus(); };
+  if (text === null) return <div ref={box} tabIndex={-1} className="ianswer">{c.saved ? <SavedNote saved={c.saved} /> : <Button aria-label={`Answer: ${e.text}`} onClick={() => setText("")}>Answer</Button>}</div>;
+  return (
+    <div className="ianswer" ref={box} tabIndex={-1}>
+      <form className="survey-own" onSubmit={(ev) => { ev.preventDefault(); if (text.trim() && !long && !c.busy) void c.show({ type: "answer", file: e.file, line: e.line, text: e.text, answer: text }); }}>
+        <label><span>What did you decide?</span><textarea rows={2} autoFocus value={text} onChange={(ev) => { setText(ev.target.value); c.drop(); }} /></label>
+        {long && <span role="alert">⚠ At most {MAX_ITEM_TEXT} characters can be saved.</span>}
+        {!c.plan && <div className="survey-acts"><Button type="submit" variant="primary" disabled={!text.trim() || long || c.busy}>Show the change</Button><Button type="button" onClick={shut}>Cancel</Button></div>}
+      </form>
+      <Confirm c={c} onCancel={shut} />
+    </div>
+  );
+}
+
+/** New work items. `start`: suggested ones, which the owner can change before they are added. */
+export function AddItems({ p, start = [], edit, onClose }: { p: Project; start?: string[]; edit: Editing; onClose: () => void }) {
+  const [info, setInfo] = useState<AddItemsInfo | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [text, setText] = useState(start.join("\n"));
+  const [picked, setPicked] = useState<number | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const c = useChange(p.path, edit);
+  const head = useRef<HTMLHeadingElement>(null);
+  const read = useCallback(() => {
+    setFailed(null);
+    return api.addItems(p.path, edit.useGh).then(setInfo, (e) => setFailed(message(e)));
+  }, [p.path, edit.useGh]);
+  useEffect(() => { void read(); }, [read]);
+  const stage = c.saved ? "saved" : c.plan ? "preview" : "write";
+  useEffect(() => { head.current?.focus(); }, [stage]);
+  const items = itemLines(text), problem = itemsProblem(items);
+  const at = info?.places[picked ?? firstPlace(info.places)];
+  const held = !!info && isHeld(info.gate);
+  const close = () => { if (c.busy) return; if (!c.saved && items.join("\n") !== itemLines(start.join("\n")).join("\n") && !leaving) setLeaving(true); else onClose(); };
+  return (
+    <Modal label="Add items" contentKey={stage} onClose={close} lead={<b>Add items</b>}>
+      <div className="survey newp">
+        {leaving && !c.saved && (
+          <div className="newp-git" role="alert">
+            <p><b>The items you wrote are not saved.</b></p>
+            <div className="survey-acts"><Button variant="primary" autoFocus onClick={() => setLeaving(false)}>Keep editing</Button><Button onClick={onClose}>Leave and lose them</Button></div>
+          </div>
+        )}
+        <h3 ref={head} tabIndex={-1}>{stage === "saved" ? "The items are in the file" : stage === "preview" ? "This is added to the file" : `Add work items to ${p.name}`}</h3>
+        {stage === "write" && (
+          <>
+            {!edit.on && <EditSwitch name={p.name} edit={edit} />}
+            {failed && <Flash variant="danger"><span role="alert">{failed}</span></Flash>}
+            {!info && !failed && <p role="status">Looking at what the project has…</p>}
+            {info && info.gate.left.length > 0 && <GateNote gate={info.gate} onAside={async (on, why) => { await api.setNeedAside(p, HOLD, on, why); await read(); }} />}
+            {info && !held && (info.places.length ? (
+              <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (at && items.length && !problem && edit.on && !c.busy) void c.show({ type: "add", file: at.file, after: at.after, items }); }}>
+                <label><span>Items, one on each line</span><textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setLeaving(false); }} /></label>
+                {problem && <span role="alert">⚠ {problem}</span>}
+                <label className="iplace"><span>Where</span><Select value={String(picked ?? firstPlace(info.places))} onChange={(e) => setPicked(Number(e.target.value))}>{info.places.map((x, n) => <Select.Option key={`${x.file}:${x.after}`} value={String(n)}>{placeText(x)}</Select.Option>)}</Select></label>
+                <div className="survey-acts"><Button type="submit" variant="primary" disabled={!items.length || !!problem || !edit.on || c.busy}>{c.busy ? "Preparing…" : "Show the change"}</Button></div>
+              </form>
+            ) : <p>No task list was found that items can be added to. &quot;Fill the gaps&quot;, on the Safety tab under Readiness, can draft a <code>ROADMAP.md</code>.</p>)}
+          </>
+        )}
+        <Confirm c={c} />
+        {stage === "saved" && <div className="survey-acts"><Button variant="primary" onClick={onClose}>Close</Button></div>}
+      </div>
+    </Modal>
+  );
+}
+
+/** What new items wait for, or that the owner set the wait aside. */
+export function GateNote({ gate, onAside }: { gate: Gate; onAside: (on: boolean, why: string) => Promise<void> }) {
+  const [why, setWhy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const held = isHeld(gate), long = [...(why ?? "")].length > MAX_ANSWER;
+  const save = (on: boolean) => { setBusy(true); setError(null); onAside(on, on ? why ?? "" : "").then(() => setWhy(null), (e) => setError(message(e))).finally(() => setBusy(false)); };
+  const list = <ul className="ai-items">{gate.left.map((l) => <li key={l}>{l}</li>)}</ul>;
+  return (
+    <div className="igate" role="note">
+      {held ? <p><b>New items wait until the project has everything it requires.</b> Work that is under way can go on. The Safety tab, under Readiness, helps with what is left:</p>
+        : <p><b>You let new items go ahead: {gate.aside!.why}</b> Not met yet:</p>}
+      {list}
+      {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
+      {!held ? <div className="survey-acts"><Button disabled={busy} onClick={() => save(false)}>Make new items wait again</Button></div>
+        : !gate.underWay ? <p className="hsub">This project has no work items yet, so the wait cannot be set aside.</p>
+        : why === null ? <div className="survey-acts"><Button onClick={() => setWhy("")}>Set this aside</Button></div> : (
+          <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (why.trim() && !long && !busy) save(true); }}>
+            <label><span>Why can new items go ahead?</span><textarea rows={2} autoFocus value={why} onChange={(e) => setWhy(e.target.value)} /></label>
+            {long && <span role="alert">⚠ At most {MAX_ANSWER} characters can be saved.</span>}
+            <div className="survey-acts"><Button type="submit" variant="primary" disabled={!why.trim() || long || busy}>Set aside</Button><Button type="button" onClick={() => setWhy(null)}>Cancel</Button></div>
+          </form>
+        )}
+    </div>
+  );
+}
+

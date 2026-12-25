@@ -9,7 +9,7 @@ across all your projects: roadmap, what is in flight, what is blocked, the backl
 pull requests behind it. Built to be digested at a glance: no walls of text, every number has a glyph and a
 word (never colour alone), and detail only opens when you click.
 
-It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, the adopter snippet and a new project's first files, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
+It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, the adopter snippet and a new project's first files, each on your click, and two things that are off until you turn them on for a project: [changes to its items](#change-and-add-items) and guarded worktree cleanup.
 
 The repository also holds a separate program, the [lead runner](#lead-runner-project-runner), meant to work through approved items
 unattended. It is off by default, the app does not install or start it, and it works only while you run `project-runner run`.
@@ -308,7 +308,7 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - **Fill the gaps**, for a project under way, sorts what is missing by who can put it right. **Files the app can draft:** pick from the design document,
   goals, risks, decisions, `AGENTS.md`, the lead prompt, `.gitignore` and, where no work items were found, a roadmap; answer only what those files need, read each one, then press **Create**. The rules are
   those of [New project](#new-project): a file that is there is never changed, and nothing is committed or sent to GitHub. **Only you can do:** the settings on GitHub, with their steps,
-  programs to install and a licence. **Work for an agent:** items such as a workflow that runs the tests, to copy into your roadmap. The app does not add them. What is "not checked" is not
+  programs to install and a licence. **Work for an agent:** items such as a workflow that runs the tests, to copy into your roadmap or to [add from here](#change-and-add-items). What is "not checked" is not
   offered.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
 - Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Answering
@@ -318,6 +318,23 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
   what Guardrails asks. It changes nothing in the project.
 - A project's card says how many required things its files show to be missing. Branch protection is not in that count: GitHub is asked only when
   you open the view.
+
+### Change and add items
+
+**Edit items**, on a project's board, is off until you turn it on for that project. With it on, in the desktop app:
+
+- **Change an item.** Open its card and pick another state or priority. **Answer a decision** under Plan, Decisions and risks. **Add items** on the
+  board, from Fill the gaps, or from what an AI tool suggested: one on each line, in the file and section you pick.
+- **You see the change first**: the lines that go and the lines that come, in their file. Nothing is written until you press **Save the change**.
+- **One change at a time, and only that.** The rest of the file stays as it was. If the file changed since the preview, or another item would read
+  differently afterwards, nothing is written and the app says why. An answer gets the date and "the owner".
+- Only checkboxes and rows of a table with a Status column can be changed; what the app cannot write so that it reads it back the same, it leaves to you. "Blocked" comes
+  from an item's words, so it is changed in the file. Issues, specs and code TODOs are not changed here.
+- **Nothing is committed or sent to GitHub.** You commit the change yourself. Each save is noted in the
+  [saved record](#the-saved-record-and-the-audit-export).
+- **New items wait** while something [required](#readiness) is missing or not checked. Work that is there can go on. In a project that has items, you can set the wait
+  aside with a reason, and take that back. The app cannot stop anyone from writing a row into the file themselves: an item in progress in a project where something
+  required is missing says that it was started before the project was ready.
 
 ### Guardrails
 
@@ -710,7 +727,7 @@ A list row works too: `- G1 Opens fast. Success check: under one second`. A goal
 ### Decisions and risks
 
 **Plan**, **Decisions and risks** on a project lists what the project wrote down, closed rows included: open ones first, then the newest. The
-Program page lists them for a whole group. The app only reads the files and never writes them.
+Program page lists them for a whole group. With [Edit items](#change-and-add-items) on you can answer an open decision here; otherwise the app only reads the files.
 
 - It reads files the manifest lists as `decisions` or `risks`. Without a manifest it reads `DECISIONS.md` and `RISKS.md`, at the root or in `docs/`, for this
   list alone. An open decision also shows under "Needs you" only when the manifest lists its file. In a repository read through GitHub
@@ -771,7 +788,7 @@ app does not write the manifest.
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except the starter prompt, the adopter snippet and a new project's first files, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except the starter prompt, the adopter snippet and a new project's first files, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.

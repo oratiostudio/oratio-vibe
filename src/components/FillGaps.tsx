@@ -15,8 +15,8 @@ type Stage = "gaps" | "questions" | "about" | "preview" | "done";
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
 /** What a project under way lacks, and what to do about it. Nothing is written into the project before "Create", after a preview. */
-export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onClose }: {
-  p: Project; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; onClose: () => void;
+export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAdd, onClose }: {
+  p: Project; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; onClose: () => void;
 }) {
   const [stage, setStage] = useState<Stage>("gaps");
   const [lacking, setLacking] = useState<string[] | null>(null);
@@ -71,7 +71,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onCl
             <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(null)}>Keep editing</Button><Button onClick={leaving}>Leave and lose it</Button></div>
           </div>
         )}
-        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} /> : <p role="status">Looking at the files…</p>)
+        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} onAdd={onAdd && ((items) => leave(() => onAdd(items)))} /> : <p role="status">Looking at the files…</p>)
           : stage === "about" ? <AboutForm about={about} only={only} head={head} onChange={(a) => { setAbout(a); setLeaving(null); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
           : made ? <Done made={made} steps={addedSteps(made.created, p, !!draft?.envOpen)} head={head} /> : null}
@@ -90,7 +90,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onCl
   );
 }
 
-export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; onLeft: (left: string[]) => void; onDraft: () => void; onGuardrails: () => void }) {
+export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails, onAdd }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; onLeft: (left: string[]) => void; onDraft: () => void; onGuardrails: () => void; onAdd?: (items: string[]) => void }) {
   const c = useCopy();
   const picked = gaps.files.filter((f) => !left.includes(f.path)).length;
   if (!hasGaps(gaps)) return <><h3 ref={head} tabIndex={-1}>Nothing here can be filled in</h3><p>Nothing that the app can help with was seen to be missing. What is &quot;not checked&quot; in the list may still be open.</p></>;
@@ -127,9 +127,12 @@ export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails 
       {gaps.rows.length > 0 && (
         <section>
           <h4>Work for an agent</h4>
-          <p className="hsub">Copy these into your roadmap if you agree. The app does not add them.</p>
+          <p className="hsub">Add these to your roadmap if you agree. You see the change before it is saved.</p>
           <ul className="survey-list">{gaps.rows.map((r) => <li key={r}><span>{r}</span></li>)}</ul>
-          <Button onClick={() => c.copy("rows", rowsText(gaps.rows))}>{c.done === "rows" ? "Copied ✓" : `Copy ${gaps.rows.length === 1 ? "it" : "them"} as roadmap lines`}</Button>
+          <div className="survey-acts">
+            {onAdd && <Button onClick={() => onAdd(gaps.rows)}>Add to the roadmap</Button>}
+            <Button onClick={() => c.copy("rows", rowsText(gaps.rows))}>{c.done === "rows" ? "Copied ✓" : `Copy ${gaps.rows.length === 1 ? "it" : "them"} as roadmap lines`}</Button>
+          </div>
         </section>
       )}
     </>

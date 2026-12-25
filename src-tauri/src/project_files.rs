@@ -2,16 +2,20 @@
 //! documented exceptions to the read-only rule in AGENTS.md.
 //!
 //! The text comes from `project_core::project_draft`. A file is created only at one of its fixed paths, never over anything that is there,
-//! never through a link and never outside the folder. Nothing is changed, removed, committed or pushed.
+//! never through a link and never outside the folder. Nothing is removed, committed or pushed.
+//!
+//! For a project whose "Edit items" switch is on, [`edit`] also changes one row or adds rows in one tracker file (docs/specs/managed-program.md,
+//! section 6.5), as planned and shown by `project_core::edit_items`.
 //!
 //! Nothing here is reachable from the CLI or the MCP server.
 
+use project_core::edit_items::{self, Edit, Gate, MAX_FILE};
 use project_core::project_draft::{self, About, Draft, FileDraft, PATHS};
 use project_core::survey::Survey;
-use project_core::Project;
+use project_core::{exposure, Project};
 use serde::Serialize;
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// A folder the owner chose.
@@ -161,6 +165,132 @@ fn write_new(at: &Path, f: &FileDraft) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", f.path))?;
     file.write_all(f.text.as_bytes())
         .map_err(|e| format!("{} was started but not finished: {e}", f.path))
+}
+
+/// What saving did.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    pub file: String,
+    pub line: u32,
+    /// Why the record has no line about it. The change is saved.
+    pub not_noted: Option<String>,
+}
+
+/// Save one change to a tracker file. `root` is the folder that is scanned, `shown` the digest of the preview: when the file or the change is
+/// another one by now, nothing is written. New items also need `gate` to be open, which is worked out now and not taken from the window.
+pub fn edit(
+    data_dir: &Path,
+    root: &str,
+    p: &Project,
+    edit: &Edit,
+    shown: &str,
+    gate: Option<&Gate>,
+    now: i64,
+) -> Result<Saved, String> {
+    let dir = std::fs::canonicalize(&p.path).map_err(|e| format!("{}: {e}", p.path))?;
+    if !exposure::edit_items_enabled(Some(data_dir), &dir) {
+        return Err(
+            "\"Edit items\" is off for this project. Turn it on, on the board, first".into(),
+        );
+    }
+    crate::cleanup::in_scan(root, &dir)?;
+    let mut early = 0;
+    if edit.adds() {
+        let gate = gate.ok_or("what the project still needs could not be looked at")?;
+        gate.check()?;
+        early = gate.left.len();
+    }
+    let mut file = open_tracker(&dir, edit.file())?;
+    let mut old = vec![];
+    (&file)
+        .take(MAX_FILE + 1)
+        .read_to_end(&mut old)
+        .map_err(|e| format!("{}: {e}", edit.file()))?;
+    let change = edit_items::plan(&dir, &old, edit, now)?;
+    if change.digest != shown {
+        return Err(
+            "The file changed since the preview was made, so nothing was written. Look at it again"
+                .into(),
+        );
+    }
+    overwrite(&mut file, &old, &change.new).map_err(|e| format!("{}: {e}", edit.file()))?;
+    let not_noted = edit_items::note(data_dir, p, &change, early, now).err();
+    Ok(Saved {
+        file: change.file,
+        line: change.line,
+        not_noted,
+    })
+}
+
+/// Open a file of the project to read and change it in place. Every folder on the way has to be a real one, and the file an ordinary one that
+/// has no second name elsewhere.
+fn open_tracker(dir: &Path, rel: &str) -> Result<File, String> {
+    if !project_core::manifest::safe_rel_path(rel) {
+        return Err(format!("{rel} is not a file of the project"));
+    }
+    let fail = |e: std::io::Error| format!("{rel}: {e}");
+    let mut at = dir.to_path_buf();
+    let mut parts = Path::new(rel).components().peekable();
+    let mut seen = None;
+    while let Some(part) = parts.next() {
+        at.push(part);
+        let meta = std::fs::symlink_metadata(&at).map_err(fail)?;
+        let kind = meta.file_type();
+        let last = parts.peek().is_none();
+        if kind.is_symlink() || (last && !kind.is_file()) || (!last && !kind.is_dir()) {
+            return Err(format!(
+                "{rel} is a link, or is reached through one: it was left as it is"
+            ));
+        }
+        seen = Some(meta);
+    }
+    // neither `create` nor `truncate`
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&at)
+        .map_err(fail)?;
+    let real = std::fs::canonicalize(&at).map_err(fail)?;
+    if !real.starts_with(dir) {
+        return Err(format!("{rel} is outside the project"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let open = file.metadata().map_err(fail)?;
+        let seen = seen.ok_or("no file")?;
+        if (open.dev(), open.ino()) != (seen.dev(), seen.ino()) {
+            return Err(format!(
+                "{rel} was replaced while it was opened, so nothing was written"
+            ));
+        }
+        if open.nlink() > 1 {
+            return Err(format!(
+                "{rel} has a second name elsewhere on this computer (a hard link): it was left as it is"
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = seen;
+    Ok(file)
+}
+
+/// Write only from the first byte that is another one. When that fails half way, what was there is put back.
+fn overwrite(file: &mut File, old: &[u8], new: &[u8]) -> Result<(), String> {
+    let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let mut write = |tail: &[u8], len: usize| -> std::io::Result<()> {
+        file.seek(SeekFrom::Start(same as u64))?;
+        file.write_all(tail)?;
+        file.set_len(len as u64)?;
+        file.sync_all()
+    };
+    write(&new[same..], new.len()).map_err(|e| match write(&old[same..], old.len()) {
+        Ok(()) => format!("it could not be saved and is as it was: {e}"),
+        Err(again) => format!(
+            "it could not be saved ({e}), and what was there could not be put back ({again}). Look at it in Git"
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -406,5 +536,193 @@ mod tests {
         assert!(look(&second.to_string_lossy(), None, None)
             .unwrap_err()
             .contains("main folder"));
+    }
+
+    const LIST: &str = "# Plan\r\n\r\n- [ ] One\r\n- [ ] Two\r\n";
+
+    /// A scanned folder with one project in it, whose switch is on.
+    struct Under {
+        data: tempfile::TempDir,
+        root: tempfile::TempDir,
+    }
+
+    impl Under {
+        fn new() -> Under {
+            let u = Under {
+                data: tempfile::tempdir().unwrap(),
+                root: tempfile::tempdir().unwrap(),
+            };
+            std::fs::create_dir(u.dir()).unwrap();
+            project_core::git::run(&u.dir(), &["init", "-q"]).unwrap();
+            std::fs::write(u.at("ROADMAP.md"), LIST).unwrap();
+            u.switch(true);
+            u
+        }
+        fn dir(&self) -> PathBuf {
+            self.root.path().join("own")
+        }
+        fn at(&self, f: &str) -> PathBuf {
+            self.dir().join(f)
+        }
+        fn switch(&self, on: bool) {
+            exposure::set_edit_items(self.data.path(), &self.dir().to_string_lossy(), on).unwrap();
+        }
+        fn p(&self) -> Project {
+            let options = project_core::ScanOptions { use_gh: false };
+            project_core::scan_project(&self.dir().to_string_lossy(), &options).unwrap()
+        }
+        fn done(&self, n: usize) -> Edit {
+            let i = &self.p().items[n];
+            Edit::State {
+                file: i.file.clone(),
+                line: i.line,
+                hash: i.hash.clone(),
+                to: project_core::State::Done,
+            }
+        }
+        fn add(&self) -> Edit {
+            Edit::Add {
+                file: "ROADMAP.md".into(),
+                after: 4,
+                items: vec!["Three".into()],
+            }
+        }
+        fn shown(&self, e: &Edit) -> String {
+            edit_items::preview(&self.dir(), e, NOW).unwrap().digest
+        }
+        fn save(&self, e: &Edit, shown: &str, gate: Option<&Gate>) -> Result<Saved, String> {
+            let root = self.root.path().to_string_lossy();
+            edit(self.data.path(), &root, &self.p(), e, shown, gate, NOW)
+        }
+        fn text(&self) -> String {
+            std::fs::read_to_string(self.at("ROADMAP.md")).unwrap()
+        }
+    }
+
+    fn gate(left: &[&str]) -> Gate {
+        Gate {
+            left: left.iter().map(|s| s.to_string()).collect(),
+            aside: None,
+            under_way: true,
+        }
+    }
+
+    #[test]
+    fn a_saved_edit_changes_only_what_was_shown_and_is_noted() {
+        let u = Under::new();
+        let e = u.done(0);
+        let out = u.save(&e, &u.shown(&e), None).unwrap();
+        assert_eq!((out.line, out.not_noted), (3, None));
+        assert_eq!(u.text(), LIST.replace("[ ] One", "[x] One"));
+        let git = |args: &[&str]| project_core::git::run(&u.dir(), args);
+        assert!(git(&["rev-parse", "HEAD"]).is_err(), "no commit");
+        assert_eq!(git(&["diff", "--cached", "--name-only"]).unwrap(), "");
+        let all: Vec<_> = std::fs::read_dir(u.dir()).unwrap().collect();
+        assert_eq!(all.len(), 2, "no other file");
+        let record = project_core::record::record_file(u.data.path(), &u.p());
+        let record = std::fs::read_to_string(record).unwrap();
+        assert_eq!(record.matches("\"kind\":\"itemEdit\"").count(), 1);
+    }
+
+    #[test]
+    fn nothing_is_saved_while_the_switch_is_off_or_the_scan_has_no_such_project() {
+        let u = Under::new();
+        let e = u.done(0);
+        let shown = u.shown(&e);
+        let other = tempfile::tempdir().unwrap();
+        let root = other.path().to_string_lossy();
+        assert!(edit(u.data.path(), &root, &u.p(), &e, &shown, None, NOW)
+            .unwrap_err()
+            .contains("current scan"));
+        u.switch(false);
+        assert!(u.save(&e, &shown, None).unwrap_err().contains("is off"));
+        assert_eq!(u.text(), LIST);
+    }
+
+    #[test]
+    fn a_file_that_changed_since_the_preview_is_left_alone() {
+        let u = Under::new();
+        let e = u.done(0);
+        let shown = u.shown(&e);
+        // another row than the one that is edited
+        let now = LIST.replace("Two", "Two and more");
+        std::fs::write(u.at("ROADMAP.md"), &now).unwrap();
+        assert!(u
+            .save(&e, &shown, None)
+            .unwrap_err()
+            .contains("changed since"));
+        assert!(u.save(&e, "", None).is_err());
+        assert_eq!(u.text(), now);
+    }
+
+    #[test]
+    fn new_items_are_saved_only_when_the_required_needs_are_met_or_set_aside() {
+        let u = Under::new();
+        let (e, held) = (u.add(), gate(&["Tests? (missing)"]));
+        let shown = u.shown(&e);
+        assert!(u.save(&e, &shown, None).is_err());
+        assert!(u
+            .save(&e, &shown, Some(&held))
+            .unwrap_err()
+            .contains("Tests?"));
+        assert_eq!(u.text(), LIST);
+        let aside = Some(survey::Aside {
+            why: "x".into(),
+            at: String::new(),
+        });
+        let open = Gate { aside, ..held };
+        u.save(&e, &shown, Some(&open)).unwrap();
+        assert_eq!(u.text(), format!("{LIST}- [ ] Three\r\n"));
+        let record = project_core::record::record_file(u.data.path(), &u.p());
+        assert!(std::fs::read_to_string(record)
+            .unwrap()
+            .contains("\"early\":1"));
+        // the same item twice
+        assert!(edit_items::preview(&u.dir(), &e, NOW).is_err());
+    }
+
+    #[test]
+    fn overwriting_can_shorten_a_file() {
+        let t = tempfile::tempdir().unwrap();
+        let at = t.path().join("a");
+        for (old, new) in [("abcdef", "abX"), ("ab", "abcd"), ("ab", ""), ("", "x")] {
+            std::fs::write(&at, old).unwrap();
+            let mut f = OpenOptions::new().read(true).write(true).open(&at).unwrap();
+            overwrite(&mut f, old.as_bytes(), new.as_bytes()).unwrap();
+            assert_eq!(std::fs::read_to_string(&at).unwrap(), new);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_never_goes_through_a_link() {
+        use std::os::unix::fs::symlink;
+        let u = Under::new();
+        let e = u.done(0);
+        let shown = u.shown(&e);
+        let out = tempfile::tempdir().unwrap();
+        let real = out.path().join("ROADMAP.md");
+        std::fs::rename(u.at("ROADMAP.md"), &real).unwrap();
+        symlink(&real, u.at("ROADMAP.md")).unwrap();
+        assert!(u.save(&e, &shown, None).is_err());
+        assert!(open_tracker(&u.dir(), "ROADMAP.md")
+            .unwrap_err()
+            .contains("link"));
+        std::fs::remove_file(u.at("ROADMAP.md")).unwrap();
+        std::fs::hard_link(&real, u.at("ROADMAP.md")).unwrap();
+        assert!(u.save(&e, &shown, None).unwrap_err().contains("hard link"));
+        symlink(out.path(), u.at("docs")).unwrap();
+        let dir = std::fs::canonicalize(u.dir()).unwrap();
+        for bad in [
+            "docs/ROADMAP.md",
+            "../x",
+            "/etc/hosts",
+            "docs",
+            "",
+            "gone.md",
+        ] {
+            assert!(open_tracker(&dir, bad).is_err(), "{bad}");
+        }
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), LIST);
     }
 }

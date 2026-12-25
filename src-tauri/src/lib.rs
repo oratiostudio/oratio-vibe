@@ -896,6 +896,123 @@ async fn create_project_files_cmd(
     .await?
 }
 
+/// Whether the app may change items in the tracker files of this project.
+#[tauri::command]
+fn edit_items_cmd(app: tauri::AppHandle, project: String) -> Result<bool, String> {
+    let dir = project_dir(&project)?;
+    Ok(exposure::edit_items_enabled(Some(&data_dir(&app)?), &dir))
+}
+
+/// Turn "Edit items" on or off for one project. Off for every project until the owner does this.
+#[tauri::command]
+fn set_edit_items_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    exposure::set_edit_items(
+        &data_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+        on,
+    )
+}
+
+/// What can be done with one item. Read-only, like the two after it. Window only, as is everything about edits.
+#[tauri::command]
+async fn item_row_cmd(
+    project: String,
+    file: String,
+    line: u32,
+    hash: String,
+) -> Result<project_core::edit_items::Row, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || project_core::edit_items::row(&dir, &file, line, &hash)).await?
+}
+
+#[tauri::command]
+async fn preview_item_edit_cmd(
+    project: String,
+    edit: project_core::edit_items::Edit,
+) -> Result<project_core::edit_items::Change, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || project_core::edit_items::preview(&dir, &edit, now_secs())).await?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AddItems {
+    places: Vec<project_core::edit_items::Place>,
+    gate: project_core::edit_items::Gate,
+}
+
+/// Where new items can go, and whether they may.
+#[tauri::command]
+async fn add_items_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    use_gh: bool,
+) -> Result<AddItems, String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh: false })?;
+        Ok(AddItems {
+            places: project_core::edit_items::places(&dir),
+            gate: item_gate(&data, &p, use_gh)?,
+        })
+    })
+    .await?
+}
+
+/// From the files, the record and, with "GitHub PRs" on, GitHub, all as they are now.
+fn item_gate(
+    data: &std::path::Path,
+    p: &Project,
+    use_gh: bool,
+) -> Result<project_core::edit_items::Gate, String> {
+    let guard = use_gh.then(|| ask_guardrails(&Ok(data.to_path_buf()), p, use_gh));
+    let survey = project_core::survey::read(data, p)?;
+    let needs = project_core::readiness::read(p, guard.as_ref(), Some(&survey));
+    Ok(project_core::edit_items::Gate::of(
+        &needs,
+        Some(&survey),
+        !p.items.is_empty(),
+    ))
+}
+
+/// Save one change to a tracker file, as previewed. Gated by the project's switch and the saved folder to scan (see `project_files.rs`).
+#[tauri::command]
+async fn save_item_edit_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    edit: project_core::edit_items::Edit,
+    shown: String,
+    use_gh: bool,
+) -> Result<project_files::Saved, String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let Saved::Read(saved) = settings::read(&data) else {
+            return Err(
+                "the folder to scan is not saved, so nothing may be changed; press Scan first"
+                    .into(),
+            );
+        };
+        let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh: false })?;
+        let gate = match edit.adds() {
+            true => Some(item_gate(&data, &p, use_gh)?),
+            false => None,
+        };
+        project_files::edit(
+            &data,
+            &saved.root,
+            &p,
+            &edit,
+            &shown,
+            gate.as_ref(),
+            now_secs(),
+        )
+    })
+    .await?
+}
+
 /// A draft `.agentic/project.toml` built from a fresh scan. Read-only: the app never writes the manifest.
 #[tauri::command]
 async fn manifest_starter_cmd(project: String, use_gh: bool) -> Result<String, String> {
@@ -1856,6 +1973,12 @@ pub fn run() {
             open_worktree_in_claude,
             cleanup_enabled_cmd,
             set_cleanup_enabled_cmd,
+            edit_items_cmd,
+            set_edit_items_cmd,
+            item_row_cmd,
+            preview_item_edit_cmd,
+            add_items_cmd,
+            save_item_edit_cmd,
             cleanup_plan_cmd,
             cleanup_run_cmd,
             worktrees_cmd,
@@ -1930,6 +2053,8 @@ mod tests {
         ];
         let mut sources: Vec<String> = [
             include_str!("cleanup.rs"),
+            include_str!("project_files.rs"),
+            include_str!("../../crates/project-core/src/edit_items.rs"),
             include_str!("launch.rs"),
             include_str!("../../crates/project-core/src/cleanup.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),

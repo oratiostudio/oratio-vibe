@@ -5,8 +5,8 @@ import { Freshness } from "./Freshness";
 import { errorText, itemView, matchesQuery, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
-import { CodeIcon, CommentDiscussionIcon, CopyIcon, SyncIcon } from "@primer/octicons-react";
-import { api } from "../lib/api";
+import { CodeIcon, CommentDiscussionIcon, CopyIcon, PlusIcon, SyncIcon } from "@primer/octicons-react";
+import { api, isDesktop } from "../lib/api";
 import { flowCode, selFromNode } from "../lib/flow";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
@@ -30,6 +30,7 @@ import { WatchNote } from "./WatchNote";
 import { BranchChecks, Checks } from "./Checks";
 import { pullChecks, type GithubLook } from "../lib/checks";
 import { DecisionLog } from "./DecisionLog";
+import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
 import { ReadinessView } from "./ReadinessView";
@@ -39,8 +40,8 @@ import { GraphView } from "./GraphView";
 import { MermaidView } from "./MermaidView";
 import { AgentBadge, Bar, Pill, Ring, useCopy } from "./ui";
 
-export function ProjectView({ p, note, work = null, warnings = [], themeTick, initialItem, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
-  p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
+export function ProjectView({ p, note, work = null, warnings = [], themeTick, initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
+  p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
   const [tabs, setTabs] = useState(START);
   const tab = tabs.view;
@@ -62,6 +63,11 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
+  const edit = useEditing(p.path, useGh, onRefresh);
+  // New items to start from; Hide private also closes what is open
+  const [adding, setAdding] = useState<string[] | null>(initialAdd ?? null);
+  useEffect(() => { if (masked) setAdding(null); }, [masked]);
+  const canChange = !masked && !p.remoteOnly;
   // One snapshot when a project is opened, in the background; the live-program check runs only for the Worktrees view.
   // For display only: Hand to agent and Cleanup read their own, always now.
   const wantLive = tab === "worktrees";
@@ -147,13 +153,16 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
         )}
 
         <div ref={panel} className="viewpanel" role="region" aria-label={VIEW_LABELS[tab]} tabIndex={-1}>
+          {tab === "board" && canChange && isDesktop && (
+            <div className="iswitch"><div><EditSwitch name={p.name} edit={edit} /></div>{edit.on && <Button leadingVisual={PlusIcon} onClick={() => setAdding([])}>Add items</Button>}</div>
+          )}
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
-          {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} />}
+          {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "flow" && (
@@ -163,7 +172,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
               <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
             </div>
           )}
-          {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} />}
+          {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
           {tab === "guardrails" && <GuardrailsView p={p} useGh={useGh} masked={masked} />}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
@@ -171,7 +180,8 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
         </div>
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
+      {adding && canChange && <AddItems p={p} start={adding} edit={edit} onClose={() => setAdding(null)} />}
     </div>
   );
 }

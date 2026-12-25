@@ -7,6 +7,7 @@
 //! caller says the repository's text is open, by the rule of every export ([`crate::share::root_text_open`]).
 
 use crate::activity::parse_iso;
+use crate::edit_items;
 use crate::export::{self, csv_cell, md_cell, Format};
 use crate::guardrails;
 use crate::handoff::iso_utc;
@@ -150,6 +151,8 @@ struct Report<'a> {
     survey: Vec<(String, String)>,
     /// When, and which files the app created in the project.
     created: Vec<(String, String)>,
+    /// When, and what the owner changed in a tracker file from the app.
+    edits: Vec<(String, String)>,
     /// When, the commit it started from, and what is known of it.
     sessions: Vec<(String, String, String)>,
     log: &'a Log,
@@ -766,6 +769,17 @@ fn markdown(r: &Report) -> String {
         &created,
         "The app created no file of the project in this range.",
     );
+    let edits: Vec<String> = r
+        .edits
+        .iter()
+        .map(|(at, detail)| format!("{at} {detail}"))
+        .collect();
+    list(
+        &mut o,
+        "Items changed in the app",
+        &edits,
+        "No item was changed or added from the app in this range.",
+    );
     list(
         &mut o,
         "Damaged or unread lines",
@@ -888,6 +902,9 @@ fn csv(r: &Report) -> String {
     for (at, detail) in &r.created {
         note(&mut line, "created", at, "", detail);
     }
+    for (at, detail) in &r.edits {
+        note(&mut line, "item", at, "", detail);
+    }
     for s in &r.spot_checks {
         note(&mut line, "spot-check", &s.at, &s.sha, &s.detail);
     }
@@ -987,6 +1004,11 @@ pub fn export(
             crate::landed::slug_of(project).as_deref(),
         ),
         created: project_draft::lines(&log, &|at| range.holds(parse_iso(at).unwrap_or(0))),
+        edits: edit_items::lines(
+            &log,
+            &|at| range.holds(parse_iso(at).unwrap_or(0)),
+            withheld.is_some(),
+        ),
         guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,

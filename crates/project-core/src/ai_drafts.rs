@@ -389,24 +389,10 @@ fn ready(p: &Project) -> Result<bool, String> {
     if p.readiness.is_empty() {
         return Err("This project is not checked out, so its files could not be looked at".into());
     }
-    let mut unchecked = false;
-    let mut left = vec![];
-    for n in &p.readiness {
-        let state = match n.state {
-            NeedState::Missing => "missing",
-            NeedState::NotChecked if n.id == "protected" => {
-                unchecked = true;
-                continue;
-            }
-            NeedState::NotChecked => "not checked",
-            _ => continue,
-        };
-        if crate::readiness::can_set_aside(&n.id) {
-            continue;
-        }
-        let ask = crate::readiness::ask_of(&n.id).unwrap_or(&n.id);
-        left.push(format!("{ask} ({state})"));
-    }
+    let unprotected =
+        |n: &crate::readiness::Need| n.id == "protected" && n.state == NeedState::NotChecked;
+    let unchecked = p.readiness.iter().any(unprotected);
+    let left = crate::readiness::holding(&p.readiness);
     if left.is_empty() {
         return Ok(unchecked);
     }

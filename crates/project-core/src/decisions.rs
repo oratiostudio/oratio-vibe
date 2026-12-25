@@ -79,7 +79,7 @@ fn date_in(s: &str) -> Option<String> {
 }
 
 /// A cell with something in it.
-fn said(s: &str) -> Option<String> {
+pub(crate) fn said(s: &str) -> Option<String> {
     let s = clean(s);
     (!matches!(s.as_str(), "" | "-" | "—" | "–" | "?" | "TBD" | "tbd")).then_some(s)
 }
@@ -141,14 +141,14 @@ fn state_of(status: &str) -> LogState {
 
 /// Which column holds what, from the header of a table.
 #[derive(Default)]
-struct Columns {
-    width: usize,
+pub(crate) struct Columns {
+    pub(crate) width: usize,
     id: Option<usize>,
-    date: Option<usize>,
+    pub(crate) date: Option<usize>,
     text: Option<usize>,
-    answer: Option<usize>,
-    by: Option<usize>,
-    status: Option<usize>,
+    pub(crate) answer: Option<usize>,
+    pub(crate) by: Option<usize>,
+    pub(crate) status: Option<usize>,
     items: Option<usize>,
     /// The text is under "Decision" and there is no column for a question: what is written was decided.
     taken: bool,
@@ -156,7 +156,7 @@ struct Columns {
 
 impl Columns {
     /// `None` for a table that is not a log: it names neither a question, a decision nor a risk.
-    fn of(header: &[String], kind: LogKind) -> Option<Columns> {
+    pub(crate) fn of(header: &[String], kind: LogKind) -> Option<Columns> {
         let n: Vec<String> = header.iter().map(|c| norm(c)).collect();
         let is = |words: &[&str]| {
             n.iter()

@@ -1,0 +1,479 @@
+use super::*;
+use std::fs;
+use tempfile::TempDir;
+
+const NOW: i64 = 1_798_200_000; // 2026-12-25
+
+fn with(files: &[(&str, &str)]) -> TempDir {
+    let t = tempfile::tempdir().unwrap();
+    fs::create_dir(t.path().join(".git")).unwrap();
+    for (f, text) in files {
+        let at = t.path().join(f);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, text).unwrap();
+    }
+    t
+}
+
+fn item(t: &TempDir, has: &str) -> Item {
+    let all = crate::scan::task_rows(t.path());
+    all.into_iter().find(|i| i.text.contains(has)).unwrap()
+}
+
+fn state(i: &Item, to: State) -> Edit {
+    Edit::State {
+        file: i.file.clone(),
+        line: i.line,
+        hash: i.hash.clone(),
+        to,
+    }
+}
+
+fn prio(i: &Item, to: Option<&str>) -> Edit {
+    Edit::Priority {
+        file: i.file.clone(),
+        line: i.line,
+        hash: i.hash.clone(),
+        to: to.map(String::from),
+    }
+}
+
+/// The one line that changes.
+fn becomes(t: &TempDir, e: &Edit) -> String {
+    let c = preview(t.path(), e, NOW).unwrap();
+    assert_eq!((c.removed.len(), c.added.len()), (1, 1), "{c:?}");
+    c.added[0].clone()
+}
+
+const LIST: &str = "# Roadmap\r\n\r\n## Now\r\n\r\n- [ ] A1 Build the shop (PR #3)\r\n* [~] **Bake** bread\r\n- [ ] Fix this, blocked by the oven\r\n- [x] Old thing\r\n";
+
+#[test]
+fn a_checkbox_changes_one_character() {
+    let t = with(&[("ROADMAP.md", LIST)]);
+    let a = item(&t, "Build the shop");
+    let c = preview(t.path(), &state(&a, State::Done), NOW).unwrap();
+    assert_eq!((c.file.as_str(), c.line), ("ROADMAP.md", 5));
+    assert_eq!(c.removed, ["- [ ] A1 Build the shop (PR #3)"]);
+    assert_eq!(c.added, ["- [x] A1 Build the shop (PR #3)"]);
+    assert_eq!((c.above.len(), c.below.len()), (2, 2));
+    // every other byte, the line ends included
+    let want = LIST.replace("- [ ] A1", "- [x] A1");
+    assert_eq!(c.new, want.as_bytes());
+    assert_eq!(
+        becomes(&t, &state(&item(&t, "bread"), State::Todo)),
+        "* [ ] **Bake** bread"
+    );
+    assert_eq!(
+        fs::read_to_string(t.path().join("ROADMAP.md")).unwrap(),
+        LIST
+    );
+}
+
+#[test]
+fn a_state_the_row_would_not_have_is_refused() {
+    let t = with(&[("ROADMAP.md", LIST)]);
+    let b = item(&t, "oven");
+    let e = preview(t.path(), &state(&b, State::Partial), NOW).unwrap_err();
+    assert!(e.contains("still be read as blocked"), "{e}");
+    assert!(preview(t.path(), &state(&b, State::Done), NOW).is_ok());
+    let r = row(t.path(), &b.file, b.line, &b.hash).unwrap();
+    assert_eq!((r.state, r.states), (State::Blocked, vec![State::Done]));
+    let done = item(&t, "Old thing");
+    assert!(preview(t.path(), &state(&done, State::Done), NOW).is_err());
+    assert!(preview(t.path(), &state(&done, State::Blocked), NOW).is_err());
+}
+
+#[test]
+fn a_row_that_moved_or_changed_is_refused() {
+    let t = with(&[("ROADMAP.md", LIST)]);
+    let a = item(&t, "Build the shop");
+    fs::write(t.path().join("ROADMAP.md"), format!("- [ ] New\n{LIST}")).unwrap();
+    assert!(preview(t.path(), &state(&a, State::Done), NOW)
+        .unwrap_err()
+        .contains("changed since"));
+    fs::write(t.path().join("ROADMAP.md"), LIST.replace("shop", "stall")).unwrap();
+    assert!(preview(t.path(), &state(&a, State::Done), NOW).is_err());
+}
+
+#[test]
+fn a_table_row_gets_the_word_its_table_uses() {
+    let t = with(&[(
+        "BACKLOG.md",
+        "| ID | Task | Status | Note |\n|---|---|---|---|\n| B1 | One | Shipped | a |\n| B2 | Two |  Not started  | b |\n| B3 | Three | In progress (PR #9) | c |\n",
+    )]);
+    let two = item(&t, "Two");
+    assert_eq!(
+        becomes(&t, &state(&two, State::Done)),
+        "| B2 | Two |  Shipped  | b |"
+    );
+    // "In progress (PR #9)" is about another row
+    assert_eq!(
+        becomes(&t, &state(&two, State::Partial)),
+        "| B2 | Two |  In progress  | b |"
+    );
+    assert_eq!(
+        becomes(&t, &state(&item(&t, "Three"), State::Todo)),
+        "| B3 | Three | Not started | c |"
+    );
+}
+
+#[test]
+fn words_the_app_writes_in_a_table_are_read_as_that_state() {
+    for (from, to) in [
+        ("Done", State::Todo),
+        ("Done", State::Partial),
+        ("Todo", State::Done),
+    ] {
+        let t = with(&[(
+            "PLAN.md",
+            &format!("| Task | Status |\n|---|---|\n| Alpha | {from} |\n"),
+        )]);
+        assert!(
+            preview(t.path(), &state(&item(&t, "Alpha"), to), NOW).is_ok(),
+            "{to:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bullet_and_a_spec_line_are_left_alone() {
+    let t = with(&[
+        ("BACKLOG.md", "- Just a bullet\n"),
+        ("docs/specs/x.md", "# X\n\nStatus: in progress\n"),
+    ]);
+    for has in ["Just a bullet", "in progress"] {
+        let i = item(&t, has);
+        assert!(preview(t.path(), &state(&i, State::Done), NOW).is_err());
+        let r = row(t.path(), &i.file, i.line, &i.hash).unwrap();
+        assert!(
+            r.states.is_empty() && r.priorities.is_empty(),
+            "{has}: {r:?}"
+        );
+    }
+}
+
+#[test]
+fn a_priority_is_added_changed_and_taken_away() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "- [ ] A1 Plain\n- [ ] P2 Front\n- [ ] End (P1)\n- [ ] **P0**: Bold\n- [ ] In P1 the middle\n- [ ] Goes on\n  here\n- [ ] A2 Goes on\n  too\n- [ ] Tail P3.\n",
+    )]);
+    let is = |has: &str, to: Option<&str>| becomes(&t, &prio(&item(&t, has), to));
+    assert_eq!(is("Plain", Some("P1")), "- [ ] A1 Plain (P1)");
+    assert_eq!(is("Front", Some("P0")), "- [ ] P0 Front");
+    assert_eq!(is("Front", None), "- [ ] Front");
+    assert_eq!(is("End", None), "- [ ] End");
+    assert_eq!(is("Bold", None), "- [ ] Bold");
+    assert_eq!(is("middle", None), "- [ ] In the middle");
+    assert_eq!(is("Tail", None), "- [ ] Tail.");
+    // not in the middle of a sentence
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "Goes on"), Some("P2"))),
+        "- [ ] P2 Goes on"
+    );
+    assert_eq!(is("A2", Some("P2")), "- [ ] A2 (P2) Goes on");
+    let a = item(&t, "Plain");
+    assert!(preview(t.path(), &prio(&a, Some("P7")), NOW).is_err());
+    let r = row(t.path(), &a.file, a.line, &a.hash).unwrap();
+    assert_eq!((r.priority, r.priorities.len()), (None, 4));
+}
+
+#[test]
+fn a_priority_in_a_table_goes_where_the_table_has_it() {
+    let t = with(&[
+        ("BACKLOG.md", "| ID | Task | Status | Priority |\n|---|---|---|---|\n| B1 | One | Todo | |\n| B2 | Two | Todo | P3 |\n"),
+        ("PLAN.md", "| ID | Task | Status |\n|---|---|---|\n| C1 | Three | Todo |\n"),
+    ]);
+    let is = |has: &str, to: Option<&str>| becomes(&t, &prio(&item(&t, has), to));
+    assert_eq!(is("One", Some("P1")), "| B1 | One | Todo | P1 |");
+    assert_eq!(is("Two", None), "| B2 | Two | Todo | — |");
+    assert_eq!(is("Three", Some("P2")), "| C1 | Three (P2) | Todo |");
+    let two = item(&t, "Two");
+    assert_eq!(
+        row(t.path(), &two.file, two.line, &two.hash)
+            .unwrap()
+            .priority
+            .as_deref(),
+        Some("P3")
+    );
+}
+
+#[test]
+fn a_priority_never_cuts_a_dependency() {
+    let long = "x ".repeat(130);
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("- [ ] A1 Build it {long}\n- [ ] Ship, depends on A1 Build it\n"),
+    )]);
+    let a = item(&t, "A1 Build");
+    // after the id it would part the two words that the other row names
+    assert!(preview(t.path(), &prio(&a, Some("P1")), NOW)
+        .unwrap_err()
+        .contains("names this one"));
+}
+
+fn log(t: &TempDir) -> Vec<LogEntry> {
+    let text = fs::read_to_string(t.path().join("DECISIONS.md")).unwrap();
+    decisions::parse("DECISIONS.md", &text, LogKind::Decision)
+}
+
+fn answer(t: &TempDir, n: usize, a: &str) -> Result<Change, String> {
+    let e = &log(t)[n];
+    let edit = Edit::Answer {
+        file: e.file.clone(),
+        line: e.line,
+        text: e.text.clone(),
+        answer: a.into(),
+    };
+    preview(t.path(), &edit, NOW)
+}
+
+#[test]
+fn a_decision_in_a_table_is_answered_in_its_row() {
+    let t = with(&[(
+        "DECISIONS.md",
+        "| ID | Date | Question | Decision | By | Status |\n|---|---|---|---|---|---|\n| Q1 | | Which \\| oven? | | | Open |\n| Q2 | 2026-01-02 | Colour? | Red | Ana | Decided |\n| Q3 | | Short |\n",
+    )]);
+    let c = answer(&t, 0, "Gas | electric").unwrap();
+    assert_eq!(
+        c.added,
+        ["| Q1 | 2026-12-25 | Which \\| oven? | Gas \\| electric | owner | Decided |"]
+    );
+    assert!(answer(&t, 1, "Blue").unwrap_err().contains("not open"));
+    assert!(answer(&t, 0, "-").is_err() && answer(&t, 0, " ").is_err());
+    assert!(answer(&t, 2, "Yes").is_err());
+}
+
+#[test]
+fn a_decision_in_a_list_is_ticked_with_who_and_when() {
+    let t = with(&[(
+        "DECISIONS.md",
+        "- [ ] Q1 Which oven?\n- [ ] Pick a name\n- [ ] A long one\n  goes on\n- [x] Old, decided on 2026-01-01: yes\n",
+    )]);
+    assert_eq!(
+        answer(&t, 0, "Gas").unwrap().added,
+        ["- [x] Q1 Which oven? Decided by the owner on 2026-12-25: Gas"]
+    );
+    assert_eq!(
+        answer(&t, 1, "Bakery, for now").unwrap().added,
+        ["- [x] Pick a name, decided by the owner on 2026-12-25: Bakery, for now"]
+    );
+    assert!(answer(&t, 2, "x y z").is_err());
+}
+
+#[test]
+fn a_decision_needs_a_column_for_its_answer_and_a_decisions_file() {
+    let t = with(&[
+        (
+            "DECISIONS.md",
+            "| Decision | Status |\n|---|---|\n| Pick a name | Open |\n",
+        ),
+        (
+            "RISKS.md",
+            "| Risk | Mitigation | Status |\n|---|---|---|\n| Fire | | Open |\n",
+        ),
+    ]);
+    assert!(answer(&t, 0, "Bakery").unwrap_err().contains("no column"));
+    let edit = Edit::Answer {
+        file: "RISKS.md".into(),
+        line: 3,
+        text: "Fire".into(),
+        answer: "Water".into(),
+    };
+    assert!(preview(t.path(), &edit, NOW).is_err());
+}
+
+fn add(file: &str, after: u32, items: &[&str]) -> Edit {
+    Edit::Add {
+        file: file.into(),
+        after,
+        items: items.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+#[test]
+fn new_items_go_after_the_last_row_of_a_section() {
+    let text = "# Plan\n\n## Now\n\n* [ ] One\n  more of it\n  - detail\n\nWords.\n\n## On hold\n\n- [ ] Later\n\n## Done\n\n- [x] Old\n";
+    let t = with(&[("ROADMAP.md", text)]);
+    let all = places(t.path());
+    let seen: Vec<_> = all
+        .iter()
+        .map(|p| (p.section.as_deref(), p.after, p.open))
+        .collect();
+    // "On hold" would make them blocked
+    assert_eq!(seen, [(Some("Now"), 7, 1), (Some("Done"), 17, 0)]);
+    let c = preview(t.path(), &add("ROADMAP.md", 7, &["Two", "Three `x`"]), NOW).unwrap();
+    assert!(c.removed.is_empty());
+    assert_eq!(
+        (c.line, c.added.as_slice()),
+        (
+            8,
+            ["* [ ] Two".to_string(), "* [ ] Three `x`".into()].as_slice()
+        )
+    );
+    let want = text.replace("  - detail\n", "  - detail\n* [ ] Two\n* [ ] Three `x`\n");
+    assert_eq!(c.new, want.as_bytes());
+    assert!(preview(t.path(), &add("ROADMAP.md", 13, &["Two"]), NOW).is_err());
+}
+
+#[test]
+fn new_items_fit_a_file_without_a_list() {
+    let made = |text: &str, after: u32| {
+        let t = with(&[("ROADMAP.md", text)]);
+        let c = preview(t.path(), &add("ROADMAP.md", after, &["First"]), NOW).unwrap();
+        String::from_utf8(c.new).unwrap()
+    };
+    assert_eq!(made("", 0), "- [ ] First\n");
+    assert_eq!(made("# Roadmap\n", 1), "# Roadmap\n\n- [ ] First\n");
+    assert_eq!(
+        made("# Roadmap\r\n\r\nText", 3),
+        "# Roadmap\r\n\r\nText\r\n\r\n- [ ] First\r\n"
+    );
+    assert_eq!(made("- [ ] a thing", 1), "- [ ] a thing\n- [ ] First\n");
+    assert_eq!(
+        made("| Task | Status |\n|---|---|\n| Alpha | Done |\n", 3),
+        "| Task | Status |\n|---|---|\n| Alpha | Done |\n\n- [ ] First\n"
+    );
+    // in an open code block they would not be read
+    let t = with(&[("ROADMAP.md", "```\ncode\n")]);
+    assert!(places(t.path()).is_empty());
+}
+
+#[test]
+fn what_cannot_be_read_back_is_not_added() {
+    let t = with(&[("ROADMAP.md", "- [ ] One\n")]);
+    let e = |items: &[&str]| preview(t.path(), &add("ROADMAP.md", 1, items), NOW);
+    for bad in [
+        vec![],
+        vec![""],
+        vec!["ab"],
+        vec!["(in brackets)"],
+        vec!["One"],
+        vec!["Two", "Two"],
+        vec!["\u{200b}"],
+    ] {
+        assert!(e(&bad).is_err(), "{bad:?}");
+    }
+    assert!(e(&["x"; 51]).is_err() && e(&[&"x".repeat(301)]).is_err());
+    let c = e(&["Two\n## Heading <!-- hide\u{202e}\u{7}"]).unwrap();
+    assert_eq!(c.added.len(), 1);
+    assert!(
+        c.added[0].starts_with("- [ ] Two ## Heading < !-- hide"),
+        "{:?}",
+        c.added
+    );
+    assert!(!c.added[0].contains(['\u{202e}', '\u{7}']));
+}
+
+#[test]
+fn only_files_the_items_are_read_from_can_change() {
+    let t = with(&[
+        ("ROADMAP.md", "- [ ] One\n"),
+        ("README.md", "- [ ] One\n"),
+        ("RISKS.md", "- [ ] One\n"),
+    ]);
+    for bad in [
+        "README.md",
+        "../ROADMAP.md",
+        "/etc/hosts",
+        "",
+        ".git/config",
+        "RISKS.md",
+    ] {
+        assert!(
+            preview(t.path(), &add(bad, 1, &["Two things"]), NOW).is_err(),
+            "{bad}"
+        );
+    }
+    fs::write(t.path().join("ROADMAP.md"), b"- [ ] One \xff\n").unwrap();
+    assert!(preview(t.path(), &add("ROADMAP.md", 1, &["Two things"]), NOW).is_err());
+}
+
+#[test]
+fn the_digest_is_that_of_the_file_and_the_change() {
+    let t = with(&[("ROADMAP.md", "- [ ] One\n- [ ] Two\n")]);
+    let e = state(&item(&t, "One"), State::Done);
+    let a = preview(t.path(), &e, NOW).unwrap().digest;
+    assert_eq!(a, preview(t.path(), &e, NOW).unwrap().digest);
+    fs::write(t.path().join("ROADMAP.md"), "- [ ] One\n- [ ] Two!\n").unwrap();
+    assert_ne!(a, preview(t.path(), &e, NOW).unwrap().digest);
+}
+
+fn need(id: &str, state: &str) -> Need {
+    serde_json::from_value(
+        json!({ "id": id, "state": state, "detail": "", "found": [], "asks": [] }),
+    )
+    .unwrap()
+}
+
+#[test]
+fn new_items_wait_for_the_required_needs() {
+    let gate = |needs: &[Need], s: &Survey, under| Gate::of(needs, Some(s), under).check();
+    let none = Survey::default();
+    assert!(gate(
+        &[
+            need("purpose", "met"),
+            need("risks", "missing"),
+            need("protected", "notChecked")
+        ],
+        &none,
+        true
+    )
+    .is_ok());
+    for open in [
+        need("purpose", "missing"),
+        need("data", "notChecked"),
+        need("protected", "missing"),
+    ] {
+        let mut aside = Survey::default();
+        let why = Aside {
+            why: "x".into(),
+            at: String::new(),
+        };
+        aside.aside.insert(HOLD.into(), why);
+        let open = [open];
+        assert!(gate(&open, &none, true)
+            .unwrap_err()
+            .contains("New items wait"));
+        assert!(gate(&open, &aside, true).is_ok());
+        assert!(
+            gate(&open, &aside, false).is_err(),
+            "a new project cannot set it aside"
+        );
+    }
+}
+
+#[test]
+fn the_record_says_what_was_done_without_the_text() {
+    let t = with(&[("ROADMAP.md", "- [ ] A1 Secret plan\n")]);
+    let data = tempfile::tempdir().unwrap();
+    let p = Project {
+        path: t.path().to_string_lossy().into_owned(),
+        ..Project::default()
+    };
+    let c = preview(t.path(), &state(&item(&t, "Secret"), State::Done), NOW).unwrap();
+    note(data.path(), &p, &c, 0, NOW).unwrap();
+    let c = preview(t.path(), &add("ROADMAP.md", 1, &["Another secret"]), NOW).unwrap();
+    note(data.path(), &p, &c, 2, NOW).unwrap();
+    let raw = fs::read_to_string(record::record_file(data.path(), &p)).unwrap();
+    assert!(raw.contains("\"kind\":\"itemEdit\"") && !raw.to_lowercase().contains("secret"));
+    let log = record::log_of(data.path(), &p).unwrap();
+    assert!(log.damaged.is_empty() && log.unknown == 0);
+    let say = |redact| {
+        lines(&log, &|_| true, redact)
+            .into_iter()
+            .map(|l| l.1)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        say(false),
+        [
+            "owner set A1 in ROADMAP.md, line 1 from not started to done",
+            "owner added 1 item in ROADMAP.md, line 2, while 2 required things were not met",
+        ]
+    );
+    assert!(!say(true).join(" ").contains("ROADMAP"));
+    assert!(!valid(
+        &json!({ "by": "x", "what": "delete", "file": "", "line": 1, "row": null, "items": ["a"], "from": null, "to": null })
+    ));
+}
