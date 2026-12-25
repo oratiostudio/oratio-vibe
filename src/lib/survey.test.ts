@@ -82,6 +82,7 @@ describe("survey", () => {
     expect(draw(s({ kind: a("web") }))).not.toMatch(/not saved|Keep editing/);
     expect(draw(s({ kind: a("web") }), go)).toMatch(/This answer is not saved.*Save.*Do not save.*Keep editing/);
     expect(draw(s({ kind: a("web") }), go)).not.toMatch(/>Next<|>Back</);
-    expect(draw(s(), go)).toContain("cannot be saved yet");
+    expect(draw(s(), go)).toContain("It is not complete");
+    expect(draw(s({ kind: a(null, "x".repeat(501)) }), go)).toContain("It is too long");
   });
 });

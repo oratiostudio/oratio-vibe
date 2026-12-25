@@ -78,7 +78,7 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
   const which = q.choices.find((c) => c.id === pick)?.names;
   const own = pick === "own", length = [...text].length;
   const ready = own ? text.trim() !== "" && length <= MAX_ANSWER : pick !== null && (!which || namesOf(names).length > 0);
-  const changed = isChanged(old, pick, text, names);
+  const changed = isChanged(old, pick, text, which ? names : "");
   useEffect(() => { onDraft?.(changed); }, [onDraft, changed, pick, text, names]);
   useEffect(() => () => onDraft?.(false), [onDraft]);
   const ask = useRef<HTMLParagraphElement>(null);
@@ -113,7 +113,7 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
         </label>
       )}
       {error && <p role="alert">⚠ The answer could not be saved: {error}</p>}
-      {leaving && <p ref={ask} tabIndex={-1} role="alert"><b>This answer is not saved.</b>{!ready && " It is not complete, so it cannot be saved yet."}</p>}
+      {leaving && <p ref={ask} tabIndex={-1} role="alert"><b>This answer is not saved.</b>{!ready && (own && length > MAX_ANSWER ? " It is too long, so it cannot be saved yet." : " It is not complete, so it cannot be saved yet.")}</p>}
       <div className="survey-acts">
         <Button type="submit" variant="primary" disabled={!ready || busy}>{busy ? "Saving…" : "Save"}</Button>
         {leaving ? (
