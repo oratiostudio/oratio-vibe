@@ -53,7 +53,7 @@ describe("editing items", () => {
   });
   it("offers an answer only for an open decision that is not hidden, and only with the switch on", () => {
     const row = (over: Partial<LogRow>, state: "open" | "closed" = "open", kind: "decision" | "risk" = "decision"): LogRow => ({ project: "Shop", path: "/s", hidden: false, e: { kind, state, date: null, text: "Which oven?", answer: null, by: null, rowId: null, items: [], file: "DECISIONS.md", line: 3 }, ...over });
-    const answer = { p: { path: "/s" } as Project, edit: { on: true, set: async () => {}, error: null, useGh: false, onSaved: () => {} } };
+    const answer = { p: { path: "/s" } as Project, edit: { on: true, set: async () => {}, error: null, useGh: false, lost: null, setLost: () => {}, onSaved: () => {} } };
     const has = (r: LogRow, a?: typeof answer) => renderToStaticMarkup(createElement(DecisionRows, { rows: [r], answer: a })).includes("Answer: Which oven?");
     expect([has(row({}), answer), has(row({})), has(row({ hidden: true }), answer), has(row({}, "closed"), answer), has(row({}, "open", "risk"), answer)]).toEqual([true, false, false, false, false]);
   });

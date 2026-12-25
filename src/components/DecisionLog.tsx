@@ -14,7 +14,8 @@ export function DecisionRows({ rows, onOpen, answer }: { rows: LogRow[]; onOpen?
   const [answered, setAnswered] = useState<string[]>([]);
   // by what it says, not by its line: an answer being typed must not end up under another question
   const seen = new Map<string, number>();
-  const keys = new Map(rows.map((r) => { const k = JSON.stringify([r.path, r.e.file, r.e.kind, r.e.text]), n = seen.get(k) ?? 0; seen.set(k, n + 1); return [r, `${k}${n}`]; }));
+  // equal ones by their line, which an answer does not change
+  const keys = new Map([...rows].sort((a, b) => a.e.line - b.e.line).map((r) => { const k = JSON.stringify([r.path, r.e.file, r.e.kind, r.e.text]), n = seen.get(k) ?? 0; seen.set(k, n + 1); return [r, `${k}${n}`]; }));
   const keyOf = (r: LogRow) => keys.get(r)!;
   const shown = all ? rows : rows.filter((r, i) => i < FIRST || answered.includes(keyOf(r)));
   return (

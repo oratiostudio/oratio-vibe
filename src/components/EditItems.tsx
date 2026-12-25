@@ -10,14 +10,15 @@ import { Modal } from "./Modal";
 const message = (e: unknown) => String((e as Error)?.message ?? e);
 
 /** The "Edit items" switch of one project. */
-export interface Editing { on: boolean; set: (on: boolean) => Promise<void>; error: string | null; useGh: boolean; /** A file was changed: read the project again. */ onSaved: () => void }
+export interface Editing { on: boolean; set: (on: boolean) => Promise<void>; error: string | null; useGh: boolean; /** A save that failed after its form was closed. */ lost: string | null; setLost: (why: string | null) => void; /** A file was changed: read the project again. */ onSaved: () => void }
 
 export function useEditing(path: string, useGh: boolean, onSaved: () => void): Editing {
   const [on, setOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lost, setLost] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    setOn(false); setError(null);
+    setOn(false); setError(null); setLost(null);
     api.editItems(path).then((v) => { if (live) setOn(v); }, (e) => { if (live) setError(message(e)); });
     return () => { live = false; };
   }, [path]);
@@ -25,7 +26,7 @@ export function useEditing(path: string, useGh: boolean, onSaved: () => void): E
     setError(null);
     try { await api.setEditItems(path, v); setOn(v); } catch (e) { setError(message(e)); }
   }, [path]);
-  return { on, set, error, useGh, onSaved };
+  return { on, set, error, useGh, lost, setLost, onSaved };
 }
 
 export function EditSwitch({ name, edit }: { name: string; edit: Pick<Editing, "on" | "set" | "error"> }) {
@@ -68,7 +69,7 @@ function useChange(project: string, edit: Editing, onDone?: (s: SavedEdit) => vo
   const run = async (what: "show" | "save", f: (mine: () => boolean) => Promise<void>) => {
     const n = ++asked.current, mine = () => asked.current === n;
     setBusy(what); setError(null); setSaved(null);
-    try { await f(mine); } catch (e) { if (mine()) { setPlan(null); setError(message(e)); } } finally { if (mine()) { setBusy(""); if (what === "save") setEnded((x) => x + 1); } }
+    try { await f(mine); } catch (e) { if (mine()) { setPlan(null); setError(message(e)); } else if (what === "save") edit.setLost(message(e)); } finally { if (mine()) { setBusy(""); if (what === "save") setEnded((x) => x + 1); } }
   };
   return {
     plan, saved, error, ended, busy: busy !== "", saving: busy === "save",
@@ -79,7 +80,8 @@ function useChange(project: string, edit: Editing, onDone?: (s: SavedEdit) => vo
       edit.onSaved();
       if (mine()) { setPlan(null); setSaved(s); onDone?.(s); }
     }),
-    drop: () => { asked.current++; setPlan(null); setError(null); setBusy(""); },
+    // a save that is running goes on, and what comes of it is shown
+    drop: () => { if (busy === "save") return; asked.current++; setPlan(null); setError(null); setBusy(""); },
   };
 }
 type Changing = ReturnType<typeof useChange>;
@@ -160,7 +162,7 @@ export function AnswerDecision({ p, e, edit }: { p: Project; e: DecisionEntry; e
   return (
     <div className="ianswer" ref={box} tabIndex={-1}>
       <form className="survey-own" onSubmit={(ev) => { ev.preventDefault(); if (text.trim() && !long && !c.busy) void c.show({ type: "answer", file: e.file, line: e.line, text: e.text, answer: text }); }}>
-        <label><span>What did you decide?</span><textarea rows={2} autoFocus value={text} onChange={(ev) => { setText(ev.target.value); c.drop(); }} /></label>
+        <label><span>What did you decide?</span><textarea rows={2} autoFocus readOnly={c.saving} value={text} onChange={(ev) => { setText(ev.target.value); c.drop(); }} /></label>
         {long && <span role="alert">⚠ At most {MAX_ITEM_TEXT} characters can be saved.</span>}
         {!c.plan && <div className="survey-acts"><Button type="submit" variant="primary" disabled={!text.trim() || long}>Show the change</Button><Button type="button" onClick={shut}>Cancel</Button></div>}
       </form>
@@ -180,7 +182,8 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
   const head = useRef<HTMLHeadingElement>(null);
   const read = useCallback(() => {
     setFailed(null);
-    return api.addItems(p.path, edit.useGh).then(setInfo, (e) => setFailed(message(e)));
+    // the place shown first stays the place, whatever is finished meanwhile
+    return api.addItems(p.path, edit.useGh).then((i) => { setInfo(i); setPicked((k) => k ?? placeKeys(i.places)[firstPlace(i.places)] ?? null); }, (e) => setFailed(message(e)));
   }, [p.path, edit.useGh]);
   // again after every scan, and when a change was refused: the lines may have moved
   useEffect(() => { void read(); }, [read, p, c.error]);
@@ -188,7 +191,8 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
   useEffect(() => { head.current?.focus(); }, [stage]);
   const items = itemLines(text), problem = itemsProblem(items);
   const keys = placeKeys(info?.places ?? []);
-  const n = picked !== null && keys.includes(picked) ? keys.indexOf(picked) : firstPlace(info?.places ?? []);
+  const gone = picked !== null && !keys.includes(picked);
+  const n = picked !== null && !gone ? keys.indexOf(picked) : firstPlace(info?.places ?? []);
   const at = info?.places[n];
   const held = !!info && isHeld(info.gate);
   // while it asks, only its own button loses the text
@@ -211,9 +215,10 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
             {info && info.gate.left.length > 0 && <GateNote gate={info.gate} onAside={async (on, why) => { await api.setNeedAside(p, HOLD, on, why); await read(); }} />}
             {info && !held && (info.places.length ? (
               <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (at && items.length && !problem && edit.on && !c.busy) void c.show({ type: "add", file: at.file, after: at.after, section: at.section, items }); }}>
-                <label><span>Items, one on each line</span><textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setLeaving(false); }} /></label>
+                <label><span>Items, one on each line</span><textarea rows={6} readOnly={c.busy} value={text} onChange={(e) => { setText(e.target.value); setLeaving(false); }} /></label>
                 {problem && <span role="alert">⚠ {problem}</span>}
                 <label className="iplace"><span>Where</span><Select value={keys[n]} onChange={(e) => setPicked(e.target.value)}>{info.places.map((x, i) => <Select.Option key={keys[i]} value={keys[i]}>{placeText(x)}</Select.Option>)}</Select></label>
+                {gone && <span role="alert">⚠ The place you had is no longer in the file. Look at where the items go now.</span>}
                 <div className="survey-acts"><Button type="submit" variant="primary" disabled={!items.length || !!problem || !edit.on || c.busy}>{c.busy ? "Preparing…" : "Show the change"}</Button></div>
               </form>
             ) : <p>No task list was found that items can be added to. &quot;Fill the gaps&quot;, on the Safety tab under Readiness, can draft a <code>ROADMAP.md</code>.</p>)}

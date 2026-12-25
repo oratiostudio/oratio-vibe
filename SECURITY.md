@@ -40,7 +40,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   data folder; a missing, unreadable or malformed file means off). `crates/project-core/src/edit_items.rs` plans one change to one tracker file and writes nothing;
   `src-tauri/src/project_files.rs` writes it, only on the owner's click after a preview. It refuses a project that a new search of the saved folder does not find, a file that the scan does not
   read as a tracker, a path outside the project, a symbolic link (on macOS and Linux also a hard link), a file that is not the one the preview was made from, and a change after which any other row would
-  read differently. It compares the file once more right before it writes, from the first byte that differs, puts the old content back if the write fails, adds a line to the permanent record, and never commits or pushes. New items are refused while something
+  read differently. It compares the whole file once more right before it writes, writes only from the first byte that differs, puts the old content back if the write fails, adds a line to the permanent record, and never commits or pushes. New items are refused while something
   required is missing or not checked, unless the owner set that aside; the default branch counts only once GitHub said that it is not protected. Unit tests cover these.
 - **Guarded cleanup is the only other write into a repository** (Worktrees view, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The

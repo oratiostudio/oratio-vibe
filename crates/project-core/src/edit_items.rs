@@ -289,10 +289,17 @@ impl<'a> File<'a> {
         for l in &self.lines {
             out.push(fence.is_some() || comment);
             let t = l.trim_start();
-            let mark = ["```", "~~~"].into_iter().find(|m| t.starts_with(m));
-            if !comment && mark.is_some() && (fence.is_none() || fence == mark) {
-                fence = if fence.is_none() { mark } else { None };
-            } else if fence.is_none() {
+            // how often the line starts with the mark of a code block
+            let sign = t.chars().next().filter(|c| matches!(c, '`' | '~'));
+            let long = sign.map_or(0, |c| t.chars().take_while(|x| *x == c).count());
+            if let Some((c, n)) = fence {
+                // it ends with at least as many of the same, and nothing after them
+                if sign == Some(c) && long >= n && t[long..].trim().is_empty() {
+                    fence = None;
+                }
+            } else if !comment && long >= 3 {
+                fence = sign.map(|c| (c, long));
+            } else {
                 let l = code.replace_all(l, "");
                 match (l.rfind("<!--"), l.rfind("-->")) {
                     (Some(a), b) if b.is_none_or(|b| b < a) => comment = true,
@@ -484,6 +491,9 @@ fn priority_now(f: &File, it: &Item) -> Option<String> {
     }
 }
 
+const MARK: &str = r"\bP[0-3]\b";
+const IN_CELL: &str =
+    "Something else is written in the priority's column too. Change it in the file";
 const IN_TEXT: &str = "The priority is part of the text here. Change it in the file";
 
 /// Where the id a text starts with ends, with the marks around it. 0 without an id.
@@ -526,7 +536,21 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     static OLD: OnceLock<Regex> = OnceLock::new();
     let line = f.lines[ix];
     if let Some((cell, _)) = priority_cell(f, ix) {
-        return Ok(put_cell(line, cell, to.unwrap_or("—")));
+        let old = line[cell.clone()].trim();
+        if decisions::said(old).is_none() {
+            return Ok(put_cell(line, cell, to.unwrap_or("—")));
+        }
+        // what else is written there stays
+        let mut all = re(&OLD, MARK).find_iter(&line[cell.clone()]);
+        let (Some(m), None) = (all.next(), all.next()) else {
+            return Err(IN_CELL.into());
+        };
+        let bare = old.trim_matches(|c: char| !c.is_alphanumeric()).len() == 2;
+        return match to {
+            Some(to) => Ok(put(line, cell.start + m.start()..cell.start + m.end(), to)),
+            None if bare => Ok(put_cell(line, cell, "—")),
+            None => Err(IN_CELL.into()),
+        };
     }
     // where the text of the item is
     let body = match (tick().find(line), it.kind) {
@@ -560,9 +584,14 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     };
     let text = &line[body.clone()];
     if priority_of(text).is_some() {
-        let old = re(&OLD, r"\bP[0-3]\b");
+        let old = re(&OLD, MARK);
         let m = old.find(text).unwrap();
-        if !stands_apart(&text[..m.start()], &text[m.end()..]) {
+        static MANY: OnceLock<Regex> = OnceLock::new();
+        let many = re(
+            &MANY,
+            r"\bP[0-3]\s*(?:[/,&+–—-]|\b(?:or|and|to)\b)\s*P[0-3]\b",
+        );
+        if many.is_match(text) || !stands_apart(&text[..m.start()], &text[m.end()..]) {
             return Err(IN_TEXT.into());
         }
         let at = body.start + m.start()..body.start + m.end();

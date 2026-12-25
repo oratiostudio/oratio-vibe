@@ -204,6 +204,41 @@ fn a_priority_in_a_table_goes_where_the_table_has_it() {
 }
 
 #[test]
+fn what_stands_beside_a_priority_stays() {
+    let t = with(&[
+        ("BACKLOG.md", "| ID | Task | Priority | Status |\n|---|---|---|---|\n| B1 | One | P1 (after launch) | Todo |\n| B2 | Two | High | Todo |\n| B3 | Three | **P2** | Todo |\n| B4 | Four | P0/P1 | Todo |\n"),
+        ("ROADMAP.md", "- [ ] P0/P1 split the work\n- [ ] P0-P2 sort them\n"),
+    ]);
+    let is = |has: &str, to: Option<&str>| {
+        let c = preview(t.path(), &prio(&item(&t, has), to), NOW)?;
+        Ok::<_, String>(c.added[0].clone())
+    };
+    assert_eq!(
+        is("One", Some("P2")).unwrap(),
+        "| B1 | One | P2 (after launch) | Todo |"
+    );
+    assert_eq!(
+        is("Three", Some("P1")).unwrap(),
+        "| B3 | Three | **P1** | Todo |"
+    );
+    assert_eq!(is("Three", None).unwrap(), "| B3 | Three | — | Todo |");
+    assert!(is("One", None).is_err());
+    for has in ["Two", "Four", "split", "sort"] {
+        for to in [None, Some("P2"), Some("P3")] {
+            assert!(is(has, to).is_err(), "{has} {to:?}");
+        }
+    }
+}
+
+#[test]
+fn a_code_block_that_shows_a_code_block_gets_no_items() {
+    let text = "- [ ] real\n\n````md\n```\n- [ ] example one\n```\n````\n";
+    let t = with(&[("ROADMAP.md", text)]);
+    let after: Vec<_> = places(t.path()).into_iter().map(|p| p.after).collect();
+    assert_eq!(after, [1, 7]);
+}
+
+#[test]
 fn a_priority_never_cuts_a_dependency() {
     let long = "x ".repeat(130);
     let t = with(&[(
