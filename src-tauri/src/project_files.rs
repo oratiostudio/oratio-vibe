@@ -1,4 +1,4 @@
-//! Creates the files a new project starts with (docs/specs/guided-start.md, section 5), on the owner's click after a preview. One of the
+//! Creates the files a new project starts with, or those a project under way lacks (docs/specs/guided-start.md, sections 5 and 6), on the owner's click after a preview. One of the
 //! documented exceptions to the read-only rule in AGENTS.md.
 //!
 //! The text comes from `project_core::project_draft`. A file is created only at one of its fixed paths, never over anything that is there,
@@ -78,13 +78,14 @@ pub fn look(path: &str, home: Option<&Path>, scanned: Option<&str>) -> Result<Fo
     })
 }
 
-/// Create the files of `about` that are not there. `shown` is the digest of the preview: when the folder, an answer or a text is another
+/// Create the files of `about` that are not there: all of them, or `only` those picked for a project under way. `shown` is the digest of the preview: when the folder, an answer or a text is another
 /// one by now, nothing is written.
 pub fn create(
     data_dir: &Path,
     p: &Project,
     survey: &Survey,
     about: &About,
+    only: Option<&[String]>,
     shown: &str,
     now: i64,
 ) -> Result<Created, String> {
@@ -92,7 +93,7 @@ pub fn create(
     if !dir.join(".git").exists() {
         return Err("the folder is not a Git checkout".into());
     }
-    let draft: Draft = project_draft::draft(p, survey, about)?;
+    let draft: Draft = project_draft::draft(p, survey, about, only)?;
     if draft.digest != shown {
         return Err("Something changed since the preview was made, so nothing was written. Look at it again".into());
     }
@@ -219,7 +220,9 @@ mod tests {
             survey::read(self.data.path(), &self.p()).unwrap()
         }
         fn shown(&self) -> String {
-            draft(&self.p(), &self.survey(), &about()).unwrap().digest
+            draft(&self.p(), &self.survey(), &about(), None)
+                .unwrap()
+                .digest
         }
         fn create(&self, shown: &str) -> Result<Created, String> {
             create(
@@ -227,6 +230,7 @@ mod tests {
                 &self.p(),
                 &self.survey(),
                 &about(),
+                None,
                 shown,
                 NOW,
             )
@@ -240,7 +244,7 @@ mod tests {
     #[test]
     fn it_writes_exactly_what_was_shown_and_notes_it() {
         let f = fix();
-        let seen = draft(&f.p(), &f.survey(), &about()).unwrap();
+        let seen = draft(&f.p(), &f.survey(), &about(), None).unwrap();
         let out = f.create(&seen.digest).unwrap();
         assert_eq!(out.created, PATHS);
         assert_eq!((out.error, out.not_noted), (None, None));
@@ -261,6 +265,23 @@ mod tests {
         assert!(std::fs::read_to_string(record)
             .unwrap()
             .contains("\"kind\":\"files\""));
+    }
+
+    #[test]
+    fn a_project_under_way_gets_only_what_was_picked() {
+        let f = fix();
+        std::fs::write(f.dir.path().join("main.rs"), "fn main() {}").unwrap();
+        let only = ["RISKS.md".to_string()];
+        let (p, s) = (f.p(), f.survey());
+        let make = |only: &[String], shown: &str| {
+            create(f.data.path(), &p, &s, &about(), Some(only), shown, NOW)
+        };
+        // the preview of all files is not the one of this file
+        assert!(make(&only, &f.shown()).is_err());
+        let shown = draft(&p, &s, &about(), Some(&only)).unwrap().digest;
+        assert_eq!(make(&only, &shown).unwrap().created, only);
+        assert_eq!(f.files(), ["RISKS.md", "main.rs"]);
+        assert!(make(&["main.rs".to_string()], &shown).is_err());
     }
 
     #[test]

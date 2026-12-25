@@ -305,9 +305,14 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - **Optional programs.** Write "optional" after a name ("OBS Studio optional"): it is looked for as well, but never holds the project back.
 - **Documents.** For a project of notes, plans or decisions, choose "Documents or decisions, no app". It is not asked where it runs, and tests on pull
   requests are set aside. Everything else still applies. Choose another kind to have them back.
+- **Fill the gaps**, for a project under way, sorts what is missing by who can put it right. **Files the app can draft:** pick from the design document,
+  goals, risks, decisions, `AGENTS.md`, the lead prompt, `.gitignore` and, where no work items were found, a roadmap; answer only what those files need, read each one, then press **Create**. The rules are
+  those of [New project](#new-project): a file that is there is never changed, and nothing is committed or sent to GitHub. **Only you can do:** the settings on GitHub, with their steps,
+  programs to install and a licence. **Work for an agent:** items such as a workflow that runs the tests, to copy into your roadmap. The app does not add them. What is "not checked" is not
+  offered.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
 - Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Answering
-  writes nothing into the project; [New project](#new-project) puts your answers into the files it creates, which you see first. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
+  writes nothing into the project; [New project](#new-project) and Fill the gaps put your answers into the files they create, which you see first. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
   belong to the repository they were given for: a renamed one, or another one in the same folder, is asked again.
 - **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
   what Guardrails asks. It changes nothing in the project.

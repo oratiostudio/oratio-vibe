@@ -1,7 +1,7 @@
 import { Button, Flash, TextInput } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, moved, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder } from "../lib/newProject";
+import { asksGoals, asksPurpose, emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, moved, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder, type Step } from "../lib/newProject";
 import { openCount, startText, type Survey } from "../lib/survey";
 import { Modal } from "./Modal";
 import { SurveyDialog } from "./Survey";
@@ -40,8 +40,8 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   });
   const choose = async () => { const path = await api.pickFolder().catch((e) => { setError(said(e)); return null; }); if (path) await look(path); };
   const go = (to: Stage) => { setError(null); setLeaving(false); setStage(to); };
-  const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p!, about)); setStage("preview"); });
-  const create = () => run(async () => { setMade(await api.createProjectFiles(p!, about, draft!.digest)); setStage("done"); });
+  const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p!, about, null)); setStage("preview"); });
+  const create = () => run(async () => { setMade(await api.createProjectFiles(p!, about, null, draft!.digest)); setStage("done"); });
   const close = () => {
     if (busy) return;
     if (stage === "done") { if (folder!.listed) onOpen(p!.path); else onClose(); return; }
@@ -86,7 +86,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
             </>
           ) : stage === "about" ? <AboutForm about={about} head={head} onChange={(a) => { setAbout(a); setLeaving(false); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
-          : made && p ? <Done made={made} envOpen={!!draft?.envOpen} remote={p.remote} listed={folder!.listed} documents={survey?.answers.kind?.choice === "docs"} head={head} /> : null}
+          : made && p ? <Done made={made} steps={nextSteps(made.created, p, survey?.answers.kind?.choice === "docs", folder!.listed, !!draft?.envOpen)} head={head} /> : null}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
         {!hidePrivate && !leaving && (
           <div className="survey-acts">
@@ -106,7 +106,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
 
 type Head = React.Ref<HTMLHeadingElement>;
 
-export function AboutForm({ about: a, head, onChange }: { about: About; head?: Head; onChange: (a: About) => void }) {
+export function AboutForm({ about: a, only, head, onChange }: { about: About; /** The files that will be made; without it all of them. */ only?: string[]; head?: Head; onChange: (a: About) => void }) {
   const area = (key: "purpose" | "users" | "notFor", label: string, hint: string) => (
     <label className="survey-own">
       <span><b>{label}</b><span className="hsub"> {hint}</span></span>
@@ -114,16 +114,16 @@ export function AboutForm({ about: a, head, onChange }: { about: About; head?: H
     </label>
   );
   const goal = (n: number, part: Partial<About["goals"][number]>) => onChange({ ...a, goals: a.goals.map((g, i) => (i === n ? { ...g, ...part } : g)) });
-  const gaps = missing(a);
+  const gaps = missing(a, only);
   return (
     <>
       <h3 ref={head} tabIndex={-1}>What is it about?</h3>
       <p>A sentence or two is enough. This goes into the project's files, which everyone can read if the repository is public. Never put a password or key here.</p>
       <label className="survey-own"><b>Name</b><TextInput block maxLength={MAX_NAME} value={a.name} onChange={(e) => onChange({ ...a, name: e.target.value })} /></label>
-      {area("purpose", "What is it for?", "The problem it solves.")}
-      {area("users", "Who uses it?", "For example customers, your team or only you.")}
-      {area("notFor", "What will it not do?", "An AI then does not add it by itself.")}
-      <div className="survey-own" role="group" aria-label="Goals">
+      {asksPurpose(only) && area("purpose", "What is it for?", "The problem it solves.")}
+      {asksPurpose(only) && area("users", "Who uses it?", "For example customers, your team or only you.")}
+      {asksPurpose(only) && area("notFor", "What will it not do?", "An AI then does not add it by itself.")}
+      {asksGoals(only) && <div className="survey-own" role="group" aria-label="Goals">
         <span><b>Goals</b><span className="hsub"> What it should reach, and how you will know that it works.</span></span>
         {a.goals.map((g, n) => (
           <div className="newp-goal" key={n}>
@@ -133,7 +133,7 @@ export function AboutForm({ about: a, head, onChange }: { about: About; head?: H
           </div>
         ))}
         {a.goals.length < MAX_GOALS && <div><Button onClick={() => onChange({ ...a, goals: [...a.goals, { text: "", check: "" }] })}>Add a goal</Button></div>}
-      </div>
+      </div>}
       {gaps.length > 0 && <p className="muted small" role="status">Still to fill in: {gaps.join(", ")}.</p>}
     </>
   );
@@ -156,14 +156,14 @@ export function Files({ draft, head }: { draft: Draft; head?: Head }) {
   );
 }
 
-export function Done({ made, remote, documents, listed, envOpen, head }: { made: Created; envOpen: boolean; remote: string | null; documents: boolean; listed: boolean; head?: Head }) {
+export function Done({ made, steps, head }: { made: Created; steps: Step[]; head?: Head }) {
   return (
     <>
       <h3 ref={head} tabIndex={-1}>{made.error ? "Not every file could be created" : `${made.created.length} ${made.created.length === 1 ? "file was" : "files were"} created`}</h3>
       {made.error && <p role="alert">⚠ It stopped here: {made.error}. {made.created.length ? `Created before that: ${made.created.join(", ")}.` : "No file was finished."}</p>}
       {made.notNoted && <p role="alert">⚠ The files are there, but the project&apos;s record has no line about them: {made.notNoted}</p>}
       <p><b>What is left for you</b></p>
-      <ol className="newp-steps">{nextSteps(made.created, { remote }, documents, listed, envOpen).map((s) => <li key={s.text}>{s.text}{s.command && <pre className="starterbox" tabIndex={0}>{s.command}</pre>}</li>)}</ol>
+      <ol className="newp-steps">{steps.map((s) => <li key={s.text}>{s.text}{s.command && <pre className="starterbox" tabIndex={0}>{s.command}</pre>}</li>)}</ol>
     </>
   );
 }

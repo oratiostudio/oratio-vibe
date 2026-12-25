@@ -779,5 +779,11 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .newp-files details { border-top: 1px solid var(--borderColor-default); padding: 8px 0; }
 .newp-files summary { min-height: var(--target); display: list-item; align-content: center; font-weight: 600; cursor: pointer; }
 .newp-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
+.gap-files { margin: 0; padding: 0; border: 0; min-width: 0; }
+.gap-files legend { padding: 0; }
+.gap-files legend, .newp h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.gap-files label { display: flex; align-items: flex-start; gap: 10px; min-height: var(--target); padding: 8px 0; border-top: 1px solid var(--borderColor-default); cursor: pointer; }
+.gap-files input { margin-top: 4px; flex: none; }
+.gap-files label .hsub { display: block; }
 .survey-list { list-style: none; margin: 0; padding: 0; }
 .survey-list li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--borderColor-default); }

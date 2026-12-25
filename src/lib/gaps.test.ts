@@ -1,0 +1,47 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { GapList } from "../components/FillGaps";
+import { addedSteps, gapsOf, hasGaps, needsAnswers, rowsText } from "./gaps";
+import type { Need, NeedState } from "./readiness";
+
+const need = (id: string, state: NeedState = "missing", found: string[] = []): Need => ({ id, state, detail: "", found });
+
+describe("filling the gaps", () => {
+  it("sorts what is missing by who can put it right", () => {
+    const g = gapsOf([need("purpose"), need("success"), need("tests"), need("protected"), need("tools", "missing", ["ffmpeg"]), need("alerts", "notChecked"), need("risks", "setAside"), need("agentRules", "met")], ["docs/DESIGN.md", "RISKS.md", "AGENTS.md"]);
+    expect(g.files.map((f) => f.path)).toEqual(["docs/DESIGN.md"]);
+    expect(g.owner.map((o) => [o.id, o.github])).toEqual([["protected", true], ["tools", false]]);
+    expect(g.rows).toHaveLength(2);
+    expect(g.rows.join()).toMatch(/success check.*runs the tests/);
+  });
+  it("offers a roadmap where there is none", () => {
+    expect(gapsOf([], ["ROADMAP.md"]).files.map((f) => f.path)).toEqual(["ROADMAP.md"]);
+    expect(hasGaps(gapsOf([need("kind", "notChecked")], []))).toBe(false);
+  });
+  it("asks for more than a .gitignore when Git keeps a file with secrets", () => {
+    expect(gapsOf([need("secrets")], [".gitignore"]).rows).toEqual([]);
+    const kept = gapsOf([need("secrets", "missing", [".env"])], [".gitignore"]);
+    expect([kept.files.length, kept.rows.length]).toEqual([1, 1]);
+  });
+  it("knows which files say what was answered", () => {
+    expect(needsAnswers(["RISKS.md", "GOALS.md"])).toBe(false);
+    expect(needsAnswers(["RISKS.md", "AGENTS.md"])).toBe(true);
+  });
+  it("puts new files on a branch when there is a remote", () => {
+    const all = (created: string[], remote: string | null, head: string | null = "abc") => addedSteps(created, { remote, head }, false).map((s) => s.text + (s.command ?? "")).join("\n");
+    expect(all(["RISKS.md"], "x")).toMatch(/git switch -c project-files &&\ngit add RISKS.md &&\ngit commit -m "Add project files" -- RISKS.md &&\ngit push[^]*first risk/);
+    expect(all(["GOALS.md"], null)).not.toMatch(/git switch|git push|first risk/);
+    expect(addedSteps(["RISKS.md"], { remote: "x", head: "abc" }, true)[0].text).toContain("Commit this change on its own");
+    expect(all(["GOALS.md"], "x", null)).toContain("git push");
+    expect(all(["GOALS.md"], "x", null)).not.toMatch(/git switch|pull request/);
+    expect(all([], "x")).not.toContain("git ");
+  });
+  it("shows the three parts and copies the work as open lines", () => {
+    const gaps = gapsOf([need("purpose"), need("tests"), need("alerts")], ["docs/DESIGN.md"]);
+    const html = renderToStaticMarkup(createElement(GapList, { gaps, left: ["docs/DESIGN.md"], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {} }));
+    for (const has of ["Files the app can draft", "a few questions come first", "Only you can do", "Dependabot", "Work for an agent", "The app does not add them"]) expect(html).toContain(has);
+    expect(html).not.toContain("checked=");
+    expect(rowsText(["A", "B"])).toBe("- [ ] A\n- [ ] B");
+  });
+});

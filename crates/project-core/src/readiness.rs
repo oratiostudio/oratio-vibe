@@ -30,7 +30,7 @@ const WORKFLOWS: &str = ".github/workflows";
 const DESIGNS: [&str; 4] = ["design.md", "prd.md", "spec.md", "product.md"];
 /// The files secrets are usually kept in.
 const SECRET_FILES: [&str; 3] = [".env", ".env.local", ".env.production"];
-const OTHER_RULES: [&str; 4] = [
+pub(crate) const OTHER_RULES: [&str; 4] = [
     "CLAUDE.md",
     "GEMINI.md",
     ".cursorrules",

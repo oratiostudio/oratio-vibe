@@ -1,0 +1,137 @@
+import { Button, Flash } from "@primer/react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { addedSteps, gapsOf, hasGaps, needsAnswers, rowsText, type Gaps } from "../lib/gaps";
+import { emptyAbout, missing, newFiles, wrote, type About, type Created, type Draft } from "../lib/newProject";
+import type { Need } from "../lib/readiness";
+import { openCount, type Survey } from "../lib/survey";
+import type { Project } from "../lib/types";
+import { Modal } from "./Modal";
+import { AboutForm, Done, Files } from "./NewProject";
+import { SurveyDialog } from "./Survey";
+import { useCopy } from "./ui";
+
+type Stage = "gaps" | "questions" | "about" | "preview" | "done";
+const said = (e: unknown) => String((e as Error)?.message ?? e);
+
+/** What a project under way lacks, and what to do about it. Nothing is written into the project before "Create", after a preview. */
+export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onClose }: {
+  p: Project; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; onClose: () => void;
+}) {
+  const [stage, setStage] = useState<Stage>("gaps");
+  const [lacking, setLacking] = useState<string[] | null>(null);
+  // all are picked at first
+  const [left, setLeft] = useState<string[]>([]);
+  const latest = useRef(survey);
+  latest.current = survey;
+  const [about, setAbout] = useState<About>(emptyAbout(p.name));
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [made, setMade] = useState<Created | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { head.current?.focus(); }, [stage, lacking]);
+  useEffect(() => {
+    let live = true;
+    api.lackingFiles(p).then((f) => { if (live) setLacking(f); }, (e) => { if (live) { setLacking([]); setError(said(e)); } });
+    return () => { live = false; };
+  }, [p.path]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const gaps = lacking && gapsOf(needs, lacking);
+  const only = (gaps?.files ?? []).map((f) => f.path).filter((f) => !left.includes(f));
+  const asks = needsAnswers(only) && (!survey.accepted || openCount(survey) > 0);
+  const go = (to: Stage) => { setError(null); setLeaving(null); setStage(to); };
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true); setError(null);
+    try { await f(); } catch (e) { setError(said(e)); } finally { setBusy(false); }
+  };
+  const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p, about, only)); setStage("preview"); });
+  const create = () => run(async () => { const m = await api.createProjectFiles(p, about, only, draft!.digest); if (m.created.length) onMade(); setMade(m); setStage("done"); });
+  /** Where the owner goes when the text on the form may be lost. */
+  const leave = (to: () => void) => {
+    // only its own button loses the text, not a second Escape or click
+    if (busy || leaving) return;
+    if (stage !== "done" && wrote(about, p.name)) { setLeaving(() => to); return; }
+    to();
+  };
+  const close = () => leave(onClose);
+
+  if (stage === "questions") {
+    return <SurveyDialog p={p} survey={survey} onSaved={(s) => { latest.current = s; onSaved(s); }} onClose={() => { const s = latest.current; go(openCount(s) || !s.accepted ? "gaps" : "about"); }} />;
+  }
+  const fresh = draft ? newFiles(draft).length : 0;
+  return (
+    <Modal label="Fill the gaps" contentKey={`${stage}${!!leaving}`} onClose={close} lead={<b>Fill the gaps</b>}>
+      <div className="survey newp">
+        {/* on top: the page starts there again when this shows */}
+        {leaving && (
+          <div className="newp-git" role="alert">
+            <p><b>What you wrote about the project is not saved.</b></p>
+            <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(null)}>Keep editing</Button><Button onClick={leaving}>Leave and lose it</Button></div>
+          </div>
+        )}
+        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} /> : <p role="status">Looking at the files…</p>)
+          : stage === "about" ? <AboutForm about={about} only={only} head={head} onChange={(a) => { setAbout(a); setLeaving(null); }} />
+          : stage === "preview" && draft ? <Files draft={draft} head={head} />
+          : made ? <Done made={made} steps={addedSteps(made.created, p, !!draft?.envOpen)} head={head} /> : null}
+        {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
+        {!leaving && stage !== "gaps" && (
+          <div className="survey-acts">
+            {stage === "about" && <Button variant="primary" disabled={busy || missing(about, only).length > 0} onClick={preview}>{busy ? "Preparing…" : "Show the files"}</Button>}
+            {stage === "about" && <Button disabled={busy} onClick={() => go("gaps")}>Back</Button>}
+            {stage === "preview" && fresh > 0 && <Button variant="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : `Create ${fresh} ${fresh === 1 ? "file" : "files"}`}</Button>}
+            {stage === "preview" && <Button disabled={busy} onClick={() => go("about")}>Back</Button>}
+            {stage === "done" && <Button variant="primary" onClick={close}>Back to the list</Button>}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; onLeft: (left: string[]) => void; onDraft: () => void; onGuardrails: () => void }) {
+  const c = useCopy();
+  const picked = gaps.files.filter((f) => !left.includes(f.path)).length;
+  if (!hasGaps(gaps)) return <><h3 ref={head} tabIndex={-1}>Nothing here can be filled in</h3><p>Nothing that the app can help with was seen to be missing. What is &quot;not checked&quot; in the list may still be open.</p></>;
+  return (
+    <>
+      <h3 ref={head} tabIndex={-1}>What is missing, and who can put it right</h3>
+      <p>Work that is under way can go on. No file that exists is changed.</p>
+      {gaps.files.length > 0 && (
+        <fieldset className="gap-files">
+          <legend>Files the app can draft</legend>
+          <p className="hsub">You see each one before it is created.{asks && " Some of them say what you decided, so a few questions come first."}</p>
+          {gaps.files.map((f) => (
+            <label key={f.path}>
+              <input type="checkbox" checked={!left.includes(f.path)} onChange={(e) => onLeft(e.target.checked ? left.filter((x) => x !== f.path) : [...left, f.path])} />
+              <span><b>{f.path}</b><span className="hsub">{f.ask}</span></span>
+            </label>
+          ))}
+          <Button variant="primary" disabled={!picked} onClick={onDraft}>{asks ? "Go on to the questions" : `Draft ${picked} ${picked === 1 ? "file" : "files"}`}</Button>
+        </fieldset>
+      )}
+      {gaps.owner.length > 0 && (
+        <section>
+          <h4>Only you can do</h4>
+          <ul className="survey-list">
+            {gaps.owner.map((o) => (
+              <li key={o.id}>
+                <div className="hbody"><span className="htitle">{o.ask}</span>{o.github && <span className="hsub">In the repository&apos;s settings on GitHub:</span>}{o.steps.map((s) => <span className="hsub" key={s}>{s}</span>)}</div>
+                {o.github && <Button aria-label={`See Guardrails: ${o.ask}`} onClick={onGuardrails}>See Guardrails</Button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {gaps.rows.length > 0 && (
+        <section>
+          <h4>Work for an agent</h4>
+          <p className="hsub">Copy these into your roadmap if you agree. The app does not add them.</p>
+          <ul className="survey-list">{gaps.rows.map((r) => <li key={r}><span>{r}</span></li>)}</ul>
+          <Button onClick={() => c.copy("rows", rowsText(gaps.rows))}>{c.done === "rows" ? "Copied ✓" : `Copy ${gaps.rows.length === 1 ? "it" : "them"} as roadmap lines`}</Button>
+        </section>
+      )}
+    </>
+  );
+}
