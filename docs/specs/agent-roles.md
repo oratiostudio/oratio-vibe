@@ -17,8 +17,8 @@ test repository, and the owner chooses the rest after seeing it.
 - The runner never merges, and no reviewer's word replaces the owner's.
 - No AI decides what happens next. Fixed rules read a review's result.
 - No promise that reviewed code is right or safe. The app says "no must-fix findings".
-- Not planned here: a canvas to draw flows, reviewers working at the same time, a second vendor's reviewer, templates for cloud or
-  video.
+- Not planned here: a canvas to draw flows, reviewers working at the same time, a second vendor's reviewer, templates for cloud,
+  video or 3D.
 
 ## 3. What exists today
 
