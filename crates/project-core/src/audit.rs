@@ -12,6 +12,7 @@ use crate::guardrails;
 use crate::handoff::iso_utc;
 use crate::launches;
 use crate::model::Project;
+use crate::project_draft;
 use crate::record::{self, Approval, Change, Correction, Log};
 use crate::share::WITHHELD;
 use crate::spot;
@@ -147,6 +148,8 @@ struct Report<'a> {
     spot_checks: Vec<SpotLine>,
     guardrails: Vec<(String, String)>,
     survey: Vec<(String, String)>,
+    /// When, and which files the app created in the project.
+    created: Vec<(String, String)>,
     /// When, the commit it started from, and what is known of it.
     sessions: Vec<(String, String, String)>,
     log: &'a Log,
@@ -752,6 +755,17 @@ fn markdown(r: &Report) -> String {
         &survey,
         "No question was answered and nothing was set aside in this range.",
     );
+    let created: Vec<String> = r
+        .created
+        .iter()
+        .map(|(at, detail)| format!("{at} {detail}"))
+        .collect();
+    list(
+        &mut o,
+        "Files the app created",
+        &created,
+        "The app created no file of the project in this range.",
+    );
     list(
         &mut o,
         "Damaged or unread lines",
@@ -871,6 +885,9 @@ fn csv(r: &Report) -> String {
     for (at, detail) in &r.survey {
         note(&mut line, "answer", at, "", detail);
     }
+    for (at, detail) in &r.created {
+        note(&mut line, "created", at, "", detail);
+    }
     for s in &r.spot_checks {
         note(&mut line, "spot-check", &s.at, &s.sha, &s.detail);
     }
@@ -969,6 +986,7 @@ pub fn export(
             withheld.is_some(),
             crate::landed::slug_of(project).as_deref(),
         ),
+        created: project_draft::lines(&log, &|at| range.holds(parse_iso(at).unwrap_or(0))),
         guardrails: guardrails::lines(&log, &|at| range.side(parse_iso(at).unwrap_or(0))),
         changes,
         grouped,

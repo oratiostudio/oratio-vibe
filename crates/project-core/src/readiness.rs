@@ -249,7 +249,7 @@ fn text(root: &Path, rel: &str) -> Option<String> {
     std::fs::read_to_string(full).ok()
 }
 
-fn design_files(root: &Path) -> (Vec<String>, bool) {
+pub(crate) fn design_files(root: &Path) -> (Vec<String>, bool) {
     let (mut out, mut whole) = (vec![], true);
     for dir in ["", "docs"] {
         let (all, complete) = names(root, dir);
@@ -478,7 +478,7 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
 }
 
 /// Of `files`, those that a `.gitignore` in the repository covers. A personal ignore file protects nobody else.
-fn ignored(root: &Path, files: &[&str]) -> Result<Vec<String>, String> {
+pub(crate) fn ignored(root: &Path, files: &[&str]) -> Result<Vec<String>, String> {
     let mut args = vec!["check-ignore", "-v", "--no-index", "--"];
     args.extend(files);
     // it fails without a word when it ignores none of them

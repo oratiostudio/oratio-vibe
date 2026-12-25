@@ -34,7 +34,7 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
         <div className="survey">
           <h3 ref={head} tabIndex={-1}>This way of working uses more tokens</h3>
           {NOTICE.map((t) => <p key={t}>{t}</p>)}
-          <p className="muted small">Your answers are saved on this computer, in the record of {p.name}. Nothing is written into the project.</p>
+          <p className="muted small">Your answers are saved on this computer, in the record of {p.name}. They go into the project&apos;s files only if you create those with New project, which shows them to you first.</p>
           {error && <p role="alert">⚠ That could not be saved: {error}</p>}
           <div className="survey-acts"><Button variant="primary" disabled={busy} onClick={() => save(api.acceptSurvey(p), () => {})}>I understand, go on</Button><Button onClick={onClose}>Not now</Button></div>
         </div>

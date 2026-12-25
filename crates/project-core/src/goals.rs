@@ -59,7 +59,7 @@ const CHECKS: [&str; 10] = [
     "key result",
 ];
 
-fn said(s: &str) -> Option<String> {
+pub(crate) fn said(s: &str) -> Option<String> {
     let s = clean(s);
     (!matches!(s.as_str(), "" | "-" | "—" | "–" | "?" | "TBD" | "tbd")).then_some(s)
 }

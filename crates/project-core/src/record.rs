@@ -20,6 +20,7 @@ use crate::landed::{slug_of, Files, Landed, Row, NO_DEFAULT};
 use crate::launches;
 use crate::model::Project;
 use crate::parse::row_id;
+use crate::project_draft;
 use crate::pull_view::shown;
 use crate::spot;
 use crate::survey;
@@ -416,6 +417,7 @@ fn known_kind(kind: &str) -> bool {
             | guardrails::KIND
             | launches::KIND
             | survey::KIND
+            | project_draft::KIND
     )
 }
 
@@ -429,6 +431,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         guardrails::KIND => guardrails::valid(data),
         launches::KIND => launches::valid(data),
         survey::KIND => survey::valid(data),
+        project_draft::KIND => project_draft::valid(data),
         _ => data.is_object(),
     }
 }

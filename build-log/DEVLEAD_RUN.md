@@ -94,7 +94,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Survey asks which programs a project needs | merged | #145 | branch queue/survey-programs; from the owner's first try of the survey; no rule change |
 | Agent roles spec: a later section taken out | merged | #146 | branch queue/agent-roles-trim; documents only; asked for by the owner on 2026-12-24 |
 | Survey: documents as a kind, optional programs | merged | #147 | branch queue/survey-kinds; approved by the owner on 2026-12-24; tests are not required of documents; no rule change |
-| Survey: a changed answer is not lost | open | #148 | branch queue/survey-keep; from the owner's use of the survey on 2026-12-24; no rule change |
+| Survey: a changed answer is not lost | merged | #148 | branch queue/survey-keep; from the owner's use of the survey on 2026-12-24; no rule change |
+| GS4 New project | open | #149 | branch queue/new-project; approved by the owner on 2026-12-24 with the write rule in AGENTS.md, which is added here as approved |
 
 ## Decisions asked
 

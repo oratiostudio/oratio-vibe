@@ -13,6 +13,7 @@ import type { Project } from "./lib/types";
 import { Home } from "./components/Home";
 import { Programmes } from "./components/Programmes";
 import { ProjectList } from "./components/ProjectList";
+import { NewProject } from "./components/NewProject";
 import type { Pick } from "./lib/homeFilter";
 import { ProjectView } from "./components/ProjectView";
 import { OrgView } from "./components/OrgView";
@@ -52,6 +53,7 @@ export default function App() {
   const [pick, setPick] = useState<Pick | null>(null);
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const { unreadable, skipped, state: remoteAsked } = remote;
   const counts = useMemo(() => {
     const projects = Object.values(orgSlots).flatMap((s) => (s.data ? [s.data] : []));
@@ -134,7 +136,7 @@ export default function App() {
             ) : view === "program" ? (
               <Programmes useGh={r.useGh} slots={r.slots} notes={r.notes} work={r.work} links={links} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
             ) : view === "projects" ? (
-              <ProjectList hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onOpen={(path) => setOpen({ path })} />
+              <ProjectList hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onNew={() => setCreating(true)} onOpen={(path) => setOpen({ path })} />
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
@@ -145,6 +147,8 @@ export default function App() {
               <Home paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
             </Paused.Provider>
+            {/* the new files show after everything was read again; the page opens when that has the project */}
+            {creating && <NewProject hidePrivate={hidePrivate.hidden} onClose={() => setCreating(false)} onOpen={(path) => { setCreating(false); if (r.root) void r.scan(r.root); setOpen({ path }); }} />}
           </main>
           </div>
         </div>

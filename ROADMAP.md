@@ -181,12 +181,12 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 
 ## Guided start and onboarding (docs/specs/guided-start.md)
 
-Asked for by the owner on 2026-12-23. GS1 to GS3 approved on 2026-12-24; GS4 to GS6 wait for the write rule.
+Asked for by the owner on 2026-12-23. All approved on 2026-12-24.
 
 - [x] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8
 - [x] GS2 Survey with multiple-choice answers kept in the record, and the token disclaimer (spec 4), depends on GS1
 - [x] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey
-- [ ] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2
+- [x] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2
 - [ ] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project
 - [ ] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project
 
@@ -230,7 +230,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] Push to third-party tools such as Jira, Linear or a finance system, only if wanted, as a separate consented feature (design 5.6), decided by the owner on 2026-12-15: not building it; the CSV and Markdown exports are the integration
 - [x] Decide the spot check sampling rate (managed program spec 11), decided by the owner on 2026-12-23: 10%, adjustable per project
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
-- [ ] Decide the AGENTS.md write exception for editing tracker items and creating project files (managed program spec 11); the proposed wording is in guided start spec 9
+- [x] Decide the AGENTS.md write exception for editing tracker items and creating project files (managed program spec 11); approved by the owner on 2026-12-24, the wording is in guided start spec 9
 - [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
 - [x] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5), decided by the owner on 2026-12-23: yes
 - [x] Decide whether to build AO9 to AO14 (always-on spec 7), decided by the owner on 2026-12-23: yes, with MP4 before AO11 and AO12, then stop

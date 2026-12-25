@@ -772,5 +772,12 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .survey-own textarea { font: inherit; font-size: 14px; color: inherit; background: var(--surface); border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); width: 100%; box-sizing: border-box; padding: 8px 10px; resize: vertical; }
 .survey-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .survey-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 0 20px 14px; }
+.newp .starterbox { margin: 8px 0 0; }
+.newp-git { display: grid; gap: 12px; justify-items: start; }
+.newp-git .starterbox { margin: 0; width: 100%; box-sizing: border-box; }
+.newp-goal { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); justify-items: start; }
+.newp-files details { border-top: 1px solid var(--borderColor-default); padding: 8px 0; }
+.newp-files summary { min-height: var(--target); display: list-item; align-content: center; font-weight: 600; cursor: pointer; }
+.newp-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
 .survey-list { list-style: none; margin: 0; padding: 0; }
 .survey-list li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--borderColor-default); }

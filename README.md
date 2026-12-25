@@ -9,7 +9,7 @@ across all your projects: roadmap, what is in flight, what is blocked, the backl
 pull requests behind it. Built to be digested at a glance: no walls of text, every number has a glyph and a
 word (never colour alone), and detail only opens when you click.
 
-It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
+It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, the adopter snippet and a new project's first files, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project.
 
 The repository also holds a separate program, the [lead runner](#lead-runner-project-runner), meant to work through approved items
 unattended. It is off by default, the app does not install or start it, and it works only while you run `project-runner run`.
@@ -271,6 +271,22 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
   has read; it says so when a period was not read. A commit pushed straight to the default branch is dated by the commit, so one
   made before you switched spot checks on is not listed.
 
+### New project
+
+**Projects, New project** takes you from an empty folder to the files a project should start with.
+
+1. Choose a folder that is a Git repository. For one without Git the app shows the command to run.
+2. Answer the questions of [Readiness](#readiness).
+3. Say what it is for, who uses it, what it will not do, and at least one goal with how you will know that it works.
+4. Read each file exactly as it will be written, then press **Create**: `docs/DESIGN.md`, `GOALS.md`, `RISKS.md`, `DECISIONS.md` with your answers, `AGENTS.md`,
+   `prompts/dev-lead.md`, `.gitignore`, `.agentic/project.toml` and an empty `ROADMAP.md`.
+
+- **A file that is there is never changed.** One that does the same under another name, such as `PRD.md`, is kept and used instead. If anything changed since the
+  preview, nothing is written.
+- If your secrets go into `.env` and Git does not ignore that file, the agent rules and the last page say so.
+- Nothing is committed or sent to GitHub. The last page lists what is left for you, such as protecting the default branch.
+- What you write goes into the project's files, so in a public repository everyone can read it. The saved record notes which files were created.
+
 ### Readiness
 
 **Safety, Readiness** answers "Is this project ready?" with one list. Nine things are required: a design document, a success check for every goal, the
@@ -290,8 +306,8 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - **Documents.** For a project of notes, plans or decisions, choose "Documents or decisions, no app". It is not asked where it runs, and tests on pull
   requests are set aside. Everything else still applies. Choose another kind to have them back.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
-- Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Nothing is written
-  into the project. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
+- Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Answering
+  writes nothing into the project; [New project](#new-project) puts your answers into the files it creates, which you see first. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
   belong to the repository they were given for: a renamed one, or another one in the same folder, is asked again.
 - **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
   what Guardrails asks. It changes nothing in the project.
@@ -750,7 +766,7 @@ app does not write the manifest.
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except the starter prompt and the adopter snippet, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except the starter prompt, the adopter snippet and a new project's first files, each on your click, and guarded worktree cleanup, which is off until you turn it on for a project (see below). The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.

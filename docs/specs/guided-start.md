@@ -1,7 +1,6 @@
 # Spec: guided start and onboarding
 
-Status: GS1 to GS3 are built. The owner approved GS1 to GS3 on 2026-12-24 (section 9). GS4 to GS6 are not approved, and no rule in AGENTS.md has
-changed.
+Status: GS1 to GS4 are built. The owner approved GS1 to GS3, and later the write rule for GS4 to GS6 and MP11, on 2026-12-24 (section 9).
 
 ## 1. Goal
 
@@ -93,6 +92,14 @@ every pull request are not required of it. That is the one exception to "all nin
 
 An existing file is never overwritten. The app makes no commit and no push. If the folder has no Git, it says how to add it.
 
+**As built (GS4).** "New project" on Projects, in four steps: the folder, the questions, a page about the project (what it is for, who uses it, what it
+will not do, and goals each with a check), and the files. A folder without Git comes first with `git init` to run: the record, the scan and the
+questions need a repository. The files need every question answered and every text filled in; an answer in own words is enough here, though the list of needs
+still asks for a choice where only one can be judged. The words come from `project_draft.rs` in `project-core`, and `project_files.rs` in the app writes
+them, only if the preview is still true. A file that does the same under another name (`PRD.md`, `docs/GOALS.md`, a roadmap, backlog, plan or to-do list) is kept and used instead. The survey's
+answers become the first rows of `DECISIONS.md`. `RISKS.md` has no row, so that need stays open until the owner writes one. Each creation is one `files` line of the record and shows in the audit export.
+Step 6 comes with MP11, the first step in which the app makes items: until then the app has no "Add items" to hold back.
+
 **What the gate can do.** It holds back what the app itself creates and hands to an agent. It cannot stop someone, or an agent, from
 writing a row into `ROADMAP.md` directly. Such a row shows "started before the project was ready".
 
@@ -161,7 +168,7 @@ Decided by the owner on 2026-12-24:
 2. All nine needs marked "yes" in section 3 are required; the others stay recommended.
 3. In a project under way, missing needs hold back new items made in the app. The owner can set that aside per project.
 
-Still open, and asked again before GS4: the wording for AGENTS.md. Proposed, as one more documented exception to the read-only rule, and also covering MP11:
+Approved by the owner later on 2026-12-24, and now in AGENTS.md: one more documented exception to the read-only rule, which also covers GS5, GS6 and MP11:
 
 > on the owner's click, `src-tauri/src/project_files.rs` may (a) create the project files listed in `docs/specs/guided-start.md` section 5 in a
 > folder the owner chose, never over an existing file, and (b) only for a project whose "Edit items" switch is on, change one row or add
