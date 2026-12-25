@@ -405,6 +405,7 @@ fn as_survey(d: &Idea) -> Survey {
         choice: s.choice.clone(),
         text: s.text.clone(),
         names: s.names.clone(),
+        suggested: true,
         at: String::new(),
     };
     Survey {

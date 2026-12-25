@@ -464,3 +464,24 @@ fn a_program_the_project_lists_can_be_marked_optional() {
         )
     );
 }
+
+#[test]
+fn the_record_says_what_an_ai_had_suggested() {
+    let f = fix();
+    f.accept();
+    let own = f.pick("kind", "web");
+    assert!(!own.answers["kind"].suggested && !f.file().contains("suggested"));
+    let some = Some("own");
+    let s = confirm(f.data.path(), &f.p, "runs", some, None, &[], true, NOW).unwrap();
+    assert!(s.answers["runs"].suggested);
+    let path = record::record_file(f.data.path(), &f.p);
+    let log = record::add_line(&path, NOW, |_| Ok(None)).unwrap();
+    let words = lines(&log, &|_| true, false, None);
+    assert!(
+        words[2].1.contains("(suggested by an AI tool): "),
+        "{words:?}"
+    );
+    assert!(!words[1].1.contains("suggested"));
+    // changed by the owner later: no longer the AI's
+    assert!(!f.pick("runs", "hosted").answers["runs"].suggested);
+}

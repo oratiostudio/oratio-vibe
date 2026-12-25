@@ -168,9 +168,9 @@ export const api = {
     isDesktop ? invoke<Survey>("survey_cmd", { project }) : Promise.resolve({ accepted: null, answers: {}, aside: {} }),
   acceptSurvey: (project: Project): Promise<Survey> =>
     isDesktop ? invoke<Survey>("accept_survey_cmd", { project }) : needsDesktop("Answering the questions"),
-  /** Exactly one of `choice` and `text`; `names` with a choice that asks for them. */
-  answerSurvey: (project: Project, question: string, choice: string | null, text: string | null, names: string[]): Promise<Survey> =>
-    isDesktop ? invoke<Survey>("answer_survey_cmd", { project, question, choice, text, names }) : needsDesktop("Saving an answer"),
+  /** Exactly one of `choice` and `text`; `names` with a choice that asks for them. `suggested`: saved as an AI tool had suggested it. */
+  answerSurvey: (project: Project, question: string, choice: string | null, text: string | null, names: string[], suggested: boolean): Promise<Survey> =>
+    isDesktop ? invoke<Survey>("answer_survey_cmd", { project, question, choice, text, names, suggested }) : needsDesktop("Saving an answer"),
   /** Look at a folder the owner chose for a new project. Read-only, like the preview after it. */
   newProjectFolder: (path: string): Promise<Folder> => (isDesktop ? invoke<Folder>("new_project_folder_cmd", { path }) : needsDesktop("A new project")),
   /** What connected AI tools drafted. A plain browser reads /mock/ai-drafts.json. Window only. */

@@ -46,7 +46,7 @@ export function SurveyDialog({ p, survey, suggested, onSaved, onClose }: { p: Pr
           onSkip={() => leave((s) => go(step(s, q.id, 1)))}
           onDraft={onDraft}
           leaving={leaving ? { discard: () => leaving.go(survey), stay: () => { setLeaving(null); head.current?.focus(); } } : undefined}
-          onSave={(choice, text, names) => save(api.answerSurvey(p, q.id, choice, text, names), leaving?.go ?? ((s) => go(survey.answers[q.id] ? step(s, q.id, 1) : nextOpen(s, q.id))))}
+          onSave={(choice, text, names, byAi) => save(api.answerSurvey(p, q.id, choice, text, names, byAi), leaving?.go ?? ((s) => go(survey.answers[q.id] ? step(s, q.id, 1) : nextOpen(s, q.id))))}
         />
       ) : (
         <div className="survey">
@@ -54,7 +54,7 @@ export function SurveyDialog({ p, survey, suggested, onSaved, onClose }: { p: Pr
           <ul className="survey-list">
             {list.map((x) => (
               <li key={x.id}>
-                <div className="hbody"><span className="htitle">{x.ask}</span><span className="hsub">{survey.answers[x.id] ? answerText(x, survey.answers[x.id]) : "Not answered yet"}{survey.answers[x.id] && !isAnswered(survey, x) && ". Say which ones."}</span></div>
+                <div className="hbody"><span className="htitle">{x.ask}</span><span className="hsub">{survey.answers[x.id] ? `${answerText(x, survey.answers[x.id])}${survey.answers[x.id].suggested ? " (suggested by an AI tool, saved by you)" : ""}` : "Not answered yet"}{survey.answers[x.id] && !isAnswered(survey, x) && ". Say which ones."}</span></div>
                 <Button aria-label={`${survey.answers[x.id] ? "Change" : "Answer"}: ${x.ask}`} onClick={() => go(x.id)}>{survey.answers[x.id] ? "Change" : "Answer"}</Button>
               </li>
             ))}
@@ -68,7 +68,7 @@ export function SurveyDialog({ p, survey, suggested, onSaved, onClose }: { p: Pr
 
 export function QuestionForm({ q, survey, suggestion, busy, error, head, onBack, onSkip, onSave, onDraft, leaving }: {
   q: SurveyQuestion; survey: Survey; /** Filled in while there is no answer. */ suggestion?: Suggested; busy: boolean; error: string | null; head?: React.Ref<HTMLHeadingElement>;
-  onBack?: () => void; onSkip: () => void; onSave: (choice: string | null, text: string | null, names: string[]) => void;
+  onBack?: () => void; onSkip: () => void; onSave: (choice: string | null, text: string | null, names: string[], suggested: boolean) => void;
   /** On every edit: whether it differs from the saved answer. */ onDraft?: (changed: boolean) => void;
   /** Set while the owner is asked what to do with a changed answer. */ leaving?: { discard: () => void; stay: () => void };
 }) {
@@ -89,7 +89,7 @@ export function QuestionForm({ q, survey, suggestion, busy, error, head, onBack,
   const asking = !!leaving;
   useEffect(() => { if (asking) ask.current?.focus(); }, [asking]);
   return (
-    <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : []); }}>
+    <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : [], !!hint && !changed); }}>
       <h3 ref={head} tabIndex={-1} id="survey-ask">{q.ask}</h3>
       {hint && <p role="note"><b>An AI tool suggests the answer below.</b> It counts only once you press Save. Change it if it is not right.</p>}
       <div role="radiogroup" aria-labelledby="survey-ask" className="survey-picks">

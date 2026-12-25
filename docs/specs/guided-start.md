@@ -1,6 +1,6 @@
 # Spec: guided start and onboarding
 
-Status: GS1 to GS4 are built. The owner approved GS1 to GS3, and later the write rule for GS4 to GS6 and MP11, on 2026-12-24 (section 9).
+Status: GS1 to GS6 are built. The owner approved GS1 to GS3, and later the write rule for GS4 to GS6 and MP11, on 2026-12-24 (section 9).
 
 ## 1. Goal
 
@@ -73,7 +73,7 @@ cannot say: five questions, and two more when the project keeps personal data or
 A choice is marked as recommended only where one is safer than the others; none is for the kind of app or where it runs. The questions about goals, design and
 rules come with GS4, which can write their files. A recommended need can be set aside with a reason; a required one cannot. Holding back new items, and
 setting that hold aside, comes with the first step in which the app makes items. Each answer, reason and the accepted notice is one `survey` line of the
-record, by `owner`; "suggested by an AI" comes with GS6. In an audit export the owner's words are left out wherever titles are.
+record, by `owner`; one saved as an AI tool had suggested it is marked `suggested` (GS6). In an audit export the owner's words are left out wherever titles are.
 A "yes" to other programs asks which ones, and the app looks for them (added on 2026-12-24, after the owner's first try: the GitHub CLI had no place to go).
 
 **Two changes of 2026-12-24**, after the owner had answered for two more projects. "Documents or decisions, no app" is a kind: it is not asked where it runs, and tests on
