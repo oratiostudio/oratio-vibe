@@ -151,6 +151,19 @@ impl Survey {
         all.filter(|q| !done(q)).count()
     }
 
+    /// Whether this question is asked now.
+    pub(crate) fn asked_now(&self, id: &str) -> bool {
+        question(id).is_some_and(|q| self.applies(q))
+    }
+
+    /// The questions asked now that have no answer.
+    pub(crate) fn open_now(&self) -> Vec<&'static str> {
+        let all = questions().iter().filter(|q| self.applies(q));
+        all.filter(|q| !self.answers.contains_key(&q.id))
+            .map(|q| q.id.as_str())
+            .collect()
+    }
+
     /// Each question that counts now, its answer in words and when it was given.
     pub(crate) fn decided(&self) -> Vec<(&'static str, String, &str)> {
         let all = questions().iter().filter(|q| self.applies(q));
@@ -358,16 +371,13 @@ fn names_of(names: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Answer one question with one of its choices, or in own words. `names` goes with a choice that asks for them.
-pub fn answer(
-    data_dir: &Path,
-    project: &Project,
+/// Whether this can be the answer to a question, and its text and names, cleaned.
+pub(crate) fn checked(
     id: &str,
     choice: Option<&str>,
     text: Option<&str>,
     names: &[String],
-    now: i64,
-) -> Result<Survey, String> {
+) -> Result<(Option<String>, Vec<String>), String> {
     let q = question(id).ok_or("there is no such question")?;
     let text = match (choice, text) {
         (Some(_), None) if fits(id, choice) => None,
@@ -387,6 +397,21 @@ pub fn answer(
         (false, []) => vec![],
         _ => return Err("this answer takes no names".into()),
     };
+    Ok((text, names))
+}
+
+/// Answer one question with one of its choices, or in own words. `names` goes with a choice that asks for them.
+pub fn answer(
+    data_dir: &Path,
+    project: &Project,
+    id: &str,
+    choice: Option<&str>,
+    text: Option<&str>,
+    names: &[String],
+    now: i64,
+) -> Result<Survey, String> {
+    let q = question(id).ok_or("there is no such question")?;
+    let (text, names) = checked(id, choice, text, names)?;
     add(data_dir, project, now, |s| {
         if s.accepted.is_none() {
             return Err("the notice has to be accepted first".into());

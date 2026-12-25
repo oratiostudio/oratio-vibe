@@ -28,8 +28,8 @@ pub const PATHS: [&str; 9] = [
 /// Characters in one text.
 pub const MAX_TEXT: usize = 1000;
 pub const MAX_GOALS: usize = 10;
-const MAX_LINE: usize = 300;
-const MAX_NAME: usize = 80;
+pub(crate) const MAX_LINE: usize = 300;
+pub(crate) const MAX_NAME: usize = 80;
 
 /// What the owner writes about the project.
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -42,7 +42,7 @@ pub struct About {
     pub goals: Vec<GoalText>,
 }
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GoalText {
     pub text: String,
