@@ -280,7 +280,7 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - Each one is **Met**, **Missing** or **Not checked**, with what to do. "Not checked" never counts as met.
 - **Answer the questions** asks what the files cannot say: the kind of app and where it runs, whether it needs other programs, what data it keeps and
   where secrets are kept. With personal data or payments it also asks how that is protected and who may see it. You pick an answer or write your
-  own, one question at a time, and can skip, stop and change answers. Before the first question a notice says that projects built this way
+  own, one question at a time, and can skip, stop and change answers. **Next** saves a changed answer; going back or closing asks first. Before the first question a notice says that projects built this way
   generally use more tokens.
 - **Programs it needs.** Name a command (`gh`), an app (Blender) or a server from `.mcp.json`; some usual names, such as "GitHub CLI", are known too. The
   app looks whether each is on this computer and runs none of them. One it cannot find is "not checked", since it may go by another name. Apps are looked for on
