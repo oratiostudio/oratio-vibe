@@ -23,7 +23,7 @@ work.
 
 ## 2. Non-goals
 
-- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is the one exception; `project-core` and the MCP server still never write.) `project-core`, the app and the MCP server stay read-only. There is no new crate that
+- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is the one exception; `project-core` and the MCP server still never write to a repository.) `project-core`, the app and the MCP server stay read-only. There is no new crate that
   can write to a repository or start a session by itself.
 - **Cleanup is not part of the run queue.** When an item is merged the app shows a link to open the project in worktree-explorer. Removing
   worktrees and branches is a separate, opt-in feature (see the worktree integration spec): read-only by default, per project,
@@ -69,7 +69,7 @@ The read-only promise is Explorer's main feature, so it is kept whole. The one c
   repo) are off by default.
 - **Written outside the repo.** The queue and hand-off file are written to the app's data folder, never into a project, so
   approving a queue leaves every repository untouched.
-- **The MCP server stays read-only.** An agent can read the queue and the ledger state. It cannot approve, start or skip.
+- **The MCP server stays read-only for the queue and the runner.** An agent can read the queue and the ledger state. It cannot approve, start or skip.
   Approval is a button in the app only.
 
 ## 5. The queue

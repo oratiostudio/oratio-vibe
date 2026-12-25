@@ -32,7 +32,7 @@ Add or update a test for every behaviour you change.
   each session's folder, name, id, start time, state, what it waits for and process id, no transcript or output), which feeds the sessions on Home, project cards and Hand to agent.
 - **In the app, the only programs opened for you are the launchers** in `src-tauri/src/lib.rs` (open VS Code, open Terminal
   with `claude`, open a `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
-- The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only.
+- The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only, but for the three that save project drafts.
 - **The lead runner** (`crates/project-runner`) is the one part that may write for an unattended agent, only in the files and
   ways [AGENTS.md](AGENTS.md) lists. A new kind of write needs the owner's approval of new wording there first, and a test.
   Keep it off by default, keep the merge call out, and keep the token away from agents. Tests use fake agents and a fake or
@@ -51,7 +51,7 @@ Add or update a test for every behaviour you change.
   per-repository share switch is on. A new tool, command or export field needs a test with one public and one private fixture repository
   (see `crates/project-cli/src/mcp.rs` and `crates/project-core/src/share.rs` for how the existing ones do it) that shows the private text is absent from
   the output and the public text is present. Counts, row ids, hashes, priority and `file:line` may go out.
-- **MCP tools stay read-only.** A new tool needs `readOnlyHint`, a `limit` if it lists, a `scannedAt` in its answer, and a line in the README's tool table. Cleanup writes are only in `src-tauri/src/cleanup.rs`.
+- **MCP tools stay read-only.** The one exception, in `AGENTS.md`, is the three tools that save project drafts to the app's data folder. A new tool needs `readOnlyHint`, a `limit` if it lists, a `scannedAt` in its answer, and a line in the README's tool table. Cleanup writes are only in `src-tauri/src/cleanup.rs`.
 - **Diagrams.** Anything that reaches Mermaid (repository names, link labels, item text) is escaped, with a test for a hostile value.
 - Don't commit real repository paths, dumps from `public/mock/`, tokens, or personal data.
 - CI (build, tests, Clippy, CodeQL, audits) must pass. New or changed GitHub Actions must be pinned to a full

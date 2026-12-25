@@ -1,5 +1,6 @@
 import { Button, Flash, TextInput } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
+import { aboutOf, wroteAbout, type AiDraft } from "../lib/aiDrafts";
 import { api } from "../lib/api";
 import { asksGoals, asksPurpose, emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, moved, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder, type Step } from "../lib/newProject";
 import { openCount, startText, type Survey } from "../lib/survey";
@@ -11,14 +12,18 @@ const STEP: Partial<Record<Stage, string>> = { folder: "Step 1 of 4: Folder", qu
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
 /** A new project, step by step. Nothing is written into the folder before "Create" on the last step. */
-export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: boolean; onClose: () => void; /** Files were created in a project that the app shows. */ onOpen: (path: string) => void }) {
+export function NewProject({ hidePrivate, idea, onClose, onOpen }: { hidePrivate: boolean; /** What an AI tool drafted. The owner still goes through every step. */ idea?: AiDraft; onClose: () => void; /** Files were created in a project that the app shows. */ onOpen: (path: string) => void }) {
   const [stage, setStage] = useState<Stage>("folder");
   const [folder, setFolder] = useState<Folder | null>(null);
   const [survey, setSurvey] = useState<Survey | null>(null);
   // the questions can save and close in one step, before this is drawn again
   const latest = useRef<Survey | null>(null);
   const keep = (s: Survey | null) => { latest.current = s; setSurvey(s); };
-  const [about, setAbout] = useState<About>(emptyAbout());
+  const [about, setAbout] = useState<About>(() => (idea ? aboutOf(idea) : emptyAbout()));
+  const start = useRef(idea ? JSON.stringify(aboutOf(idea)) : null);
+  /** Closing would lose words of the owner. Those of the AI are still in its draft. */
+  const unsaved = () => (start.current === null ? wrote(about, folder?.name ?? "") : JSON.stringify(about) !== start.current);
+  const [notLinked, setNotLinked] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [made, setMade] = useState<Created | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,25 +40,27 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   const look = (path: string) => run(async () => {
     const found = await api.newProjectFolder(path);
     const answers = found.project && await api.survey(found.project);
-    if (found.path !== folder?.path) setAbout((a) => moved(a, folder?.name ?? "", found.name));
+    if (!idea && found.path !== folder?.path) setAbout((a) => moved(a, folder?.name ?? "", found.name));
     setFolder(found); keep(answers); setDraft(null);
   });
   const choose = async () => { const path = await api.pickFolder().catch((e) => { setError(said(e)); return null; }); if (path) await look(path); };
   const go = (to: Stage) => { setError(null); setLeaving(false); setStage(to); };
   const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p!, about, null)); setStage("preview"); });
-  const create = () => run(async () => { setMade(await api.createProjectFiles(p!, about, null, draft!.digest)); setStage("done"); });
+  const create = () => run(async () => { const m = await api.createProjectFiles(p!, about, null, draft!.digest);
+    if (idea && !m.error) await api.linkAiDraft(idea.id, p!.path).catch((e) => setNotLinked(said(e)));
+    setMade(m); setStage("done"); });
   const close = () => {
     if (busy) return;
     if (stage === "done") { if (folder!.listed) onOpen(p!.path); else onClose(); return; }
     // only its own button loses the text, not a second Escape or click
     if (leaving) return;
-    if (wrote(about, folder?.name ?? "")) { setLeaving(true); return; }
+    if (unsaved()) { setLeaving(true); return; }
     onClose();
   };
 
   if (stage === "questions" && p && survey) {
     // the questions are a dialog of their own; every answer is saved as it is given
-    return <SurveyDialog p={p} survey={survey} onSaved={keep} onClose={() => { const s = latest.current ?? survey; go(openCount(s) || !s.accepted ? "folder" : "about"); }} />;
+    return <SurveyDialog p={p} survey={survey} suggested={idea?.answers} onSaved={keep} onClose={() => { const s = latest.current ?? survey; go(openCount(s) || !s.accepted ? "folder" : "about"); }} />;
   }
   const answered = !!survey?.accepted && openCount(survey) === 0;
   return (
@@ -70,6 +77,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
           : stage === "folder" ? (
             <>
               <h3 ref={head} tabIndex={-1}>Where will the project live?</h3>
+              {idea && <p><b>{idea.name}</b> was drafted by an AI tool. You confirm each answer and text yourself; nothing is decided yet.</p>}
               <p>Choose a folder that is a Git repository, new or already under way. Then answer a few questions, and the app drafts the files a project should start with. You see every file before anything is written.</p>
               <div><Button variant={folder ? "default" : "primary"} disabled={busy} onClick={choose}>{folder ? "Choose another folder" : "Choose folder…"}</Button></div>
               {folder && <p><b>{folder.name}</b><br /><span className="muted small">{folder.path}</span></p>}
@@ -84,9 +92,10 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
                 ))}
               {p && survey && <p>{startText(survey)}</p>}
             </>
-          ) : stage === "about" ? <AboutForm about={about} head={head} onChange={(a) => { setAbout(a); setLeaving(false); }} />
+          ) : stage === "about" ? <AboutForm about={about} byAi={!!idea && wroteAbout(idea)} head={head} onChange={(a) => { setAbout(a); setLeaving(false); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
           : made && p ? <Done made={made} steps={nextSteps(made.created, p, survey?.answers.kind?.choice === "docs", folder!.listed, !!draft?.envOpen)} head={head} /> : null}
+        {notLinked && stage === "done" && <p role="alert">⚠ The files are there, but the AI draft could not be marked as used, so it still shows as open: {notLinked}</p>}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
         {!hidePrivate && !leaving && (
           <div className="survey-acts">
@@ -106,7 +115,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
 
 type Head = React.Ref<HTMLHeadingElement>;
 
-export function AboutForm({ about: a, only, head, onChange }: { about: About; /** The files that will be made; without it all of them. */ only?: string[]; head?: Head; onChange: (a: About) => void }) {
+export function AboutForm({ about: a, only, byAi, head, onChange }: { about: About; /** An AI tool wrote some of it. */ byAi?: boolean; /** The files that will be made; without it all of them. */ only?: string[]; head?: Head; onChange: (a: About) => void }) {
   const area = (key: "purpose" | "users" | "notFor", label: string, hint: string) => (
     <label className="survey-own">
       <span><b>{label}</b><span className="hsub"> {hint}</span></span>
@@ -118,6 +127,7 @@ export function AboutForm({ about: a, only, head, onChange }: { about: About; /*
   return (
     <>
       <h3 ref={head} tabIndex={-1}>What is it about?</h3>
+      {byAi && <p role="note"><b>An AI tool wrote this.</b> Read every line and change what is not right: it becomes what your project says about itself.</p>}
       <p>A sentence or two is enough. This goes into the project's files, which everyone can read if the repository is public. Never put a password or key here.</p>
       <label className="survey-own"><b>Name</b><TextInput block maxLength={MAX_NAME} value={a.name} onChange={(e) => onChange({ ...a, name: e.target.value })} /></label>
       {asksPurpose(only) && area("purpose", "What is it for?", "The problem it solves.")}

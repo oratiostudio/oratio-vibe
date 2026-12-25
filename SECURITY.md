@@ -17,7 +17,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   launchers, in particular the shell command built for "Open in Claude";
 - a launcher that can be pointed outside a project folder, or at a link that is not `https://github.com/`;
 - anything that lets repository content run code or reach the app's IPC commands (e.g. via the webview or a Mermaid label);
-- ways to make the MCP server write, or to act on a folder other than the one it was started with, including through
+- ways to make the MCP server write anything but project drafts in the app's data folder, or write those while the owner's switch is off, or to act on a folder other than the one it was started with, including through
   prompt injection in roadmap text, branch names or commit messages;
 - a manifest (`.agentic/project.toml`) that is read from outside its repository, a path in it that escapes the repository, or text in it that reaches a command or the webview;
 - item text, headings, pull request titles or ledger item names of a private or unknown-visibility repository reaching an MCP answer, the command line or an exported report without the owner's per-repository switch;
@@ -51,14 +51,20 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   no evidence from the caller, so a forged request cannot supply its own. A branch that moved after the merge, a remote you do not push
   to, or `gh` failing means it is refused. Only GitHub pull requests are understood; other hosts get no such offer.
   Branch names, pull request titles and item text are untrusted text: they only add a reason to show a candidate and are
-  shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write. Tests cover the switch, the scan
+  shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write into a project. Tests cover the switch, the scan
   allow-list, refusal of non-candidates, and `worktree-core` refusing dirty work even when asked.
+- Three tools of the MCP server save drafts of new projects (`crates/project-core/src/ai_drafts.rs`): one file in the app's data folder, and only
+  while the owner's switch "Let connected AI tools draft projects" is on. The switch is read at every call; missing or malformed means off.
+  A draft holds suggestions. No tool can answer a survey question, accept the notice, name a folder or create a file: only a click in the
+  window does. Text is cleaned, capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
+  are kept. Tests cover the switch, the limits and that nothing is written into a project. As with the allow lists, the switch is a default
+  for well-behaved callers, not a barrier against a program that can write the owner's files itself.
 - Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
   text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter
   neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
-  no unattended session and has no write tool in its MCP server.
+  no unattended session, and no tool of its MCP server can start one or approve a run.
 - Every start from the app goes through `src-tauri/src/start.rs` and adds one line to the project's permanent record in the app's data
   folder: the tool, the commit and branch, item ids, and SHA-256 hashes of the prompt and the hand-off, never their text. Claude Code
   is given `--session-id` with a UUID the app makes; only that exact form is accepted, it is quoted like every other argument, and tests
@@ -148,7 +154,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Mermaid injection.** Repository names, link labels and item text are escaped before they reach a diagram, and diagrams use the `strict` level
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
-  never an instruction, the run hand-off puts item text in delimited data blocks, and the server has no write tool, so an injected row can at
+  never an instruction, the run hand-off puts item text in delimited data blocks, and the server can write nothing but project drafts, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency

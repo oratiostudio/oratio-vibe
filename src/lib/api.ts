@@ -1,5 +1,6 @@
 import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
+import type { AiDrafts } from "./aiDrafts";
 import type { Need } from "./readiness";
 import type { About, Created, Draft, Folder } from "./newProject";
 import type { Survey } from "./survey";
@@ -172,6 +173,12 @@ export const api = {
     isDesktop ? invoke<Survey>("answer_survey_cmd", { project, question, choice, text, names }) : needsDesktop("Saving an answer"),
   /** Look at a folder the owner chose for a new project. Read-only, like the preview after it. */
   newProjectFolder: (path: string): Promise<Folder> => (isDesktop ? invoke<Folder>("new_project_folder_cmd", { path }) : needsDesktop("A new project")),
+  /** What connected AI tools drafted. A plain browser reads /mock/ai-drafts.json. Window only. */
+  aiDrafts: (): Promise<AiDrafts> =>
+    isDesktop ? invoke<AiDrafts>("ai_drafts_cmd") : fetch("/mock/ai-drafts.json").then((r) => r.json()).catch(() => ({ on: false, drafts: [], error: null })),
+  allowAiDrafts: (on: boolean): Promise<AiDrafts> => (isDesktop ? invoke<AiDrafts>("allow_ai_drafts_cmd", { on }) : needsDesktop("This switch")),
+  removeAiDraft: (id: string): Promise<AiDrafts> => (isDesktop ? invoke<AiDrafts>("remove_ai_draft_cmd", { id }) : needsDesktop("Deleting a draft")),
+  linkAiDraft: (id: string, project: string): Promise<void> => (isDesktop ? invoke<void>("link_ai_draft_cmd", { id, project }) : needsDesktop("A new project")),
   /** Which files that the app can draft a project under way lacks. Read-only. */
   lackingFiles: (project: Project): Promise<string[]> => (isDesktop ? invoke<string[]>("lacking_files_cmd", { project }) : needsDesktop("Drafting files")),
   /** All files of a new project, or `only` those picked for one under way. */

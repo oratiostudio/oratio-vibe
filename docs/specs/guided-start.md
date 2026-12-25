@@ -130,7 +130,7 @@ offered. The hold on new items comes with MP11 too.
 
 ## 7. Over MCP
 
-The MCP server is read-only today and stays unable to write into a repository.
+The MCP server is read-only but for project drafts, and stays unable to write into a repository.
 
 | Tool | Does | Writes |
 |---|---|---|
@@ -150,6 +150,17 @@ The MCP server is read-only today and stays unable to write into a repository.
 and only the questions that are still open; without one, every need and question. It asks GitHub nothing, so branch protection and
 alerts are "not checked" there, and it says so. For a repository whose text is withheld, file and tool names, answers and set-asides
 are left out: the list is the one for a project where nothing was answered, and it says that the owner may have answered. No answer can be saved over MCP: the owner gives it in the app.
+
+**As built (GS6).** `ai_drafts.rs` in `project-core` keeps the drafts in `project-drafts.json` and the switch in `project-drafts-allowed.json`, both in the app's
+data folder. The switch and the drafts are under Projects, "AI drafts"; Home shows one line while something waits. "Review" is "New project" with the
+suggestions filled in and marked as an AI's: the owner still picks the folder, accepts the notice, saves each answer and sees each file.
+
+- `suggest_answer` also takes the page about the project: purpose, users, what it will not do, and goals. What is refused as an answer in the app is refused
+  as a suggestion, and so is a question that the suggestions so far do not raise.
+- "Required needs are met" can only be read from a folder, so `suggest_items` works once the owner created the project from the draft. It reads the needs that
+  the owner cannot set aside. Branch protection is not asked for over MCP: the answer says that it was not checked.
+- Accepted items are copied by the owner. Adding them from the app comes with MP11.
+- All 20 drafts count, also those that became a project, until the owner deletes them. The tools are told what is still open, never what the owner did with it.
 
 ## 8. Steps
 

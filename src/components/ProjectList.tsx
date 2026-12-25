@@ -16,9 +16,9 @@ import { hideAnswers, missingText } from "../lib/readiness";
 import { workBadges, type Badge, type Work } from "../lib/work";
 
 /** Every project in the scan, one card each; or one group's, when opened from Program. */
-export function ProjectList({ hidePrivate, slots, notes = {}, work = null, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen, onNew }: { hidePrivate: boolean;
+export function ProjectList({ hidePrivate, slots, notes = {}, work = null, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen, onNew, onDrafts }: { hidePrivate: boolean;
   slots: Record<string, Slot>; /** How each project's last looks went. */ notes?: Record<string, Note>; work?: Work | null; groups: Programme[]; /** Name of the group to show, or null for every project. */ group?: string | null;
-  scanning: boolean; links?: LinkReport; initialFilter?: Filter; onShowAll: () => void; onOpen: (path: string) => void; onNew?: () => void;
+  scanning: boolean; links?: LinkReport; initialFilter?: Filter; onShowAll: () => void; onOpen: (path: string) => void; onNew?: () => void; /** Opens what AI tools drafted. */ onDrafts?: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
@@ -52,7 +52,10 @@ export function ProjectList({ hidePrivate, slots, notes = {}, work = null, group
     <div className="home">
       <div className="pagehead">
         <h2 className="h2">Projects</h2>
-        {onNew && <Button variant="primary" leadingVisual={PlusIcon} onClick={onNew}>New project</Button>}
+        <div className="survey-acts">
+          {onDrafts && <Button onClick={onDrafts}>AI drafts</Button>}
+          {onNew && <Button variant="primary" leadingVisual={PlusIcon} onClick={onNew}>New project</Button>}
+        </div>
       </div>
       {scope && (
         <div className="showing" role="status">

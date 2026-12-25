@@ -1,12 +1,13 @@
 import { Button } from "@primer/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Suggested } from "../lib/aiDrafts";
 import { api } from "../lib/api";
 import { answerText, asked, isAnswered, isChanged, MAX_ANSWER, namesOf, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { Modal } from "./Modal";
 
 /** The questions, one at a time. Each answer is saved on its own, so it can be closed and gone on with later. Leaving a changed answer asks first. */
-export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; survey: Survey; onSaved: (s: Survey) => void; onClose: () => void }) {
+export function SurveyDialog({ p, survey, suggested, onSaved, onClose }: { p: Project; survey: Survey; /** By question: what an AI tool suggests. Only Save makes it an answer. */ suggested?: Record<string, Suggested>; onSaved: (s: Survey) => void; onClose: () => void }) {
   const [at, setAt] = useState<string | null>(() => nextOpen(survey, null) ?? asked(survey)[0].id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
         </div>
       ) : q ? (
         <QuestionForm
-          key={q.id} q={q} survey={survey} busy={busy} error={error} head={head}
+          key={q.id} q={q} survey={survey} suggestion={suggested?.[q.id]} busy={busy} error={error} head={head}
           onBack={step(survey, q.id, -1) ? () => leave((s) => go(step(s, q.id, -1))) : undefined}
           onSkip={() => leave((s) => go(step(s, q.id, 1)))}
           onDraft={onDraft}
@@ -65,20 +66,23 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
   );
 }
 
-export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onSave, onDraft, leaving }: {
-  q: SurveyQuestion; survey: Survey; busy: boolean; error: string | null; head?: React.Ref<HTMLHeadingElement>;
+export function QuestionForm({ q, survey, suggestion, busy, error, head, onBack, onSkip, onSave, onDraft, leaving }: {
+  q: SurveyQuestion; survey: Survey; /** Filled in while there is no answer. */ suggestion?: Suggested; busy: boolean; error: string | null; head?: React.Ref<HTMLHeadingElement>;
   onBack?: () => void; onSkip: () => void; onSave: (choice: string | null, text: string | null, names: string[]) => void;
   /** On every edit: whether it differs from the saved answer. */ onDraft?: (changed: boolean) => void;
   /** Set while the owner is asked what to do with a changed answer. */ leaving?: { discard: () => void; stay: () => void };
 }) {
   const old = survey.answers[q.id];
-  const [pick, setPick] = useState<string | null>(old ? old.choice ?? "own" : null);
-  const [text, setText] = useState(old?.text ?? "");
-  const [names, setNames] = useState(old?.names?.join("\n") ?? "");
+  // one of another version of the app is left out
+  const hint = !old && suggestion && (suggestion.choice === null || q.choices.some((c) => c.id === suggestion.choice)) ? suggestion : undefined;
+  const from = old ?? hint;
+  const [pick, setPick] = useState<string | null>(from ? from.choice ?? "own" : null);
+  const [text, setText] = useState(from?.text ?? "");
+  const [names, setNames] = useState(from?.names?.join("\n") ?? "");
   const which = q.choices.find((c) => c.id === pick)?.names;
   const own = pick === "own", length = [...text].length;
   const ready = own ? text.trim() !== "" && length <= MAX_ANSWER : pick !== null && (!which || namesOf(names).length > 0);
-  const changed = isChanged(old, pick, text, which ? names : "");
+  const changed = isChanged(hint ? { ...hint, at: "" } : old, pick, text, which ? names : "");
   useEffect(() => { onDraft?.(changed); }, [onDraft, changed, pick, text, names]);
   useEffect(() => () => onDraft?.(false), [onDraft]);
   const ask = useRef<HTMLParagraphElement>(null);
@@ -87,6 +91,7 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
   return (
     <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : []); }}>
       <h3 ref={head} tabIndex={-1} id="survey-ask">{q.ask}</h3>
+      {hint && <p role="note"><b>An AI tool suggests the answer below.</b> It counts only once you press Save. Change it if it is not right.</p>}
       <div role="radiogroup" aria-labelledby="survey-ask" className="survey-picks">
         {q.choices.map((c) => (
           <label key={c.id}>
