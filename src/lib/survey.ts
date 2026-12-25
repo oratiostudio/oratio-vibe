@@ -20,8 +20,8 @@ export function isAnswered(s: Survey, q: SurveyQuestion): boolean {
   return !!a && (!q.choices.find((c) => c.id === a.choice)?.names || !!a.names?.length);
 }
 
-/** One name on each line; a comma also ends one. */
-export const namesOf = (text: string): string[] => [...new Set(text.split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
+/** One name on each line; a comma also ends one, but not before "optional", which belongs to the name. */
+export const namesOf = (text: string): string[] => [...new Set(text.replace(/,[^\S\n]*(?=\(?optional\)?[^\S\n]*(?:[\n,]|$))/gi, " ").split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
 
 export const openCount = (s: Survey): number => asked(s).filter((q) => !isAnswered(s, q)).length;
 

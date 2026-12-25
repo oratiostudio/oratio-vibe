@@ -1174,7 +1174,11 @@ pub(crate) fn declared_status(root: &Path, named: &[String]) -> (Vec<Program>, b
             .collect();
         for n in named {
             let (name, optional) = optional_name(n);
-            if !all.iter().any(|x| x.name.eq_ignore_ascii_case(name)) {
+            let known = all.iter_mut().find(|x| x.name.eq_ignore_ascii_case(name));
+            if let Some(x) = known {
+                // the owner's word counts more than the list in the project
+                x.optional |= optional;
+            } else {
                 all.push(Program {
                     name: name.into(),
                     status: named_status(root, name, &servers, machine),

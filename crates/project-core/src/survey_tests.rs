@@ -442,3 +442,25 @@ fn an_optional_program_never_holds_a_project_back() {
     f.name(&["zzz-none", "git optional"]).unwrap();
     assert_eq!(f.need("tools").state, NeedState::NotChecked);
 }
+
+#[test]
+fn a_program_the_project_lists_can_be_marked_optional() {
+    let f = fix();
+    let dir = Path::new(&f.p.path).join(".agentic");
+    std::fs::create_dir_all(&dir).unwrap();
+    let list = "schema = 1\n[[tools]]\nname = \"zzz-none\"\nkind = \"mcp\"\n";
+    std::fs::write(dir.join("project.toml"), list).unwrap();
+    let server = r#"{"mcpServers":{"zzz-none":{"command":"no-such-program-here"}}}"#;
+    std::fs::write(Path::new(&f.p.path).join(".mcp.json"), server).unwrap();
+    f.accept();
+    assert_eq!(f.need("tools").state, NeedState::Missing);
+    f.name(&["ZZZ-none optional"]).unwrap();
+    let n = f.need("tools");
+    assert_eq!(
+        (n.state, n.found),
+        (
+            NeedState::Met,
+            vec!["zzz-none (optional, not found)".to_string()]
+        )
+    );
+}

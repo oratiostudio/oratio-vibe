@@ -54,6 +54,7 @@ describe("survey", () => {
     expect(nextOpen(yes, "runs")).toBe("tools");
     expect(answerText(q, named.answers.tools)).toBe("Yes: gh, Docker");
     expect(namesOf(" gh \n\nDocker, gh")).toEqual(["gh", "Docker"]);
+    expect(namesOf("OBS Studio, optional, gh,(Optional)\nDocker, optional thing")).toEqual(["OBS Studio optional", "gh (Optional)", "Docker", "optional thing"]);
   });
   it("does not ask documents where they run", () => {
     expect(ids(s({ kind: a("docs") }))).toEqual(["kind", "tools", "data", "secrets"]);
