@@ -1,7 +1,7 @@
 import { Button } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { answerText, asked, MAX_ANSWER, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
+import { answerText, asked, isAnswered, MAX_ANSWER, namesOf, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { Modal } from "./Modal";
 
@@ -38,7 +38,7 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
           key={q.id} q={q} survey={survey} busy={busy} error={error} head={head}
           onBack={step(survey, q.id, -1) ? () => go(step(survey, q.id, -1)) : undefined}
           onSkip={() => go(step(survey, q.id, 1))}
-          onSave={(choice, text) => save(api.answerSurvey(p, q.id, choice, text), (s) => setAt(survey.answers[q.id] ? step(s, q.id, 1) : nextOpen(s, q.id)))}
+          onSave={(choice, text, names) => save(api.answerSurvey(p, q.id, choice, text, names), (s) => setAt(survey.answers[q.id] ? step(s, q.id, 1) : nextOpen(s, q.id)))}
         />
       ) : (
         <div className="survey">
@@ -46,7 +46,7 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
           <ul className="survey-list">
             {list.map((x) => (
               <li key={x.id}>
-                <div className="hbody"><span className="htitle">{x.ask}</span><span className="hsub">{survey.answers[x.id] ? answerText(x, survey.answers[x.id]) : "Not answered yet"}</span></div>
+                <div className="hbody"><span className="htitle">{x.ask}</span><span className="hsub">{survey.answers[x.id] ? answerText(x, survey.answers[x.id]) : "Not answered yet"}{survey.answers[x.id] && !isAnswered(survey, x) && ". Say which ones."}</span></div>
                 <Button aria-label={`${survey.answers[x.id] ? "Change" : "Answer"}: ${x.ask}`} onClick={() => go(x.id)}>{survey.answers[x.id] ? "Change" : "Answer"}</Button>
               </li>
             ))}
@@ -60,15 +60,17 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
 
 export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onSave }: {
   q: SurveyQuestion; survey: Survey; busy: boolean; error: string | null; head?: React.Ref<HTMLHeadingElement>;
-  onBack?: () => void; onSkip: () => void; onSave: (choice: string | null, text: string | null) => void;
+  onBack?: () => void; onSkip: () => void; onSave: (choice: string | null, text: string | null, names: string[]) => void;
 }) {
   const old = survey.answers[q.id];
   const [pick, setPick] = useState<string | null>(old ? old.choice ?? "own" : null);
   const [text, setText] = useState(old?.text ?? "");
+  const [names, setNames] = useState(old?.names?.join("\n") ?? "");
+  const which = q.choices.find((c) => c.id === pick)?.names;
   const own = pick === "own", length = [...text].length;
-  const ready = own ? text.trim() !== "" && length <= MAX_ANSWER : pick !== null;
+  const ready = own ? text.trim() !== "" && length <= MAX_ANSWER : pick !== null && (!which || namesOf(names).length > 0);
   return (
-    <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null); }}>
+    <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : []); }}>
       <h3 ref={head} tabIndex={-1} id="survey-ask">{q.ask}</h3>
       <div role="radiogroup" aria-labelledby="survey-ask" className="survey-picks">
         {q.choices.map((c) => (
@@ -82,6 +84,12 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
           <span><b>Something else</b><span className="hsub">Say it in your own words.</span></span>
         </label>
       </div>
+      {which && (
+        <label className="survey-own">
+          <span>{which}</span>
+          <textarea rows={3} value={names} onChange={(e) => setNames(e.target.value)} />
+        </label>
+      )}
       {own && (
         <label className="survey-own">
           <span>Your answer. Never put a password or key here.</span>

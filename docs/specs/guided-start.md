@@ -75,6 +75,7 @@ A choice is marked as recommended only where one is safer than the others; none 
 rules come with GS4, which can write their files. A recommended need can be set aside with a reason; a required one cannot. Holding back new items, and
 setting that hold aside, comes with the first step in which the app makes items. Each answer, reason and the accepted notice is one `survey` line of the
 record, by `owner`; "suggested by an AI" comes with GS6. In an audit export the owner's words are left out wherever titles are.
+A "yes" to other programs asks which ones, and the app looks for them (added on 2026-12-24, after the owner's first try: the GitHub CLI had no place to go).
 
 ## 5. Starting a project in the app
 

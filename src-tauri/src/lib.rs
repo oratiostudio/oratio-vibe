@@ -1307,12 +1307,13 @@ async fn answer_survey_cmd(
     question: String,
     choice: Option<String>,
     text: Option<String>,
+    names: Vec<String>,
 ) -> Result<project_core::survey::Survey, String> {
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || {
         let (choice, text) = (choice.as_deref(), text.as_deref());
-        project_core::survey::answer(&data, &project, &question, choice, text, now_secs())
+        project_core::survey::answer(&data, &project, &question, choice, text, &names, now_secs())
     })
     .await?
 }

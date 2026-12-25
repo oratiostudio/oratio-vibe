@@ -1078,23 +1078,70 @@ pub(crate) fn languages(root: &Path) -> Vec<String> {
     out
 }
 
-/// The tools the project lists itself and whether each is on this computer, and whether the whole list could be read.
-pub(crate) fn declared_status(root: &Path) -> (Vec<(String, Availability)>, bool) {
+/// What people call some command-line programs, and their command.
+const COMMANDS: &[(&str, &str)] = &[
+    ("aws cli", "aws"),
+    ("claude code", "claude"),
+    ("docker desktop", "docker"),
+    ("github cli", "gh"),
+    ("google cloud cli", "gcloud"),
+    ("homebrew", "brew"),
+    ("node.js", "node"),
+    ("postgresql", "psql"),
+    ("stripe cli", "stripe"),
+    ("supabase cli", "supabase"),
+    ("vercel cli", "vercel"),
+];
+
+/// A program name as the owner writes it. It is used to look for a file, so it cannot be a path.
+pub(crate) fn program_name(s: &str) -> Option<String> {
+    label(s).filter(|n| !n.contains(['/', '\\', ':']) && !n.starts_with(['.', '~']))
+}
+
+/// A program that the owner named: an MCP server of the project, else a command or an app.
+fn named_status(
+    root: &Path,
+    name: &str,
+    servers: &[(String, Option<String>)],
+    machine: &Machine,
+) -> Availability {
+    if let Some((_, c)) = servers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+        return command_status(root, c.as_deref(), machine);
+    }
+    let lower = name.to_lowercase();
+    match COMMANDS.iter().find(|(n, _)| *n == lower) {
+        Some((_, command)) if (machine.on_path)(command) => Availability::Found,
+        _ if (machine.on_path)(name) => Availability::Found,
+        _ => app_status(name, machine),
+    }
+}
+
+/// The tools the project lists itself and those in `named`, whether each is on this computer, and whether the whole list could be read.
+pub(crate) fn declared_status(
+    root: &Path,
+    named: &[String],
+) -> (Vec<(String, Availability)>, bool) {
     let mut warnings = vec![];
     let listed = declared_tools(root, &mut warnings);
     let whole = warnings.is_empty();
-    if listed.is_empty() {
+    if listed.is_empty() && named.is_empty() {
         return (vec![], whole);
     }
     let servers = mcp_servers(root, &mut vec![]);
     let all = with_machine(|machine| {
-        listed
+        let mut all: Vec<(String, Availability)> = listed
             .into_iter()
             .map(|d| {
                 let status = status_of(root, &d, &servers, machine);
                 (d.name, status)
             })
-            .collect()
+            .collect();
+        for n in named {
+            if !all.iter().any(|(x, _)| x.eq_ignore_ascii_case(n)) {
+                all.push((n.clone(), named_status(root, n, &servers, machine)));
+            }
+        }
+        all
     });
     (all, whole)
 }

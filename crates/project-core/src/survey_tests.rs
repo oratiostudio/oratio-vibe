@@ -24,10 +24,15 @@ fn fix() -> Fix {
 
 impl Fix {
     fn say(&self, q: &str, choice: Option<&str>, text: Option<&str>) -> Result<Survey, String> {
-        answer(self.data.path(), &self.p, q, choice, text, NOW)
+        answer(self.data.path(), &self.p, q, choice, text, &[], NOW)
     }
     fn pick(&self, q: &str, choice: &str) -> Survey {
         self.say(q, Some(choice), None).unwrap()
+    }
+    fn name(&self, names: &[&str]) -> Result<Survey, String> {
+        let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        let yes = Some("some");
+        answer(self.data.path(), &self.p, "tools", yes, None, &names, NOW)
     }
     fn aside(&self, need: &str, on: bool, why: &str) -> Result<Survey, String> {
         set_aside(self.data.path(), &self.p, need, on, why, NOW)
@@ -149,8 +154,8 @@ fn answers_meet_what_no_file_can() {
     assert_eq!(n.state, NeedState::Met);
     assert_eq!(n.found, ["Website or web app", "With a hosting service"]);
 
-    f.pick("tools", "some");
-    assert_eq!(f.need("tools").state, NeedState::Missing);
+    f.name(&["surely-not-a-program-zzz"]).unwrap();
+    assert_ne!(f.need("tools").state, NeedState::Met);
     f.pick("tools", "none");
     assert_eq!(f.need("tools").state, NeedState::Met);
     // where secrets are kept is only half of it: Git has to leave them out too
@@ -302,7 +307,7 @@ fn a_repository_that_is_not_shared_tells_nothing_of_the_answers() {
     let other = list(&|f| {
         f.pick("data", "both");
         f.pick("dataCare", "provider");
-        f.pick("tools", "some");
+        f.name(&["secret-tool"]).unwrap();
         f.say("kind", None, Some("Secret")).unwrap();
     });
     assert_eq!(one, other);
@@ -338,4 +343,50 @@ fn answers_stay_with_their_repository() {
     f.origin("https://gitlab.com/o/app.git");
     let s = read(f.data.path(), &f.p).unwrap();
     assert!(!s.answers.contains_key("runs") && !words(&f).contains("Secret"));
+}
+
+#[test]
+fn programs_are_named_and_looked_for() {
+    let f = fix();
+    f.accept();
+    assert!(f.say("tools", Some("some"), None).is_err());
+    for bad in ["../x", "a/b", "C:x", " ", ".hidden", "~x"] {
+        assert!(f.name(&[bad]).is_err(), "{bad}");
+    }
+    let many: Vec<String> = (0..=MAX_NAMES).map(|n| format!("p{n}")).collect();
+    assert!(f
+        .name(&many.iter().map(String::as_str).collect::<Vec<_>>())
+        .is_err());
+    // names go with "yes" only
+    let git = ["git".to_string()];
+    for (choice, text) in [(Some("none"), None), (None, Some("x"))] {
+        let said = answer(f.data.path(), &f.p, "tools", choice, text, &git, NOW);
+        assert!(said.is_err());
+    }
+    let s = f.name(&[" git ", "GIT"]).unwrap();
+    assert_eq!(s.answers["tools"].names, ["git"]);
+    let n = f.need("tools");
+    assert_eq!(
+        (n.state, n.found),
+        (NeedState::Met, vec!["git".to_string()])
+    );
+    assert!(n.without.is_some() && n.asks.is_empty());
+    let log = record::log_of(f.data.path(), &f.p).unwrap();
+    assert!(format!("{:?}", lines(&log, &|_| true, false, None)).contains("Yes: git"));
+}
+
+#[test]
+fn a_yes_from_before_names_were_asked_is_asked_again() {
+    let f = fix();
+    f.accept();
+    let line = r#"{"v":1,"seq":9,"at":"2026-12-24T00:00:00Z","kind":"survey","data":{"what":"answer","question":"tools","choice":"some","text":null,"by":"owner","repo":null}}"#;
+    let path = record::record_file(f.data.path(), &f.p);
+    std::fs::write(&path, format!("{}{line}\n", f.file())).unwrap();
+    let n = f.need("tools");
+    assert_eq!(
+        (n.state, n.asks),
+        (NeedState::Missing, vec!["tools".to_string()])
+    );
+    assert!(n.detail.contains("not which ones"));
+    assert_eq!(f.name(&["git"]).unwrap().answers.len(), 1);
 }

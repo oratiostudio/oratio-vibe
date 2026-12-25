@@ -22,10 +22,10 @@
       ]
     },
     {
-      "id": "tools", "need": "tools", "ask": "Does it need other programs on your computer, besides its programming language?",
+      "id": "tools", "need": "tools", "ask": "Does it need other programs installed to run, or to be worked on?",
       "choices": [
-        { "id": "none", "label": "No", "means": "The code and its packages are all it needs. A service on the internet, such as Stripe, does not count: the app cannot check one." },
-        { "id": "some", "label": "Yes", "means": "For example Blender, Godot or an MCP server. List them in .agentic/project.toml, so the app can check that they are installed." }
+        { "id": "none", "label": "No", "means": "Its programming language and its packages are all it needs. A service on the internet, such as Stripe, does not count: the app cannot check one." },
+        { "id": "some", "label": "Yes", "means": "Also command-line programs, such as the GitHub CLI or Docker, and apps such as Blender. The app then checks that they are installed.", "names": "Which ones? One on each line. For a command-line program, write the command, such as gh." }
       ]
     },
     {
