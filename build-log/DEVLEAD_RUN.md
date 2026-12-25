@@ -98,7 +98,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | GS4 New project | merged | #149 | branch queue/new-project; approved by the owner on 2026-12-24 with the write rule in AGENTS.md, which is added here as approved |
 | GS5 Fill the gaps | merged | #150 | branch queue/onboarding; covered by the owner's approval of 2026-12-24 |
 | GS6 AI drafts over MCP | merged | #152 | branch queue/ai-drafts; covered by the owner's approval of 2026-12-24 |
-| MP11 Add and edit items | open | PRMP11 | branch queue/edit-items; covered by the owner's approval of 2026-12-24 |
+| MP11 Add and edit items | open | #153 | branch queue/edit-items; covered by the owner's approval of 2026-12-24 |
 
 ## Decisions asked
 
