@@ -195,6 +195,9 @@ pub fn edit(
         );
     }
     crate::cleanup::in_scan(root, &dir)?;
+    // two saves at once would each start from the file without the other
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut early = 0;
     if edit.adds() {
         let gate = gate.ok_or("what the project still needs could not be looked at")?;
@@ -202,18 +205,12 @@ pub fn edit(
         early = gate.left.len();
     }
     let mut file = open_tracker(&dir, edit.file())?;
-    let mut old = vec![];
-    (&file)
-        .take(MAX_FILE + 1)
-        .read_to_end(&mut old)
-        .map_err(|e| format!("{}: {e}", edit.file()))?;
+    let old = whole(&mut file).map_err(|e| format!("{}: {e}", edit.file()))?;
     let change = edit_items::plan(&dir, &old, edit, now)?;
     if change.digest != shown {
-        return Err(
-            "The file changed since the preview was made, so nothing was written. Look at it again"
-                .into(),
-        );
+        return Err(CHANGED.into());
     }
+    still(&dir, edit.file(), &old)?;
     overwrite(&mut file, &old, &change.new).map_err(|e| format!("{}: {e}", edit.file()))?;
     let not_noted = edit_items::note(data_dir, p, &change, early, now).err();
     Ok(Saved {
@@ -221,6 +218,26 @@ pub fn edit(
         line: change.line,
         not_noted,
     })
+}
+
+const CHANGED: &str =
+    "The file changed since the preview was made, so nothing was written. Look at it again";
+
+fn whole(file: &mut File) -> std::io::Result<Vec<u8>> {
+    let mut all = vec![];
+    file.seek(SeekFrom::Start(0))?;
+    file.take(MAX_FILE + 1).read_to_end(&mut all)?;
+    Ok(all)
+}
+
+/// Planning takes a moment, in which an agent or an editor can save the same file, also by putting a new one in its place. So the file at
+/// this path is opened and compared once more, right before writing. What is left between is too short to close without a lock that others keep.
+fn still(dir: &Path, rel: &str, old: &[u8]) -> Result<(), String> {
+    match whole(&mut open_tracker(dir, rel)?) {
+        Ok(now) if now == old => Ok(()),
+        Ok(_) => Err(CHANGED.into()),
+        Err(e) => Err(format!("{rel}: {e}")),
+    }
 }
 
 /// Open a file of the project to read and change it in place. Every folder on the way has to be a real one, and the file an ordinary one that
@@ -584,6 +601,7 @@ mod tests {
             Edit::Add {
                 file: "ROADMAP.md".into(),
                 after: 4,
+                section: Some("Plan".into()),
                 items: vec!["Three".into()],
             }
         }
@@ -691,6 +709,35 @@ mod tests {
             overwrite(&mut f, old.as_bytes(), new.as_bytes()).unwrap();
             assert_eq!(std::fs::read_to_string(&at).unwrap(), new);
         }
+    }
+
+    #[test]
+    fn a_file_that_another_program_saved_meanwhile_is_left() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(t.path()).unwrap();
+        let at = dir.join("ROADMAP.md");
+        std::fs::write(&at, "- [ ] One\n").unwrap();
+        assert!(still(&dir, "ROADMAP.md", b"- [ ] One\n").is_ok());
+        // a new file in its place, as many editors save
+        std::fs::write(dir.join("new"), "- [ ] Two\n").unwrap();
+        std::fs::rename(dir.join("new"), &at).unwrap();
+        assert_eq!(
+            still(&dir, "ROADMAP.md", b"- [ ] One\n").unwrap_err(),
+            CHANGED
+        );
+        std::fs::remove_file(&at).unwrap();
+        assert!(still(&dir, "ROADMAP.md", b"- [ ] One\n").is_err());
+    }
+
+    #[test]
+    fn a_write_that_fails_is_said_and_leaves_the_file() {
+        let t = tempfile::tempdir().unwrap();
+        let at = t.path().join("a.md");
+        std::fs::write(&at, "old").unwrap();
+        let mut only_read = File::open(&at).unwrap();
+        let e = overwrite(&mut only_read, b"old", b"new").unwrap_err();
+        assert!(e.contains("could not be saved"), "{e}");
+        assert_eq!(std::fs::read(&at).unwrap(), b"old");
     }
 
     #[cfg(unix)]

@@ -23,7 +23,7 @@ export function RecordLine({ status, masked, online = false }: { status: RecordS
       <details>
         <summary>About the saved record</summary>
         {status.file && (masked ? <p>The file is in the record folder of the app's data folder. Its path is hidden.</p> : <p>The file: <code>{status.file}</code></p>)}
-        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, sessions started from the app, your answers about the project and why you set something aside, and your spot checks with their notes. Of a session it keeps the tool, the commit and branch, and a hash of the prompt. It keeps no prompts, descriptions, file contents, money or account names.</p>
+        <p>It keeps titles, pull request numbers, commit ids, checks, reviews, linked item ids, agent signs, run approvals, sessions started from the app, your answers about the project and why you set something aside, your spot checks with their notes, and which items you changed or added here (file, line, id and what was set, not the text). Of a session it keeps the tool, the commit and branch, and a hash of the prompt. It keeps no prompts, descriptions, file contents, money or account names.</p>
         <p>It is one computer's copy and is not tamper-proof: anyone who can use this computer account can edit it.</p>
         <p>The app never deletes it, and "Delete every cost record" leaves it alone. To delete it, close the app and delete that file, and the .lock file beside it, by hand. Run approvals are copied into a new record from the run records in the runs folder, so delete those too if they should not come back. Exported audit records are separate files in the audit-exports folder.</p>
         <DeleteSavedAnswers />

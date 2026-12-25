@@ -64,10 +64,14 @@ describe("drafts from an AI tool", () => {
     expect(await markUsed(draft(), null, "/x", () => Promise.reject(new Error("gone")))).toBe("gone");
   });
   it("offers a review only before the project exists, and shows text as text", () => {
-    const list = (d: AiDraft) => renderToStaticMarkup(createElement(DraftList, { drafts: [d], on: true, busy: false, shown: () => true, onReview: () => {}, onAdd: () => {}, onRemove: () => {} }));
+    const list = (d: AiDraft, shown = true) => renderToStaticMarkup(createElement(DraftList, { drafts: [d], on: true, busy: false, shown: () => shown, onReview: () => {}, onAdd: () => {}, onRemove: () => {} }));
     expect(list(draft({ name: "<b>x" }))).toMatch(/&lt;b&gt;x[^]*Review/);
     const made = list(draft({ project: "/x", items: ["Bake"] }));
     expect(made).toContain("Copy items");
+    expect(made).toContain("Add items");
+    const unread = list(draft({ project: "/x", items: ["Bake"] }), false);
+    expect(unread).toContain("First scan the folder");
+    expect(unread).not.toContain("Add items");
     expect(made).not.toContain("Review");
   });
 });

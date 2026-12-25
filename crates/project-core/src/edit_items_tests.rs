@@ -164,7 +164,12 @@ fn a_priority_is_added_changed_and_taken_away() {
     assert_eq!(is("Front", None), "- [ ] Front");
     assert_eq!(is("End", None), "- [ ] End");
     assert_eq!(is("Bold", None), "- [ ] Bold");
-    assert_eq!(is("middle", None), "- [ ] In the middle");
+    // a word of the sentence, which the app must not take out
+    for to in [None, Some("P2")] {
+        assert!(preview(t.path(), &prio(&item(&t, "middle"), to), NOW)
+            .unwrap_err()
+            .contains("part of the text"));
+    }
     assert_eq!(is("Tail", None), "- [ ] Tail.");
     // not in the middle of a sentence
     assert_eq!(
@@ -284,9 +289,14 @@ fn a_decision_needs_a_column_for_its_answer_and_a_decisions_file() {
 }
 
 fn add(file: &str, after: u32, items: &[&str]) -> Edit {
+    add_under(file, after, None, items)
+}
+
+fn add_under(file: &str, after: u32, section: Option<&str>, items: &[&str]) -> Edit {
     Edit::Add {
         file: file.into(),
         after,
+        section: section.map(String::from),
         items: items.iter().map(|s| s.to_string()).collect(),
     }
 }
@@ -302,7 +312,12 @@ fn new_items_go_after_the_last_row_of_a_section() {
         .collect();
     // "On hold" would make them blocked
     assert_eq!(seen, [(Some("Now"), 7, 1), (Some("Done"), 17, 0)]);
-    let c = preview(t.path(), &add("ROADMAP.md", 7, &["Two", "Three `x`"]), NOW).unwrap();
+    let c = preview(
+        t.path(),
+        &add_under("ROADMAP.md", 7, Some("Now"), &["Two", "Three `x`"]),
+        NOW,
+    )
+    .unwrap();
     assert!(c.removed.is_empty());
     assert_eq!(
         (c.line, c.added.as_slice()),
@@ -313,7 +328,99 @@ fn new_items_go_after_the_last_row_of_a_section() {
     );
     let want = text.replace("  - detail\n", "  - detail\n* [ ] Two\n* [ ] Three `x`\n");
     assert_eq!(c.new, want.as_bytes());
-    assert!(preview(t.path(), &add("ROADMAP.md", 13, &["Two"]), NOW).is_err());
+    assert!(preview(
+        t.path(),
+        &add_under("ROADMAP.md", 13, Some("On hold"), &["Two"]),
+        NOW
+    )
+    .is_err());
+    // the line is a place, but not the one the owner saw
+    assert!(preview(
+        t.path(),
+        &add_under("ROADMAP.md", 7, Some("Done"), &["Two"]),
+        NOW
+    )
+    .unwrap_err()
+    .contains("is gone"));
+}
+
+#[test]
+fn an_escaped_pipe_stays_a_part_of_its_cell() {
+    let t = with(&[
+        ("BACKLOG.md", "| ID | Task | Status | Owner |\n|---|---|---|---|\n| A1 | Toggle closed \\| open | Todo | me |\n| A2 | Support x \\| y | Todo | me |\n| A3 | One | two | Todo | me |\n"),
+        ("PLAN.md", "| ID | Task | Status |\n|---|---|---|\n| B1 | Support x \\| z | Todo |\n"),
+    ]);
+    // the reader takes "open" for the status here, so the change cannot be confirmed
+    let a = item(&t, "Toggle");
+    assert!(preview(t.path(), &state(&a, State::Done), NOW).is_err());
+    assert_eq!(
+        becomes(&t, &state(&item(&t, "A2"), State::Done)),
+        "| A2 | Support x \\| y | Done | me |"
+    );
+    assert_eq!(
+        becomes(&t, &state(&item(&t, "B1"), State::Done)),
+        "| B1 | Support x \\| z | Done |"
+    );
+    // a stray one leaves open which cell is which
+    assert!(preview(t.path(), &state(&item(&t, "A3"), State::Done), NOW).is_err());
+    for has in ["Toggle", "A2", "A3", "B1"] {
+        if let Ok(c) = preview(t.path(), &prio(&item(&t, has), Some("P0")), NOW) {
+            assert!(!c.added[0].contains("\\ (P0)"), "{:?}", c.added);
+        }
+    }
+}
+
+#[test]
+fn an_id_in_bold_or_code_stays_the_id() {
+    for (from, to) in [
+        ("**A1** Build", "**A1** (P1) Build"),
+        ("`A1` Build", "`A1` (P1) Build"),
+        ("**A1 Build**", "**A1 (P1) Build**"),
+    ] {
+        let t = with(&[("ROADMAP.md", &format!("- [ ] {from}\n  goes on\n"))]);
+        let i = item(&t, "Build");
+        assert_eq!(i.row_id.as_deref(), Some("A1"));
+        assert_eq!(becomes(&t, &prio(&i, Some("P1"))), format!("- [ ] {to}"));
+    }
+}
+
+#[test]
+fn new_items_stay_out_of_comments_and_code_and_behind_details() {
+    let text = "## Now\n\n- [ ] Ship it\n\n  Details of it.\n\n<!-- template:\n- [ ] Example item\n\n-->\n\n## Next\n\n```sh\n# install it\n```\n- [ ] Real item\n\nUse `<!--` here.\n";
+    let t = with(&[("ROADMAP.md", text)]);
+    let seen: Vec<_> = places(t.path())
+        .into_iter()
+        .map(|p| (p.section, p.after))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (Some("Now".into()), 5),
+            (Some("Next".into()), 17),
+            (None, 19)
+        ]
+    );
+    let t = with(&[("ROADMAP.md", "- [ ] One\n\n<!-- never closed\n")]);
+    assert_eq!(places(t.path()).len(), 1);
+}
+
+#[test]
+fn files_named_in_the_manifest_can_change_too() {
+    let t = with(&[
+        (".agentic/project.toml", "schema = 1\nname = \"x\"\n\n[[trackers]]\npath = \"docs/CHOICES.md\"\nkind = \"decisions\"\n"),
+        ("docs/CHOICES.md", "1. [ ] Should we sell cakes?\n"),
+    ]);
+    let edit = |file: &str| Edit::Answer {
+        file: file.into(),
+        line: 1,
+        text: "Should we sell cakes?".into(),
+        answer: "Yes".into(),
+    };
+    assert_eq!(
+        becomes(&t, &edit("docs/CHOICES.md")),
+        "1. [x] Should we sell cakes? Decided by the owner on 2026-12-25: Yes"
+    );
+    assert!(preview(t.path(), &edit("docs/OTHER.md"), NOW).is_err());
 }
 
 #[test]
@@ -473,6 +580,21 @@ fn the_record_says_what_was_done_without_the_text() {
         ]
     );
     assert!(!say(true).join(" ").contains("ROADMAP"));
+    let all = crate::audit::Range {
+        time_zone: "UTC".into(),
+        ..Default::default()
+    };
+    for (format, has) in [
+        (crate::export::Format::Markdown, "Items changed in the app"),
+        (crate::export::Format::Csv, "item,"),
+    ] {
+        let e = crate::audit::export(data.path(), &p, format, &all, true, "0", NOW).unwrap();
+        let text = fs::read_to_string(e.path).unwrap();
+        assert!(
+            text.contains(has) && text.contains("set A1 in ROADMAP.md"),
+            "{text}"
+        );
+    }
     assert!(!valid(
         &json!({ "by": "x", "what": "delete", "file": "", "line": 1, "row": null, "items": ["a"], "from": null, "to": null })
     ));

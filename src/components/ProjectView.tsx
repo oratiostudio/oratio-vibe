@@ -181,7 +181,7 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
         </div>
       </div>
       {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
-      {adding && canChange && <AddItems p={p} start={adding} edit={edit} onClose={() => setAdding(null)} />}
+      {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>
   );
 }

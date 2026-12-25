@@ -7,7 +7,7 @@ export type Edit =
   | ({ type: "state"; hash: string; to: State } & At)
   | ({ type: "priority"; hash: string; to: string | null } & At)
   | ({ type: "answer"; text: string; answer: string } & At)
-  | { type: "add"; file: string; after: number; items: string[] };
+  | { type: "add"; file: string; after: number; section: string | null; items: string[] };
 /** What would change, as shown before it is saved. */
 export interface Change { file: string; /** From 1. */ line: number; above: string[]; removed: string[]; added: string[]; below: string[]; digest: string }
 /** The states and priorities it can be given; `null` takes the priority away. */
@@ -38,6 +38,11 @@ export function itemsProblem(items: string[]): string | null {
 }
 
 export const placeText = (p: Place): string => `${p.file}, ${p.section === null ? "at the end" : `under "${p.section}"`}${p.open ? ` (${p.open} open)` : ""}`;
+/** A name for each place that stays when lines above it come or go. */
+export function placeKeys(all: Place[]): string[] {
+  const seen = new Map<string, number>();
+  return all.map((p) => { const k = `${p.file}\n${p.section === null ? "" : `# ${p.section}`}`; const n = seen.get(k) ?? 0; seen.set(k, n + 1); return `${k}\n${n}`; });
+}
 /** Where there is unfinished work first. */
 export const firstPlace = (all: Place[]): number => Math.max(0, all.findIndex((p) => p.open > 0));
 

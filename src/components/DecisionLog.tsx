@@ -12,8 +12,11 @@ export function DecisionRows({ rows, onOpen, answer }: { rows: LogRow[]; onOpen?
   const [all, setAll] = useState(false);
   // stays for what it says after saving, when the decision is no longer open
   const [answered, setAnswered] = useState<string[]>([]);
-  const keyOf = (r: LogRow) => `${r.path}:${r.e.file}:${r.e.line}`;
-  const shown = all ? rows : rows.slice(0, FIRST);
+  // by what it says, not by its line: an answer being typed must not end up under another question
+  const seen = new Map<string, number>();
+  const keys = new Map(rows.map((r) => { const k = JSON.stringify([r.path, r.e.file, r.e.kind, r.e.text]), n = seen.get(k) ?? 0; seen.set(k, n + 1); return [r, `${k}${n}`]; }));
+  const keyOf = (r: LogRow) => keys.get(r)!;
+  const shown = all ? rows : rows.filter((r, i) => i < FIRST || answered.includes(keyOf(r)));
   return (
     <>
       <ul className="hrows declog">

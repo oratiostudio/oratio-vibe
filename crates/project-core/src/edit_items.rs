@@ -69,6 +69,8 @@ pub enum Edit {
     Add {
         file: String,
         after: u32,
+        /// The heading the owner saw there, so that a line that moved is not taken for another place.
+        section: Option<String>,
         items: Vec<String>,
     },
 }
@@ -267,15 +269,53 @@ impl<'a> File<'a> {
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.
     fn after(&self, ix: usize) -> usize {
         let mut at = ix;
-        while self.goes_on(at)
-            || self
-                .lines
-                .get(at + 1)
-                .is_some_and(|l| l.starts_with([' ', '\t']) && !l.trim().is_empty())
-        {
-            at += 1;
+        loop {
+            // an indented line belongs to the row above, also after empty lines
+            let next = (at + 1..self.lines.len()).find(|i| !self.lines[*i].trim().is_empty());
+            match next.filter(|i| self.lines[*i].starts_with([' ', '\t'])) {
+                Some(i) => at = i,
+                None if self.goes_on(at) => at += 1,
+                None => return at + 1,
+            }
         }
-        at + 1
+    }
+
+    /// For each line, and for the end, whether a comment or a code block that began above is still open there.
+    fn inside(&self) -> Vec<bool> {
+        static CODE: OnceLock<Regex> = OnceLock::new();
+        let code = re(&CODE, r"`[^`]*`");
+        let (mut fence, mut comment) = (None, false);
+        let mut out = vec![];
+        for l in &self.lines {
+            out.push(fence.is_some() || comment);
+            let t = l.trim_start();
+            let mark = ["```", "~~~"].into_iter().find(|m| t.starts_with(m));
+            if !comment && mark.is_some() && (fence.is_none() || fence == mark) {
+                fence = if fence.is_none() { mark } else { None };
+            } else if fence.is_none() {
+                let l = code.replace_all(l, "");
+                match (l.rfind("<!--"), l.rfind("-->")) {
+                    (Some(a), b) if b.is_none_or(|b| b < a) => comment = true,
+                    (_, Some(_)) => comment = false,
+                    _ => {}
+                }
+            }
+        }
+        out.push(fence.is_some() || comment);
+        out
+    }
+
+    /// The Status cell of a table row, where the cells of the row can be told apart. An escaped pipe is a part of its cell.
+    fn status(&self, ix: usize, header: &[String]) -> Option<Range<usize>> {
+        let col = status_col(header)?;
+        let all = cells(self.lines[ix], true);
+        // with a stray pipe only the last column can be found, from the end
+        let at = match all.len() > header.len() {
+            false => col,
+            true if col + 1 == header.len() => all.len() - 1,
+            true => return None,
+        };
+        all.get(at).cloned()
     }
 }
 
@@ -333,6 +373,9 @@ fn find<'a>(items: &'a [Item], line: u32, hash: &str) -> Result<&'a Item, String
 const ELSEWHERE: &str =
     "The app cannot change this row: it is neither a checkbox nor a row of a table with a Status column";
 
+const CELLS: &str =
+    "The app cannot tell the cells of this row apart: it has more or fewer than its table. Change it in the file";
+
 fn word(s: State) -> &'static str {
     match s {
         State::Done => "done",
@@ -357,11 +400,10 @@ fn with_state(f: &File, ix: usize, to: State) -> Result<String, String> {
     let col = status_col(&header).ok_or(ELSEWHERE)?;
     let at = |i: usize| {
         let row = split_row(f.lines[i]);
-        let n = status_cell(&row, col, header.len());
-        row.get(n).cloned().map(|c| (n, c))
+        row.get(status_cell(&row, col, header.len())).cloned()
     };
     // the word this table uses, where it is only a word
-    let used = rows.filter_map(at).map(|(_, c)| c).find(|c| {
+    let used = rows.filter_map(at).find(|c| {
         status_state(c) == Some(to)
             && c.chars().count() <= 20
             && !c.contains(['[', '(', '#'])
@@ -376,8 +418,7 @@ fn with_state(f: &File, ix: usize, to: State) -> Result<String, String> {
         }
         .into()
     });
-    let (n, _) = at(ix).ok_or(ELSEWHERE)?;
-    let cell = cells(line, false).get(n).cloned().ok_or(ELSEWHERE)?;
+    let cell = f.status(ix, &header).ok_or(CELLS)?;
     Ok(put_cell(line, cell, &new))
 }
 
@@ -400,6 +441,11 @@ fn plan_state(
     let text = f.with_line(ix, &with_state(f, ix, to)?);
     let after = parse::parse_markdown(f.name, &text, role);
     let now = others_stay(&before, &after, line)?;
+    if now.text != it.text {
+        return Err(
+            "The app cannot change only the state of this row. Change it in the file".into(),
+        );
+    }
     if now.state != to {
         return Err(format!(
             "The row would still be read as {}, because of its words or its heading. Change it in the file",
@@ -424,7 +470,7 @@ fn priority_col(header: &[String]) -> Option<usize> {
 fn priority_cell(f: &File, ix: usize) -> Option<(Range<usize>, Option<String>)> {
     let (header, _) = f.table(ix)?;
     let col = priority_col(&header)?;
-    let all = cells(f.lines[ix], false);
+    let all = cells(f.lines[ix], true);
     // a stray pipe shifts the cells
     let cell = all.get(col).filter(|_| all.len() == header.len())?.clone();
     let said = priority_of(&f.lines[ix][cell.clone()]);
@@ -438,6 +484,44 @@ fn priority_now(f: &File, it: &Item) -> Option<String> {
     }
 }
 
+const IN_TEXT: &str = "The priority is part of the text here. Change it in the file";
+
+/// Where the id a text starts with ends, with the marks around it. 0 without an id.
+fn after_id(text: &str) -> usize {
+    let marks = |c: char| matches!(c, '*' | '_' | '`' | '[');
+    let from = text.len() - text.trim_start_matches(marks).len();
+    let Some(id) = parse::row_id(&text[from..]).filter(|id| text[from..].starts_with(id.as_str()))
+    else {
+        return 0;
+    };
+    let rest = &text[from + id.len()..];
+    // only marks that were opened before it
+    let close = match from {
+        0 => 0,
+        _ => rest.len() - rest.trim_start_matches(['*', '_', '`', ']']).len(),
+    };
+    from + id.len() + close
+}
+
+/// Whether a priority with this text around it is a mark of its own, and not a word of the sentence: at the start, after the id, at the
+/// end, or in brackets, bold or code.
+fn stands_apart(before: &str, after: &str) -> bool {
+    let plain = |c: char| !c.is_alphanumeric();
+    let (b, a) = (before.trim_end(), after.trim_start());
+    before[after_id(before)..].chars().all(plain)
+        || after.chars().all(plain)
+        || (b.len() == before.len() && a.len() == after.len())
+            && [
+                ("(", ")"),
+                ("[", "]"),
+                ("**", "**"),
+                ("**", ":**"),
+                ("`", "`"),
+            ]
+            .iter()
+            .any(|(x, y)| b.ends_with(x) && a.starts_with(y))
+}
+
 fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<String, String> {
     static OLD: OnceLock<Regex> = OnceLock::new();
     let line = f.lines[ix];
@@ -449,16 +533,17 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
         (Some(m), Kind::Checkbox) => m.end()..line.trim_end().len(),
         (_, Kind::Table) => {
             let (header, _) = f.table(ix).ok_or(ELSEWHERE)?;
-            let own = split_row(line);
-            let status = status_col(&header).map(|c| status_cell(&own, c, header.len()));
+            let all = cells(line, true);
+            if all.len() > header.len() {
+                return Err(CELLS.into());
+            }
+            let status = f.status(ix, &header);
             // the two cells that make up the text of the item, as in `parse_markdown`
-            let mut of_text = cells(line, false)
+            let mut of_text = all
                 .into_iter()
-                .enumerate()
-                .filter(|(n, c)| {
-                    Some(*n) != status && !matches!(line[c.clone()].trim(), "" | "—" | "-")
+                .filter(|c| {
+                    Some(c) != status.as_ref() && !matches!(line[c.clone()].trim(), "" | "—" | "-")
                 })
-                .map(|(_, c)| c)
                 .take(2);
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| priority_of(&line[c.clone()]).is_some();
@@ -477,6 +562,9 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     if priority_of(text).is_some() {
         let old = re(&OLD, r"\bP[0-3]\b");
         let m = old.find(text).unwrap();
+        if !stands_apart(&text[..m.start()], &text[m.end()..]) {
+            return Err(IN_TEXT.into());
+        }
         let at = body.start + m.start()..body.start + m.end();
         let Some(to) = to else {
             static GONE: OnceLock<Regex> = OnceLock::new();
@@ -488,7 +576,7 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             let c = gone
                 .captures_iter(text)
                 .find(|c| c.get(0).unwrap().range().contains(&m.start()))
-                .ok_or("The priority is part of the text here. Change it in the file")?;
+                .ok_or(IN_TEXT)?;
             let all = c.get(0).unwrap();
             let stay = c.get(1).map_or("", |s| s.as_str());
             return Ok(put(
@@ -506,7 +594,7 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     if it.full_text.is_none() && it.text.chars().count() < 230 && !f.goes_on(ix) {
         return Ok(put(line, body.end..body.end, &format!(" ({to})")));
     }
-    let id = parse::row_id(text).map_or(0, |id| if text.starts_with(&id) { id.len() } else { 0 });
+    let id = after_id(text);
     let at = body.start + id;
     let new = if id > 0 {
         format!(" ({to})")
@@ -537,7 +625,8 @@ fn plan_priority(
     let after = parse::parse_markdown(f.name, &text, role);
     let now = others_stay(&before, &after, line)?;
     let new = File::of(f.name, text.as_bytes())?;
-    if now.state != it.state || priority_now(&new, &now).as_deref() != to {
+    if now.state != it.state || now.row_id != it.row_id || priority_now(&new, &now).as_deref() != to
+    {
         return Err("The app cannot set the priority of this row. Change it in the file".into());
     }
     if waits(&before) != waits(&after) {
@@ -600,8 +689,11 @@ fn plan_answer(
                 "This question goes on over more than one line. Answer it in the file".into(),
             );
         }
-        let ticked = tick().captures(row).map_or(row.to_string(), |c| {
-            put(row, c.get(2).unwrap().range(), "x")
+        static BOX: OnceLock<Regex> = OnceLock::new();
+        // a decision can also be a numbered row
+        let mark = re(&BOX, r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX~/\-])\]\s+");
+        let ticked = mark.captures(row).map_or(row.to_string(), |c| {
+            put(row, c.get(1).unwrap().range(), "x")
         });
         let end = ticked.trim_end().len();
         let (join, by) = if ticked[..end].ends_with(['?', '.', '!']) {
@@ -739,9 +831,15 @@ fn places_in(f: &File, role: &FileRole) -> Vec<Place> {
     let before = parse::parse_markdown(f.name, f.text, role);
     let mut out: Vec<Place> = vec![];
     let mut under = None;
+    let inside = f.inside();
     for it in before.iter().filter(|i| i.kind == Kind::Checkbox) {
         let ix = it.line as usize - 1;
-        let heading = (0..ix).rev().find(|i| head.is_match(f.lines[*i]));
+        if inside[ix] {
+            continue;
+        }
+        let heading = (0..ix)
+            .rev()
+            .find(|i| !inside[*i] && head.is_match(f.lines[*i]));
         if out.is_empty() || heading != under {
             under = heading;
             out.push(Place {
@@ -777,6 +875,9 @@ fn places_in(f: &File, role: &FileRole) -> Vec<Place> {
     // only where a new item would be read as one that can be started
     let probe = ["Something that no row says yet".to_string()];
     out.retain(|p| {
+        if inside[p.after as usize] {
+            return false;
+        }
         let text = inserted(f, p.after as usize, &rows_at(f, p.after as usize, &probe));
         added(f, role, &before, &text, &probe).is_ok_and(|n| n[0].state == State::Todo)
     });
@@ -797,6 +898,7 @@ fn plan_add(
     f: &File,
     role: &FileRole,
     after: u32,
+    section: Option<&str>,
     items: &[String],
 ) -> Result<(String, Noted), String> {
     if items.is_empty() {
@@ -805,7 +907,8 @@ fn plan_add(
     if items.len() > MAX_ITEMS {
         return Err(format!("At most {MAX_ITEMS} items can be added at once"));
     }
-    if !places_in(f, role).iter().any(|p| p.after == after) {
+    let here = |p: &Place| p.after == after && p.section.as_deref() == section;
+    if !places_in(f, role).iter().any(here) {
         return Err(
             "The place for the new items is gone: the file changed since it was read. Look again"
                 .into(),
@@ -855,7 +958,12 @@ pub fn plan(root: &Path, bytes: &[u8], edit: &Edit, now: i64) -> Result<Change, 
             }
             plan_answer(&f, *line, text, answer, &iso_utc(now)[..10])?
         }
-        Edit::Add { after, items, .. } => plan_add(&f, role?, *after, items)?,
+        Edit::Add {
+            after,
+            section,
+            items,
+            ..
+        } => plan_add(&f, role?, *after, section.as_deref(), items)?,
     };
     if text.len() as u64 > MAX_FILE {
         return Err(format!("{} would be larger than the app reads", f.name));

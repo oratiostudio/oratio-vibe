@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChangePreview, EditSwitch, GateNote, ItemChoices, SavedNote } from "../components/EditItems";
 import { DecisionRows } from "../components/DecisionLog";
-import { earlyText, firstPlace, type Gate, isHeld, itemLines, itemsProblem, placeText, savedText } from "./editItems";
+import { earlyText, firstPlace, type Gate, isHeld, itemLines, itemsProblem, placeKeys, placeText, savedText } from "./editItems";
 import type { LogRow } from "./decisions";
 import type { Project } from "./types";
 
@@ -20,6 +20,9 @@ describe("editing items", () => {
     const all = [{ file: "ROADMAP.md", after: 3, section: "Done", open: 0 }, { file: "ROADMAP.md", after: 9, section: "Now", open: 2 }, { file: "TODO.md", after: 1, section: null, open: 0 }];
     expect(all.map(placeText)).toEqual(['ROADMAP.md, under "Done"', 'ROADMAP.md, under "Now" (2 open)', "TODO.md, at the end"]);
     expect([firstPlace(all), firstPlace([all[0]]), firstPlace([])]).toEqual([1, 0, 0]);
+    // the same names after lines came above, and one each for two sections of the same name
+    expect(placeKeys(all.map((p) => ({ ...p, after: p.after + 5 })))).toEqual(placeKeys(all));
+    expect(new Set(placeKeys([all[0], all[0]])).size).toBe(2);
   });
   it("holds new items until the needs are met or the owner set that aside", () => {
     const aside = { why: "Small fix", at: "" };

@@ -1,7 +1,7 @@
 import { Button, Flash, Select } from "@primer/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isDesktop } from "../lib/api";
-import { firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, placeText, savedText, type AddItemsInfo, type Change, type Edit, type Gate, type ItemRow, type SavedEdit } from "../lib/editItems";
+import { firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, placeKeys, placeText, savedText, type AddItemsInfo, type Change, type Edit, type Gate, type ItemRow, type SavedEdit } from "../lib/editItems";
 import { STATE_META } from "../lib/format";
 import { MAX_ANSWER } from "../lib/survey";
 import type { DecisionEntry, Item, Project, State } from "../lib/types";
@@ -38,14 +38,16 @@ export function EditSwitch({ name, edit }: { name: string; edit: Pick<Editing, "
 }
 
 /** The lines that would be taken out and added, with those around them. */
-export function ChangePreview({ change }: { change: Change }) {
+export function ChangePreview({ change, focus }: { change: Change; /** Move the keyboard to it when it comes. */ focus?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (focus) box.current?.focus(); }, [focus, change.digest]);
   const line = (sign: string, word: string, texts: string[], cls: string) => texts.map((t, n) => (
     <div key={`${cls}${n}`} className={`cline ${cls}`}><span aria-hidden="true">{sign}</span>{word && <span className="sr">{word}: </span>}<code>{t || " "}</code></div>
   ));
   return (
     <figure className="cprev">
       <figcaption><b>{change.file}</b>, line {change.line}</figcaption>
-      <div className="cbox" tabIndex={0} role="group" aria-label="The change">
+      <div className="cbox" ref={box} tabIndex={0} role="group" aria-label="The change">
         {line(" ", "", change.above, "stay")}{line("−", "Taken out", change.removed, "out")}{line("+", "Added", change.added, "in")}{line(" ", "", change.below, "stay later")}
       </div>
     </figure>
@@ -57,25 +59,27 @@ function useChange(project: string, edit: Editing, onDone?: (s: SavedEdit) => vo
   const [plan, setPlan] = useState<{ edit: Edit; change: Change } | null>(null);
   const [saved, setSaved] = useState<SavedEdit | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "show" | "save">("");
+  /** How often saving ended, well or not: the button that was pressed is gone then. */
+  const [ended, setEnded] = useState(0);
   // only the newest choice counts
   const asked = useRef(0);
   useEffect(() => () => { asked.current = -1; }, []);
-  const run = async (f: (mine: () => boolean) => Promise<void>) => {
+  const run = async (what: "show" | "save", f: (mine: () => boolean) => Promise<void>) => {
     const n = ++asked.current, mine = () => asked.current === n;
-    setBusy(true); setError(null); setSaved(null);
-    try { await f(mine); } catch (e) { if (mine()) { setPlan(null); setError(message(e)); } } finally { if (mine()) setBusy(false); }
+    setBusy(what); setError(null); setSaved(null);
+    try { await f(mine); } catch (e) { if (mine()) { setPlan(null); setError(message(e)); } } finally { if (mine()) { setBusy(""); if (what === "save") setEnded((x) => x + 1); } }
   };
   return {
-    plan, saved, error, busy,
-    show: (e: Edit) => run(async (mine) => { const change = await api.previewItemEdit(project, e); if (mine()) setPlan({ edit: e, change }); }),
-    save: () => plan && run(async (mine) => {
+    plan, saved, error, ended, busy: busy !== "", saving: busy === "save",
+    show: (e: Edit) => run("show", async (mine) => { const change = await api.previewItemEdit(project, e); if (mine()) setPlan({ edit: e, change }); }),
+    save: () => plan && !busy && run("save", async (mine) => {
       const s = await api.saveItemEdit(project, plan.edit, plan.change.digest, edit.useGh);
       // also when the dialog was closed meanwhile: the file is another one now
       edit.onSaved();
       if (mine()) { setPlan(null); setSaved(s); onDone?.(s); }
     }),
-    drop: () => { asked.current++; setPlan(null); setError(null); setBusy(false); },
+    drop: () => { asked.current++; setPlan(null); setError(null); setBusy(""); },
   };
 }
 type Changing = ReturnType<typeof useChange>;
@@ -84,11 +88,11 @@ export function SavedNote({ saved }: { saved: SavedEdit }) {
   return <Flash variant={saved.notNoted ? "warning" : "success"}><span role="status">{savedText(saved)}{saved.notNoted && ` The saved record has no line about it: ${saved.notNoted}`}</span></Flash>;
 }
 
-function Confirm({ c, onCancel }: { c: Changing; onCancel?: () => void }) {
+function Confirm({ c, focus, onCancel }: { c: Changing; focus?: boolean; onCancel?: () => void }) {
   return (
     <>
-      {c.plan && <ChangePreview change={c.plan.change} />}
-      {c.plan && <div className="survey-acts"><Button variant="primary" disabled={c.busy} onClick={() => void c.save()}>{c.busy ? "Saving…" : "Save the change"}</Button><Button disabled={c.busy} onClick={() => { c.drop(); onCancel?.(); }}>Cancel</Button></div>}
+      {c.plan && <ChangePreview change={c.plan.change} focus={focus} />}
+      {c.plan && <div className="survey-acts"><Button variant="primary" disabled={c.busy} onClick={() => void c.save()}>{c.saving ? "Saving…" : "Save the change"}</Button><Button disabled={c.busy} onClick={() => { c.drop(); onCancel?.(); }}>Cancel</Button></div>}
       {c.error && <Flash variant="danger"><span role="alert">{c.error}</span></Flash>}
       {c.saved && <SavedNote saved={c.saved} />}
     </>
@@ -110,15 +114,16 @@ export function ItemEdit({ p, it, edit }: { p: Project; it: Item; edit: Editing 
     setWhy(null);
     api.itemRow(p.path, it).then((r) => { if (live) setRow(r); }, (e) => { if (live) { setRow(null); setWhy(message(e)); } });
     return () => { live = false; };
-  }, [p.path, it.file, it.line, it.hash, it.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p, it.file, it.line, it.hash, it.state, c.ended]); // eslint-disable-line react-hooks/exhaustive-deps
   // the button that saved is gone
-  useEffect(() => { if (c.saved) box.current?.focus(); }, [c.saved]);
+  useEffect(() => { if (c.ended) box.current?.focus(); }, [c.ended]);
   const at = { file: it.file, line: it.line, hash: it.hash };
   return (
     <section className="iedit" aria-label="Change this item" ref={box} tabIndex={-1}>
       <h3>Change this item</h3>
       {why && !c.saved && <p className="muted small">{why}</p>}
-      {row && <ItemChoices row={row} chosen={c.plan?.edit} busy={c.busy} onState={(to) => void c.show({ type: "state", ...at, to })} onPriority={(to) => void c.show({ type: "priority", ...at, to })} onKeep={c.drop} />}
+      {row && <ItemChoices row={row} chosen={c.plan?.edit} busy={c.saving} onState={(to) => void c.show({ type: "state", ...at, to })} onPriority={(to) => void c.show({ type: "priority", ...at, to })} onKeep={c.drop} />}
+      <p className="sr" role="status">{c.plan ? "The change is shown below. It is not saved yet." : ""}</p>
       <Confirm c={c} onCancel={() => box.current?.focus()} />
     </section>
   );
@@ -148,7 +153,7 @@ export function AnswerDecision({ p, e, edit }: { p: Project; e: DecisionEntry; e
   const c = useChange(p.path, edit, () => setText(null));
   const box = useRef<HTMLDivElement>(null);
   // the button that saved is gone
-  useEffect(() => { if (c.saved) box.current?.focus(); }, [c.saved]);
+  useEffect(() => { if (c.ended) box.current?.focus(); }, [c.ended]);
   const long = [...(text ?? "")].length > MAX_ITEM_TEXT;
   const shut = () => { c.drop(); setText(null); box.current?.focus(); };
   if (text === null) return <div ref={box} tabIndex={-1} className="ianswer">{c.saved ? <SavedNote saved={c.saved} /> : <Button aria-label={`Answer: ${e.text}`} onClick={() => setText("")}>Answer</Button>}</div>;
@@ -157,19 +162,19 @@ export function AnswerDecision({ p, e, edit }: { p: Project; e: DecisionEntry; e
       <form className="survey-own" onSubmit={(ev) => { ev.preventDefault(); if (text.trim() && !long && !c.busy) void c.show({ type: "answer", file: e.file, line: e.line, text: e.text, answer: text }); }}>
         <label><span>What did you decide?</span><textarea rows={2} autoFocus value={text} onChange={(ev) => { setText(ev.target.value); c.drop(); }} /></label>
         {long && <span role="alert">⚠ At most {MAX_ITEM_TEXT} characters can be saved.</span>}
-        {!c.plan && <div className="survey-acts"><Button type="submit" variant="primary" disabled={!text.trim() || long || c.busy}>Show the change</Button><Button type="button" onClick={shut}>Cancel</Button></div>}
+        {!c.plan && <div className="survey-acts"><Button type="submit" variant="primary" disabled={!text.trim() || long}>Show the change</Button><Button type="button" onClick={shut}>Cancel</Button></div>}
       </form>
-      <Confirm c={c} onCancel={shut} />
+      <Confirm c={c} focus onCancel={shut} />
     </div>
   );
 }
 
 /** New work items. `start`: suggested ones, which the owner can change before they are added. */
-export function AddItems({ p, start = [], edit, onClose }: { p: Project; start?: string[]; edit: Editing; onClose: () => void }) {
+export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Project; start?: string[]; edit: Editing; returnTo?: () => HTMLElement | null; onClose: () => void }) {
   const [info, setInfo] = useState<AddItemsInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [text, setText] = useState(start.join("\n"));
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const c = useChange(p.path, edit);
   const head = useRef<HTMLHeadingElement>(null);
@@ -177,15 +182,19 @@ export function AddItems({ p, start = [], edit, onClose }: { p: Project; start?:
     setFailed(null);
     return api.addItems(p.path, edit.useGh).then(setInfo, (e) => setFailed(message(e)));
   }, [p.path, edit.useGh]);
-  useEffect(() => { void read(); }, [read]);
+  // again after every scan, and when a change was refused: the lines may have moved
+  useEffect(() => { void read(); }, [read, p, c.error]);
   const stage = c.saved ? "saved" : c.plan ? "preview" : "write";
   useEffect(() => { head.current?.focus(); }, [stage]);
   const items = itemLines(text), problem = itemsProblem(items);
-  const at = info?.places[picked ?? firstPlace(info.places)];
+  const keys = placeKeys(info?.places ?? []);
+  const n = picked !== null && keys.includes(picked) ? keys.indexOf(picked) : firstPlace(info?.places ?? []);
+  const at = info?.places[n];
   const held = !!info && isHeld(info.gate);
-  const close = () => { if (c.busy) return; if (!c.saved && items.join("\n") !== itemLines(start.join("\n")).join("\n") && !leaving) setLeaving(true); else onClose(); };
+  // while it asks, only its own button loses the text
+  const close = () => { if (c.saving || leaving) return; if (!c.saved && items.join("\n") !== itemLines(start.join("\n")).join("\n")) setLeaving(true); else onClose(); };
   return (
-    <Modal label="Add items" contentKey={stage} onClose={close} lead={<b>Add items</b>}>
+    <Modal label="Add items" returnTo={returnTo} contentKey={stage} onClose={close} lead={<b>Add items</b>}>
       <div className="survey newp">
         {leaving && !c.saved && (
           <div className="newp-git" role="alert">
@@ -201,10 +210,10 @@ export function AddItems({ p, start = [], edit, onClose }: { p: Project; start?:
             {!info && !failed && <p role="status">Looking at what the project has…</p>}
             {info && info.gate.left.length > 0 && <GateNote gate={info.gate} onAside={async (on, why) => { await api.setNeedAside(p, HOLD, on, why); await read(); }} />}
             {info && !held && (info.places.length ? (
-              <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (at && items.length && !problem && edit.on && !c.busy) void c.show({ type: "add", file: at.file, after: at.after, items }); }}>
+              <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (at && items.length && !problem && edit.on && !c.busy) void c.show({ type: "add", file: at.file, after: at.after, section: at.section, items }); }}>
                 <label><span>Items, one on each line</span><textarea rows={6} value={text} onChange={(e) => { setText(e.target.value); setLeaving(false); }} /></label>
                 {problem && <span role="alert">⚠ {problem}</span>}
-                <label className="iplace"><span>Where</span><Select value={String(picked ?? firstPlace(info.places))} onChange={(e) => setPicked(Number(e.target.value))}>{info.places.map((x, n) => <Select.Option key={`${x.file}:${x.after}`} value={String(n)}>{placeText(x)}</Select.Option>)}</Select></label>
+                <label className="iplace"><span>Where</span><Select value={keys[n]} onChange={(e) => setPicked(e.target.value)}>{info.places.map((x, i) => <Select.Option key={keys[i]} value={keys[i]}>{placeText(x)}</Select.Option>)}</Select></label>
                 <div className="survey-acts"><Button type="submit" variant="primary" disabled={!items.length || !!problem || !edit.on || c.busy}>{c.busy ? "Preparing…" : "Show the change"}</Button></div>
               </form>
             ) : <p>No task list was found that items can be added to. &quot;Fill the gaps&quot;, on the Safety tab under Readiness, can draft a <code>ROADMAP.md</code>.</p>)}

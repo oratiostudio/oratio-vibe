@@ -327,12 +327,12 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
   board, from Fill the gaps, or from what an AI tool suggested: one on each line, in the file and section you pick.
 - **You see the change first**: the lines that go and the lines that come, in their file. Nothing is written until you press **Save the change**.
 - **One change at a time, and only that.** The rest of the file stays as it was. If the file changed since the preview, or another item would read
-  differently afterwards, nothing is written and the app says why. An answer gets the date and "the owner".
-- Only checkboxes and rows of a table with a Status column can be changed; what the app cannot write so that it reads it back the same, it leaves to you. "Blocked" comes
+  differently afterwards, nothing is written and the app says why. An answer in a list gets the date and "the owner"; in a table they go into its date and by columns, where it has them.
+- The state of checkboxes and of rows in a table with a Status column can be changed, the priority of rows in other tables too. What the app cannot write so that it reads it back the same, it leaves to you. "Blocked" comes
   from an item's words, so it is changed in the file. Issues, specs and code TODOs are not changed here.
 - **Nothing is committed or sent to GitHub.** You commit the change yourself. Each save is noted in the
   [saved record](#the-saved-record-and-the-audit-export).
-- **New items wait** while something [required](#readiness) is missing or not checked. Work that is there can go on. In a project that has items, you can set the wait
+- **New items wait** while something [required](#readiness) is missing or not checked. The default branch counts only once GitHub said that it is not protected. Work that is there can go on. In a project that has items, you can set the wait
   aside with a reason, and take that back. The app cannot stop anyone from writing a row into the file themselves: an item in progress in a project where something
   required is missing says that it was started before the project was ready.
 
@@ -370,7 +370,8 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project and your spot checks with their notes:
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, your spot checks with their notes, and which items you
+  changed or added from the app (file, line, id and what was set, not the text):
   no prompts, descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.
@@ -1004,7 +1005,7 @@ Turn on **Projects, AI drafts, Let connected AI tools draft projects**. Then ask
 - **You decide.** Home shows a line while a draft waits. **Review** opens [New project](#new-project) with the suggestions filled in and marked. You pick the folder, accept the notice about tokens,
   save each answer and see each file before it is created. The AI tool can do none of these.
 - **Work items come last.** `suggest_items` is refused, with the list of what is missing, until you created the project and it has everything it requires. The
-  items stay in the draft for you to copy; the app adds them to no roadmap. For a private repository, or one of unknown visibility, this needs its share switch.
+  items stay in the draft: copy them, or add them to the project with [Add items](#change-and-add-items), where you see the change first. Nothing is added by itself. For a private repository, or one of unknown visibility, this needs its share switch.
 - **Limits.** 20 drafts, 200 items in one. A draft that did not change for 30 days is marked, so you can delete it. Nothing is deleted by itself.
 - Drafts are in `project-drafts.json` in the app's data folder, and nothing is written into a project. Turning the switch off stops new suggestions at once and
   keeps the drafts.
