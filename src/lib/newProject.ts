@@ -6,7 +6,7 @@ export interface About { name: string; purpose: string; users: string; notFor: s
 export interface Folder { path: string; name: string; project: Project | null; inside: string | null; /** Whether the app shows it: it is under "Folder to scan". */ listed: boolean }
 /** `there`: the file of the project that already does this, so nothing is written. */
 export interface FileDraft { path: string; text: string; there: string | null }
-export interface Draft { files: FileDraft[]; /** Secrets go into .env, and the .gitignore that is kept does not cover it. */ envOpen: boolean; digest: string }
+export interface Draft { files: FileDraft[]; /** Secrets go into .env, and Git does not ignore it. */ envOpen: boolean; digest: string }
 export interface Created { created: string[]; error: string | null; notNoted: string | null }
 
 export const MAX_GOALS = 10;
@@ -37,7 +37,7 @@ export const newFiles = (d: Draft): FileDraft[] => d.files.filter((f) => !f.ther
 /** What the app cannot do for the owner, in order. `command`: to run in the project's folder. */
 export function nextSteps(created: string[], p: Pick<Project, "remote">, documents: boolean, listed: boolean, envOpen = false): { text: string; command?: string }[] {
   return [
-    ...(envOpen ? [{ text: "Add a line with .env to the file .gitignore. It is missing there, so a password in .env could end up in Git." }] : []),
+    ...(envOpen ? [{ text: "Git does not ignore .env yet, so a password in it could end up on GitHub. Add a line with .env to the file .gitignore. If Git already keeps the file, run this too, and replace every password that was in it.", command: "git rm --cached .env" }] : []),
     ...(created.length ? [{ text: "Save the new files in Git.", command: `git add ${created.join(" ")}\ngit commit -m "Start the project"` }] : []),
     ...(p.remote ? [{ text: "Send them to GitHub.", command: "git push -u origin HEAD" }] : [{ text: "Create an empty repository on GitHub, then follow the steps it shows for an existing repository." }]),
     { text: "Protect the default branch. The project's Safety tab, under Guardrails, says how and checks it." },

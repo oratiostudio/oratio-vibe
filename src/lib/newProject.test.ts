@@ -46,6 +46,6 @@ describe("new project", () => {
     expect(html).toContain("Not every file could be created");
     expect(html).toContain("Created before that: GOALS.md");
     expect(html).toContain("has no line about them: locked");
-    expect(html).toContain("Add a line with .env");
+    expect(html).toContain("Git does not ignore .env yet");
   });
 });

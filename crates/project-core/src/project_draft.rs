@@ -63,7 +63,7 @@ pub struct FileDraft {
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub files: Vec<FileDraft>,
-    /// The secrets go into `.env`, and the project's own `.gitignore` does not cover it.
+    /// The secrets go into `.env`, and Git does not ignore it.
     pub env_open: bool,
     /// Of all that is shown. Creating the files needs the same one, so nothing is written that was not shown.
     pub digest: String,
@@ -163,10 +163,10 @@ fn is_roadmap(rel: &str) -> bool {
         "kanban",
     ];
     let name = rel.rsplit('/').next().unwrap_or(rel).to_lowercase();
-    let words = name.split(|c: char| !c.is_alphanumeric());
-    !parse::in_spec_dir(rel)
-        && kind_of(rel) == TrackerKind::Roadmap
-        && words.into_iter().any(|w| NAMES.contains(&w))
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).collect();
+    let named =
+        words.iter().any(|w| NAMES.contains(w)) || words.windows(2).any(|w| w == ["task", "list"]);
+    named && !parse::in_spec_dir(rel) && kind_of(rel) == TrackerKind::Roadmap
 }
 
 /// The file that already does what `path` would do, by its own name.
@@ -216,6 +216,22 @@ fn same_job(root: &Path, path: &str) -> Option<String> {
     }
 }
 
+/// Whether Git leaves `.env` alone once the files are created. A file that Git already keeps is not ignored, whatever `.gitignore` says, and a
+/// check that fails is no yes.
+fn env_ignored(root: &Path) -> bool {
+    let covered = !exists(root, ".gitignore")
+        || readiness::ignored(root, &[".env"]).is_ok_and(|f| !f.is_empty());
+    let kept = crate::git::run(root, &["ls-files", "--", ".env"]);
+    covered && kept.is_ok_and(|f| f.trim().is_empty())
+}
+
+/// How the disk names a path: `Docs/DESIGN.md` for a new file that goes into a folder `Docs`.
+fn spelled(root: &Path, path: &str) -> String {
+    let folder = path.rsplit_once('/');
+    let own = folder.and_then(|(dir, name)| Some(format!("{}/{name}", on_disk(root, dir)?)));
+    own.unwrap_or_else(|| path.to_string())
+}
+
 /// The files for a checked-out project. Refused while a question has no answer or a text is missing.
 pub fn draft(p: &Project, survey: &Survey, about: &About) -> Result<Draft, String> {
     if p.remote_only {
@@ -239,12 +255,10 @@ pub fn draft(p: &Project, survey: &Survey, about: &About) -> Result<Draft, Strin
     let place = |path: &str| {
         let at = PATHS.iter().position(|f| *f == path);
         let known = at.and_then(|n| found[n].clone());
-        known.unwrap_or_else(|| path.to_string())
+        known.unwrap_or_else(|| spelled(root, path))
     };
     let env = choice(survey, "secrets") == Some("env");
-    let kept = exists(root, ".gitignore");
-    // a check that fails counts as not covered
-    let env_open = env && kept && !readiness::ignored(root, &[".env"]).is_ok_and(|f| !f.is_empty());
+    let env_open = env && !env_ignored(root);
     let files: Vec<FileDraft> = PATHS
         .iter()
         .zip(&found)
@@ -353,7 +367,7 @@ fn rules(a: &About, s: &Survey, env_open: bool, place: &dyn Fn(&str) -> String) 
     out.push_str("\n## Always\n\n- Work on a branch and open a pull request. Never push to the default branch, never force a push and never skip a check.\n");
     out.push_str(match choice(s, "secrets") {
         Some("none") => "- This project uses no password, key or token. Ask the owner before you add one.\n",
-        Some("env") if env_open => "- Passwords, keys and tokens belong in `.env`. `.gitignore` did not cover it when this was written: add it there before you write one. Never write one into another file, a log or a message.\n",
+        Some("env") if env_open => "- Passwords, keys and tokens belong in `.env`. Git did not ignore that file when this was written: put that right before you write one there. Never write one into another file, a log or a message.\n",
         Some("env") => "- Passwords, keys and tokens belong in `.env`, which Git ignores. Never write one into another file, a log or a message.\n",
         Some("manager") => "- Passwords, keys and tokens belong in the secret manager or the hosting settings. Never write one into a file, a log or a message.\n",
         _ => "- Never write a password, key or token into a file, a log or a message.\n",

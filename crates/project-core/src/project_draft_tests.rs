@@ -282,6 +282,14 @@ fn the_rules_say_that_env_is_ignored_only_when_it_is() {
         assert_eq!(says, !d.env_open);
         says
     };
+    // one that Git already keeps is not ignored
+    let f = fix();
+    f.put(".env", "A=1");
+    f.put(".gitignore", ".env\n");
+    crate::git::run(f.dir.path(), &["add", "-f", ".env"]).unwrap();
+    let mut all = WEB;
+    all[6].1 = "env";
+    assert!(draft(&f.p(), &f.survey(&all), &about()).unwrap().env_open);
     assert!(env(None) && env(Some(".env*\n")));
     assert!(!env(Some("node_modules/\n")));
 }
@@ -295,4 +303,32 @@ fn own_words_about_data_are_not_read_as_a_yes() {
     let rules = &file(&d, "AGENTS.md").text;
     assert!(rules.contains("Read in `DECISIONS.md` what data about people"));
     assert!(!rules.contains("keeps data about people") && !rules.contains("keeps no data"));
+}
+
+#[test]
+fn a_task_list_is_a_list_of_work() {
+    for (name, is) in [
+        ("TASK_LIST.md", true),
+        ("docs/task-list.md", true),
+        ("TODO.md", true),
+        ("STATE.md", false),
+        ("list-of-one-task.md", false),
+    ] {
+        assert_eq!(is_roadmap(name), is, "{name}");
+    }
+}
+
+#[test]
+fn the_rules_name_a_folder_as_the_disk_has_it() {
+    let f = fix();
+    f.put("Docs/notes.md", "x");
+    let own = exists(f.dir.path(), "docs");
+    let d = draft(&f.p(), &f.survey(&WEB), &about()).unwrap();
+    // only where a disk takes both for the same folder
+    let name = if own {
+        "`Docs/DESIGN.md`"
+    } else {
+        "`docs/DESIGN.md`"
+    };
+    assert!(file(&d, "AGENTS.md").text.contains(name));
 }

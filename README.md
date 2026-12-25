@@ -283,7 +283,7 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 
 - **A file that is there is never changed.** One that does the same under another name, such as `PRD.md`, is kept and used instead. If anything changed since the
   preview, nothing is written.
-- If your secrets go into `.env` and the project's own `.gitignore` does not cover it, the agent rules and the last page say so.
+- If your secrets go into `.env` and Git does not ignore that file, the agent rules and the last page say so.
 - Nothing is committed or sent to GitHub. The last page lists what is left for you, such as protecting the default branch.
 - What you write goes into the project's files, so in a public repository everyone can read it. The saved record notes which files were created.
 
