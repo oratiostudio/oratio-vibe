@@ -139,6 +139,28 @@ impl Survey {
         kind.is_some_and(|a| a.choice.as_deref() == Some("docs"))
     }
 
+    /// How many questions that are asked now have no answer, or a "yes" without saying which ones. Own words count as an answer.
+    pub(crate) fn unanswered(&self) -> usize {
+        let done = |q: &Question| {
+            self.answers.get(&q.id).is_some_and(|a| {
+                let names = chosen(q, a).is_some_and(|c| c.names.is_some());
+                !names || !a.names.is_empty()
+            })
+        };
+        let all = questions().iter().filter(|q| self.applies(q));
+        all.filter(|q| !done(q)).count()
+    }
+
+    /// Each question that counts now, its answer in words and when it was given.
+    pub(crate) fn decided(&self) -> Vec<(&'static str, String, &str)> {
+        let all = questions().iter().filter(|q| self.applies(q));
+        all.filter_map(|q| {
+            let a = self.answers.get(&q.id)?;
+            Some((q.ask.as_str(), words_of(q, a), a.at.as_str()))
+        })
+        .collect()
+    }
+
     /// Whether any question about this need is asked now.
     pub(crate) fn asks(&self, need: &str) -> bool {
         questions()

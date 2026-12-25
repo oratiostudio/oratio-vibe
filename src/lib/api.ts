@@ -1,6 +1,7 @@
 import type { Compared } from "./compare";
 import type { Guardrails } from "./guardrails";
 import type { Need } from "./readiness";
+import type { About, Created, Draft, Folder } from "./newProject";
 import type { Survey } from "./survey";
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
@@ -169,6 +170,13 @@ export const api = {
   /** Exactly one of `choice` and `text`; `names` with a choice that asks for them. */
   answerSurvey: (project: Project, question: string, choice: string | null, text: string | null, names: string[]): Promise<Survey> =>
     isDesktop ? invoke<Survey>("answer_survey_cmd", { project, question, choice, text, names }) : needsDesktop("Saving an answer"),
+  /** Look at a folder the owner chose for a new project. Read-only, like the preview after it. */
+  newProjectFolder: (path: string): Promise<Folder> => (isDesktop ? invoke<Folder>("new_project_folder_cmd", { path }) : needsDesktop("A new project")),
+  previewProjectFiles: (project: Project, about: About): Promise<Draft> =>
+    isDesktop ? invoke<Draft>("preview_project_files_cmd", { project, about }) : needsDesktop("A new project"),
+  /** Create the files of that preview. `shown` is its digest: when anything is another by now, nothing is written. */
+  createProjectFiles: (project: Project, about: About, shown: string): Promise<Created> =>
+    isDesktop ? invoke<Created>("create_project_files_cmd", { project, about, shown }) : needsDesktop("A new project"),
   setNeedAside: (project: Project, need: string, on: boolean, why: string): Promise<Survey> =>
     isDesktop ? invoke<Survey>("set_need_aside_cmd", { project, need, on, why }) : needsDesktop("Setting something aside"),
   /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */

@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
+mod project_files;
 mod start;
 mod stay;
 mod watch;
@@ -769,7 +770,8 @@ async fn approve_run(
 }
 
 /// Write the generic starter lead prompt to `prompts/dev-lead.md` in the project, on the owner's
-/// click. It never overwrites a file. With `append_adopter_snippet` it is one of only two commands that write into a project.
+/// click. It never overwrites a file. With `append_adopter_snippet` and `create_project_files_cmd` it is one of the commands that create
+/// or add to files in a project.
 #[tauri::command]
 fn create_starter_lead(project: String) -> Result<String, String> {
     write_starter(&project_dir(&project)?)
@@ -780,6 +782,45 @@ fn create_starter_lead(project: String) -> Result<String, String> {
 #[tauri::command]
 fn append_adopter_snippet(project: String) -> Result<String, String> {
     project_core::adopter::append_adopter(&project_dir(&project)?)
+}
+
+/// Look at the folder the owner chose for a new project. Read-only.
+#[tauri::command]
+async fn new_project_folder_cmd(path: String) -> Result<project_files::Folder, String> {
+    blocking(move || project_files::look(&path, Some(home_dir().as_ref()))).await?
+}
+
+/// The files the project would start with, exactly as they would be written. Read-only.
+#[tauri::command]
+async fn preview_project_files_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    about: project_core::project_draft::About,
+) -> Result<project_core::project_draft::Draft, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let survey = project_core::survey::read(&data, &project)?;
+        project_core::project_draft::draft(&project, &survey, &about)
+    })
+    .await?
+}
+
+/// Create the files of that preview, on the owner's click (see `project_files`). `shown` is the preview's digest.
+#[tauri::command]
+async fn create_project_files_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    about: project_core::project_draft::About,
+    shown: String,
+) -> Result<project_files::Created, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let survey = project_core::survey::read(&data, &project)?;
+        project_files::create(&data, &project, &survey, &about, &shown, now_secs())
+    })
+    .await?
 }
 
 /// A draft `.agentic/project.toml` built from a fresh scan. Read-only: the app never writes the manifest.
@@ -1709,6 +1750,9 @@ pub fn run() {
             export_audit_cmd,
             export_status_cmd,
             append_adopter_snippet,
+            new_project_folder_cmd,
+            preview_project_files_cmd,
+            create_project_files_cmd,
             manifest_starter_cmd,
             share_private_cmd,
             set_share_private_cmd,

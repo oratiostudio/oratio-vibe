@@ -249,7 +249,7 @@ fn text(root: &Path, rel: &str) -> Option<String> {
     std::fs::read_to_string(full).ok()
 }
 
-fn design_files(root: &Path) -> (Vec<String>, bool) {
+pub(crate) fn design_files(root: &Path) -> (Vec<String>, bool) {
     let (mut out, mut whole) = (vec![], true);
     for dir in ["", "docs"] {
         let (all, complete) = names(root, dir);

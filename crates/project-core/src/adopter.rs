@@ -81,11 +81,11 @@ pub fn append_adopter(dir: &Path) -> Result<String, String> {
     Ok(ADOPTER_PATH.to_string())
 }
 
-fn q(s: &str) -> String {
+pub(crate) fn q(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
 
-fn kind_of(rel: &str) -> TrackerKind {
+pub(crate) fn kind_of(rel: &str) -> TrackerKind {
     let n = rel
         .rsplit('/')
         .next()
@@ -105,7 +105,7 @@ fn kind_of(rel: &str) -> TrackerKind {
     }
 }
 
-fn kind_name(k: TrackerKind) -> &'static str {
+pub(crate) fn kind_name(k: TrackerKind) -> &'static str {
     match k {
         TrackerKind::Roadmap => "roadmap",
         TrackerKind::Owner => "owner",

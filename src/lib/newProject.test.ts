@@ -1,0 +1,43 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { AboutForm, Done, Files } from "../components/NewProject";
+import { emptyAbout, missing, nextSteps, wrote, type About, type Draft } from "./newProject";
+
+const full: About = { name: "Bakery", purpose: "Bread", users: "The street", notFor: "Delivery", goals: [{ text: "Fast", check: "A minute" }] };
+const draft: Draft = { digest: "x", files: [{ path: "GOALS.md", text: "# Goals <b>", there: null }, { path: "docs/DESIGN.md", text: "secret draft", there: "PRD.md" }, { path: "AGENTS.md", text: "", there: "AGENTS.md" }] };
+
+describe("new project", () => {
+  it("says what is still to fill in", () => {
+    expect(missing(emptyAbout())).toEqual(["the name", "what it is for", "who uses it", "what it will not do", "a goal or its check"]);
+    expect(missing(full)).toEqual([]);
+    expect(missing({ ...full, goals: [...full.goals, { text: "Safe", check: " " }] })).toEqual(["a goal or its check"]);
+    expect(renderToStaticMarkup(createElement(AboutForm, { about: { ...full, users: "" }, onChange: () => {} }))).toContain("Still to fill in: who uses it.");
+  });
+  it("knows when closing would lose something", () => {
+    expect(wrote(emptyAbout("app"), "app")).toBe(false);
+    expect(wrote({ ...emptyAbout("app"), name: "App" }, "app")).toBe(true);
+    expect(wrote({ ...emptyAbout("app"), goals: [{ text: "", check: "x" }] }, "app")).toBe(true);
+  });
+  it("shows each new file as text, and names those that are kept", () => {
+    const html = renderToStaticMarkup(createElement(Files, { draft }));
+    expect(html).toContain("# Goals &lt;b&gt;");
+    expect(html).toContain("Used in place of docs/DESIGN.md");
+    expect(html).not.toContain("secret draft");
+    expect(html.match(/<details>/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(createElement(Files, { draft: { ...draft, files: draft.files.slice(1) } }))).toContain("nothing to create");
+  });
+  it("lists what is left for the owner", () => {
+    const steps = nextSteps(["GOALS.md"], { remote: null }, false).map((s) => s.text + (s.command ?? "")).join("\n");
+    expect(steps).toMatch(/git add GOALS.md\ngit commit[^]*Create an empty repository[^]*runs the tests/);
+    const docs = nextSteps([], { remote: "x" }, true).map((s) => s.text + (s.command ?? "")).join("\n");
+    expect(docs).toContain("git push");
+    expect(docs).not.toMatch(/git add|runs the tests/);
+  });
+  it("tells when it stopped half way", () => {
+    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, remote: null, documents: false }));
+    expect(html).toContain("Not every file could be created");
+    expect(html).toContain("Created before that: GOALS.md");
+    expect(html).toContain("has no line about them: locked");
+  });
+});
