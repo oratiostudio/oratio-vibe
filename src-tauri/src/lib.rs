@@ -801,18 +801,26 @@ async fn new_project_folder_cmd(
     .await?
 }
 
-/// The files the project would start with, exactly as they would be written. Read-only.
+/// Which of the files that the app can draft a project under way lacks. Read-only.
+#[tauri::command]
+async fn lacking_files_cmd(project: Project) -> Result<Vec<String>, String> {
+    project_dir(&project.path)?;
+    blocking(move || project_core::project_draft::lacking(&project)).await
+}
+
+/// The files the project would start with, or `only` those picked for one under way, exactly as they would be written. Read-only.
 #[tauri::command]
 async fn preview_project_files_cmd(
     app: tauri::AppHandle,
     project: Project,
     about: project_core::project_draft::About,
+    only: Option<Vec<String>>,
 ) -> Result<project_core::project_draft::Draft, String> {
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || {
         let survey = project_core::survey::read(&data, &project)?;
-        project_core::project_draft::draft(&project, &survey, &about)
+        project_core::project_draft::draft(&project, &survey, &about, only.as_deref())
     })
     .await?
 }
@@ -823,13 +831,15 @@ async fn create_project_files_cmd(
     app: tauri::AppHandle,
     project: Project,
     about: project_core::project_draft::About,
+    only: Option<Vec<String>>,
     shown: String,
 ) -> Result<project_files::Created, String> {
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || {
         let survey = project_core::survey::read(&data, &project)?;
-        project_files::create(&data, &project, &survey, &about, &shown, now_secs())
+        let only = only.as_deref();
+        project_files::create(&data, &project, &survey, &about, only, &shown, now_secs())
     })
     .await?
 }
@@ -1762,6 +1772,7 @@ pub fn run() {
             export_status_cmd,
             append_adopter_snippet,
             new_project_folder_cmd,
+            lacking_files_cmd,
             preview_project_files_cmd,
             create_project_files_cmd,
             manifest_starter_cmd,

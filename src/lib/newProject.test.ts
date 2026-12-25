@@ -14,6 +14,14 @@ describe("new project", () => {
     expect(missing({ ...full, goals: [...full.goals, { text: "Safe", check: " " }] })).toEqual(["a goal or its check"]);
     expect(renderToStaticMarkup(createElement(AboutForm, { about: { ...full, users: "" }, onChange: () => {} }))).toContain("Still to fill in: who uses it.");
   });
+  it("asks only for what the picked files need", () => {
+    const some = emptyAbout("app");
+    expect(missing(some, ["RISKS.md"])).toEqual([]);
+    expect(missing(some, ["GOALS.md"])).toEqual(["a goal or its check"]);
+    const html = renderToStaticMarkup(createElement(AboutForm, { about: some, only: ["docs/DESIGN.md"], onChange: () => {} }));
+    expect(html).toContain("Who uses it?");
+    expect(html).not.toContain("Goal 1");
+  });
   it("knows when closing would lose something", () => {
     expect(wrote(emptyAbout("app"), "app")).toBe(false);
     expect(wrote({ ...emptyAbout("app"), name: "App" }, "app")).toBe(true);
@@ -42,7 +50,7 @@ describe("new project", () => {
     expect(docs).not.toMatch(/git add|runs the tests/);
   });
   it("tells when it stopped half way", () => {
-    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, remote: null, documents: false, listed: true, envOpen: true }));
+    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, steps: nextSteps(["GOALS.md"], { remote: null }, false, true, true) }));
     expect(html).toContain("Not every file could be created");
     expect(html).toContain("Created before that: GOALS.md");
     expect(html).toContain("has no line about them: locked");

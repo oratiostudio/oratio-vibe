@@ -40,6 +40,10 @@ pub fn project_needs(p: Option<&Project>) -> Result<Value, String> {
     let mut needs = vec![];
     for q in list(&fixed(include_str!("readiness.json"))) {
         let mut row = q.clone();
+        // for the window: the file that the app can draft, and a work item to copy
+        for own in ["file", "row"] {
+            row.as_object_mut().map(|r| r.remove(own));
+        }
         if found.is_some() {
             // one that does not apply is left out, such as branch protection without GitHub
             let Some(n) = about(&q["id"]) else { continue };

@@ -120,6 +120,14 @@ is on. Only required needs that the files show to be missing are counted on the 
 covered by `.gitignore`. A design document is told from its headings, and tests from a workflow that runs on pull requests and mentions them.
 What only a repository on GitHub can have is left out for others.
 
+**As built (GS5).** "Fill the gaps" in Readiness sorts what is missing in three. *Files*: the owner picks from those that are not there and answers only what they
+need; preview, checks and writing are those of GS4. `DESIGN.md`, `DECISIONS.md` and `AGENTS.md` say what was decided, so they need every
+question answered; the others do not. The rules name only files that are there or picked, point to older rules such as `CLAUDE.md`, and leave the
+build commands open. A roadmap is offered only where no work items were found. `.agentic/project.toml` is not offered: it says which files are read, and the app has
+a draft of it that goes by what is there. *Only you*: GitHub's settings with their steps, programs to install, a licence. *Work for an agent*: fixed
+texts to copy into the roadmap; MP11 adds them from the app. A file that exists but falls short, such as a design document without a heading, becomes work, not a draft. What is "not checked" is not
+offered. The hold on new items comes with MP11 too.
+
 ## 7. Over MCP
 
 The MCP server is read-only today and stays unable to write into a repository.

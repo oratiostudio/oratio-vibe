@@ -7,7 +7,7 @@ import { hideAnswers, keepGithub, missingText, NEED_QUESTIONS, needsOf, readyTex
 
 const need = (id: string, state: NeedState, found: string[] = []): Need => ({ id, state, detail: "Looked", found });
 const draw = (needs: Need[], more: { masked?: boolean; useGh?: boolean; survey?: Survey | null } = {}) =>
-  renderToStaticMarkup(createElement(ReadinessCard, { needs, masked: false, useGh: true, survey: null, onGuardrails: () => {}, onAsk: () => {}, onAside: async () => {}, ...more }));
+  renderToStaticMarkup(createElement(ReadinessCard, { needs, masked: false, useGh: true, survey: null, onGuardrails: () => {}, onAsk: () => {}, onFill: () => {}, onAside: async () => {}, ...more }));
 
 describe("readiness", () => {
   it("has the nine required questions and two about personal data, each with a reason and a way to fix it", () => {
@@ -65,6 +65,12 @@ describe("readiness", () => {
     const needs = [need("tests", "setAside"), need("kind", "met")];
     expect(readyText(needs)).toBe("All 1 required things are there.");
     expect(draw(needs, { survey: { accepted: null, answers: {}, aside: {} } })).not.toContain("Take back");
+  });
+  it("offers to fill the gaps only where something is missing and names may show", () => {
+    const survey: Survey = { accepted: null, answers: {}, aside: {} };
+    expect(draw([need("risks", "missing")], { survey })).toContain("Fill the gaps");
+    expect(draw([need("risks", "notChecked")], { survey })).not.toContain("Fill the gaps");
+    expect(draw([need("risks", "missing")], { survey, masked: true })).not.toContain("Fill the gaps");
   });
   it("says GitHub was not asked, but only for a project on GitHub", () => {
     expect(draw([need("protected", "notChecked")], { useGh: false })).toContain("GitHub was not asked");

@@ -7,6 +7,7 @@ import { hideAnswers, keepGithub, NEED_MARK, NEED_QUESTIONS, needsOf, readyText,
 import { MAX_ANSWER, startLabel, startText, type Survey } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { useCached } from "../lib/useCached";
+import { FillGaps } from "./FillGaps";
 import { Freshness } from "./Freshness";
 import { SurveyDialog } from "./Survey";
 
@@ -23,6 +24,7 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [filling, setFilling] = useState(false);
   const saved = useRef(false);
   // whether the questions are still open when an answer has been saved
   const open = useRef(false);
@@ -34,9 +36,11 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p
     api.survey(p).then((s) => { if (live) setSurvey(s); }, (e) => { if (live) setUnread(String(e?.message ?? e)); });
     return () => { live = false; };
   }, [p.path]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Hide private also closes what is open
-  useEffect(() => { if (masked) setAsking(false); }, [masked]);
   const again = () => { refresh(); onChanged(); };
+  /** What was saved or created meanwhile shows in the list, however the dialog was closed. */
+  const shut = () => { setAsking(false); setFilling(false); if (saved.current) { saved.current = false; again(); } };
+  // Hide private also closes what is open
+  useEffect(() => { if (masked) shut(); }, [masked]); // eslint-disable-line react-hooks/exhaustive-deps
   const setAside: Aside = async (need, on, why) => { setSurvey(await api.setNeedAside(p, need, on, why)); again(); };
   const all = entry.value ?? p.readiness ?? [];
   const needs = masked ? hideAnswers(all) : all;
@@ -45,23 +49,30 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p
       <Freshness entry={entry} onRefresh={refresh} />
       {entry.error && <Flash variant="danger">{masked ? "The list could not be read again." : entry.error}</Flash>}
       {unread && <p role="alert">⚠ {masked ? "Your saved answers could not be read." : `Your saved answers could not be read: ${unread}`}</p>}
-      {needs.length > 0 && <ReadinessCard needs={needs} survey={survey} useGh={useGh} masked={masked} onGuardrails={onGuardrails} onAsk={() => setAsking(true)} onAside={setAside} />}
-      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={() => { setAsking(false); if (saved.current) { saved.current = false; again(); } }} />}
+      {needs.length > 0 && <ReadinessCard needs={needs} survey={survey} useGh={useGh} masked={masked} onGuardrails={onGuardrails} onAsk={() => setAsking(true)} onFill={() => setFilling(true)} onAside={setAside} />}
+      {filling && survey && !masked && <FillGaps p={p} needs={needs} survey={survey} onSaved={(s) => { setSurvey(s); saved.current = true; }} onMade={() => { saved.current = true; }} onGuardrails={() => { shut(); onGuardrails(); }} onClose={shut} />}
+      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={shut} />}
     </>
   );
 }
 
-export function ReadinessCard({ needs, survey, useGh, masked, onGuardrails, onAsk, onAside }: { needs: Need[]; /** null: not read. */ survey: Survey | null; useGh: boolean; masked: boolean; onGuardrails: () => void; onAsk: () => void; onAside: Aside }) {
+export function ReadinessCard({ needs, survey, useGh, masked, onGuardrails, onAsk, onFill, onAside }: { needs: Need[]; /** null: not read. */ survey: Survey | null; useGh: boolean; masked: boolean; onGuardrails: () => void; onAsk: () => void; onFill: () => void; onAside: Aside }) {
   const asks = needs.some((n) => n.id === "protected");
   const list = (required: boolean) => <ul className="hrows">{needsOf(needs, required).map((n) => <Row key={n.id} n={n} masked={masked} canSave={!!survey && !masked} onGuardrails={onGuardrails} onAside={onAside} />)}</ul>;
   return (
     <section className="panel" aria-label="Is this project ready?">
       <div className="ph"><h2>Is this project ready?</h2></div>
-      <p className="pnote"><b>{readyText(needs)}</b> The app looks whether each thing is there, not whether it is any good. It changes nothing in the project.</p>
+      <p className="pnote"><b>{readyText(needs)}</b> The app looks whether each thing is there, not whether it is any good. Looking changes nothing in the project.</p>
       {survey && (
         <div className="survey-start">
           <span>{masked ? 'Turn off "Hide private" to answer questions or set something aside.' : startText(survey)}</span>
           {!masked && <Button variant={startLabel(survey) === "Change answers" ? "default" : "primary"} onClick={onAsk}>{startLabel(survey)}</Button>}
+        </div>
+      )}
+      {survey && !masked && needs.some((n) => n.state === "missing") && (
+        <div className="survey-start">
+          <span>The app can draft the files that are missing, and lists the rest as steps and work items.</span>
+          <Button onClick={onFill}>Fill the gaps</Button>
         </div>
       )}
       {!useGh && asks && <p className="pnote" role="note">GitHub PRs is off, so GitHub was not asked how the default branch is protected.</p>}

@@ -3,7 +3,7 @@ import questions from "../../crates/project-core/src/readiness.json";
 
 export type NeedState = "met" | "missing" | "notChecked" | "setAside";
 export interface Need { id: string; state: NeedState; /** In fixed words. */ detail: string; /** File, tool and language names, and what the owner answered: as private as an item's text. */ found: string[]; /** Set when something the owner said changed it: what it would be without. */ without?: { state: NeedState; detail: string } | null }
-export interface NeedQuestion { id: string; required: boolean; ask: string; why: string; fix: string }
+export interface NeedQuestion { id: string; required: boolean; ask: string; why: string; fix: string; /** What the app can draft for it when it is not there. */ file?: string; /** The work item for what a draft cannot meet. */ row?: string }
 
 export const NEED_QUESTIONS: Record<string, NeedQuestion> = Object.fromEntries((questions as NeedQuestion[]).map((q) => [q.id, q]));
 
