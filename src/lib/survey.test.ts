@@ -55,4 +55,8 @@ describe("survey", () => {
     expect(answerText(q, named.answers.tools)).toBe("Yes: gh, Docker");
     expect(namesOf(" gh \n\nDocker, gh")).toEqual(["gh", "Docker"]);
   });
+  it("does not ask documents where they run", () => {
+    expect(ids(s({ kind: a("docs") }))).toEqual(["kind", "tools", "data", "secrets"]);
+    expect(nextOpen(s({ kind: a("docs") }), "kind")).toBe("tools");
+  });
 });

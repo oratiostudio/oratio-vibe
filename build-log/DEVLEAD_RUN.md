@@ -92,6 +92,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | GS2 Survey with recorded answers | merged | #143 | branch queue/survey; approved by the owner on 2026-12-24; no rule change |
 | GS3 The list of needs over MCP | merged | #144 | branch queue/needs-mcp; approved by the owner on 2026-12-24; read-only; no rule change |
 | Survey asks which programs a project needs | open | #145 | branch queue/survey-programs; from the owner's first try of the survey; no rule change |
+| Survey: documents as a kind, optional programs | open | PRKIND | branch queue/survey-kinds; approved by the owner on 2026-12-24; tests are not required of documents; no rule change |
 
 ## Decisions asked
 

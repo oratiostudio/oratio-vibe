@@ -11,7 +11,7 @@ use crate::readiness;
 use crate::record::{self, Event, Log};
 use crate::share::WITHHELD;
 use crate::spot::clean_note;
-use crate::toolchain::program_name;
+use crate::toolchain::{optional_name, program_name};
 use crate::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -40,11 +40,13 @@ pub(crate) struct Question {
     choices: Vec<Choice>,
 }
 
-/// Asked only once `question` has another answer than `not`.
+/// Asked only once `question` has another answer than `not`; with `early` also while it has none.
 #[derive(Deserialize, Debug)]
 struct When {
     question: String,
     not: String,
+    #[serde(default)]
+    early: bool,
 }
 
 #[derive(Deserialize, Debug)]
@@ -123,11 +125,18 @@ pub struct Survey {
 
 impl Survey {
     fn applies(&self, q: &Question) -> bool {
-        q.when.as_ref().is_none_or(|w| {
-            self.answers
-                .get(&w.question)
-                .is_some_and(|a| a.choice.as_ref() != Some(&w.not))
-        })
+        q.when
+            .as_ref()
+            .is_none_or(|w| match self.answers.get(&w.question) {
+                Some(a) => a.choice.as_ref() != Some(&w.not),
+                None => w.early,
+            })
+    }
+
+    /// The owner said that it holds documents and nothing that runs.
+    pub(crate) fn only_documents(&self) -> bool {
+        let kind = self.answers.get("kind");
+        kind.is_some_and(|a| a.choice.as_deref() == Some("docs"))
     }
 
     /// Whether any question about this need is asked now.
@@ -319,7 +328,8 @@ fn names_of(names: &[String]) -> Result<Vec<String>, String> {
                 clean_note(n)
             )
         })?;
-        if !out.iter().any(|x| x.eq_ignore_ascii_case(&name)) {
+        let base = |n: &str| optional_name(n).0.to_lowercase();
+        if !out.iter().any(|x| base(x) == base(&name)) {
             out.push(name);
         }
     }

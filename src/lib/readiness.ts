@@ -32,7 +32,8 @@ const count = (all: Need[], s: NeedState) => all.filter((n) => n.state === s).le
 
 /** Only "every … is met" when each one was seen. */
 export function readyText(all: Need[]): string {
-  const required = needsOf(all, true);
+  // tests are not asked of documents
+  const required = needsOf(all, true).filter((n) => n.state !== "setAside");
   const missing = count(required, "missing"), open = count(required, "notChecked");
   if (!missing && !open) return `All ${required.length} required things are there.`;
   return `${[missing && `${missing} of ${required.length} required things ${missing === 1 ? "is" : "are"} missing`, open && `${open} ${missing ? "" : `of ${required.length} required things `}${open === 1 ? "was" : "were"} not checked`].filter(Boolean).join(", ")}.`;

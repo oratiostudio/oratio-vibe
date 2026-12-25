@@ -60,14 +60,14 @@ impl Fix {
 }
 
 #[test]
-fn every_question_is_about_a_required_need_and_has_two_to_four_choices() {
+fn every_question_is_about_a_required_need_and_has_two_to_five_choices() {
     let mut ids = std::collections::HashSet::new();
     let raw: Value = serde_json::from_str(include_str!("survey.json")).unwrap();
     for (q, raw) in questions().iter().zip(raw["questions"].as_array().unwrap()) {
         assert!(ids.insert(&q.id));
         assert!(readiness::ask_of(&q.need).is_some(), "{}", q.need);
         assert!(!readiness::can_set_aside(&q.need));
-        assert!((2..=4).contains(&q.choices.len()));
+        assert!((2..=5).contains(&q.choices.len()));
         if let Some(w) = &q.when {
             assert!(ids.contains(&w.question) && fits(&w.question, Some(&w.not)));
         }
@@ -395,4 +395,50 @@ fn a_yes_from_before_names_were_asked_is_asked_again() {
     std::fs::write(&path, format!("{}{line}\n", f.file())).unwrap();
     let s = read(f.data.path(), &f.p).unwrap();
     assert_eq!(s.answers["tools"].names, ["gh"]);
+}
+
+#[test]
+fn documents_need_no_tests_unless_they_are_there() {
+    let f = fix();
+    f.accept();
+    f.pick("runs", "own");
+    f.pick("kind", "docs");
+    let n = f.need("kind");
+    // where it runs was answered before and counts no more
+    assert_eq!((n.state, n.found.len()), (NeedState::Met, 1));
+    assert!(f.say("runs", Some("own"), None).is_err());
+    let n = f.need("tests");
+    assert_eq!(n.state, NeedState::SetAside);
+    assert_eq!(n.without.unwrap().state, NeedState::Missing);
+    let dir = Path::new(&f.p.path).join(".github/workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ci = "on: pull_request\njobs:\n  t:\n    steps:\n      - run: npm test\n";
+    std::fs::write(dir.join("ci.yml"), ci).unwrap();
+    assert_eq!(f.need("tests").state, NeedState::Met);
+    std::fs::remove_file(dir.join("ci.yml")).unwrap();
+    f.pick("kind", "web");
+    assert_eq!(f.need("tests").state, NeedState::Missing);
+}
+
+#[test]
+fn an_optional_program_never_holds_a_project_back() {
+    let f = fix();
+    f.accept();
+    let s = f
+        .name(&["zzz-none optional", "ZZZ-none (Optional)"])
+        .unwrap();
+    assert_eq!(s.answers["tools"].names, ["zzz-none optional"]);
+    let n = f.need("tools");
+    assert_eq!(
+        (n.state, n.found),
+        (
+            NeedState::Met,
+            vec!["zzz-none (optional, not found)".to_string()]
+        )
+    );
+    f.name(&["git", "zzz-none optional"]).unwrap();
+    let n = f.need("tools");
+    assert_eq!((n.state, n.found.len()), (NeedState::Met, 2));
+    f.name(&["zzz-none", "git optional"]).unwrap();
+    assert_eq!(f.need("tools").state, NeedState::NotChecked);
 }

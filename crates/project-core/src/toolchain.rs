@@ -1087,6 +1087,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("google cloud cli", "gcloud"),
     ("homebrew", "brew"),
     ("node.js", "node"),
+    ("obs studio", "obs"),
     ("postgresql", "psql"),
     ("python 3", "python3"),
     ("stripe cli", "stripe"),
@@ -1098,6 +1099,23 @@ const COMMANDS: &[(&str, &str)] = &[
 /// A program name as the owner writes it. It is used to look for a file, so it cannot be a path.
 pub(crate) fn program_name(s: &str) -> Option<String> {
     label(s).filter(|n| !n.contains(['/', '\\', ':']) && !n.starts_with(['.', '~']))
+}
+
+/// The name without a closing "optional" or "(optional)", and whether there was one.
+pub(crate) fn optional_name(s: &str) -> (&str, bool) {
+    let s = s.trim();
+    for end in ["(optional)", " optional"] {
+        // `get` is None inside a character
+        let cut = s.len().checked_sub(end.len());
+        let Some((head, tail)) = cut.and_then(|n| Some((s.get(..n)?, s.get(n..)?))) else {
+            continue;
+        };
+        let head = head.trim_end_matches([' ', ',', '-', ':']);
+        if tail.eq_ignore_ascii_case(end) && !head.is_empty() {
+            return (head, true);
+        }
+    }
+    (s, false)
 }
 
 /// A program that the owner named: an MCP server of the project, else a command or an app. A name that leads nowhere is never "missing": it
@@ -1126,11 +1144,15 @@ fn named_status(
     }
 }
 
-/// The tools the project lists itself and those in `named`, whether each is on this computer, and whether the whole list could be read.
-pub(crate) fn declared_status(
-    root: &Path,
-    named: &[String],
-) -> (Vec<(String, Availability)>, bool) {
+pub(crate) struct Program {
+    pub name: String,
+    pub status: Availability,
+    /// The owner said that the project can do without it.
+    pub optional: bool,
+}
+
+/// The tools the project lists itself and those in `named`, and whether the whole list could be read.
+pub(crate) fn declared_status(root: &Path, named: &[String]) -> (Vec<Program>, bool) {
     let mut warnings = vec![];
     let listed = declared_tools(root, &mut warnings);
     let whole = warnings.is_empty();
@@ -1139,16 +1161,25 @@ pub(crate) fn declared_status(
     }
     let servers = mcp_servers(root, &mut vec![]);
     let all = with_machine(|machine| {
-        let mut all: Vec<(String, Availability)> = listed
+        let mut all: Vec<Program> = listed
             .into_iter()
             .map(|d| {
                 let status = status_of(root, &d, &servers, machine);
-                (d.name, status)
+                Program {
+                    name: d.name,
+                    status,
+                    optional: false,
+                }
             })
             .collect();
         for n in named {
-            if !all.iter().any(|(x, _)| x.eq_ignore_ascii_case(n)) {
-                all.push((n.clone(), named_status(root, n, &servers, machine)));
+            let (name, optional) = optional_name(n);
+            if !all.iter().any(|x| x.name.eq_ignore_ascii_case(name)) {
+                all.push(Program {
+                    name: name.into(),
+                    status: named_status(root, name, &servers, machine),
+                    optional,
+                });
             }
         }
         all

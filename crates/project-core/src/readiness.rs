@@ -2,7 +2,8 @@
 //! starts, for a new project and for one under way. Read-only: files, two `git` queries, what Guardrails already asked GitHub, and what the
 //! owner answered in the survey ([`crate::survey`]).
 //!
-//! Every need is met, missing, not checked, or (only a recommended one) set aside by the owner. Finding a file shows that it is there, never that what it says is right, and
+//! Every need is met, missing, not checked, or set aside: a recommended one by the owner, tests
+//! where the owner said that the project holds only documents. Finding a file shows that it is there, never that what it says is right, and
 //! what could not be read is "not checked", which never counts as met. The questions are in `readiness.json`, which the window reads too.
 
 use crate::decisions::LogKind;
@@ -42,7 +43,7 @@ pub enum NeedState {
     Met,
     Missing,
     NotChecked,
-    /// The owner said why it is not needed.
+    /// The owner said why it is not needed, or it does not fit the kind of project they said it is.
     SetAside,
 }
 use NeedState::{Met, Missing, NotChecked, SetAside};
@@ -146,6 +147,11 @@ pub fn read(p: &Project, guard: Option<&Guardrails>, survey: Option<&Survey>) ->
         if let Some(a) = aside.filter(|_| state != Met && can_set_aside(id)) {
             without = Some(Without { state, detail });
             (state, detail, found) = (SetAside, "You set this aside".into(), vec![a.why.clone()]);
+        }
+        if id == "tests" && state != Met && survey.is_some_and(Survey::only_documents) {
+            without = Some(Without { state, detail });
+            let why = "Not needed: you said it holds documents, no app";
+            (state, detail, found) = (SetAside, why.into(), vec![]);
         }
         out.push(Need {
             id: id.into(),
@@ -409,12 +415,19 @@ fn kind(root: &Path, survey: Option<&Survey>) -> Said {
 fn tools(root: &Path, survey: Option<&Survey>) -> Said {
     let answer = survey.and_then(|s| s.answers.get("tools"));
     let named = answer.map_or(&[][..], |a| &a.names);
-    let (listed, whole) = toolchain::declared_status(root, named);
+    let (programs, whole) = toolchain::declared_status(root, named);
+    let (extra, listed): (Vec<_>, Vec<_>) = programs.into_iter().partition(|p| p.optional);
+    // one that it can do without never changes the state
+    let extra = extra.into_iter().map(|p| match p.status {
+        Availability::Found => format!("{} (optional)", p.name),
+        _ => format!("{} (optional, not found)", p.name),
+    });
+    let extra: Vec<String> = extra.collect();
     let of = |s: Availability| -> Vec<String> {
         listed
             .iter()
-            .filter(|(_, x)| *x == s)
-            .map(|(n, _)| n.clone())
+            .filter(|p| p.status == s)
+            .map(|p| p.name.clone())
             .collect()
     };
     let (gone, unsure) = (of(Availability::Missing), of(Availability::Unknown));
@@ -430,6 +443,9 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
             NotChecked,
             "The list in .agentic/project.toml could not be read in full",
         );
+    }
+    if listed.is_empty() && !extra.is_empty() {
+        return (Met, "You named only optional programs".into(), extra);
     }
     if listed.is_empty() {
         if survey.is_none() {
@@ -456,7 +472,9 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
         "{} found on this computer",
         plural(listed.len(), "program was", "programs were")
     );
-    (Met, detail, of(Availability::Found))
+    let mut found = of(Availability::Found);
+    found.extend(extra);
+    (Met, detail, found)
 }
 
 /// Of `files`, those that a `.gitignore` in the repository covers. A personal ignore file protects nobody else.

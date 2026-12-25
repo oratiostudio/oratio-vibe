@@ -2,7 +2,7 @@
 import words from "../../crates/project-core/src/survey.json";
 
 export interface SurveyChoice { id: string; label: string; means: string; recommended?: boolean; /** The question for the names that belong to this answer. */ names?: string }
-export interface SurveyQuestion { id: string; need: string; ask: string; /** Asked only once `question` has another answer than `not`. */ when?: { question: string; not: string }; choices: SurveyChoice[] }
+export interface SurveyQuestion { id: string; need: string; ask: string; /** Asked only once `question` has another answer than `not`; with `early` also while it has none. */ when?: { question: string; not: string; early?: boolean }; choices: SurveyChoice[] }
 export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; /** Programs. */ names?: string[]; at: string }
 export interface Survey { /** When the notice was accepted. */ accepted: string | null; answers: Record<string, SurveyAnswer>; aside: Record<string, { why: string; at: string }> }
 
@@ -10,9 +10,9 @@ export const NOTICE: string[] = words.disclaimer;
 export const MAX_ANSWER = 500;
 const ALL = words.questions as SurveyQuestion[];
 
-/** The questions asked now: two of them depend on an earlier answer. */
+/** The questions asked now: some depend on an earlier answer. */
 export const asked = (s: Survey): SurveyQuestion[] =>
-  ALL.filter((q) => !q.when || (s.answers[q.when.question] && s.answers[q.when.question].choice !== q.when.not));
+  ALL.filter(({ when }) => !when || (s.answers[when.question] ? s.answers[when.question].choice !== when.not : !!when.early));
 
 /** Answered, and with names where the answer asks for them. */
 export function isAnswered(s: Survey, q: SurveyQuestion): boolean {
