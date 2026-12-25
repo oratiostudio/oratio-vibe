@@ -46,20 +46,23 @@ pub fn authorize(data_dir: Option<&Path>, root: &str, project: &Path) -> Result<
                 .into(),
         );
     }
+    in_scan(root, &dir)?;
+    Ok(dir)
+}
+
+/// `dir`, a canonical folder, has to be a repository that the scan of `root` finds.
+pub(crate) fn in_scan(root: &str, dir: &Path) -> Result<(), String> {
     let found = discover(root)?;
-    let in_scan = found.iter().any(|f| {
-        f.git
-            && std::fs::canonicalize(&f.path)
-                .map(|p| p == dir)
-                .unwrap_or(false)
-    });
-    if !in_scan {
+    let is = |f: &project_core::discover::Found| {
+        f.git && std::fs::canonicalize(&f.path).is_ok_and(|p| p == dir)
+    };
+    if !found.iter().any(is) {
         return Err(
             "this project is not one the current scan found, so it is not allowed to be written to"
                 .into(),
         );
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// Gate 3. Every request must match a current candidate by kind and target, and a candidate that needs an acknowledgement must

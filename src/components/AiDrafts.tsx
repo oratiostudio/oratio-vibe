@@ -14,7 +14,7 @@ export function AiDraftsNote({ state, hidePrivate, onOpen }: { state: AiDrafts |
 }
 
 /** The switch, and every draft with what the owner can do about it. */
-export function AiDraftsDialog({ state, hidePrivate, onChange, onReview, onClose }: { state: AiDrafts; hidePrivate: boolean; onChange: (s: AiDrafts) => void; onReview: (d: AiDraft) => void; onClose: () => void }) {
+export function AiDraftsDialog({ state, hidePrivate, onChange, shown, onReview, onAdd, onClose }: { state: AiDrafts; /** Whether the app has read the project in this folder. */ shown: (path: string) => boolean; hidePrivate: boolean; onChange: (s: AiDrafts) => void; onReview: (d: AiDraft) => void; onAdd: (d: AiDraft) => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const head = useRef<HTMLHeadingElement>(null);
@@ -30,13 +30,13 @@ export function AiDraftsDialog({ state, hidePrivate, onChange, onReview, onClose
         <p>An AI tool that is connected over MCP can suggest answers and texts for a new project. Nothing is decided and no file is created until you have looked at it here.</p>
         <label className="ai-switch"><input type="checkbox" checked={state.on} disabled={busy} onChange={(e) => run(api.allowAiDrafts(e.target.checked))} /> <span><b>Let connected AI tools draft projects</b><span className="hsub">They can save drafts in this app&apos;s own folder, and nothing in a project. Turning it off keeps the drafts you have.</span></span></label>
         {(error ?? state.error) && <Flash variant="danger"><span role="alert">{error ?? state.error}</span></Flash>}
-        {hidePrivate && state.drafts.length > 0 ? <p>Turn off &quot;Hide private&quot; to see the drafts.</p> : <DraftList drafts={state.drafts} on={state.on} busy={busy} onReview={onReview} onRemove={(id) => run(api.removeAiDraft(id))} />}
+        {hidePrivate && state.drafts.length > 0 ? <p>Turn off &quot;Hide private&quot; to see the drafts.</p> : <DraftList drafts={state.drafts} on={state.on} busy={busy} shown={shown} onReview={onReview} onAdd={onAdd} onRemove={(id) => run(api.removeAiDraft(id))} />}
       </div>
     </Modal>
   );
 }
 
-export function DraftList({ drafts, on, busy, onReview, onRemove }: { drafts: AiDraft[]; on: boolean; busy: boolean; onReview: (d: AiDraft) => void; onRemove: (id: string) => void }) {
+export function DraftList({ drafts, on, busy, shown, onReview, onAdd, onRemove }: { drafts: AiDraft[]; on: boolean; busy: boolean; shown: (path: string) => boolean; onReview: (d: AiDraft) => void; /** Its work items, to the project made from it. */ onAdd: (d: AiDraft) => void; onRemove: (id: string) => void }) {
   const c = useCopy();
   const [asking, setAsking] = useState<string | null>(null);
   // the keyboard goes along when the buttons change
@@ -50,7 +50,7 @@ export function DraftList({ drafts, on, busy, onReview, onRemove }: { drafts: Ai
           <div className="hbody">
             <span className="htitle">{d.name}</span>
             <span className="hsub">{draftText(d)} Changed {ago(d.updated)}.{isOld(d, now) && ` Nothing changed for ${OLD_DAYS} days or more: delete it if you do not need it.`}</span>
-            {d.items.length > 0 && <details><summary>Show the work items</summary><p className="hsub">Copy these into your roadmap if you agree. The app does not add them.</p><ul className="ai-items">{d.items.map((i) => <li key={i}>{i}</li>)}</ul></details>}
+            {d.items.length > 0 && <details><summary>Show the work items</summary><p className="hsub">Add these to your roadmap if you agree. You see the change before it is saved.{d.project && !shown(d.project) && " First scan the folder that holds the project."}</p><ul className="ai-items">{d.items.map((i) => <li key={i}>{i}</li>)}</ul></details>}
           </div>
           <div className="survey-acts">
             {asking === d.id ? (
@@ -61,6 +61,7 @@ export function DraftList({ drafts, on, busy, onReview, onRemove }: { drafts: Ai
             ) : (
               <>
                 {!d.project && <Button variant="primary" aria-label={`Review: ${d.name}`} onClick={() => onReview(d)}>Review</Button>}
+                {d.project && shown(d.project) && d.items.length > 0 && <Button variant="primary" aria-label={`Add the work items: ${d.name}`} onClick={() => onAdd(d)}>Add items</Button>}
                 {d.items.length > 0 && <Button aria-label={`Copy the work items: ${d.name}`} onClick={() => c.copy(d.id, rowsText(d.items))}>{c.done === d.id ? "Copied ✓" : "Copy items"}</Button>}
                 <Button key="delete" autoFocus={kept === d.id} disabled={busy} aria-label={`Delete: ${d.name}`} onClick={() => { setKept(null); setAsking(d.id); }}>Delete</Button>
               </>

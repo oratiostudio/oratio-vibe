@@ -310,6 +310,49 @@ fn declared_trackers(
     }
 }
 
+/// One file that rows are read from, and how.
+pub(crate) struct Tracker {
+    pub file: String,
+    /// Set where its rows are the project's work items.
+    pub items: Option<parse::FileRole>,
+    pub log: Option<crate::decisions::LogKind>,
+}
+
+/// Every file that work items or the log are read from, by the same rules as [`read_trackers`].
+pub(crate) fn trackers(root: &Path) -> Vec<Tracker> {
+    use crate::manifest::TrackerKind as K;
+    let declared = declared_trackers(&crate::manifest::read(root));
+    let mut out: Vec<Tracker> = vec![];
+    for t in &declared {
+        let file = norm_path(&t.path);
+        if out.iter().all(|o| o.file != file) {
+            out.push(Tracker {
+                items: (t.kind == K::Roadmap).then(|| parse::role_for_kind(&file, t.kind)),
+                log: crate::decisions::kind_of(t.kind),
+                file,
+            });
+        }
+    }
+    for file in named_trackers(root, &declared) {
+        let items = parse::role_for(&file);
+        out.push(Tracker {
+            file,
+            items,
+            log: None,
+        });
+    }
+    for (rel, kind) in crate::decisions::NAMED {
+        if !out.iter().any(|o| o.file.eq_ignore_ascii_case(rel)) && root.join(rel).is_file() {
+            out.push(Tracker {
+                file: rel.into(),
+                items: None,
+                log: crate::decisions::kind_of(kind),
+            });
+        }
+    }
+    out
+}
+
 /// Trackers found by their file name, without the ones the manifest lists.
 fn named_trackers(root: &Path, declared: &[crate::manifest::ManifestTracker]) -> Vec<String> {
     let declared: Vec<String> = declared.iter().map(|t| norm_path(&t.path)).collect();

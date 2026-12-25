@@ -55,6 +55,12 @@ pub fn share_file(data_dir: &Path) -> PathBuf {
     data_dir.join("share-private-items.json")
 }
 
+/// Project folders where the owner turned on "Edit items": the app may then change one row, or add rows, in a tracker file of the
+/// project, each on a click after a preview. Same rules as the cost list, and a separate file.
+pub fn edit_items_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("edit-items.json")
+}
+
 fn load_file(file: &Path) -> Vec<String> {
     fs::read_to_string(file)
         .ok()
@@ -127,6 +133,16 @@ pub fn set_share(data_dir: &Path, project: &str, on: bool) -> Result<(), String>
 /// True only when sharing private items is on for `project`. Any doubt is false.
 pub fn share_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
     data_dir.is_some_and(|d| listed(&load_share(d), project))
+}
+
+/// Turn "Edit items" on or off for one project folder.
+pub fn set_edit_items(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    set_file(data_dir, &edit_items_file(data_dir), project, on)
+}
+
+/// True only when "Edit items" is on for `project`. Any doubt is false.
+pub fn edit_items_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
+    data_dir.is_some_and(|d| listed(&load_file(&edit_items_file(d)), project))
 }
 
 /// Both are there and are the same folder.
@@ -300,6 +316,24 @@ mod tests {
         set_share(&data, a.to_str().unwrap(), false).unwrap();
         assert!(!share_enabled(Some(&data), &a));
         assert!(set_share(&data, "", true).is_err());
+    }
+
+    #[test]
+    fn editing_items_is_its_own_per_project_list_and_fails_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, a, b) = (
+            t.path().join("data"),
+            project(t.path(), "a"),
+            project(t.path(), "b"),
+        );
+        assert!(!edit_items_enabled(Some(&data), &a), "off by default");
+        assert!(!edit_items_enabled(None, &a));
+        set_edit_items(&data, a.to_str().unwrap(), true).unwrap();
+        assert!(edit_items_enabled(Some(&data), &a));
+        assert!(!edit_items_enabled(Some(&data), &b), "per project");
+        assert!(!cleanup_enabled(Some(&data), &a) && !share_enabled(Some(&data), &a));
+        fs::write(edit_items_file(&data), "{not json").unwrap();
+        assert!(!edit_items_enabled(Some(&data), &a));
     }
 
     #[test]

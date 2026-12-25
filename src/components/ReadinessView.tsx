@@ -14,7 +14,7 @@ import { SurveyDialog } from "./Survey";
 type Aside = (need: string, on: boolean, why: string) => Promise<void>;
 
 /** What the project should have before new work starts. The files' part is there at once; GitHub's part follows. Nothing in the project is changed. */
-export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p: Project; useGh: boolean; masked: boolean; onGuardrails: () => void; /** Something was saved that the project's card shows too. */ onChanged: () => void }) {
+export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd }: { p: Project; useGh: boolean; masked: boolean; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; /** Something was saved that the project's card shows too. */ onChanged: () => void }) {
   const { entry, refresh } = useCached<Need[]>(`readiness:${useGh}:${p.path}`, {
     scope: p.path,
     stamp: `${pageStamp(p)} ${JSON.stringify(p.readiness ?? [])}`,
@@ -50,7 +50,7 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged }: { p
       {entry.error && <Flash variant="danger">{masked ? "The list could not be read again." : entry.error}</Flash>}
       {unread && <p role="alert">⚠ {masked ? "Your saved answers could not be read." : `Your saved answers could not be read: ${unread}`}</p>}
       {needs.length > 0 && <ReadinessCard needs={needs} survey={survey} useGh={useGh} masked={masked} onGuardrails={onGuardrails} onAsk={() => setAsking(true)} onFill={() => setFilling(true)} onAside={setAside} />}
-      {filling && survey && !masked && <FillGaps p={p} needs={needs} survey={survey} onSaved={(s) => { setSurvey(s); saved.current = true; }} onMade={() => { saved.current = true; }} onGuardrails={() => { shut(); onGuardrails(); }} onClose={shut} />}
+      {filling && survey && !masked && <FillGaps p={p} needs={needs} survey={survey} onSaved={(s) => { setSurvey(s); saved.current = true; }} onMade={() => { saved.current = true; }} onGuardrails={() => { shut(); onGuardrails(); }} onClose={shut} onAdd={onAdd && ((items) => { shut(); onAdd(items); })} />}
       {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={shut} />}
     </>
   );

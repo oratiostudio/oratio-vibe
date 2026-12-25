@@ -13,6 +13,7 @@
 //! and cannot be read now (offline, rate limited, lookups off) is not recorded as a change.
 
 use crate::activity::parse_iso;
+use crate::edit_items;
 use crate::git;
 use crate::guardrails;
 use crate::handoff::{iso_utc, ApprovedItem, RunRecord};
@@ -421,6 +422,7 @@ fn known_kind(kind: &str) -> bool {
             | launches::KIND
             | survey::KIND
             | project_draft::KIND
+            | edit_items::KIND
     )
 }
 
@@ -435,6 +437,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         launches::KIND => launches::valid(data),
         survey::KIND => survey::valid(data),
         project_draft::KIND => project_draft::valid(data),
+        edit_items::KIND => edit_items::valid(data),
         _ => data.is_object(),
     }
 }

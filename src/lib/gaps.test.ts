@@ -40,8 +40,10 @@ describe("filling the gaps", () => {
   it("shows the three parts and copies the work as open lines", () => {
     const gaps = gapsOf([need("purpose"), need("tests"), need("alerts")], ["docs/DESIGN.md"]);
     const html = renderToStaticMarkup(createElement(GapList, { gaps, left: ["docs/DESIGN.md"], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {} }));
-    for (const has of ["Files the app can draft", "a few questions come first", "Only you can do", "Dependabot", "Work for an agent", "The app does not add them"]) expect(html).toContain(has);
+    for (const has of ["Files the app can draft", "a few questions come first", "Only you can do", "Dependabot", "Work for an agent", "You see the change before it is saved"]) expect(html).toContain(has);
     expect(html).not.toContain("checked=");
+    expect(html).not.toContain("Add to the roadmap");
+    expect(renderToStaticMarkup(createElement(GapList, { gaps, left: [], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {}, onAdd: () => {} }))).toContain("Add to the roadmap");
     expect(rowsText(["A", "B"])).toBe("- [ ] A\n- [ ] B");
   });
 });

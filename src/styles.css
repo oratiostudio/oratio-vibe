@@ -779,6 +779,26 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .newp-files details { border-top: 1px solid var(--borderColor-default); padding: 8px 0; }
 .newp-files summary { min-height: var(--target); display: list-item; align-content: center; font-weight: 600; cursor: pointer; }
 .newp-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
+/* Changing and adding items */
+.iswitch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
+.iswitch > div { flex: 1 1 320px; max-width: 75ch; }
+.iedit { display: grid; gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--borderColor-muted); font-size: 14px; outline: none; }
+.iedit h3 { margin: 0; font-size: 16px; }
+.ichoices { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.ichoices label, .iplace { display: grid; gap: 6px; }
+.ichoices .hsub { flex-basis: 100%; margin: 0; }
+.ianswer { display: grid; gap: 12px; margin-top: 8px; justify-items: start; outline: none; }
+.ianswer > * { max-width: 75ch; }
+.ianswer .survey-own, .ianswer .cprev { width: 100%; }
+.igate { display: grid; gap: 12px; padding: 12px 16px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); }
+.cprev { margin: 0; min-width: 0; font-size: 13px; }
+.cprev figcaption { margin-bottom: 6px; overflow-wrap: anywhere; }
+.cbox { border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); overflow: hidden; }
+.cline { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); padding: 3px 10px; }
+.cline code, .dmain .cline code { padding: 0; background: none; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cline.stay { color: var(--fgColor-muted); }
+.cline.out { background: var(--bgColor-danger-muted); }
+.cline.in { background: var(--bgColor-success-muted); }
 .ai-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 20px; }
 .ai-switch { display: flex; align-items: flex-start; gap: 10px; min-height: var(--target); cursor: pointer; }
 .ai-switch input { margin-top: 4px; flex: none; }

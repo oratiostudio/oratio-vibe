@@ -95,6 +95,13 @@ enum Line {
 
 const OWNER: &str = "owner";
 
+/// Set aside like a need: that new items wait for the required needs. Older versions of the app pass over it.
+pub const HOLD: &str = "newItems";
+
+fn can_set_aside(need: &str) -> bool {
+    need == HOLD || readiness::can_set_aside(need)
+}
+
 /// The answer to one question that counts now.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -249,7 +256,7 @@ impl Survey {
                 }
                 Ok(Line::Aside { need, on, why, .. }) => {
                     s.aside.remove(&need);
-                    if on && readiness::can_set_aside(&need) {
+                    if on && can_set_aside(&need) {
                         s.aside.insert(need, Aside { why, at });
                     }
                 }
@@ -465,8 +472,11 @@ pub fn set_aside(
     why: &str,
     now: i64,
 ) -> Result<Survey, String> {
-    if !readiness::can_set_aside(need) {
+    if !can_set_aside(need) {
         return Err("only a recommended need can be set aside".into());
+    }
+    if need == HOLD && on && crate::scan::task_rows(Path::new(&project.path)).is_empty() {
+        return Err("this project has no work items yet, so it is not under way: a new project needs every required thing first".into());
     }
     let why = if on {
         text_of(why, "the reason")?
@@ -553,7 +563,10 @@ fn words_of_line(line: Line) -> String {
             None => format!("{by} answered a question of another version"),
         },
         Line::Aside { need, on, why, by } => {
-            let ask = readiness::ask_of(&need).unwrap_or("a need of another version");
+            let ask = match need.as_str() {
+                HOLD => "New items wait for what is required",
+                _ => readiness::ask_of(&need).unwrap_or("a need of another version"),
+            };
             if on {
                 format!("{by} set aside \"{ask}\": {}", one_line(why))
             } else {

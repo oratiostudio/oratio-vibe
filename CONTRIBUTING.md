@@ -30,6 +30,7 @@ Add or update a test for every behaviour you change.
 - **The scanner is read-only.** `crates/project-core` may only run `git` and `gh` query commands and read files. Nothing in it
   writes to a repository. The documented exceptions are the click-gated writes in `starter.rs` and `adopter.rs` (see `AGENTS.md`) and `claude agents --json` in `crates/project-core/src/sessions.rs` (fixed arguments, a time limit,
   each session's folder, name, id, start time, state, what it waits for and process id, no transcript or output), which feeds the sessions on Home, project cards and Hand to agent.
+  The files of a new project and changes to items are planned in `project-core` and written only by `src-tauri/src/project_files.rs`, on the owner's click (see `AGENTS.md`).
 - **In the app, the only programs opened for you are the launchers** in `src-tauri/src/lib.rs` (open VS Code, open Terminal
   with `claude`, open a `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
 - The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only, but for the three that save project drafts.

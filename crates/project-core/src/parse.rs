@@ -491,6 +491,28 @@ pub fn row_id(text: &str) -> Option<String> {
     }
 }
 
+/// The column of a table that says how far a row is.
+pub(crate) fn status_col(header: &[String]) -> Option<usize> {
+    header.iter().position(|c| {
+        let n = norm(c);
+        any(&n, &["status", "state", "done", "progress"])
+    })
+}
+
+/// Where the Status cell of a row is. An unescaped `|` in a cell adds cells: read a last-column Status from the end, else look for the
+/// shifted cell.
+pub(crate) fn status_cell(cells: &[String], ix: usize, width: usize) -> usize {
+    let extra = cells.len().saturating_sub(width);
+    if extra > 0 && ix + 1 == width {
+        cells.len() - 1
+    } else {
+        // a stray pipe before the Status column shifts it right by up to `extra` cells
+        (ix..=ix + extra)
+            .find(|&j| cells.get(j).is_some_and(|c| status_state(c).is_some()))
+            .unwrap_or(ix)
+    }
+}
+
 fn make(
     file: &str,
     line: usize,
@@ -624,10 +646,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             match table {
                 None => {
                     // header row: look for a status-like column
-                    let status_col = cells.iter().position(|c| {
-                        let n = norm(c);
-                        any(&n, &["status", "state", "done", "progress"])
-                    });
+                    let status_col = status_col(&cells);
                     let taskish = cells.iter().any(|c| {
                         any(
                             &norm(c),
@@ -645,22 +664,11 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     if is_separator(&cells) {
                         continue;
                     }
-                    // an unescaped `|` in a cell adds cells: read a last-column Status from the end, else look for the shifted cell
                     // a short row has lost cells, so its Status cell cannot be found
                     if status_col.is_some() && cells.len() < width {
                         continue;
                     }
-                    let ix = status_col.map(|ix| {
-                        let extra = cells.len().saturating_sub(width);
-                        if extra > 0 && ix + 1 == width {
-                            cells.len() - 1
-                        } else {
-                            // a stray pipe before the Status column shifts it right by up to `extra` cells
-                            (ix..=ix + extra)
-                                .find(|&j| status_state(&cells[j]).is_some())
-                                .unwrap_or(ix)
-                        }
-                    });
+                    let ix = status_col.map(|ix| status_cell(&cells, ix, width));
                     let state = match ix {
                         Some(ix) => cells.get(ix).and_then(|c| status_state(c)),
                         None if role.all_in_flight => Some(State::Partial),

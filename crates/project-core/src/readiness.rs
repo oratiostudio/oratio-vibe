@@ -115,6 +115,27 @@ pub(crate) fn can_set_aside(id: &str) -> bool {
     asked(id).is_some_and(|q| !q.required)
 }
 
+/// The required needs that hold back new items, as question and state. Whether the default branch is protected is only known once GitHub was
+/// asked, so not having asked does not hold anything back.
+pub fn holding(needs: &[Need]) -> Vec<String> {
+    let state = |n: &Need| match n.state {
+        Missing => Some("missing"),
+        NotChecked if n.id != "protected" => Some("not checked"),
+        _ => None,
+    };
+    needs
+        .iter()
+        .filter(|n| !can_set_aside(&n.id))
+        .filter_map(|n| {
+            Some(format!(
+                "{} ({})",
+                ask_of(&n.id).unwrap_or(&n.id),
+                state(n)?
+            ))
+        })
+        .collect()
+}
+
 type Said = (NeedState, String, Vec<String>);
 
 fn said(state: NeedState, detail: &str) -> Said {

@@ -213,6 +213,27 @@ fn only_a_recommended_need_can_be_set_aside_and_only_with_a_reason() {
 }
 
 #[test]
+fn the_wait_of_new_items_can_be_set_aside_only_with_work_under_way() {
+    let f = fix();
+    assert!(f
+        .aside(HOLD, true, "Small fixes")
+        .unwrap_err()
+        .contains("no work items"));
+    std::fs::create_dir(Path::new(&f.p.path).join(".git")).unwrap();
+    std::fs::write(Path::new(&f.p.path).join("ROADMAP.md"), "- [ ] One thing\n").unwrap();
+    assert!(f.aside(HOLD, true, " ").is_err());
+    f.aside(HOLD, true, "Small fixes").unwrap();
+    let kept = || read(f.data.path(), &f.p).unwrap().aside;
+    assert_eq!(kept()[HOLD].why, "Small fixes");
+    let log = record::log_of(f.data.path(), &f.p).unwrap();
+    let said = |hide| format!("{:?}", lines(&log, &|_| true, hide, None));
+    assert!(said(false).contains("New items wait") && said(false).contains("Small fixes"));
+    assert!(!said(true).contains("Small fixes"));
+    f.aside(HOLD, false, "").unwrap();
+    assert!(!kept().contains_key(HOLD));
+}
+
+#[test]
 fn a_line_that_a_person_wrote_into_the_record_sets_no_required_need_aside() {
     let f = fix();
     f.accept();

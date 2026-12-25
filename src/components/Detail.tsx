@@ -9,6 +9,8 @@ import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
+import { ItemEdit, type Editing } from "./EditItems";
+import { canEdit, earlyText } from "../lib/editItems";
 import { pullChecks, type GithubLook } from "../lib/checks";
 import { actionText, itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
 import { HIDDEN_TEXT } from "../lib/org";
@@ -20,8 +22,8 @@ const prLabel = (x: { number: number; title: string }, masked: boolean) => `#${x
 const itemTitle = (i: Item, masked: boolean) => itemView(i, masked).full;
 
 /** The details of whatever is selected, in a modal. `column` is the list an item was opened from, for Previous and Next. */
-export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = false, column, returnTo }: {
-  p: Project; wts: WorktreeInfo[]; look?: GithubLook | null; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null;
+export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = false, column, returnTo, edit }: {
+  p: Project; wts: WorktreeInfo[]; look?: GithubLook | null; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null; /** Set while the owner may change items of this project here. */ edit?: Editing;
 }) {
   const near = sel.t === "item" && column ? neighbours(column, sel.id) : null;
   const key = opened === undefined ? JSON.stringify(sel) : String(opened);
@@ -43,7 +45,7 @@ export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = 
       footer={it && <Actions key={key} masked={masked} p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} item={it} />}
     >
       <div key={key}>
-        {sel.t === "item" && (it ? <ItemDetail {...common} it={it} /> : <p className="muted">That item is gone after the last scan.</p>)}
+        {sel.t === "item" && (it ? <ItemDetail {...common} it={it} edit={edit} /> : <p className="muted">That item is gone after the last scan.</p>)}
         {sel.t === "pr" && <PrDetail {...common} look={look} n={sel.n} />}
         {sel.t === "branch" && <BranchDetail {...common} name={sel.name} />}
         {sel.t === "worktree" && <WorktreeDetail {...common} w={wts.find((x) => x.path === sel.path)} />}
@@ -144,7 +146,7 @@ const FOUND_AS: Record<Item["kind"], string> = {
   issue: "A GitHub issue (read-only, not in run queues)", spec: "The Status line of a spec file",
 };
 
-function ItemDetail({ p, it, onSelect, masked }: Common & { it: Item }) {
+function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
   const c = useCopy();
   const v = itemView(it, masked);
   // A masked item is drawn from its masked view alone: never from the text, the long form, the section or the file.
@@ -154,6 +156,7 @@ function ItemDetail({ p, it, onSelect, masked }: Common & { it: Item }) {
   const rows = masked ? [] : p.items.filter((i) => i.id !== it.id && i.rowId);
   const chips = mentions(masked ? "" : long ?? it.text, it.refs, new Set(rows.map((i) => i.rowId!)), masked ? null : it.rowId ?? v.tag)
     .filter((x) => !(x.kind === "pr" && prs.some((y) => y.number === x.n)));
+  const early = masked ? "" : earlyText(it, p.readiness);
   const where = it.kind === "issue" ? it.file : `${it.file}:${it.line}`;
   return (
     <div className="dgrid">
@@ -162,6 +165,8 @@ function ItemDetail({ p, it, onSelect, masked }: Common & { it: Item }) {
         {masked && <Hidden />}
         <div className="prose">{paragraphs(body).map((t, n) => <p key={n}>{rich(inline(t))}</p>)}</div>
         {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
+        {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
+        {edit && !masked && canEdit(it) && <ItemEdit key={`${it.file}:${it.line}`} p={p} it={it} edit={edit} />}
       </div>
       <aside className="dside" aria-label="About this item">
         {!masked && it.section && (

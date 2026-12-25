@@ -23,7 +23,7 @@ work.
 
 ## 2. Non-goals
 
-- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is the one exception; `project-core` and the MCP server still never write to a repository.) `project-core`, the app and the MCP server stay read-only toward repositories. There is no new crate that
+- **No repo changes from the app.** (Amended by [worktree-integration](specs/worktree-integration.md): guarded worktree cleanup, opt-in per project and desktop-only, is one exception; `AGENTS.md` lists them all. The MCP server still never writes to a repository.) `project-core`, the app and the MCP server stay read-only toward repositories. There is no new crate that
   can write to a repository or start a session by itself.
 - **Cleanup is not part of the run queue.** When an item is merged the app shows a link to open the project in worktree-explorer. Removing
   worktrees and branches is a separate, opt-in feature (see the worktree integration spec): read-only by default, per project,
@@ -48,7 +48,7 @@ work.
 
 ## 4. Safety model
 
-The read-only promise is Explorer's main feature, so it is kept whole. The one change is worktree cleanup: read-only by default, opt-in per project, desktop-only, and through worktree-core's checks (see the worktree integration spec and SECURITY.md).
+The read-only promise is Explorer's main feature, so it is kept whole. One change is worktree cleanup: read-only by default, opt-in per project, desktop-only, and through worktree-core's checks (see the worktree integration spec and SECURITY.md). `AGENTS.md` lists every exception with its limits.
 
 - **Reads and launches only.** The only new side effect is one more launcher, started by an explicit click, of the same
   kind as the three that exist: it opens a terminal in the project folder and starts the owner's AI tool with a prompt. The
@@ -166,7 +166,7 @@ and 11 still describe the app.
 ## 11. Decisions (open questions settled 2026-12-14)
 
 1. **Hand-off file location:** the app's data folder, outside every project. The session may ask once to read a path outside
-   the project; the owner approves it. The app never writes inside a repository.
+   the project; the owner approves it. The app never writes a hand-off inside a repository.
 2. **AI tool:** Claude Code only in version 1, matching *Open in Claude*. An interface for a second tool is added when a second
    tool is real.
 3. **Claimed items:** read from open PRs, draft PRs and agent-named branches only (what the scan already reads). No claims file
