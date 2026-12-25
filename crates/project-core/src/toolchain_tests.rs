@@ -646,15 +646,17 @@ fn a_named_program_is_found_by_its_command_its_usual_name_or_as_a_server() {
     let on_path = |n: &str| n == "gh";
     let apps = tempfile::tempdir().unwrap();
     std::fs::create_dir(apps.path().join("Blender.app")).unwrap();
+    std::fs::create_dir(apps.path().join("Visual Studio Code.app")).unwrap();
     let machine = Machine {
         on_path: &on_path,
         app_dirs: vec![apps.path().to_path_buf()],
     };
     let servers = vec![("files".to_string(), None)];
     let look = |n: &str| named_status(apps.path(), n, &servers, &machine);
-    for n in ["gh", "GitHub CLI", "blender"] {
+    for n in ["gh", "GitHub CLI", "blender", "VS Code"] {
         assert_eq!(look(n), Availability::Found, "{n}");
     }
     assert_eq!(look("Files"), Availability::Unknown);
-    assert_eq!(look("docker"), Availability::Missing);
+    // it cannot be told
+    assert_eq!(look("docker"), Availability::Unknown);
 }

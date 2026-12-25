@@ -1078,7 +1078,7 @@ pub(crate) fn languages(root: &Path) -> Vec<String> {
     out
 }
 
-/// What people call some command-line programs, and their command.
+/// What people call some programs, and their command or app.
 const COMMANDS: &[(&str, &str)] = &[
     ("aws cli", "aws"),
     ("claude code", "claude"),
@@ -1088,9 +1088,11 @@ const COMMANDS: &[(&str, &str)] = &[
     ("homebrew", "brew"),
     ("node.js", "node"),
     ("postgresql", "psql"),
+    ("python 3", "python3"),
     ("stripe cli", "stripe"),
     ("supabase cli", "supabase"),
     ("vercel cli", "vercel"),
+    ("vs code", "visual studio code"),
 ];
 
 /// A program name as the owner writes it. It is used to look for a file, so it cannot be a path.
@@ -1098,7 +1100,8 @@ pub(crate) fn program_name(s: &str) -> Option<String> {
     label(s).filter(|n| !n.contains(['/', '\\', ':']) && !n.starts_with(['.', '~']))
 }
 
-/// A program that the owner named: an MCP server of the project, else a command or an app.
+/// A program that the owner named: an MCP server of the project, else a command or an app. A name that leads nowhere is never "missing": it
+/// can be written another way, be a server from the owner's own settings, or sit where nothing is looked for.
 fn named_status(
     root: &Path,
     name: &str,
@@ -1109,10 +1112,17 @@ fn named_status(
         return command_status(root, c.as_deref(), machine);
     }
     let lower = name.to_lowercase();
-    match COMMANDS.iter().find(|(n, _)| *n == lower) {
-        Some((_, command)) if (machine.on_path)(command) => Availability::Found,
-        _ if (machine.on_path)(name) => Availability::Found,
-        _ => app_status(name, machine),
+    let usual = COMMANDS.iter().find(|(n, _)| *n == lower).map(|(_, c)| *c);
+    let found = usual
+        .into_iter()
+        .chain([lower.as_str()])
+        .any(|n| app_status(n, machine) == Availability::Found)
+        // Windows ignores case, and the check for its placeholder programs knows the small letters
+        || (!cfg!(windows) && (machine.on_path)(name));
+    if found {
+        Availability::Found
+    } else {
+        Availability::Unknown
     }
 }
 

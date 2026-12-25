@@ -389,4 +389,10 @@ fn a_yes_from_before_names_were_asked_is_asked_again() {
     );
     assert!(n.detail.contains("not which ones"));
     assert_eq!(f.name(&["git"]).unwrap().answers.len(), 1);
+    // names written into the file by hand are checked as well
+    let mut line: Value = serde_json::from_str(line).unwrap();
+    line["data"]["names"] = json!(["/etc/hosts", "\\\\host\\x", "gh"]);
+    std::fs::write(&path, format!("{}{line}\n", f.file())).unwrap();
+    let s = read(f.data.path(), &f.p).unwrap();
+    assert_eq!(s.answers["tools"].names, ["gh"]);
 }

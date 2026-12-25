@@ -182,6 +182,9 @@ impl Survey {
                     names,
                     ..
                 }) if fits(&question, choice.as_deref()) => {
+                    // anyone can edit the file, and the names are used to look for programs
+                    let names = names.iter().filter_map(|n| program_name(n));
+                    let names = names.take(MAX_NAMES).collect();
                     s.answers.insert(
                         question,
                         Answer {
