@@ -30,13 +30,14 @@ describe("filling the gaps", () => {
   });
   it("puts new files on a branch when there is a remote", () => {
     const all = (created: string[], remote: string | null) => addedSteps(created, { remote }, false).map((s) => s.text + (s.command ?? "")).join("\n");
-    expect(all(["RISKS.md"], "x")).toMatch(/git switch -c project-files\ngit add RISKS.md\ngit commit[^]*git push[^]*first risk/);
+    expect(all(["RISKS.md"], "x")).toMatch(/git switch -c project-files &&\ngit add RISKS.md &&\ngit commit -m "Add project files" -- RISKS.md &&\ngit push[^]*first risk/);
     expect(all(["GOALS.md"], null)).not.toMatch(/git switch|git push|first risk/);
+    expect(addedSteps(["RISKS.md"], { remote: "x" }, true)[0].text).toContain("Commit this change on its own");
     expect(all([], "x")).not.toContain("git ");
   });
   it("shows the three parts and copies the work as open lines", () => {
     const gaps = gapsOf([need("purpose"), need("tests"), need("alerts")], ["docs/DESIGN.md"]);
-    const html = renderToStaticMarkup(createElement(GapList, { gaps, left: ["docs/DESIGN.md"], asks: true, onLeft: () => {}, onGuardrails: () => {} }));
+    const html = renderToStaticMarkup(createElement(GapList, { gaps, left: ["docs/DESIGN.md"], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {} }));
     for (const has of ["Files the app can draft", "a few questions come first", "Only you can do", "Dependabot", "Work for an agent", "The app does not add them"]) expect(html).toContain(has);
     expect(html).not.toContain("checked=");
     expect(rowsText(["A", "B"])).toBe("- [ ] A\n- [ ] B");

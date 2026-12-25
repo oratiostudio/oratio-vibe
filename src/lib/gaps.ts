@@ -40,11 +40,12 @@ export const rowsText = (rows: string[]): string => rows.map((r) => `- [ ] ${r}`
 
 /** What is left after the files were created. */
 export function addedSteps(created: string[], p: Pick<Project, "remote">, envOpen: boolean): Step[] {
-  const save = `git add ${created.join(" ")}\ngit commit -m "Add project files"`;
+  // only these, whatever else is staged
+  const files = created.join(" "), save = `git add ${files} &&\ngit commit -m "Add project files" -- ${files}`;
   return [
-    ...(envOpen ? [ENV_OPEN] : []),
+    ...(envOpen ? [{ ...ENV_OPEN, text: `${ENV_OPEN.text} Commit this change on its own: the commit of the new files does not include it.` }] : []),
     ...(created.length ? [p.remote
-      ? { text: "Save the new files on a branch of their own, which starts from where you are now, and send it to GitHub. Then open a pull request.", command: `git switch -c project-files\n${save}\ngit push -u origin HEAD` }
+      ? { text: "Save the new files on a branch of their own, which starts from where you are now, and send it to GitHub. Then open a pull request. If a branch project-files is still there from before, nothing happens: use another name.", command: `git switch -c project-files &&\n${save} &&\ngit push -u origin HEAD` }
       : { text: "Save the new files in Git.", command: save }] : []),
     ...(created.includes("AGENTS.md") ? [{ text: "Write in AGENTS.md how to build and test, or let an agent do it: the file says that this is still open." }] : []),
     ...(created.includes("RISKS.md") ? [{ text: "Write the first risk in RISKS.md. The file starts empty." }] : []),

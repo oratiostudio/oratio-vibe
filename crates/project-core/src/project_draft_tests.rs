@@ -444,3 +444,56 @@ fn each_file_named_for_a_need_is_one_the_app_drafts() {
     assert_eq!(files.len(), 7);
     assert!(files.iter().all(|f| PATHS.contains(f)));
 }
+
+#[test]
+fn a_roadmap_is_offered_where_no_work_was_found() {
+    let f = fix();
+    let offered = || lacking(&f.p()).contains(&"ROADMAP.md".to_string());
+    // none of these is a list of the project's work
+    f.put(
+        "GOALS.md",
+        "| ID | Goal | Check |\n|---|---|---|\n| G1 | Fast | One minute |\n",
+    );
+    f.put(
+        "DECISIONS.md",
+        "| ID | Date | Decision |\n|---|---|---|\n| D1 | 2026-12-01 | SQLite |\n",
+    );
+    f.put("docs/test-plan.md", "Click everything.\n");
+    assert!(offered());
+    let d = draft(
+        &f.p(),
+        &f.survey(&WEB),
+        &about(),
+        Some(&only(&["AGENTS.md"])),
+    )
+    .unwrap();
+    let text = &file(&d, "AGENTS.md").text;
+    assert!(!text.contains("test-plan") && text.contains("Do only what a work item asks for."));
+    f.put("src/part/todo.md", "- [ ] A1 Bake\n");
+    assert!(!offered(), "there is work already");
+    for (at, main) in [
+        ("ROADMAP.md", true),
+        ("docs/product-roadmap.md", true),
+        ("TASK_LIST.md", true),
+        ("docs/test-plan.md", false),
+        ("src/part/todo.md", false),
+    ] {
+        assert_eq!(is_main_roadmap(at), main, "{at}");
+    }
+}
+
+#[test]
+fn rules_point_to_the_answers_only_where_they_are_written() {
+    let f = fix();
+    f.put("DECISIONS.md", "We use SQLite.");
+    let s = f.survey(&WEB);
+    let rules = |files: Option<&[String]>| {
+        let d = draft(&f.p(), &s, &about(), files).unwrap();
+        file(&d, "AGENTS.md").text.clone()
+    };
+    assert!(rules(Some(&only(&["AGENTS.md"]))).contains("Ask the owner how it is protected"));
+    let both = only(&["AGENTS.md", "docs/DESIGN.md"]);
+    for text in [rules(Some(&both)), rules(None)] {
+        assert!(text.contains("Follow what `docs/DESIGN.md` says on how it is protected"));
+    }
+}

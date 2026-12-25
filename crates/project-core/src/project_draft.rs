@@ -178,13 +178,35 @@ fn is_roadmap(rel: &str) -> bool {
     named && !parse::in_spec_dir(rel) && kind_of(rel) == TrackerKind::Roadmap
 }
 
+/// Whether a list of work is the one of the whole project. A project under way can hold many: `docs/test-plan.md` is none, and neither is
+/// the `todo.md` of one part.
+fn is_main_roadmap(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_lowercase();
+    let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
+    let mut words = stem
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    let own = ["roadmap", "backlog"];
+    let plain = [
+        "todo",
+        "tasks",
+        "task",
+        "list",
+        "plan",
+        "milestones",
+        "kanban",
+    ];
+    rel.matches('/').count() <= 1
+        && (words.clone().any(|w| own.contains(&w)) || words.all(|w| plain.contains(&w)))
+}
+
 /// The file that already does what `path` would do, by its own name.
-fn there(root: &Path, path: &str) -> Option<String> {
-    let found = same_job(root, path)?;
+fn there(root: &Path, path: &str, under_way: bool) -> Option<String> {
+    let found = same_job(root, path, under_way)?;
     on_disk(root, &found).or(Some(found))
 }
 
-fn same_job(root: &Path, path: &str) -> Option<String> {
+fn same_job(root: &Path, path: &str, under_way: bool) -> Option<String> {
     if exists(root, path) {
         return Some(path.into());
     }
@@ -215,7 +237,7 @@ fn same_job(root: &Path, path: &str) -> Option<String> {
         "ROADMAP.md" => {
             let mut all = vec![];
             scan::collect_trackers(root, root, 0, &mut all);
-            all.retain(|f| is_roadmap(f));
+            all.retain(|f| is_roadmap(f) && (!under_way || is_main_roadmap(f)));
             all.sort_by_key(|f| (f.matches('/').count(), f.clone()));
             all.into_iter()
                 .next()
@@ -249,8 +271,8 @@ pub fn lacking(p: &Project) -> Vec<String> {
     }
     let root = Path::new(&p.path);
     let mut out: Vec<String> = PATHS.map(String::from).into();
-    out.retain(|f| f != MANIFEST_PATH && (f != "ROADMAP.md" || p.sources.is_empty()));
-    out.retain(|f| there(root, f).is_none());
+    out.retain(|f| f != MANIFEST_PATH && (f != "ROADMAP.md" || p.no_tracker));
+    out.retain(|f| there(root, f, true).is_none());
     out
 }
 
@@ -286,13 +308,22 @@ pub fn draft(
     }
     check(about, &wanted)?;
     let root = Path::new(&p.path);
-    let found: Vec<Option<String>> = PATHS.iter().map(|f| there(root, f)).collect();
+    let found: Vec<Option<String>> = PATHS
+        .iter()
+        .map(|f| there(root, f, only.is_some()))
+        .collect();
     // where a file is, or will be; `None` when it is not there and not wanted
     let place = |path: &str| {
         let at = PATHS.iter().position(|f| *f == path);
         let known = at.and_then(|n| found[n].clone());
         known.or_else(|| wanted(path).then(|| spelled(root, path)))
     };
+    // the answers are only in a file that is made now, not in one that was there
+    let answers = ["DECISIONS.md", "docs/DESIGN.md"].into_iter().find(|path| {
+        let at = PATHS.iter().position(|f| f == path);
+        wanted(path) && at.is_some_and(|n| found[n].is_none())
+    });
+    let answers = answers.and_then(place);
     let env = choice(survey, "secrets") == Some("env");
     let env_open = env && !env_ignored(root, wanted(".gitignore"));
     let files: Vec<FileDraft> = PATHS
@@ -306,7 +337,15 @@ pub fn draft(
                 "GOALS.md" => goals_file(about),
                 "RISKS.md" => risks(about),
                 "DECISIONS.md" => decided(about, survey),
-                "AGENTS.md" => rules(root, about, survey, env_open, only.is_some(), &place),
+                "AGENTS.md" => rules(
+                    root,
+                    about,
+                    survey,
+                    env_open,
+                    only.is_some(),
+                    answers.as_deref(),
+                    &place,
+                ),
                 STARTER_LEAD_PATH => STARTER_LEAD.to_string(),
                 ".gitignore" => IGNORE.to_string(),
                 MANIFEST_PATH => manifest_file(&place),
@@ -386,13 +425,14 @@ fn choice<'a>(s: &'a Survey, q: &str) -> Option<&'a str> {
     s.answers.get(q).and_then(|a| a.choice.as_deref())
 }
 
-/// `under_way`: there is code already.
+/// `under_way`: there is code already. `answers`: the file that will hold what the owner answered.
 fn rules(
     root: &Path,
     a: &About,
     s: &Survey,
     env_open: bool,
     under_way: bool,
+    answers: Option<&str>,
     place: &dyn Fn(&str) -> Option<String>,
 ) -> String {
     let docs = s.only_documents();
@@ -444,8 +484,7 @@ fn rules(
         Some("manager") => "- Passwords, keys and tokens belong in the secret manager or the hosting settings. Never write one into a file, a log or a message.\n",
         _ => "- Never write a password, key or token into a file, a log or a message.\n",
     });
-    let at = place("DECISIONS.md");
-    out.push_str(&match (choice(s, "data"), at) {
+    out.push_str(&match (choice(s, "data"), answers) {
         (Some("none"), _) => "- This project keeps no data about people. Ask the owner before you add any.\n".into(),
         (Some(_), None) => "- This project keeps data about people. Ask the owner how it is protected and who may see it, and never use real data in a test.\n".into(),
         (None, None) => "- Ask the owner what data about people this project keeps before you add any, and never use real data in a test.\n".into(),

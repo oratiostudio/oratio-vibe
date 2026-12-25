@@ -29,7 +29,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onCl
   const [made, setMade] = useState<Created | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => { head.current?.focus(); }, [stage, lacking]);
   useEffect(() => {
@@ -41,42 +41,43 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onCl
   const gaps = lacking && gapsOf(needs, lacking);
   const only = (gaps?.files ?? []).map((f) => f.path).filter((f) => !left.includes(f));
   const asks = needsAnswers(only) && (!survey.accepted || openCount(survey) > 0);
-  const go = (to: Stage) => { setError(null); setLeaving(false); setStage(to); };
+  const go = (to: Stage) => { setError(null); setLeaving(null); setStage(to); };
   const run = async (f: () => Promise<void>) => {
     setBusy(true); setError(null);
     try { await f(); } catch (e) { setError(said(e)); } finally { setBusy(false); }
   };
   const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p, about, only)); setStage("preview"); });
   const create = () => run(async () => { const m = await api.createProjectFiles(p, about, only, draft!.digest); if (m.created.length) onMade(); setMade(m); setStage("done"); });
-  const close = () => {
+  /** Where the owner goes when the text on the form may be lost. */
+  const leave = (to: () => void) => {
     // only its own button loses the text, not a second Escape or click
     if (busy || leaving) return;
-    if (stage !== "done" && wrote(about, p.name)) { setLeaving(true); return; }
-    onClose();
+    if (stage !== "done" && wrote(about, p.name)) { setLeaving(() => to); return; }
+    to();
   };
+  const close = () => leave(onClose);
 
   if (stage === "questions") {
     return <SurveyDialog p={p} survey={survey} onSaved={(s) => { latest.current = s; onSaved(s); }} onClose={() => { const s = latest.current; go(openCount(s) || !s.accepted ? "gaps" : "about"); }} />;
   }
   const fresh = draft ? newFiles(draft).length : 0;
   return (
-    <Modal label="Fill the gaps" contentKey={`${stage}${leaving}`} onClose={close} lead={<b>Fill the gaps</b>}>
+    <Modal label="Fill the gaps" contentKey={`${stage}${!!leaving}`} onClose={close} lead={<b>Fill the gaps</b>}>
       <div className="survey newp">
         {/* on top: the page starts there again when this shows */}
         {leaving && (
           <div className="newp-git" role="alert">
             <p><b>What you wrote about the project is not saved.</b></p>
-            <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(false)}>Keep editing</Button><Button onClick={onClose}>Close and lose it</Button></div>
+            <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(null)}>Keep editing</Button><Button onClick={leaving}>Leave and lose it</Button></div>
           </div>
         )}
-        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onGuardrails={onGuardrails} /> : <p role="status">Looking at the files…</p>)
-          : stage === "about" ? <AboutForm about={about} only={only} head={head} onChange={(a) => { setAbout(a); setLeaving(false); }} />
+        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} /> : <p role="status">Looking at the files…</p>)
+          : stage === "about" ? <AboutForm about={about} only={only} head={head} onChange={(a) => { setAbout(a); setLeaving(null); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
           : made ? <Done made={made} steps={addedSteps(made.created, p, !!draft?.envOpen)} head={head} /> : null}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
-        {!leaving && (
+        {!leaving && stage !== "gaps" && (
           <div className="survey-acts">
-            {stage === "gaps" && !!gaps?.files.length && <Button variant="primary" disabled={!only.length} onClick={() => go(asks ? "questions" : "about")}>{asks ? "Go on to the questions" : `Draft ${only.length} ${only.length === 1 ? "file" : "files"}`}</Button>}
             {stage === "about" && <Button variant="primary" disabled={busy || missing(about, only).length > 0} onClick={preview}>{busy ? "Preparing…" : "Show the files"}</Button>}
             {stage === "about" && <Button disabled={busy} onClick={() => go("gaps")}>Back</Button>}
             {stage === "preview" && fresh > 0 && <Button variant="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : `Create ${fresh} ${fresh === 1 ? "file" : "files"}`}</Button>}
@@ -89,8 +90,9 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onCl
   );
 }
 
-export function GapList({ gaps, left, asks, head, onLeft, onGuardrails }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; onLeft: (left: string[]) => void; onGuardrails: () => void }) {
+export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; onLeft: (left: string[]) => void; onDraft: () => void; onGuardrails: () => void }) {
   const c = useCopy();
+  const picked = gaps.files.filter((f) => !left.includes(f.path)).length;
   if (!hasGaps(gaps)) return <><h3 ref={head} tabIndex={-1}>Nothing here can be filled in</h3><p>Nothing that the app can help with was seen to be missing. What is &quot;not checked&quot; in the list may still be open.</p></>;
   return (
     <>
@@ -106,6 +108,7 @@ export function GapList({ gaps, left, asks, head, onLeft, onGuardrails }: { gaps
               <span><b>{f.path}</b><span className="hsub">{f.ask}</span></span>
             </label>
           ))}
+          <Button variant="primary" disabled={!picked} onClick={onDraft}>{asks ? "Go on to the questions" : `Draft ${picked} ${picked === 1 ? "file" : "files"}`}</Button>
         </fieldset>
       )}
       {gaps.owner.length > 0 && (
