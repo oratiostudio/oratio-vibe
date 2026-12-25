@@ -283,6 +283,7 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 
 - **A file that is there is never changed.** One that does the same under another name, such as `PRD.md`, is kept and used instead. If anything changed since the
   preview, nothing is written.
+- If your secrets go into `.env` and the project's own `.gitignore` does not cover it, the agent rules and the last page say so.
 - Nothing is committed or sent to GitHub. The last page lists what is left for you, such as protecting the default branch.
 - What you write goes into the project's files, so in a public repository everyone can read it. The saved record notes which files were created.
 
@@ -305,8 +306,8 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - **Documents.** For a project of notes, plans or decisions, choose "Documents or decisions, no app". It is not asked where it runs, and tests on pull
   requests are set aside. Everything else still applies. Choose another kind to have them back.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
-- Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Nothing is written
-  into the project. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
+- Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Answering
+  writes nothing into the project; [New project](#new-project) puts your answers into the files it creates, which you see first. **An answer says what you decided, not that the code does it.** Under Hide private they are hidden. They
   belong to the repository they were given for: a renamed one, or another one in the same folder, is asked again.
 - **The app looks whether a thing is there, not whether it is any good.** It reads files and asks Git; with "GitHub PRs" on it also asks GitHub
   what Guardrails asks. It changes nothing in the project.

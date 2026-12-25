@@ -7,7 +7,7 @@ use crate::manifest::{safe_rel_path, ManifestState, TrackerKind, MANIFEST_PATH};
 use crate::record::{self, Event, Log};
 use crate::starter::{STARTER_LEAD, STARTER_LEAD_PATH};
 use crate::survey::Survey;
-use crate::{decisions, goals, manifest, queue, readiness, scan, Project};
+use crate::{decisions, goals, manifest, parse, queue, readiness, scan, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -63,6 +63,8 @@ pub struct FileDraft {
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub files: Vec<FileDraft>,
+    /// The secrets go into `.env`, and the project's own `.gitignore` does not cover it.
+    pub env_open: bool,
     /// Of all that is shown. Creating the files needs the same one, so nothing is written that was not shown.
     pub digest: String,
 }
@@ -124,8 +126,56 @@ fn exists(root: &Path, rel: &str) -> bool {
     std::fs::symlink_metadata(root.join(rel)).is_ok()
 }
 
-/// The file that already does what `path` would do.
+/// The name of a file as the disk has it. macOS and Windows also find `roadmap.md` as `ROADMAP.md`; the scan and Git go by its own name.
+fn on_disk(root: &Path, rel: &str) -> Option<String> {
+    if !exists(root, rel) {
+        return None;
+    }
+    let mut at = root.to_path_buf();
+    let mut own = vec![];
+    for part in rel.split('/') {
+        let names: Vec<String> = std::fs::read_dir(&at)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let same = |n: &&String| n.to_lowercase() == part.to_lowercase();
+        let name = match names.iter().find(|n| *n == part) {
+            Some(n) => n.clone(),
+            None => names.iter().find(same)?.clone(),
+        };
+        at.push(&name);
+        own.push(name);
+    }
+    Some(own.join("/"))
+}
+
+/// A list of work by its name. A spec, a checklist or an in-flight list is none, though the scan reads items from it.
+fn is_roadmap(rel: &str) -> bool {
+    const NAMES: [&str; 7] = [
+        "roadmap",
+        "backlog",
+        "todo",
+        "tasks",
+        "plan",
+        "milestones",
+        "kanban",
+    ];
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_lowercase();
+    let words = name.split(|c: char| !c.is_alphanumeric());
+    !parse::in_spec_dir(rel)
+        && kind_of(rel) == TrackerKind::Roadmap
+        && words.into_iter().any(|w| NAMES.contains(&w))
+}
+
+/// The file that already does what `path` would do, by its own name.
 fn there(root: &Path, path: &str) -> Option<String> {
+    let found = same_job(root, path)?;
+    on_disk(root, &found).or(Some(found))
+}
+
+fn same_job(root: &Path, path: &str) -> Option<String> {
     if exists(root, path) {
         return Some(path.into());
     }
@@ -156,7 +206,7 @@ fn there(root: &Path, path: &str) -> Option<String> {
         "ROADMAP.md" => {
             let mut all = vec![];
             scan::collect_trackers(root, root, 0, &mut all);
-            all.retain(|f| kind_of(f) == TrackerKind::Roadmap);
+            all.retain(|f| is_roadmap(f));
             all.sort_by_key(|f| (f.matches('/').count(), f.clone()));
             all.into_iter()
                 .next()
@@ -191,6 +241,10 @@ pub fn draft(p: &Project, survey: &Survey, about: &About) -> Result<Draft, Strin
         let known = at.and_then(|n| found[n].clone());
         known.unwrap_or_else(|| path.to_string())
     };
+    let env = choice(survey, "secrets") == Some("env");
+    let kept = exists(root, ".gitignore");
+    // a check that fails counts as not covered
+    let env_open = env && kept && !readiness::ignored(root, &[".env"]).is_ok_and(|f| !f.is_empty());
     let files: Vec<FileDraft> = PATHS
         .iter()
         .zip(&found)
@@ -201,7 +255,7 @@ pub fn draft(p: &Project, survey: &Survey, about: &About) -> Result<Draft, Strin
                 "GOALS.md" => goals_file(about),
                 "RISKS.md" => risks(about),
                 "DECISIONS.md" => decided(about, survey),
-                "AGENTS.md" => rules(about, survey, &place),
+                "AGENTS.md" => rules(about, survey, env_open, &place),
                 STARTER_LEAD_PATH => STARTER_LEAD.to_string(),
                 ".gitignore" => IGNORE.to_string(),
                 MANIFEST_PATH => manifest_file(&place),
@@ -211,7 +265,11 @@ pub fn draft(p: &Project, survey: &Survey, about: &About) -> Result<Draft, Strin
         })
         .collect();
     let digest = digest(p, &files);
-    Ok(Draft { files, digest })
+    Ok(Draft {
+        files,
+        env_open,
+        digest,
+    })
 }
 
 fn digest(p: &Project, files: &[FileDraft]) -> String {
@@ -273,8 +331,11 @@ fn decided(a: &About, s: &Survey) -> String {
     out
 }
 
-fn rules(a: &About, s: &Survey, place: &dyn Fn(&str) -> String) -> String {
-    let choice = |q: &str| s.answers.get(q).and_then(|a| a.choice.as_deref());
+fn choice<'a>(s: &'a Survey, q: &str) -> Option<&'a str> {
+    s.answers.get(q).and_then(|a| a.choice.as_deref())
+}
+
+fn rules(a: &About, s: &Survey, env_open: bool, place: &dyn Fn(&str) -> String) -> String {
     let docs = s.only_documents();
     let mut out = format!(
         "# Rules for coding agents\n\nThese rules hold for every AI tool that works on {}.\n\n## Before you start\n\n- Read `{}`, `{}` and `{}`. Do not decide again what is decided there; ask the owner.\n- Do only what an item in `{}` asks for.\n\n## Build and test\n\n",
@@ -290,19 +351,20 @@ fn rules(a: &About, s: &Survey, place: &dyn Fn(&str) -> String) -> String {
         "Not decided yet. Write the commands here with the first code, and keep them right.\n\n- Add or change tests with every change in behaviour.\n- Run the tests before you say that something is done, and say so when one fails.\n"
     });
     out.push_str("\n## Always\n\n- Work on a branch and open a pull request. Never push to the default branch, never force a push and never skip a check.\n");
-    out.push_str(match choice("secrets") {
+    out.push_str(match choice(s, "secrets") {
         Some("none") => "- This project uses no password, key or token. Ask the owner before you add one.\n",
+        Some("env") if env_open => "- Passwords, keys and tokens belong in `.env`. `.gitignore` did not cover it when this was written: add it there before you write one. Never write one into another file, a log or a message.\n",
         Some("env") => "- Passwords, keys and tokens belong in `.env`, which Git ignores. Never write one into another file, a log or a message.\n",
         Some("manager") => "- Passwords, keys and tokens belong in the secret manager or the hosting settings. Never write one into a file, a log or a message.\n",
         _ => "- Never write a password, key or token into a file, a log or a message.\n",
     });
-    if choice("data") == Some("none") {
-        out.push_str(
-            "- This project keeps no data about people. Ask the owner before you add any.\n",
-        );
-    } else {
-        out.push_str(&format!("- This project keeps data about people. Follow what `{}` says on how it is protected and who may see it, and never use real data in a test.\n", place("DECISIONS.md")));
-    }
+    let at = place("DECISIONS.md");
+    out.push_str(&match choice(s, "data") {
+        Some("none") => "- This project keeps no data about people. Ask the owner before you add any.\n".into(),
+        Some(_) => format!("- This project keeps data about people. Follow what `{at}` says on how it is protected and who may see it, and never use real data in a test.\n"),
+        // own words can say either
+        None => format!("- Read in `{at}` what data about people this project keeps. Ask the owner before you add any other, and never use real data in a test.\n"),
+    });
     out.push_str("- Ask the owner before you add a service that costs money, a new dependency or a licence.\n- Releases, payments and accounts belong to the owner.\n\n");
     out.push_str(ADOPTER_SNIPPET);
     out

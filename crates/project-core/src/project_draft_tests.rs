@@ -237,3 +237,62 @@ fn created_files_are_noted_and_only_the_known_ones() {
     assert_eq!(said[0].1, "owner created GOALS.md, AGENTS.md");
     assert!(!valid(&json!({ "by": "owner", "created": ["../x"] })));
 }
+
+#[test]
+fn a_spec_or_a_checklist_is_no_roadmap() {
+    let f = fix();
+    f.put("docs/specs/login.md", "- [ ] a");
+    f.put("docs/plans/ROADMAP.md", "- [ ] a");
+    f.put("RELEASE_CHECKLIST.md", "- [ ] a");
+    f.put("IN_FLIGHT.md", "- a");
+    let d = draft(&f.p(), &f.survey(&WEB), &about()).unwrap();
+    assert_eq!(file(&d, "ROADMAP.md").there, None);
+    f.put("docs/BUILD_PLAN.md", "- [ ] a");
+    let d = draft(&f.p(), &f.survey(&[]), &about()).unwrap();
+    assert_eq!(
+        file(&d, "ROADMAP.md").there.as_deref(),
+        Some("docs/BUILD_PLAN.md")
+    );
+}
+
+#[test]
+fn a_file_is_named_as_the_disk_has_it() {
+    let f = fix();
+    f.put("roadmap.md", "- [ ] R1 one");
+    let survey = f.survey(&WEB);
+    let d = draft(&f.p(), &survey, &about()).unwrap();
+    assert_eq!(file(&d, "ROADMAP.md").there.as_deref(), Some("roadmap.md"));
+    for x in d.files.iter().filter(|x| x.there.is_none()) {
+        f.put(&x.path, &x.text);
+    }
+    assert_eq!(f.p().items.len(), 1);
+}
+
+#[test]
+fn the_rules_say_that_env_is_ignored_only_when_it_is() {
+    let env = |ignore: Option<&str>| {
+        let f = fix();
+        if let Some(t) = ignore {
+            f.put(".gitignore", t);
+        }
+        let mut all = WEB;
+        all[6].1 = "env";
+        let d = draft(&f.p(), &f.survey(&all), &about()).unwrap();
+        let says = file(&d, "AGENTS.md").text.contains("which Git ignores");
+        assert_eq!(says, !d.env_open);
+        says
+    };
+    assert!(env(None) && env(Some(".env*\n")));
+    assert!(!env(Some("node_modules/\n")));
+}
+
+#[test]
+fn own_words_about_data_are_not_read_as_a_yes() {
+    let f = fix();
+    let mut all = WEB;
+    all[3].1 = "own:Nothing at all";
+    let d = draft(&f.p(), &f.survey(&all), &about()).unwrap();
+    let rules = &file(&d, "AGENTS.md").text;
+    assert!(rules.contains("Read in `DECISIONS.md` what data about people"));
+    assert!(!rules.contains("keeps data about people") && !rules.contains("keeps no data"));
+}

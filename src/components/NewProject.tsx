@@ -1,7 +1,7 @@
 import { Button, Flash, TextInput } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder } from "../lib/newProject";
+import { emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_TEXT, missing, moved, newFiles, nextSteps, wrote, type About, type Created, type Draft, type Folder } from "../lib/newProject";
 import { openCount, startText, type Survey } from "../lib/survey";
 import { Modal } from "./Modal";
 import { SurveyDialog } from "./Survey";
@@ -15,6 +15,9 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   const [stage, setStage] = useState<Stage>("folder");
   const [folder, setFolder] = useState<Folder | null>(null);
   const [survey, setSurvey] = useState<Survey | null>(null);
+  // the questions can save and close in one step, before this is drawn again
+  const latest = useRef<Survey | null>(null);
+  const keep = (s: Survey | null) => { latest.current = s; setSurvey(s); };
   const [about, setAbout] = useState<About>(emptyAbout());
   const [draft, setDraft] = useState<Draft | null>(null);
   const [made, setMade] = useState<Created | null>(null);
@@ -32,8 +35,8 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   const look = (path: string) => run(async () => {
     const found = await api.newProjectFolder(path);
     const answers = found.project && await api.survey(found.project);
-    if (found.path !== folder?.path) setAbout((a) => (wrote(a, folder?.name ?? "") ? a : emptyAbout(found.name)));
-    setFolder(found); setSurvey(answers); setDraft(null);
+    if (found.path !== folder?.path) setAbout((a) => moved(a, folder?.name ?? "", found.name));
+    setFolder(found); keep(answers); setDraft(null);
   });
   const choose = async () => { const path = await api.pickFolder().catch((e) => { setError(said(e)); return null; }); if (path) await look(path); };
   const go = (to: Stage) => { setError(null); setLeaving(false); setStage(to); };
@@ -42,13 +45,15 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
   const close = () => {
     if (busy) return;
     if (stage === "done") { if (folder!.listed) onOpen(p!.path); else onClose(); return; }
-    if (!leaving && wrote(about, folder?.name ?? "")) { setLeaving(true); return; }
+    // only its own button loses the text, not a second Escape or click
+    if (leaving) return;
+    if (wrote(about, folder?.name ?? "")) { setLeaving(true); return; }
     onClose();
   };
 
   if (stage === "questions" && p && survey) {
     // the questions are a dialog of their own; every answer is saved as it is given
-    return <SurveyDialog p={p} survey={survey} onSaved={setSurvey} onClose={() => go(openCount(survey) || !survey.accepted ? "folder" : "about")} />;
+    return <SurveyDialog p={p} survey={survey} onSaved={keep} onClose={() => { const s = latest.current ?? survey; go(openCount(s) || !s.accepted ? "folder" : "about"); }} />;
   }
   const answered = !!survey?.accepted && openCount(survey) === 0;
   return (
@@ -81,7 +86,7 @@ export function NewProject({ hidePrivate, onClose, onOpen }: { hidePrivate: bool
             </>
           ) : stage === "about" ? <AboutForm about={about} head={head} onChange={(a) => { setAbout(a); setLeaving(false); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
-          : made && p ? <Done made={made} remote={p.remote} listed={folder!.listed} documents={survey?.answers.kind?.choice === "docs"} head={head} /> : null}
+          : made && p ? <Done made={made} envOpen={!!draft?.envOpen} remote={p.remote} listed={folder!.listed} documents={survey?.answers.kind?.choice === "docs"} head={head} /> : null}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
         {!hidePrivate && !leaving && (
           <div className="survey-acts">
@@ -151,14 +156,14 @@ export function Files({ draft, head }: { draft: Draft; head?: Head }) {
   );
 }
 
-export function Done({ made, remote, documents, listed, head }: { made: Created; remote: string | null; documents: boolean; listed: boolean; head?: Head }) {
+export function Done({ made, remote, documents, listed, envOpen, head }: { made: Created; envOpen: boolean; remote: string | null; documents: boolean; listed: boolean; head?: Head }) {
   return (
     <>
       <h3 ref={head} tabIndex={-1}>{made.error ? "Not every file could be created" : `${made.created.length} ${made.created.length === 1 ? "file was" : "files were"} created`}</h3>
       {made.error && <p role="alert">⚠ It stopped here: {made.error}. {made.created.length ? `Created before that: ${made.created.join(", ")}.` : "No file was finished."}</p>}
       {made.notNoted && <p role="alert">⚠ The files are there, but the project&apos;s record has no line about them: {made.notNoted}</p>}
       <p><b>What is left for you</b></p>
-      <ol className="newp-steps">{nextSteps(made.created, { remote }, documents, listed).map((s) => <li key={s.text}>{s.text}{s.command && <pre className="starterbox" tabIndex={0}>{s.command}</pre>}</li>)}</ol>
+      <ol className="newp-steps">{nextSteps(made.created, { remote }, documents, listed, envOpen).map((s) => <li key={s.text}>{s.text}{s.command && <pre className="starterbox" tabIndex={0}>{s.command}</pre>}</li>)}</ol>
     </>
   );
 }

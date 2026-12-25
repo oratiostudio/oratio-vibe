@@ -478,7 +478,7 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
 }
 
 /// Of `files`, those that a `.gitignore` in the repository covers. A personal ignore file protects nobody else.
-fn ignored(root: &Path, files: &[&str]) -> Result<Vec<String>, String> {
+pub(crate) fn ignored(root: &Path, files: &[&str]) -> Result<Vec<String>, String> {
     let mut args = vec!["check-ignore", "-v", "--no-index", "--"];
     args.extend(files);
     // it fails without a word when it ignores none of them

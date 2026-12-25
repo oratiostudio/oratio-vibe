@@ -96,7 +96,7 @@ An existing file is never overwritten. The app makes no commit and no push. If t
 will not do, and goals each with a check), and the files. A folder without Git comes first with `git init` to run: the record, the scan and the
 questions need a repository. The files need every question answered and every text filled in; an answer in own words is enough here, though the list of needs
 still asks for a choice where only one can be judged. The words come from `project_draft.rs` in `project-core`, and `project_files.rs` in the app writes
-them, only if the preview is still true. A file that does the same under another name (`PRD.md`, `docs/GOALS.md`, any roadmap) is kept and used instead. The survey's
+them, only if the preview is still true. A file that does the same under another name (`PRD.md`, `docs/GOALS.md`, a roadmap, backlog, plan or to-do list) is kept and used instead. The survey's
 answers become the first rows of `DECISIONS.md`. `RISKS.md` has no row, so that need stays open until the owner writes one. Each creation is one `files` line of the record and shows in the audit export.
 Step 6 comes with MP11, the first step in which the app makes items: until then the app has no "Add items" to hold back.
 

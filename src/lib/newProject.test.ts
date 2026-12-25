@@ -2,10 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AboutForm, Done, Files } from "../components/NewProject";
-import { emptyAbout, missing, nextSteps, wrote, type About, type Draft } from "./newProject";
+import { emptyAbout, missing, moved, nextSteps, wrote, type About, type Draft } from "./newProject";
 
 const full: About = { name: "Bakery", purpose: "Bread", users: "The street", notFor: "Delivery", goals: [{ text: "Fast", check: "A minute" }] };
-const draft: Draft = { digest: "x", files: [{ path: "GOALS.md", text: "# Goals <b>", there: null }, { path: "docs/DESIGN.md", text: "secret draft", there: "PRD.md" }, { path: "AGENTS.md", text: "", there: "AGENTS.md" }] };
+const draft: Draft = { digest: "x", envOpen: false, files: [{ path: "GOALS.md", text: "# Goals <b>", there: null }, { path: "docs/DESIGN.md", text: "secret draft", there: "PRD.md" }, { path: "AGENTS.md", text: "", there: "AGENTS.md" }] };
 
 describe("new project", () => {
   it("says what is still to fill in", () => {
@@ -18,6 +18,11 @@ describe("new project", () => {
     expect(wrote(emptyAbout("app"), "app")).toBe(false);
     expect(wrote({ ...emptyAbout("app"), name: "App" }, "app")).toBe(true);
     expect(wrote({ ...emptyAbout("app"), goals: [{ text: "", check: "x" }] }, "app")).toBe(true);
+  });
+  it("takes the name of another folder unless it was changed", () => {
+    expect(moved({ ...full, name: "bakery" }, "bakery", "shop")).toEqual({ ...full, name: "shop" });
+    expect(moved(full, "bakery", "shop").name).toBe("Bakery");
+    expect(moved(emptyAbout(), "", "shop").name).toBe("shop");
   });
   it("shows each new file as text, and names those that are kept", () => {
     const html = renderToStaticMarkup(createElement(Files, { draft }));
@@ -37,9 +42,10 @@ describe("new project", () => {
     expect(docs).not.toMatch(/git add|runs the tests/);
   });
   it("tells when it stopped half way", () => {
-    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, remote: null, documents: false, listed: true }));
+    const html = renderToStaticMarkup(createElement(Done, { made: { created: ["GOALS.md"], error: "RISKS.md: no space", notNoted: "locked" }, remote: null, documents: false, listed: true, envOpen: true }));
     expect(html).toContain("Not every file could be created");
     expect(html).toContain("Created before that: GOALS.md");
     expect(html).toContain("has no line about them: locked");
+    expect(html).toContain("Add a line with .env");
   });
 });

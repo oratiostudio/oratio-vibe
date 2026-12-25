@@ -6,7 +6,7 @@ export interface About { name: string; purpose: string; users: string; notFor: s
 export interface Folder { path: string; name: string; project: Project | null; inside: string | null; /** Whether the app shows it: it is under "Folder to scan". */ listed: boolean }
 /** `there`: the file of the project that already does this, so nothing is written. */
 export interface FileDraft { path: string; text: string; there: string | null }
-export interface Draft { files: FileDraft[]; digest: string }
+export interface Draft { files: FileDraft[]; /** Secrets go into .env, and the .gitignore that is kept does not cover it. */ envOpen: boolean; digest: string }
 export interface Created { created: string[]; error: string | null; notNoted: string | null }
 
 export const MAX_GOALS = 10;
@@ -20,6 +20,9 @@ export const emptyAbout = (name = ""): About => ({ name, purpose: "", users: "",
 export const wrote = (a: About, name: string): boolean =>
   a.name !== name || [a.purpose, a.users, a.notFor, ...a.goals.flatMap((g) => [g.text, g.check])].some((t) => t.trim() !== "");
 
+/** What to go on with when another folder is chosen: the texts stay, and a name that only came from the old folder does not. */
+export const moved = (a: About, from: string, to: string): About => (!a.name.trim() || a.name === from ? { ...a, name: to } : a);
+
 /** What still has to be filled in, in words. */
 export function missing(a: About): string[] {
   const goals = a.goals.some((g) => !g.text.trim() || !g.check.trim());
@@ -32,8 +35,9 @@ export function missing(a: About): string[] {
 export const newFiles = (d: Draft): FileDraft[] => d.files.filter((f) => !f.there);
 
 /** What the app cannot do for the owner, in order. `command`: to run in the project's folder. */
-export function nextSteps(created: string[], p: Pick<Project, "remote">, documents: boolean, listed: boolean): { text: string; command?: string }[] {
+export function nextSteps(created: string[], p: Pick<Project, "remote">, documents: boolean, listed: boolean, envOpen = false): { text: string; command?: string }[] {
   return [
+    ...(envOpen ? [{ text: "Add a line with .env to the file .gitignore. It is missing there, so a password in .env could end up in Git." }] : []),
     ...(created.length ? [{ text: "Save the new files in Git.", command: `git add ${created.join(" ")}\ngit commit -m "Start the project"` }] : []),
     ...(p.remote ? [{ text: "Send them to GitHub.", command: "git push -u origin HEAD" }] : [{ text: "Create an empty repository on GitHub, then follow the steps it shows for an existing repository." }]),
     { text: "Protect the default branch. The project's Safety tab, under Guardrails, says how and checks it." },
