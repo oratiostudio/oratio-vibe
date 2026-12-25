@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { QuestionForm } from "../components/Survey";
-import { answerText, asked, isAnswered, namesOf, nextOpen, openCount, startLabel, startText, step, type Survey, type SurveyAnswer } from "./survey";
+import { answerText, asked, isAnswered, isChanged, namesOf, nextOpen, openCount, startLabel, startText, step, type Survey, type SurveyAnswer } from "./survey";
 
 const a = (choice: string | null, text: string | null = null): SurveyAnswer => ({ choice, text, at: "2026-12-24T00:00:00Z" });
 const s = (answers: Record<string, SurveyAnswer> = {}): Survey => ({ accepted: "2026-12-24T00:00:00Z", answers, aside: {} });
@@ -59,5 +59,30 @@ describe("survey", () => {
   it("does not ask documents where they run", () => {
     expect(ids(s({ kind: a("docs") }))).toEqual(["kind", "tools", "data", "secrets"]);
     expect(nextOpen(s({ kind: a("docs") }), "kind")).toBe("tools");
+  });
+  it("knows when leaving would lose something", () => {
+    expect(isChanged(undefined, null, "", "")).toBe(false);
+    expect(isChanged(undefined, "own", " ", "")).toBe(false);
+    expect(isChanged(undefined, "own", "A box", "")).toBe(true);
+    expect(isChanged(undefined, "web", "", "")).toBe(true);
+    expect(isChanged(a("web"), "web", "", "")).toBe(false);
+    expect(isChanged(a("web"), "docs", "", "")).toBe(true);
+    expect(isChanged(a(null, "Decisions"), "own", "Decisions ", "")).toBe(false);
+    expect(isChanged(a(null, "Decisions"), "own", "", "")).toBe(true);
+    expect(isChanged(a(null, "Decisions"), "docs", "Decisions", "")).toBe(true);
+    const some = { ...a("some"), names: ["gh", "Docker"] };
+    expect(isChanged(some, "some", "", "gh, Docker\n")).toBe(false);
+    expect(isChanged(some, "some", "", "gh")).toBe(true);
+    expect(isChanged(a("some"), "some", "", "")).toBe(false);
+  });
+  it("asks what to do with an answer that is not saved", () => {
+    const q = asked(s())[0];
+    const draw = (x: Survey, leaving?: { discard: () => void; stay: () => void }) => renderToStaticMarkup(createElement(QuestionForm, { q, survey: x, busy: false, error: null, onBack: () => {}, onSkip: () => {}, onSave: () => {}, leaving }));
+    const go = { discard: () => {}, stay: () => {} };
+    expect(draw(s({ kind: a("web") }))).not.toMatch(/not saved|Keep editing/);
+    expect(draw(s({ kind: a("web") }), go)).toMatch(/This answer is not saved.*Save.*Do not save.*Keep editing/);
+    expect(draw(s({ kind: a("web") }), go)).not.toMatch(/>Next<|>Back</);
+    expect(draw(s(), go)).toContain("It is not complete");
+    expect(draw(s({ kind: a(null, "x".repeat(501)) }), go)).toContain("It is too long");
   });
 });

@@ -1,16 +1,19 @@
 import { Button } from "@primer/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { answerText, asked, isAnswered, MAX_ANSWER, namesOf, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
+import { answerText, asked, isAnswered, isChanged, MAX_ANSWER, namesOf, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { Modal } from "./Modal";
 
-/** The questions, one at a time. Each answer is saved when "Save" is pressed, so it can be closed and gone on with later. */
+/** The questions, one at a time. Each answer is saved on its own, so it can be closed and gone on with later. Leaving a changed answer asks first. */
 export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; survey: Survey; onSaved: (s: Survey) => void; onClose: () => void }) {
   const [at, setAt] = useState<string | null>(() => nextOpen(survey, null) ?? asked(survey)[0].id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const head = useRef<HTMLHeadingElement>(null);
+  const changed = useRef(false);
+  /** Where the owner was going when a changed answer was not saved. */
+  const [leaving, setLeaving] = useState<{ go: (s: Survey) => void } | null>(null);
   const list = asked(survey);
   const q = list.find((x) => x.id === at) ?? null;
   const page = !survey.accepted ? "notice" : q?.id ?? "end";
@@ -21,10 +24,12 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
     setBusy(true); setError(null);
     answer.then((s) => { onSaved(s); then(s); }, (e) => setError(String(e?.message ?? e))).finally(() => setBusy(false));
   };
-  const go = (id: string | null) => { setError(null); setAt(id); };
+  const go = (id: string | null) => { setError(null); setLeaving(null); setAt(id); };
+  const leave = (to: (s: Survey) => void) => { if (changed.current && !busy) setLeaving({ go: to }); else to(survey); };
+  const onDraft = useCallback((is: boolean) => { changed.current = is; setLeaving(null); }, []);
 
   return (
-    <Modal label="Questions about this project" contentKey={page} onClose={onClose} lead={<b>{page === "notice" ? "Before you start" : q ? `Question ${list.indexOf(q) + 1} of ${list.length}` : "Your answers"}</b>}>
+    <Modal label="Questions about this project" contentKey={page} onClose={() => leave(onClose)} lead={<b>{page === "notice" ? "Before you start" : q ? `Question ${list.indexOf(q) + 1} of ${list.length}` : "Your answers"}</b>}>
       {page === "notice" ? (
         <div className="survey">
           <h3 ref={head} tabIndex={-1}>This way of working uses more tokens</h3>
@@ -36,9 +41,11 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
       ) : q ? (
         <QuestionForm
           key={q.id} q={q} survey={survey} busy={busy} error={error} head={head}
-          onBack={step(survey, q.id, -1) ? () => go(step(survey, q.id, -1)) : undefined}
-          onSkip={() => go(step(survey, q.id, 1))}
-          onSave={(choice, text, names) => save(api.answerSurvey(p, q.id, choice, text, names), (s) => setAt(survey.answers[q.id] ? step(s, q.id, 1) : nextOpen(s, q.id)))}
+          onBack={step(survey, q.id, -1) ? () => leave((s) => go(step(s, q.id, -1))) : undefined}
+          onSkip={() => leave((s) => go(step(s, q.id, 1)))}
+          onDraft={onDraft}
+          leaving={leaving ? { discard: () => leaving.go(survey), stay: () => { setLeaving(null); head.current?.focus(); } } : undefined}
+          onSave={(choice, text, names) => save(api.answerSurvey(p, q.id, choice, text, names), leaving?.go ?? ((s) => go(survey.answers[q.id] ? step(s, q.id, 1) : nextOpen(s, q.id))))}
         />
       ) : (
         <div className="survey">
@@ -58,9 +65,11 @@ export function SurveyDialog({ p, survey, onSaved, onClose }: { p: Project; surv
   );
 }
 
-export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onSave }: {
+export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onSave, onDraft, leaving }: {
   q: SurveyQuestion; survey: Survey; busy: boolean; error: string | null; head?: React.Ref<HTMLHeadingElement>;
   onBack?: () => void; onSkip: () => void; onSave: (choice: string | null, text: string | null, names: string[]) => void;
+  /** On every edit: whether it differs from the saved answer. */ onDraft?: (changed: boolean) => void;
+  /** Set while the owner is asked what to do with a changed answer. */ leaving?: { discard: () => void; stay: () => void };
 }) {
   const old = survey.answers[q.id];
   const [pick, setPick] = useState<string | null>(old ? old.choice ?? "own" : null);
@@ -69,6 +78,12 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
   const which = q.choices.find((c) => c.id === pick)?.names;
   const own = pick === "own", length = [...text].length;
   const ready = own ? text.trim() !== "" && length <= MAX_ANSWER : pick !== null && (!which || namesOf(names).length > 0);
+  const changed = isChanged(old, pick, text, which ? names : "");
+  useEffect(() => { onDraft?.(changed); }, [onDraft, changed, pick, text, names]);
+  useEffect(() => () => onDraft?.(false), [onDraft]);
+  const ask = useRef<HTMLParagraphElement>(null);
+  const asking = !!leaving;
+  useEffect(() => { if (asking) ask.current?.focus(); }, [asking]);
   return (
     <form className="survey" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSave(own ? null : pick, own ? text : null, which ? namesOf(names) : []); }}>
       <h3 ref={head} tabIndex={-1} id="survey-ask">{q.ask}</h3>
@@ -98,10 +113,21 @@ export function QuestionForm({ q, survey, busy, error, head, onBack, onSkip, onS
         </label>
       )}
       {error && <p role="alert">⚠ The answer could not be saved: {error}</p>}
+      {leaving && <p ref={ask} tabIndex={-1} role="alert"><b>This answer is not saved.</b>{!ready && (own && length > MAX_ANSWER ? " It is too long, so it cannot be saved yet." : " It is not complete, so it cannot be saved yet.")}</p>}
       <div className="survey-acts">
         <Button type="submit" variant="primary" disabled={!ready || busy}>{busy ? "Saving…" : "Save"}</Button>
-        <Button type="button" disabled={busy} onClick={onSkip}>{old ? "Next" : "Skip"}</Button>
-        {onBack && <Button type="button" disabled={busy} onClick={onBack}>Back</Button>}
+        {leaving ? (
+          <>
+            <Button type="button" disabled={busy} onClick={leaving.discard}>Do not save</Button>
+            <Button type="button" disabled={busy} onClick={leaving.stay}>Keep editing</Button>
+          </>
+        ) : (
+          <>
+            {/* with a changed answer, going on saves it */}
+            <Button type={old && changed && ready ? "submit" : "button"} disabled={busy} onClick={old && changed && ready ? undefined : onSkip}>{old ? "Next" : "Skip"}</Button>
+            {onBack && <Button type="button" disabled={busy} onClick={onBack}>Back</Button>}
+          </>
+        )}
       </div>
     </form>
   );

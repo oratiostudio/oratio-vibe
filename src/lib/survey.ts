@@ -23,6 +23,15 @@ export function isAnswered(s: Survey, q: SurveyQuestion): boolean {
 /** One name on each line; a comma also ends one, but not before "optional", which belongs to the name. */
 export const namesOf = (text: string): string[] => [...new Set(text.replace(/,[^\S\n]*(?=\(?optional\)?[^\S\n]*(?:[\n,]|$))/gi, " ").split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
 
+/** Whether what is on the form differs from the saved answer, so that leaving would lose it. `names` is "" for a choice that asks for none. */
+export function isChanged(old: SurveyAnswer | undefined, pick: string | null, text: string, names: string): boolean {
+  if (pick === null) return false;
+  if (!old) return pick !== "own" || text.trim() !== "";
+  if (pick !== (old.choice ?? "own")) return true;
+  if (pick === "own") return text.trim() !== (old.text ?? "").trim();
+  return namesOf(names).join("\n") !== namesOf((old.names ?? []).join("\n")).join("\n");
+}
+
 export const openCount = (s: Survey): number => asked(s).filter((q) => !isAnswered(s, q)).length;
 
 /** The next question without an answer after this one, from the start again if need be; null when all have one. */
