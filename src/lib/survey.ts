@@ -1,9 +1,9 @@
 // The survey of the guided start: what the files cannot say, asked with multiple-choice questions. Kept in the record by `survey.rs`; the words are shared.
 import words from "../../crates/project-core/src/survey.json";
 
-export interface SurveyChoice { id: string; label: string; means: string; recommended?: boolean }
+export interface SurveyChoice { id: string; label: string; means: string; recommended?: boolean; /** The question for the names that belong to this answer. */ names?: string }
 export interface SurveyQuestion { id: string; need: string; ask: string; /** Asked only once `question` has another answer than `not`. */ when?: { question: string; not: string }; choices: SurveyChoice[] }
-export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; at: string }
+export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; /** Programs. */ names?: string[]; at: string }
 export interface Survey { /** When the notice was accepted. */ accepted: string | null; answers: Record<string, SurveyAnswer>; aside: Record<string, { why: string; at: string }> }
 
 export const NOTICE: string[] = words.disclaimer;
@@ -14,12 +14,21 @@ const ALL = words.questions as SurveyQuestion[];
 export const asked = (s: Survey): SurveyQuestion[] =>
   ALL.filter((q) => !q.when || (s.answers[q.when.question] && s.answers[q.when.question].choice !== q.when.not));
 
-export const openCount = (s: Survey): number => asked(s).filter((q) => !s.answers[q.id]).length;
+/** Answered, and with names where the answer asks for them. */
+export function isAnswered(s: Survey, q: SurveyQuestion): boolean {
+  const a = s.answers[q.id];
+  return !!a && (!q.choices.find((c) => c.id === a.choice)?.names || !!a.names?.length);
+}
+
+/** One name on each line; a comma also ends one. */
+export const namesOf = (text: string): string[] => [...new Set(text.split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
+
+export const openCount = (s: Survey): number => asked(s).filter((q) => !isAnswered(s, q)).length;
 
 /** The next question without an answer after this one, from the start again if need be; null when all have one. */
 export function nextOpen(s: Survey, after: string | null): string | null {
   const all = asked(s), at = all.findIndex((q) => q.id === after) + 1;
-  return [...all.slice(at), ...all.slice(0, at)].find((q) => !s.answers[q.id])?.id ?? null;
+  return [...all.slice(at), ...all.slice(0, at)].find((q) => !isAnswered(s, q))?.id ?? null;
 }
 
 /** The neighbour in the list, whether or not it has an answer. */
@@ -28,7 +37,7 @@ export function step(s: Survey, from: string, by: -1 | 1): string | null {
   return all[all.findIndex((q) => q.id === from) + by]?.id ?? null;
 }
 
-export const answerText = (q: SurveyQuestion, a: SurveyAnswer): string => q.choices.find((c) => c.id === a.choice)?.label ?? a.text ?? "";
+export const answerText = (q: SurveyQuestion, a: SurveyAnswer): string => [q.choices.find((c) => c.id === a.choice)?.label ?? a.text ?? "", a.names?.join(", ")].filter(Boolean).join(": ");
 
 export function startText(s: Survey): string {
   const all = asked(s).length, open = openCount(s);

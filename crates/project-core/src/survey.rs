@@ -11,6 +11,7 @@ use crate::readiness;
 use crate::record::{self, Event, Log};
 use crate::share::WITHHELD;
 use crate::spot::clean_note;
+use crate::toolchain::program_name;
 use crate::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -21,6 +22,8 @@ use std::sync::OnceLock;
 pub(crate) const KIND: &str = "survey";
 /// The most characters of an own answer or a reason.
 pub const MAX_TEXT: usize = 500;
+/// The most programs that can be named.
+const MAX_NAMES: usize = 30;
 
 #[derive(Deserialize)]
 struct Questions {
@@ -48,6 +51,8 @@ struct When {
 struct Choice {
     id: String,
     label: String,
+    /// The question for the names that belong to this answer.
+    names: Option<String>,
 }
 
 pub(crate) fn questions() -> &'static [Question] {
@@ -70,6 +75,9 @@ enum Line {
         question: String,
         choice: Option<String>,
         text: Option<String>,
+        /// Programs that belong to the choice.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        names: Vec<String>,
         by: String,
     },
     Aside {
@@ -89,6 +97,8 @@ pub struct Answer {
     /// The id of a choice; `None` for an own answer.
     pub choice: Option<String>,
     pub text: Option<String>,
+    #[serde(default)]
+    pub names: Vec<String>,
     pub at: String,
 }
 
@@ -130,11 +140,15 @@ impl Survey {
     /// The questions about one need that are still to be answered. Own words about tools and secrets are not judged, so a choice is still
     /// asked for there.
     pub(crate) fn open(&self, need: &str) -> Vec<String> {
-        let settled = |a: &Answer| a.choice.is_some() || !matches!(need, "tools" | "secrets");
+        let settled = |q: &Question, a: &Answer| match chosen(q, a) {
+            // "yes", but not which ones
+            Some(c) => c.names.is_none() || !a.names.is_empty(),
+            None => !matches!(need, "tools" | "secrets"),
+        };
         questions()
             .iter()
             .filter(|q| q.need == need && self.applies(q))
-            .filter(|q| !self.answers.get(&q.id).is_some_and(settled))
+            .filter(|q| !self.answers.get(&q.id).is_some_and(|a| settled(q, a)))
             .map(|q| q.id.clone())
             .collect()
     }
@@ -165,9 +179,21 @@ impl Survey {
                     question,
                     choice,
                     text,
+                    names,
                     ..
                 }) if fits(&question, choice.as_deref()) => {
-                    s.answers.insert(question, Answer { choice, text, at });
+                    // anyone can edit the file, and the names are used to look for programs
+                    let names = names.iter().filter_map(|n| program_name(n));
+                    let names = names.take(MAX_NAMES).collect();
+                    s.answers.insert(
+                        question,
+                        Answer {
+                            choice,
+                            text,
+                            names,
+                            at,
+                        },
+                    );
                 }
                 Ok(Line::Aside { need, on, why, .. }) => {
                     s.aside.remove(&need);
@@ -206,14 +232,18 @@ fn fits(id: &str, choice: Option<&str>) -> bool {
     question(id).is_some_and(|q| choice.is_none_or(|c| q.choices.iter().any(|x| x.id == c)))
 }
 
+/// The choice, if it is one of the question's.
+fn chosen<'a>(q: &'a Question, a: &Answer) -> Option<&'a Choice> {
+    let id = a.choice.as_ref()?;
+    q.choices.iter().find(|c| c.id == *id)
+}
+
 fn words_of(q: &Question, a: &Answer) -> String {
-    let label = |c: &String| q.choices.iter().find(|x| x.id == *c);
-    a.choice
-        .as_ref()
-        .and_then(label)
-        .map(|c| c.label.clone())
-        .or_else(|| a.text.clone())
-        .unwrap_or_default()
+    match chosen(q, a) {
+        Some(c) if !a.names.is_empty() => format!("{}: {}", c.label, a.names.join(", ")),
+        Some(c) => c.label.clone(),
+        None => a.text.clone().unwrap_or_default(),
+    }
 }
 
 pub(crate) fn valid(data: &Value) -> bool {
@@ -280,13 +310,30 @@ pub fn accept(data_dir: &Path, project: &Project, now: i64) -> Result<Survey, St
     })
 }
 
-/// Answer one question with one of its choices, or in own words.
+fn names_of(names: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = vec![];
+    for n in names {
+        let name = program_name(&clean_note(n)).ok_or_else(|| {
+            format!(
+                "\"{}\" is not a program's name: write short text, not a path",
+                clean_note(n)
+            )
+        })?;
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&name)) {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
+/// Answer one question with one of its choices, or in own words. `names` goes with a choice that asks for them.
 pub fn answer(
     data_dir: &Path,
     project: &Project,
     id: &str,
     choice: Option<&str>,
     text: Option<&str>,
+    names: &[String],
     now: i64,
 ) -> Result<Survey, String> {
     let q = question(id).ok_or("there is no such question")?;
@@ -295,6 +342,19 @@ pub fn answer(
         (None, Some(t)) => Some(text_of(t, "the answer")?),
         _ => return Err("choose one of the answers, or write your own".into()),
     };
+    let wants = q
+        .choices
+        .iter()
+        .any(|c| Some(c.id.as_str()) == choice && c.names.is_some());
+    let names = match (wants, names) {
+        (true, []) => return Err("name at least one program".into()),
+        (true, n) if n.len() > MAX_NAMES => {
+            return Err(format!("at most {MAX_NAMES} programs can be named"))
+        }
+        (true, n) => names_of(n)?,
+        (false, []) => vec![],
+        _ => return Err("this answer takes no names".into()),
+    };
     add(data_dir, project, now, |s| {
         if s.accepted.is_none() {
             return Err("the notice has to be accepted first".into());
@@ -302,12 +362,13 @@ pub fn answer(
         if !s.applies(q) {
             return Err("this question is not asked for this project".into());
         }
-        let same = |a: &Answer| a.choice.as_deref() == choice && a.text == text;
+        let same = |a: &Answer| a.choice.as_deref() == choice && a.text == text && a.names == names;
         Ok(
             (!s.answers.get(id).is_some_and(same)).then(|| Line::Answer {
                 question: id.into(),
                 choice: choice.map(String::from),
                 text: text.clone(),
+                names: names.clone(),
                 by: OWNER.into(),
             }),
         )
@@ -385,11 +446,20 @@ fn words_of_line(line: Line) -> String {
             question: id,
             choice,
             text,
+            names,
             by,
         } => match question(&id).filter(|_| fits(&id, choice.as_deref())) {
             Some(q) => {
                 let at = String::new();
-                let said = one_line(words_of(q, &Answer { choice, text, at }));
+                let said = one_line(words_of(
+                    q,
+                    &Answer {
+                        choice,
+                        text,
+                        names,
+                        at,
+                    },
+                ));
                 format!("{by} answered \"{}\": {said}", q.ask)
             }
             None => format!("{by} answered a question of another version"),

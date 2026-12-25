@@ -407,7 +407,9 @@ fn kind(root: &Path, survey: Option<&Survey>) -> Said {
 }
 
 fn tools(root: &Path, survey: Option<&Survey>) -> Said {
-    let (listed, whole) = toolchain::declared_status(root);
+    let answer = survey.and_then(|s| s.answers.get("tools"));
+    let named = answer.map_or(&[][..], |a| &a.names);
+    let (listed, whole) = toolchain::declared_status(root, named);
     let of = |s: Availability| -> Vec<String> {
         listed
             .iter()
@@ -419,39 +421,40 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
     if !gone.is_empty() {
         let detail = format!(
             "{} not found on this computer",
-            plural(gone.len(), "listed tool was", "listed tools were")
+            plural(gone.len(), "program was", "programs were")
         );
         return (Missing, detail, gone);
     }
     if !whole {
-        return said(NotChecked, "The list of tools could not be read in full");
+        return said(
+            NotChecked,
+            "The list in .agentic/project.toml could not be read in full",
+        );
     }
     if listed.is_empty() {
-        let Some(s) = survey else {
+        if survey.is_none() {
             return said(NotChecked, UNREAD);
-        };
-        return match s.answers.get("tools") {
+        }
+        return match answer {
             None => said(
                 NotChecked,
-                "None are listed, and it is not answered yet whether it needs any",
+                "None are named, and it is not answered yet whether it needs any",
             ),
-            Some(a) if a.choice.as_deref() == Some("none") => {
-                said(Met, "None are listed, and you said it needs none")
-            }
+            Some(a) if a.choice.as_deref() == Some("none") => said(Met, "You said it needs none"),
             Some(a) => match &a.text {
                 // the words may say yes or no
                 Some(t) => (NotChecked, OWN_WORDS.into(), vec![t.clone()]),
-                None => said(Missing, "You said it needs some, but none are listed"),
+                None => said(Missing, "You said it needs some, but not which ones"),
             },
         };
     }
     if !unsure.is_empty() {
-        let detail = "It cannot be told whether every listed tool is installed";
+        let detail = "It cannot be told whether each one is installed";
         return (NotChecked, detail.into(), unsure);
     }
     let detail = format!(
-        "{} listed, and found on this computer",
-        plural(listed.len(), "tool", "tools")
+        "{} found on this computer",
+        plural(listed.len(), "program was", "programs were")
     );
     (Met, detail, of(Availability::Found))
 }

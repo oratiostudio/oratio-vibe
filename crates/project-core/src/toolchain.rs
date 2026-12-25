@@ -1078,23 +1078,80 @@ pub(crate) fn languages(root: &Path) -> Vec<String> {
     out
 }
 
-/// The tools the project lists itself and whether each is on this computer, and whether the whole list could be read.
-pub(crate) fn declared_status(root: &Path) -> (Vec<(String, Availability)>, bool) {
+/// What people call some programs, and their command or app.
+const COMMANDS: &[(&str, &str)] = &[
+    ("aws cli", "aws"),
+    ("claude code", "claude"),
+    ("docker desktop", "docker"),
+    ("github cli", "gh"),
+    ("google cloud cli", "gcloud"),
+    ("homebrew", "brew"),
+    ("node.js", "node"),
+    ("postgresql", "psql"),
+    ("python 3", "python3"),
+    ("stripe cli", "stripe"),
+    ("supabase cli", "supabase"),
+    ("vercel cli", "vercel"),
+    ("vs code", "visual studio code"),
+];
+
+/// A program name as the owner writes it. It is used to look for a file, so it cannot be a path.
+pub(crate) fn program_name(s: &str) -> Option<String> {
+    label(s).filter(|n| !n.contains(['/', '\\', ':']) && !n.starts_with(['.', '~']))
+}
+
+/// A program that the owner named: an MCP server of the project, else a command or an app. A name that leads nowhere is never "missing": it
+/// can be written another way, be a server from the owner's own settings, or sit where nothing is looked for.
+fn named_status(
+    root: &Path,
+    name: &str,
+    servers: &[(String, Option<String>)],
+    machine: &Machine,
+) -> Availability {
+    if let Some((_, c)) = servers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+        return command_status(root, c.as_deref(), machine);
+    }
+    let lower = name.to_lowercase();
+    let usual = COMMANDS.iter().find(|(n, _)| *n == lower).map(|(_, c)| *c);
+    let found = usual
+        .into_iter()
+        .chain([lower.as_str()])
+        .any(|n| app_status(n, machine) == Availability::Found)
+        // Windows ignores case, and the check for its placeholder programs knows the small letters
+        || (!cfg!(windows) && (machine.on_path)(name));
+    if found {
+        Availability::Found
+    } else {
+        Availability::Unknown
+    }
+}
+
+/// The tools the project lists itself and those in `named`, whether each is on this computer, and whether the whole list could be read.
+pub(crate) fn declared_status(
+    root: &Path,
+    named: &[String],
+) -> (Vec<(String, Availability)>, bool) {
     let mut warnings = vec![];
     let listed = declared_tools(root, &mut warnings);
     let whole = warnings.is_empty();
-    if listed.is_empty() {
+    if listed.is_empty() && named.is_empty() {
         return (vec![], whole);
     }
     let servers = mcp_servers(root, &mut vec![]);
     let all = with_machine(|machine| {
-        listed
+        let mut all: Vec<(String, Availability)> = listed
             .into_iter()
             .map(|d| {
                 let status = status_of(root, &d, &servers, machine);
                 (d.name, status)
             })
-            .collect()
+            .collect();
+        for n in named {
+            if !all.iter().any(|(x, _)| x.eq_ignore_ascii_case(n)) {
+                all.push((n.clone(), named_status(root, n, &servers, machine)));
+            }
+        }
+        all
     });
     (all, whole)
 }

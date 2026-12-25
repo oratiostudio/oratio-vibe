@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { QuestionForm } from "../components/Survey";
-import { answerText, asked, nextOpen, openCount, startLabel, startText, step, type Survey, type SurveyAnswer } from "./survey";
+import { answerText, asked, isAnswered, namesOf, nextOpen, openCount, startLabel, startText, step, type Survey, type SurveyAnswer } from "./survey";
 
 const a = (choice: string | null, text: string | null = null): SurveyAnswer => ({ choice, text, at: "2026-12-24T00:00:00Z" });
 const s = (answers: Record<string, SurveyAnswer> = {}): Survey => ({ accepted: "2026-12-24T00:00:00Z", answers, aside: {} });
@@ -42,5 +42,17 @@ describe("survey", () => {
     expect(draw(s({ secrets: a(null, "On paper") }))).toContain("On paper");
     expect(answerText(q, a("env"))).toBe("In a .env file that Git ignores");
     expect(answerText(q, a(null, "On paper"))).toBe("On paper");
+  });
+  it("asks which programs when the answer is yes, and again for a yes without names", () => {
+    const q = asked(s()).find((x) => x.id === "tools")!;
+    const yes = s({ tools: a("some") }), named = s({ tools: { ...a("some"), names: ["gh", "Docker"] } });
+    const draw = (x: Survey) => renderToStaticMarkup(createElement(QuestionForm, { q, survey: x, busy: false, error: null, onSkip: () => {}, onSave: () => {} }));
+    expect(draw(s())).not.toContain("Which ones?");
+    expect(draw(yes)).toContain("Which ones?");
+    expect(draw(named)).toContain("gh\nDocker");
+    expect([isAnswered(yes, q), isAnswered(named, q)]).toEqual([false, true]);
+    expect(nextOpen(yes, "runs")).toBe("tools");
+    expect(answerText(q, named.answers.tools)).toBe("Yes: gh, Docker");
+    expect(namesOf(" gh \n\nDocker, gh")).toEqual(["gh", "Docker"]);
   });
 });

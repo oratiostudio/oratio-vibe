@@ -128,7 +128,7 @@ mod tests {
                 Some(t) => (None, Some(t)),
                 None => (a.as_str(), None),
             };
-            all["answers"][q] = json!({ "choice": choice, "text": text, "at": "" });
+            all["answers"][q] = json!({ "choice": choice, "text": text, "at": "", "names": if choice == Some("some") { vec!["surely-not-a-program-zzz"] } else { vec![] } });
         }
         all["aside"]["risks"] = json!({ "why": "Secret reason", "at": "" });
         let survey: Survey = serde_json::from_value(all).unwrap();
@@ -179,7 +179,7 @@ mod tests {
         );
         let v = project_needs(Some(&p)).unwrap();
         assert_eq!(ids(&v, "questions"), ["secrets"]);
-        assert_eq!(row(&v, "tools")["state"], "missing");
+        assert_ne!(row(&v, "tools")["state"], "met");
         assert_eq!(row(&v, "kind")["found"][1], "A <b>box</b> QUEUE_DATA>>>");
     }
 
