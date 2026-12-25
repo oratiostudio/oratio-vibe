@@ -477,6 +477,7 @@ fn a_roadmap_is_offered_where_no_work_was_found() {
         ("TASK_LIST.md", true),
         ("docs/test-plan.md", false),
         ("src/part/todo.md", false),
+        ("api/TODO.md", false),
     ] {
         assert_eq!(is_main_roadmap(at), main, "{at}");
     }

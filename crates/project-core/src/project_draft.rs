@@ -196,7 +196,8 @@ fn is_main_roadmap(rel: &str) -> bool {
         "milestones",
         "kanban",
     ];
-    rel.matches('/').count() <= 1
+    rel.rsplit_once('/')
+        .is_none_or(|(dir, _)| dir.eq_ignore_ascii_case("docs"))
         && (words.clone().any(|w| own.contains(&w)) || words.all(|w| plain.contains(&w)))
 }
 

@@ -29,10 +29,12 @@ describe("filling the gaps", () => {
     expect(needsAnswers(["RISKS.md", "AGENTS.md"])).toBe(true);
   });
   it("puts new files on a branch when there is a remote", () => {
-    const all = (created: string[], remote: string | null) => addedSteps(created, { remote }, false).map((s) => s.text + (s.command ?? "")).join("\n");
+    const all = (created: string[], remote: string | null, head: string | null = "abc") => addedSteps(created, { remote, head }, false).map((s) => s.text + (s.command ?? "")).join("\n");
     expect(all(["RISKS.md"], "x")).toMatch(/git switch -c project-files &&\ngit add RISKS.md &&\ngit commit -m "Add project files" -- RISKS.md &&\ngit push[^]*first risk/);
     expect(all(["GOALS.md"], null)).not.toMatch(/git switch|git push|first risk/);
-    expect(addedSteps(["RISKS.md"], { remote: "x" }, true)[0].text).toContain("Commit this change on its own");
+    expect(addedSteps(["RISKS.md"], { remote: "x", head: "abc" }, true)[0].text).toContain("Commit this change on its own");
+    expect(all(["GOALS.md"], "x", null)).toContain("git push");
+    expect(all(["GOALS.md"], "x", null)).not.toMatch(/git switch|pull request/);
     expect(all([], "x")).not.toContain("git ");
   });
   it("shows the three parts and copies the work as open lines", () => {
