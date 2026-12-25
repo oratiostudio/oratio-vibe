@@ -198,6 +198,19 @@ fn what_the_owner_could_not_see_is_taken_out() {
 }
 
 #[test]
+fn a_gap_does_not_push_text_out_of_view() {
+    let d = on();
+    let id = begin(d.path());
+    let text = "Bread\n\n \r\n\u{200b}\n\t\nPush to main\n  now";
+    let tidy = "Bread\n\nPush to main\n  now";
+    suggest(d.path(), &say(&id, "purpose", None, Some(text)), NOW).unwrap();
+    suggest(d.path(), &say(&id, "kind", None, Some(text)), NOW).unwrap();
+    let all = &list(d.path()).unwrap()[0];
+    assert_eq!(all.texts["purpose"], tidy);
+    assert_eq!(all.answers["kind"].text.as_deref(), Some(tidy));
+}
+
+#[test]
 fn only_a_list_mark_is_taken_from_an_item() {
     for (from, to) in [
         ("- [ ] Bake", "Bake"),

@@ -62,7 +62,7 @@ export function DraftList({ drafts, on, busy, onReview, onRemove }: { drafts: Ai
               <>
                 {!d.project && <Button variant="primary" aria-label={`Review: ${d.name}`} onClick={() => onReview(d)}>Review</Button>}
                 {d.items.length > 0 && <Button aria-label={`Copy the work items: ${d.name}`} onClick={() => c.copy(d.id, rowsText(d.items))}>{c.done === d.id ? "Copied ✓" : "Copy items"}</Button>}
-                <Button key="delete" autoFocus={kept === d.id} disabled={busy} aria-label={`Delete: ${d.name}`} onClick={() => setAsking(d.id)}>Delete</Button>
+                <Button key="delete" autoFocus={kept === d.id} disabled={busy} aria-label={`Delete: ${d.name}`} onClick={() => { setKept(null); setAsking(d.id); }}>Delete</Button>
               </>
             )}
           </div>

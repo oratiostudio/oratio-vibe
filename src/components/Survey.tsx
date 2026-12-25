@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { answerText, asked, isAnswered, isChanged, MAX_ANSWER, namesOf, nextOpen, NOTICE, openCount, step, type Survey, type SurveyQuestion } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { Modal } from "./Modal";
+import { GrowText } from "./ui";
 
 /** The questions, one at a time. Each answer is saved on its own, so it can be closed and gone on with later. Leaving a changed answer asks first. */
 export function SurveyDialog({ p, survey, suggested, onSaved, onClose }: { p: Project; survey: Survey; /** By question: what an AI tool suggests. Only Save makes it an answer. */ suggested?: Record<string, Suggested>; onSaved: (s: Survey) => void; onClose: () => void }) {
@@ -107,13 +108,13 @@ export function QuestionForm({ q, survey, suggestion, busy, error, head, onBack,
       {which && (
         <label className="survey-own">
           <span>{which}</span>
-          <textarea rows={3} value={names} onChange={(e) => setNames(e.target.value)} />
+          <GrowText value={names} onText={setNames} />
         </label>
       )}
       {own && (
         <label className="survey-own">
           <span>Your answer. Never put a password or key here.</span>
-          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+          <GrowText value={text} onText={setText} />
           {length > MAX_ANSWER && <span role="alert">⚠ {length} characters. At most {MAX_ANSWER} can be saved.</span>}
         </label>
       )}

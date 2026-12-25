@@ -144,9 +144,17 @@ fn find<'a>(all: &'a mut [Idea], id: &str) -> Result<&'a mut Idea, String> {
     })
 }
 
-/// Text from an AI without what the owner could not see: it would go into their files unnoticed.
+/// Text from an AI without what the owner could not see or could miss, as it would go into their files unnoticed: characters that show
+/// nothing, and gaps of more than one empty line, which push what follows out of view.
 fn visible(s: &str) -> String {
-    s.chars().filter(|c| !unseen(*c)).collect()
+    let seen: String = s.chars().filter(|c| !unseen(*c)).collect();
+    let mut out: Vec<&str> = vec![];
+    for l in seen.trim().lines().map(str::trim_end) {
+        if !l.is_empty() || out.last().is_some_and(|b| !b.is_empty()) {
+            out.push(l);
+        }
+    }
+    out.join("\n")
 }
 
 /// One line of text from an AI.
@@ -168,7 +176,7 @@ fn sized(s: String, what: &str, most: usize) -> Result<String, String> {
 /// Some lines of text from an AI.
 fn prose(s: &str, what: &str) -> Result<String, String> {
     let s = visible(s);
-    let lines = s.trim().lines().map(crate::pull_view::plain_text);
+    let lines = s.lines().map(crate::pull_view::plain_text);
     sized(lines.collect::<Vec<_>>().join("\n"), what, MAX_TEXT)
 }
 

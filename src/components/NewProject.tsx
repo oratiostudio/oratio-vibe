@@ -6,6 +6,7 @@ import { asksGoals, asksPurpose, emptyAbout, MAX_GOALS, MAX_LINE, MAX_NAME, MAX_
 import { openCount, startText, type Survey } from "../lib/survey";
 import { Modal } from "./Modal";
 import { SurveyDialog } from "./Survey";
+import { GrowText } from "./ui";
 
 type Stage = "folder" | "questions" | "about" | "preview" | "done";
 const STEP: Partial<Record<Stage, string>> = { folder: "Step 1 of 4: Folder", questions: "Step 2 of 4: Questions", about: "Step 3 of 4: About the project", preview: "Step 4 of 4: Files" };
@@ -122,7 +123,7 @@ export function AboutForm({ about: a, only, byAi, head, onChange }: { about: Abo
   const area = (key: "purpose" | "users" | "notFor", label: string, hint: string) => (
     <label className="survey-own">
       <span><b>{label}</b><span className="hsub"> {hint}</span></span>
-      <textarea rows={3} maxLength={MAX_TEXT} value={a[key]} onChange={(e) => onChange({ ...a, [key]: e.target.value })} />
+      <GrowText maxLength={MAX_TEXT} value={a[key]} onText={(s) => onChange({ ...a, [key]: s })} />
     </label>
   );
   const goal = (n: number, part: Partial<About["goals"][number]>) => onChange({ ...a, goals: a.goals.map((g, i) => (i === n ? { ...g, ...part } : g)) });
@@ -140,8 +141,8 @@ export function AboutForm({ about: a, only, byAi, head, onChange }: { about: Abo
         <span><b>Goals</b><span className="hsub"> What it should reach, and how you will know that it works.</span></span>
         {a.goals.map((g, n) => (
           <div className="newp-goal" key={n}>
-            <TextInput block maxLength={MAX_LINE} aria-label={`Goal ${n + 1}`} placeholder="For example: ordering is quick" value={g.text} onChange={(e) => goal(n, { text: e.target.value })} />
-            <TextInput block maxLength={MAX_LINE} aria-label={`How you know that goal ${n + 1} works`} placeholder="For example: five people order in under a minute" value={g.check} onChange={(e) => goal(n, { check: e.target.value })} />
+            <GrowText oneLine maxLength={MAX_LINE} aria-label={`Goal ${n + 1}`} placeholder="For example: ordering is quick" value={g.text} onText={(text) => goal(n, { text })} />
+            <GrowText oneLine maxLength={MAX_LINE} aria-label={`How you know that goal ${n + 1} works`} placeholder="For example: five people order in under a minute" value={g.check} onText={(check) => goal(n, { check })} />
             {a.goals.length > 1 && <Button aria-label={`Remove goal ${n + 1}`} onClick={() => onChange({ ...a, goals: a.goals.filter((_, i) => i !== n) })}>Remove</Button>}
           </div>
         ))}

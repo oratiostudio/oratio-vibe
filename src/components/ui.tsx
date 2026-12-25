@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Label } from "@primer/react";
 import type { Counts, State } from "../lib/types";
 import { LANES, STATE_META } from "../lib/format";
@@ -52,6 +52,23 @@ export function AgentBadge({ agentic, signals }: { agentic: boolean; signals: st
   return agentic
     ? <Label variant="done" title={signals.join("\n")}>🤖 Uses AI agents</Label>
     : <Label variant="secondary" title="No files for AI agents and no commits written by one were found">No AI agents seen</Label>;
+}
+
+/** A text box as high as its text, so that nothing in it is out of view. `oneLine`: a line break becomes a space. */
+export function GrowText({ oneLine, onText, ...rest }: { value: string; oneLine?: boolean; onText: (s: string) => void } & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = box.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [rest.value]);
+  return <textarea ref={box} rows={oneLine ? 1 : 3} {...rest} onChange={(e) => onText(oneLine ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value)} />;
 }
 
 export function useCopy() {
