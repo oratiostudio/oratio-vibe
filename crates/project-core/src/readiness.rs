@@ -449,7 +449,7 @@ fn tools(root: &Path, survey: Option<&Survey>) -> Said {
         };
     }
     if !unsure.is_empty() {
-        let detail = "Not found, but it cannot be told for sure";
+        let detail = "It cannot be told whether each one is installed";
         return (NotChecked, detail.into(), unsure);
     }
     let detail = format!(

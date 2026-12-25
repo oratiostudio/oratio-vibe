@@ -283,7 +283,8 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
   own, one question at a time, and can skip, stop and change answers. Before the first question a notice says that projects built this way
   generally use more tokens.
 - **Programs it needs.** Name a command (`gh`), an app (Blender) or a server from `.mcp.json`; some usual names, such as "GitHub CLI", are known too. The
-  app looks whether each is on this computer and runs none of them. One it cannot find is "not checked", since it may go by another name. Those listed under `[[tools]]` in `.agentic/project.toml` count as well. Named
+  app looks whether each is on this computer and runs none of them. One it cannot find is "not checked", since it may go by another name. Apps are looked for on
+  macOS only; on Windows and Linux only programs on the search path can be found. Those listed under `[[tools]]` in `.agentic/project.toml` count as well. Named
   programs show here, not under Toolchain.
 - A recommended thing can be **set aside** with a reason, and taken back. A required one cannot.
 - Answers and reasons go into the [saved record](#the-saved-record-and-the-audit-export): a later one is added and the earlier one stays. Nothing is written
