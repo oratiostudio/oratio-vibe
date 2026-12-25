@@ -128,13 +128,13 @@ export function Card({ p, masked = false, badges = [], trouble = [], warnings, o
               <Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} />
               <Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} />
             </div>
-            {(p.agentic || !none) && (
-              <ul className="statuses" aria-label={`About ${p.name}`}>
-                {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
-                {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
-              </ul>
-            )}
           </>
+        )}
+        {(p.agentic || !none) && (
+          <ul className="statuses" aria-label={`About ${p.name}`}>
+            {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
+            {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+          </ul>
         )}
         {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
         {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}

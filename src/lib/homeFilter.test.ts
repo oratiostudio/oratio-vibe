@@ -221,6 +221,11 @@ describe("card status pills", () => {
     expect(html).toContain('aria-label="Open p"');
     expect(html).not.toContain(">Open</button>");
   });
+  it("keeps the agent badge on a project that has no roadmap", () => {
+    const html = card(proj("bare", { agentic: true, signals: [".claude/"], items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } }));
+    expect(html).toContain("No roadmap");
+    expect(html).toContain("Uses AI agents");
+  });
   it("does not repeat the uncommitted count in the footer", () => {
     expect(card(proj("dirty", { dirty: 2 }))).not.toContain("2 changed");
   });

@@ -114,7 +114,7 @@ export default function App() {
             </div>
             <span className="spacer" />
             <div className="themebox">
-            <IconButton icon={GearIcon} aria-label="Settings" aria-current={settings ? "page" : undefined} variant={settings ? "default" : "invisible"} onClick={() => { setOpen(null); setSettings(true); }} />
+            <IconButton icon={GearIcon} aria-label="Settings" aria-current={settings ? "page" : undefined} variant={settings ? "default" : "invisible"} onClick={() => setSettings(true)} />
             <SegmentedControl aria-label="Color theme" onChange={(i) => setChoice(THEMES[i])}>
               <SegmentedControl.Button selected={choice === "system"} leadingVisual={DeviceDesktopIcon}>System</SegmentedControl.Button>
               <SegmentedControl.Button selected={choice === "light"} leadingVisual={SunIcon}>Light</SegmentedControl.Button>
@@ -129,11 +129,11 @@ export default function App() {
             </div>
             <p className="muted small" role="status">{r.githubWait !== null && waitText(r.githubWait)}</p>
             <Paused.Provider value={r.paused}>
-            {r.unread && view !== "live" ? (
-              <div className="empty">Nothing was read since the app was opened, because reading is paused. Scan reads everything once.</div>
-            ) : settings ? (
+            {settings ? (
               <Settings useGh={r.useGh} canGh={!!r.root} hideAmounts={amounts.hidden} hidePrivate={hidePrivate.hidden}
                 onGh={(on) => { pages.clear(); void r.setUseGh(on); }} onAmounts={amounts.setHidden} onPrivate={hidePrivate.setHidden} />
+            ) : r.unread && view !== "live" ? (
+              <div className="empty">Nothing was read since the app was opened, because reading is paused. Scan reads everything once.</div>
             ) : open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} themeTick={tick} initialItem={open.item} initialAdd={open.add} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (
