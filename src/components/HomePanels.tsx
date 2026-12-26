@@ -42,13 +42,13 @@ export function FlightList({ rows, hidePrivate, onOpen }: { rows: FlightRow[]; h
         const secret = !r.p || isPrivate(r.p);
         const text = r.kind === "job" || !secret || !hidePrivate ? r.text : r.hidden ?? shown({ text: r.text, private: true, rowId: null }, true);
         const name = r.p?.name ?? (hidePrivate ? "Private repository" : r.repository);
-        const [glyph, word] = r.known === false ? ["?", "State unknown"] : r.idle ? ["○", "Finished or idle"] : WORDS[r.kind];
+        const [glyph, word] = r.known === false ? ["?", "State unknown"] : r.idle ? ["○", "Session"] : WORDS[r.kind];
         return (
           <li key={i} className="hrow">
             <span className={`kind ${r.known === false || r.idle ? "" : "success"}`}><span aria-hidden="true">{glyph}</span> {word}</span>
             <div className="hbody">
               <span className="htitle">{text}</span>
-              <span className="hsub">{name}{r.kind === "session" && r.known !== false && (r.idle ? " · still open, not working" : " · working")}</span>
+              <span className="hsub">{name}{r.kind === "session" && r.known !== false && (r.idle ? " · finished or idle, still open" : " · working")}</span>
             </div>
             {r.p && <button className="act" aria-label={`Open: ${text} (${name})`} onClick={() => onOpen(r.p!.path, r.id)}>Open</button>}
           </li>

@@ -54,7 +54,7 @@ describe("sessions and runner jobs on Home", () => {
     const rows = atWork(work([session("web", "busy"), session("web", "idle"), session("web", "waiting"), session("web", "unknown")], [job("in review"), job("queued"), job("parked"), job("failed"), job("merged")]), [web, vault], true);
     expect(rows.map((r) => [r.kind, r.known, !!r.idle])).toEqual([["session", true, false], ["session", true, true], ["session", false, false], ["job", true, false], ["job", true, false]]);
     const idle = running(work([session("web", "idle")]), false);
-    expect(idle).toContain("Finished or idle");
+    expect(idle).toContain("finished or idle, still open");
     expect(idle).not.toContain("· working");
     expect(running(work([session("vault", "idle")]), true)).not.toContain("llama");
     expect(running(work([session("web", "unknown")]), false)).toContain("State unknown");
