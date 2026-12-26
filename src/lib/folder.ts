@@ -26,6 +26,7 @@ export function folderNote(p: Pick<Project, "branch" | "defaultBranch" | "folder
     const { what, one } = file(f.unmerged);
     means.push(`${what} ${one ? "has" : "have"} changes here that ${main} does not have yet, so an item can show as done before it is merged.`);
   }
+  if (f.unknown) means.push("Its files could not be compared with what is there, so its items may be out of date.");
   const outOfDate = means.length > 0;
   if (!outOfDate) means.push("The files with its items are the same there.");
   return { where: `This folder is ${[on, behind].filter(Boolean).join(", ")}.`, means: means.join(" "), outOfDate };

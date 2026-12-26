@@ -26,7 +26,7 @@ export interface Pr {
 }
 export interface Counts { done: number; partial: number; todo: number; blocked: number }
 /** Compared with the default branch as this computer last fetched it. */
-export interface Folder { behind: number; /** Files with items that are newer there. */ newer: string[]; /** Files with items that this branch changed and that are not merged yet. */ unmerged: string[] }
+export interface Folder { behind: number; /** Files with items that are newer there. */ newer: string[]; /** Files with items that this branch changed and that are not merged yet. */ unmerged: string[]; /** git could not compare the files. */ unknown?: boolean }
 export interface Project {
   path: string; name: string; git: boolean; githubDir: boolean; agentic: boolean; signals: string[];
   branch: string | null;

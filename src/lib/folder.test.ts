@@ -26,6 +26,11 @@ describe("a folder that is not what main is", () => {
     expect(n.where).toBe("This folder is on feat.");
     expect(n.means).toBe("ROADMAP.md has changes here that main does not have yet, so an item can show as done before it is merged.");
   });
+  it("does not call files the same that could not be compared", () => {
+    const p = at("alone", 2);
+    p.folder!.unknown = true;
+    expect(folderNote(p, true)).toMatchObject({ outOfDate: true, means: "Its files could not be compared with what is there, so its items may be out of date." });
+  });
   it("does not warn when only the code is behind", () => {
     const n = folderNote(at("main", 3), false)!;
     expect([n.outOfDate, n.means]).toEqual([false, "The files with its items are the same there."]);

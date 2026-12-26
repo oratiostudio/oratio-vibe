@@ -129,7 +129,11 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
 
     let roadmap_found = read_trackers(&root, &mut p);
     if let Some(default) = p.default_branch.as_deref() {
-        p.folder = crate::folder::read(&root, default, p.branch.as_deref(), &p.sources);
+        // a file that the manifest lists counts also when it has no rows here yet
+        let listed = declared_trackers(&p.manifest);
+        let mut files: Vec<String> = listed.iter().map(|t| norm_path(&t.path)).collect();
+        files.extend(p.sources.iter().cloned());
+        p.folder = crate::folder::read(&root, default, p.branch.as_deref(), &files);
     }
 
     if is_git {

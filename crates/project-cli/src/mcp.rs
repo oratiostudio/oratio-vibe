@@ -126,6 +126,7 @@ fn folder(p: &Project) -> Value {
         "commitsBehindDefaultBranch": f.behind,
         "trackerFilesNewerThere": f.newer,
         "trackerFilesNotMerged": f.unmerged,
+        "filesNotCompared": f.unknown,
         "note": "The items are read from this folder as it is. Check a row against the default branch before you start it. Compared as of the last fetch.",
     })
 }
@@ -1134,7 +1135,7 @@ mod tests {
         p.folder = Some(project_core::folder::Folder {
             behind: 3,
             newer: vec!["ROADMAP.md".into()],
-            unmerged: vec![],
+            ..Default::default()
         });
         let v = ask(&p);
         assert_eq!(v["folder"]["commitsBehindDefaultBranch"], 3);

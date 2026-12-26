@@ -53,6 +53,7 @@ fn found(behind: u32, newer: &[&str], unmerged: &[&str]) -> Option<Folder> {
         behind,
         newer: own(newer),
         unmerged: own(unmerged),
+        unknown: false,
     })
 }
 
@@ -127,6 +128,28 @@ fn items_changed_on_another_branch_are_not_in_main_yet() {
     r.git(&["checkout", "-q", "feat"]);
     let both = ["ROADMAP.md"];
     assert_eq!(r.folder(), found(2, &both, &both));
+}
+
+#[test]
+fn a_branch_without_common_history_is_not_called_the_same() {
+    let r = Repo::new();
+    r.git(&["checkout", "-q", "--orphan", "alone"]);
+    r.commit("ROADMAP.md", "- [ ] something else\n");
+    let f = r.folder().unwrap();
+    assert_eq!((f.behind, f.unknown), (1, true));
+    assert!(f.newer.is_empty() && f.unmerged.is_empty());
+}
+
+#[test]
+fn a_file_that_the_manifest_lists_counts_before_it_has_rows() {
+    let r = Repo::new();
+    let list = "schema = 1\n\n[[trackers]]\npath = \"./docs/work.md\"\nkind = \"roadmap\"\n";
+    r.commit(".agentic/project.toml", list);
+    r.commit("docs/work.md", "# Work\n");
+    r.commit("docs/work.md", "# Work\n\n- [ ] first\n");
+    r.fetched("main");
+    r.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    assert_eq!(r.folder(), found(1, &["docs/work.md"], &[]));
 }
 
 #[test]
