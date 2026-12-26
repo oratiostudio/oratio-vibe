@@ -491,12 +491,32 @@ pub fn row_id(text: &str) -> Option<String> {
     }
 }
 
-/// The column of a table that says how far a row is.
+/// A column that says when a row will be done, not whether it is.
+fn is_target(name: &str) -> bool {
+    any(
+        name,
+        &[
+            "done when",
+            "done if",
+            "done means",
+            "done criteria",
+            "done looks like",
+            "definition of done",
+        ],
+    )
+}
+
+/// The column of a table that says how far a row is. A "Done when" column does not, and neither does a table that gives
+/// the meaning of each status.
 pub(crate) fn status_col(header: &[String]) -> Option<usize> {
-    header.iter().position(|c| {
-        let n = norm(c);
-        any(&n, &["status", "state", "done", "progress"])
-    })
+    let names: Vec<String> = header.iter().map(|c| norm(c)).collect();
+    let ix = names.iter().position(|n| {
+        any(n, &["status", "state", "progress"]) || (has(n, "done") && !is_target(n))
+    })?;
+    let explained = names
+        .get(ix + 1)
+        .is_some_and(|n| any(n, &["meaning", "means"]) && !is_target(n));
+    (!explained).then_some(ix)
 }
 
 /// Where the Status cell of a row is. An unescaped `|` in a cell adds cells: read a last-column Status from the end, else look for the
@@ -650,14 +670,18 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
-                    let taskish = cells.iter().any(|c| {
-                        any(
-                            &norm(c),
-                            &[
-                                "id", "task", "tasks", "item", "feature", "story", "ticket", "work",
-                            ],
-                        )
-                    });
+                    // with a "Done when" column and no Status, nothing says whether a row is still to do
+                    let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
+                    let taskish = !unsaid
+                        && cells.iter().any(|c| {
+                            any(
+                                &norm(c),
+                                &[
+                                    "id", "task", "tasks", "item", "feature", "story", "ticket",
+                                    "work",
+                                ],
+                            )
+                        });
                     table = Some((status_col, ln, cells.len(), taskish));
                 }
                 Some((status_col, hdr, width, taskish)) => {
@@ -908,6 +932,62 @@ mod tests {
         );
         assert_eq!(it[0].text, "1 — Core");
         assert_eq!(it[0].refs, Vec::<u32>::new());
+    }
+
+    #[test]
+    fn a_done_when_column_is_not_a_status() {
+        for head in [
+            "Done when",
+            "**Done when** (all of it)",
+            "Done means",
+            "Definition of done",
+            "Done criteria",
+        ] {
+            let md = format!("## Steps\n\n| Step | What | {head} |\n|---|---|---|\n| AR8 | A reviewer | No review is open |\n| AR9 | A loop | |\n");
+            assert!(
+                parse_markdown("docs/specs/a.md", &md, &role()).is_empty(),
+                "{head}"
+            );
+            // the real Status column is still found beside it
+            let md = format!(
+                "| Step | {head} | Status |\n|---|---|---|\n| AR8 | No review is open | merged |\n"
+            );
+            let it = parse_markdown("PLAN.md", &md, &role());
+            assert_eq!((it.len(), it[0].state), (1, State::Done), "{head}");
+        }
+        let it = parse_markdown(
+            "PLAN.md",
+            "| Task | Done |\n|---|---|\n| Shed | yes |\n| Door | |\n",
+            &role(),
+        );
+        let st: Vec<State> = it.iter().map(|i| i.state).collect();
+        assert_eq!(st, [State::Done, State::Todo]);
+    }
+
+    #[test]
+    fn a_done_when_table_does_not_say_what_is_left_to_do() {
+        // phases that may long be built: the spec only says how to tell
+        let md = "## 9. Phases\n\n| Phase | Work | Done when |\n|---|---|---|\n| 1 | The workspace | the tests pass |\n| 2 | The command line | |\n";
+        let spec = role_for("docs/specs/a.md").unwrap();
+        assert!(parse_markdown("docs/specs/a.md", md, &spec).is_empty());
+        let md = md.replace("Done when", "Size");
+        assert_eq!(parse_markdown("docs/specs/a.md", &md, &spec).len(), 2);
+    }
+
+    #[test]
+    fn a_table_that_explains_its_statuses_is_not_a_task_list() {
+        for head in [
+            "| State | Meaning | Next |",
+            "| Code | Status | What it means |",
+        ] {
+            let md = format!("{head}\n|---|---|---|\n| building | in progress | merged |\n| done | done | final |\n");
+            assert!(parse_markdown("PLAN.md", &md, &role()).is_empty(), "{head}");
+        }
+        // work on words: the meaning is what is written, the status is how far it is
+        let md = "| Term | Meaning | Status |\n|---|---|---|\n| shed | a hut | todo |\n";
+        assert_eq!(parse_markdown("PLAN.md", md, &role()).len(), 1);
+        let md = "| Status | Item | Meaning |\n|---|---|---|\n| todo | shed | a hut |\n";
+        assert_eq!(parse_markdown("PLAN.md", md, &role()).len(), 1);
     }
 
     #[test]

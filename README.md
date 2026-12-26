@@ -61,7 +61,8 @@ written to the project until you click the button.
 - **Reads trackers generically** (no project-specific rules). In files named like `ROADMAP`, `BACKLOG`, `TODO`,
   `TASKS`, `PLAN`, `STATE`, `IN_FLIGHT`, `PROGRESS`, `CHECKLIST` it extracts:
   - checkboxes: `[x]` done, `[~]` partly, `[ ]` not started, `[-]` withdrawn (skipped);
-  - table rows that have a `Status` column (blank status means not started);
+  - table rows that have a `Status` column (blank status means not started). A `Done when` column is not a status, and a table
+    that gives the meaning of each status is not a task list;
   - bare bullets, only where the file or a short heading gives them a meaning (`Backlog`, `In progress`,
     `Blocked`, `Done`); long prose bullets and prose headings are ignored.
   - Anything it cannot place is skipped, never guessed. `archive/`, `node_modules/`, `target/` etc. are skipped.
