@@ -11,18 +11,21 @@ export interface FlightRow {
   text: string; id?: string; kind: "item" | "pr" | "session" | "job";
   /** False for a session in a state the app does not know. */
   known?: boolean;
+  /** A session that is still open and not at work: its last turn is over, or it was not given any. */
+  idle?: boolean;
   /** Shown when masked. A job's text has only numbers and its state. */
   hidden?: string;
 }
 
 const WORDS: Record<FlightRow["kind"], [string, string]> = { pr: ["⑂", "Draft PR"], item: ["▶", "In progress"], session: ["▶", "Session"], job: ["▶", "Runner job"] };
 
-type Group = FlightRow["kind"] | "unknown";
+type Group = FlightRow["kind"] | "unknown" | "idle";
 const GROUPS: { key: Group; label: string; tone: Tone }[] = [
-  { key: "session", label: "Sessions working", tone: "go" }, { key: "unknown", label: "Sessions, state unknown", tone: "wait" },
+  { key: "session", label: "Sessions working", tone: "go" }, { key: "idle", label: "Sessions finished or idle", tone: "rest" },
+  { key: "unknown", label: "Sessions, state unknown", tone: "wait" },
   { key: "job", label: "Runner jobs", tone: "go" }, { key: "pr", label: "Draft pull requests", tone: "go" }, { key: "item", label: "Items in progress", tone: "go" },
 ];
-const groupOf = (r: FlightRow): Group => (r.known === false ? "unknown" : r.kind);
+const groupOf = (r: FlightRow): Group => (r.known === false ? "unknown" : r.idle ? "idle" : r.kind);
 
 interface Common {
   scanning: boolean;
@@ -39,13 +42,13 @@ export function FlightList({ rows, hidePrivate, onOpen }: { rows: FlightRow[]; h
         const secret = !r.p || isPrivate(r.p);
         const text = r.kind === "job" || !secret || !hidePrivate ? r.text : r.hidden ?? shown({ text: r.text, private: true, rowId: null }, true);
         const name = r.p?.name ?? (hidePrivate ? "Private repository" : r.repository);
-        const [glyph, word] = r.known === false ? ["?", "State unknown"] : WORDS[r.kind];
+        const [glyph, word] = r.known === false ? ["?", "State unknown"] : r.idle ? ["○", "Session"] : WORDS[r.kind];
         return (
           <li key={i} className="hrow">
-            <span className={`kind ${r.known === false ? "" : "success"}`}><span aria-hidden="true">{glyph}</span> {word}</span>
+            <span className={`kind ${r.known === false || r.idle ? "" : "success"}`}><span aria-hidden="true">{glyph}</span> {word}</span>
             <div className="hbody">
               <span className="htitle">{text}</span>
-              <span className="hsub">{name}{r.kind === "session" && r.known !== false && " · working"}</span>
+              <span className="hsub">{name}{r.kind === "session" && r.known !== false && (r.idle ? " · finished or idle, still open" : " · working")}</span>
             </div>
             {r.p && <button className="act" aria-label={`Open: ${text} (${name})`} onClick={() => onOpen(r.p!.path, r.id)}>Open</button>}
           </li>

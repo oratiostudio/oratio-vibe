@@ -50,9 +50,13 @@ describe("sessions and runner jobs on Home", () => {
   it("shows a public project's session in full", () => {
     expect(needs(work([session("web", "waiting")]), true)).toContain("feed the llama");
   });
-  it("lists work and leaves out what is idle, waiting or stopped", () => {
+  it("lists work and idle sessions, and leaves out what waits or stopped", () => {
     const rows = atWork(work([session("web", "busy"), session("web", "idle"), session("web", "waiting"), session("web", "unknown")], [job("in review"), job("queued"), job("parked"), job("failed"), job("merged")]), [web, vault], true);
-    expect(rows.map((r) => [r.kind, r.known])).toEqual([["session", true], ["session", false], ["job", true], ["job", true]]);
+    expect(rows.map((r) => [r.kind, r.known, !!r.idle])).toEqual([["session", true, false], ["session", true, true], ["session", false, false], ["job", true, false], ["job", true, false]]);
+    const idle = running(work([session("web", "idle")]), false);
+    expect(idle).toContain("finished or idle, still open");
+    expect(idle).not.toContain("· working");
+    expect(running(work([session("vault", "idle")]), true)).not.toContain("llama");
     expect(running(work([session("web", "unknown")]), false)).toContain("State unknown");
     expect(running(work([session("web", "unknown")]), false)).not.toContain("working");
   });
@@ -67,7 +71,8 @@ describe("a project's card", () => {
   it("has numbers and states only", () => {
     const w = work([session("vault", "waiting", { waitingFor: "llama" }), session("vault", "busy"), session("vault", "busy"), session("web", "idle")], [job("needs decision"), job("building")]);
     expect(workBadges(w, "/r/vault", 0).map((b) => b.text)).toEqual(["1 session waiting for you", "1 runner job needs your decision", "2 sessions working", "1 runner job under way"]);
-    expect(workBadges(w, "/r/web", 0)).toEqual([]);
+    expect(workBadges(w, "/r/web", 0)).toMatchObject([{ text: "1 session finished or idle", variant: "secondary" }]);
+    expect(workBadges(w, "/r/other", 0)).toEqual([]);
     expect(workBadges(null, "/r/vault", 0)).toEqual([]);
   });
 });

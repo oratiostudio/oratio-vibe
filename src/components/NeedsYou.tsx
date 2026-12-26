@@ -68,7 +68,7 @@ export function needBars(n: HomeNeeds, hide: boolean): BarRow[] {
   const at = new Map<string, { label: string; rows: Record<BarTone, number> }>();
   for (const k of NEED_KINDS) for (const r of n[k]) {
     const key = placeOf(r, hide);
-    const one = at.get(key) ?? { label: placeName(r, hide), rows: { wait: 0, review: 0, stop: 0, go: 0 } };
+    const one = at.get(key) ?? { label: placeName(r, hide), rows: { wait: 0, review: 0, stop: 0, go: 0, rest: 0 } };
     one.rows[toneOf(k)]++;
     at.set(key, one);
   }

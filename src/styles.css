@@ -276,7 +276,7 @@ select { min-height: var(--control); }
 .keybtn { display: inline-flex; align-items: center; gap: 8px; min-height: var(--control); padding: 0 12px; border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); background: none; color: var(--fgColor-default); font: inherit; font-size: var(--font-sub); cursor: pointer; }
 .keybtn i { flex: none; width: 12px; height: 12px; border-radius: 3px; }
 .t-wait { background: var(--mark-wait); } .t-review { background: var(--mark-review); } /* blocked is hatched too, so colour is not the only sign */
-.t-stop { background: repeating-linear-gradient(135deg, var(--mark-stop) 0 4px, color-mix(in srgb, var(--mark-stop) 60%, var(--surface)) 4px 7px); } .t-go { background: var(--mark-go); }
+.t-stop { background: repeating-linear-gradient(135deg, var(--mark-stop) 0 4px, color-mix(in srgb, var(--mark-stop) 60%, var(--surface)) 4px 7px); } .t-go { background: var(--mark-go); } .t-rest { background: var(--fgColor-muted); }
 @media (forced-colors: active) { .bars .track i, .keybtn i { forced-color-adjust: none; } }
 .chartbox { padding: 0 20px 14px; }
 .gaps { margin: 0; padding: 0 20px 14px 38px; display: grid; gap: 6px; font-size: var(--font-sub); color: var(--fgColor-muted); }

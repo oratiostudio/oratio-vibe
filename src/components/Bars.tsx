@@ -1,4 +1,4 @@
-export type Tone = "wait" | "review" | "stop" | "go";
+export type Tone = "wait" | "review" | "stop" | "go" | "rest";
 export interface BarPart { tone: Tone; count: number; /** "3 blocked": for the tooltip and the screen reader. */ words: string }
 export interface BarRow { key: string; label: string; parts: BarPart[]; /** What a click opens, for the screen reader. */ opens: string }
 
