@@ -96,7 +96,9 @@ export function pieceView(p: Project, x: Piece, masked: boolean): PieceView {
     const on = waitsFor(p, x.itemId), next = unblocks(p, x.itemId).map((u) => u.item);
     const lines = signs.map((s) => {
       const l = signLine(s, x.place, masked);
-      return s.from === "row" && s.waits && on.length ? { ...l, word: `waits for ${names(on, masked)}` } : l;
+      // a reason that names another project says more than the names here
+      const here = s.from === "row" && s.waits && (!s.reason || s.reason.startsWith("depends on a held item"));
+      return here && on.length ? { ...l, word: `waits for ${names(on, masked)}` } : l;
     });
     if (next.length) lines.push({ what: "Unblocks", glyph: "→", word: names(next, masked), tone: "idle" });
     return { tag: v?.tag ?? null, title: v?.rest ?? "An item", lines, sel: { t: "item", id: x.itemId } };

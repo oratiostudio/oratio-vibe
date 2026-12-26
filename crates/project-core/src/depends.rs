@@ -128,8 +128,10 @@ fn in_cell(cell: &str) -> Vec<Name> {
 }
 
 fn names_of(it: &Item) -> Vec<Name> {
-    // the long form: the short one may end before the name does
-    let mut out = in_text(it.full_text.as_deref().unwrap_or(&it.text));
+    // the long form, without its marks: the short one may end before the name does
+    let long = it.full_text.as_ref();
+    let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
+    let mut out = in_text(long.as_deref().unwrap_or(&it.text));
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
 }

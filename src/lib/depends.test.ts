@@ -48,6 +48,8 @@ describe("what waits for what", () => {
     const lines = (masked: boolean) => pieceView(p, x, masked).lines.map((l) => `${l.what}: ${l.word}`);
     expect(lines(false)).toEqual(["Task list: waits for Buy a llama", "Unblocks: Brush the llama"]);
     expect(lines(true)).toEqual(["Task list: waits for 1 item", "Unblocks: 1 item"]);
+    const said = (reason: string) => pieceView(p, { ...x, signs: [{ ...row, reason } as Piece["signs"][number]] }, false).lines[0].word;
+    expect([said("depends on a held item: Buy a llama"), said("depends on shop: Hay")]).toEqual(["waits for Buy a llama", "depends on shop: Hay"]);
     const html = renderToStaticMarkup(createElement(PanelBody, { panel: { t: "piece", key: "k" }, p, graph: { pieces: [x], held: 0, oldBranches: 0 }, live: undefined, masked: false, onOpen: () => {} }));
     expect(html).toMatch(/Waits for<\/h3>[^]*Buy a llama[^]*Finishing this unblocks<\/h3>[^]*Brush the llama/);
   });

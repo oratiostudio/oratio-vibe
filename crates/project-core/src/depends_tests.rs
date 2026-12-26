@@ -57,6 +57,10 @@ fn an_id_is_matched_whole_and_a_finished_item_holds_nothing() {
     let text = "- [x] AR1 Save\n- [ ] AR10 Merge\n- [ ] Test AR1 again\n- [ ] X, depends on AR1\n- [ ] Y, depends on AR10, and after AR1\n";
     assert_eq!(waits(text, 3), Vec::<usize>::new());
     assert_eq!(waits(text, 4), [1]);
+    // the same behind marks, at the end of a long row
+    let long = "x ".repeat(130);
+    let text = format!("- [x] AR1 Save\n- [ ] Test AR1 again\n- [ ] AR2 Run\n- [ ] X {long}, depends on **AR1**, and after `AR2`\n");
+    assert_eq!(waits(&text, 3), [2]);
     // no row has the id, and only a longer one starts the same
     assert_eq!(
         waits("- [ ] AR10 Merge\n- [ ] X, depends on AR1\n", 1),
