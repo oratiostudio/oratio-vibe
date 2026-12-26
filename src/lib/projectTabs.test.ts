@@ -18,7 +18,7 @@ describe("project tabs", () => {
   });
   it("opens a group on its first view, then on the one it showed last", () => {
     let s = showGroup(START, "advanced");
-    expect(s.view).toBe("flow");
+    expect(s.view).toBe("toolchain");
     s = showView(s, "worktrees");
     s = showGroup(s, "activity");
     expect(s.view).toBe("landed");

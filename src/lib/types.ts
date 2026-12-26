@@ -94,13 +94,12 @@ export type LedgerStatus = "queued" | "building" | "inReview" | "merged" | "park
 export interface LedgerRow { item: string; status: LedgerStatus; rawStatus: string; pr: number | null; prState: string | null; note: string; cost?: number | null; tokens?: number | null; minutes?: number | null }
 export interface Ledger { path: string; status: string | null; rows: LedgerRow[]; before: number | null; after: number | null; parsed: boolean; modified?: number }
 
-/** What is selected in the board or the flow diagram. */
+/** What is selected on the project page. */
 export type Sel =
   | { t: "item"; id: string }
   | { t: "pr"; n: number }
   | { t: "branch"; name: string }
-  | { t: "worktree"; path: string }
-  | { t: "lane"; s: State | "git" };
+  | { t: "worktree"; path: string };
 
 export interface UsageTotals { input: number; output: number; cacheCreation: number; cacheRead: number; messages: number; sessions: number; filesSkipped: number; /** Null: the log names no model. */ byModel?: ModelUse[] }
 export interface ModelUse { model: string | null; input: number; output: number; cacheCreation: number; cacheRead: number; messages: number }

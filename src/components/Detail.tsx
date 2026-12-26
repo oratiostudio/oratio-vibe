@@ -3,8 +3,8 @@ import { Button, Flash } from "@primer/react";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { recordId } from "../lib/launches";
-import { ago, itemsIn, projectPrompt, STATE_META, taskPrompt, verdictOf, wtName } from "../lib/format";
-import type { Item, Project, Sel, State, WorktreeInfo } from "../lib/types";
+import { ago, projectPrompt, STATE_META, taskPrompt, verdictOf, wtName } from "../lib/format";
+import type { Item, Project, Sel, WorktreeInfo } from "../lib/types";
 import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
@@ -49,7 +49,6 @@ export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = 
         {sel.t === "pr" && <PrDetail {...common} look={look} n={sel.n} />}
         {sel.t === "branch" && <BranchDetail {...common} name={sel.name} />}
         {sel.t === "worktree" && <WorktreeDetail {...common} w={wts.find((x) => x.path === sel.path)} />}
-        {sel.t === "lane" && <LaneDetail {...common} s={sel.s} />}
       </div>
     </Modal>
   );
@@ -260,30 +259,6 @@ function BranchDetail({ p, name, onSelect, masked }: Common & { name: string }) 
         {b.pr !== null && <><dt>Pull request</dt><dd><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: b.pr as number })}>#{b.pr}</button></dd></>}
       </dl>
       <Actions p={p} masked={masked} prompt={`In ${p.name}, review branch ${b.name} (${b.ahead} commits ahead of ${p.defaultBranch}). Tell me what it does, whether it is safe to merge, and what is left. Do not change anything yet.`} />
-    </div>
-  );
-}
-
-function LaneDetail({ p, s, onSelect, masked }: Common & { s: State | "git" }) {
-  if (s === "git") {
-    return (
-      <div>
-        <h2 className="dtitle">Branches & pull requests</h2>
-        {p.prs.map((x) => <div key={x.number} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: x.number })}>⑂ {prLabel(x, masked)}</button></div>)}
-        {p.branches.filter((b) => !b.isDefault && b.status !== "merged").map((b) => <div key={b.name} className="linkrow"><button className="linkbtn" onClick={() => onSelect({ t: "branch", name: b.name })}>{masked ? PRIVATE_BRANCH : b.name} <span className="muted">↑{b.ahead} · {b.status}</span></button></div>)}
-        <Actions p={p} masked={masked} prompt={projectPrompt(p)} />
-      </div>
-    );
-  }
-  const items = itemsIn(p, s);
-  const m = STATE_META[s];
-  return (
-    <div>
-      <Tag lane={m.lane as "now"}>{m.glyph} {m.label} · {items.length}</Tag>
-      <ul className="plain">
-        {items.slice(0, 60).map((i) => <li key={i.id}><button className="linkbtn" onClick={() => onSelect({ t: "item", id: i.id })}>{itemTitle(i, masked)}</button></li>)}
-      </ul>
-      {items.length > 60 && <p className="muted small">+{items.length - 60} more on the board, under Plan.</p>}
     </div>
   );
 }

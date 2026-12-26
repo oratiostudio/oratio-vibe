@@ -5,7 +5,7 @@ export const VIEW_LABELS = {
   landed: "Landed", timeline: "Timeline",
   ready: "Readiness", spot: "Spot checks", guardrails: "Guardrails",
   cost: "Cost",
-  flow: "Flow", toolchain: "Toolchain", git: "Branches & PRs", worktrees: "Worktrees", code: "Code TODOs",
+  toolchain: "Toolchain", git: "Branches & PRs", worktrees: "Worktrees", code: "Code TODOs",
 } as const;
 export type ViewId = keyof typeof VIEW_LABELS;
 export type GroupId = "plan" | "activity" | "safety" | "cost" | "advanced";
@@ -17,7 +17,7 @@ export const GROUPS: readonly Group[] = [
   { id: "activity", label: "Activity", views: ["landed", "timeline"] },
   { id: "safety", label: "Safety", views: ["ready", "spot", "guardrails"] },
   { id: "cost", label: "Cost", views: ["cost"] },
-  { id: "advanced", label: "Advanced", views: ["flow", "toolchain", "git", "worktrees", "code"] },
+  { id: "advanced", label: "Advanced", views: ["toolchain", "git", "worktrees", "code"] },
 ];
 
 export const shownGroups = (groups: readonly Group[] = GROUPS): Group[] => groups.filter((g) => g.views.length > 0);

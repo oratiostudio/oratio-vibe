@@ -49,11 +49,6 @@ written to the project until you click the button.
 
 ![Landed](docs/screenshots/landed.png)
 
-**Flow** (under Advanced): the project as a Mermaid diagram (lanes, items, the pull requests they cite). Every box is clickable and opens the
-same details dialog.
-
-![Flow, dark](docs/screenshots/flow-dark.png)
-
 ## Features
 
 - **Scans a folder** (depth 3) for every directory with `.git` or `.github`. A linked worktree resolves to its
@@ -117,7 +112,6 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Safety | Spot checks | The landed changes you should look at yourself, and what you said about them. See [Spot checks](#spot-checks). |
 | Safety | Guardrails | How the default branch is protected on GitHub, and which scans are on. See [Guardrails](#guardrails). |
 | Cost | | Tokens and minutes, the token budget and report exports; with cost tracking on, also dollar amounts, the money budget, spend, a forecast and the latest run's planned and actual cost. It has the cost switches and works whether or not Hand to agent is on. |
-| Advanced | Flow | A Mermaid diagram: project → lanes → items, items → the PRs they cite, project → branches → PRs. **Every box is clickable** (or Tab + Enter) and opens its details in a dialog. |
 | Advanced | Toolchain | Who worked, the tools, what they make and where it lands. See [Toolchain](#toolchain). |
 | Advanced | Branches & PRs, Code TODOs | Plain lists. |
 | Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
@@ -934,7 +928,7 @@ crates/project-runner the lead runner, a separate binary that is off by default
 crates/project-watch  decides when the app looks at each project again, and lists sessions and runner jobs
 crates/runner-link    the local socket between the app and the runner
 src-tauri             Tauri shell: the watcher, its settings and page commands, plus the VS Code / Claude / URL launchers
-src/                  React UI (Home, Board, Flow, Detail, Live and more)
+src/                  React UI (Home, Board, Graph, Detail, Live and more)
 ```
 
 `project-core` shells out to `git` and `gh` (and, for the list of sessions, `claude agents --json`) the same way worktree-explorer's core does. The shared pieces
@@ -1028,7 +1022,7 @@ accept a folder that has `.git` or `.github`, shell-quote everything, and never 
 
 | | macOS | Linux | Windows |
 |-|-------|-------|---------|
-| Scanning, board, flow, MCP, CLI | ✅ | ✅ | ✅ (best effort) |
+| Scanning, board, graph, MCP, CLI | ✅ | ✅ | ✅ (best effort) |
 | Open in VS Code | ✅ | ✅ (needs `code` on PATH) | ✅ (needs `code` on PATH) |
 | Open in Claude (one click) | ✅ opens Terminal | ✅ first terminal found, else copies the command | ✅ opens PowerShell, else copies the command |
 

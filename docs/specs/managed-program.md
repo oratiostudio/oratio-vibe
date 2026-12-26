@@ -455,7 +455,8 @@ wait for what the project requires ([guided start](guided-start.md), section 6).
 
 **Brought forward in part by the owner on 2026-12-23.** The project page now has four of these as tabs: Plan (Board, and Run
 renamed "Hand to agent"), Activity (Landed, Timeline), Cost, and Advanced (Flow, Toolchain, Branches & PRs, Worktrees, Code
-TODOs). Safety holds Spot checks and Guardrails. Live is not yet hidden.
+TODOs). Safety holds Spot checks and Guardrails. Live is not yet hidden. Flow was retired on 2026-12-25: it repeated the Board, and Graph and
+Branches & PRs already show its links.
 
 **Sees.** By default: Home, Activity, Plan, Safety, Cost. Everything else sits under Advanced. Live is hidden unless the
 runner is on. Proposed grouping: Activity is Landed and Timeline; Plan is Board and Run; Safety is spot checks and

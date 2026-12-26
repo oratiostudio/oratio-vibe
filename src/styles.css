@@ -373,7 +373,6 @@ select { min-height: var(--control); }
 .gline[data-tone="bad"] { color: var(--fgColor-danger); }
 .more { width: 100%; border: 1px dashed var(--borderColor-default); background: transparent; border-radius: var(--radius-control); min-height: var(--control); padding: 0 6px; cursor: pointer; color: var(--fgColor-muted); }
 .box { border: 1px solid var(--borderColor-default); border-radius: var(--radius-panel); padding: 8px 12px 16px; overflow: auto; }
-.hint { margin: 6px 0 8px; }
 .diagram { min-height: 200px; }
 .diagram svg { max-width: none; height: auto; display: block; margin: 0 auto; }
 .diagram g.node { cursor: pointer; }

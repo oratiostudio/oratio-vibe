@@ -19,7 +19,7 @@ for approval, being built, in checks, in review, or merged and not yet green. No
 - No separate background program. When the app quits, watching stops.
 - No runner features. Runner jobs are shown as the runner reports them today.
 - No notifications, and no live sessions of tools other than Claude Code, which the app has no way to list.
-- Flow, Toolchain and the organization map stay as they are.
+- Flow, Toolchain and the organization map stay as they are. (Flow was retired later, on 2026-12-25.)
 
 ## 3. What exists today
 

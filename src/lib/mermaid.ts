@@ -30,6 +30,24 @@ export function readPalette(): Palette {
   };
 }
 
+/** Text safe inside a quoted Mermaid label, hard-wrapped on word boundaries. */
+export function label(s: string, max = 34, lines = 3): string {
+  const clean = s.replace(/["<>`\[\]{}|]/g, "'").replace(/#/g, "#35;").replace(/\s+/g, " ").trim();
+  const words = clean.split(" ");
+  const out: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > max && cur) { out.push(cur); cur = w; } else cur = (cur + " " + w).trim();
+  }
+  if (cur) out.push(cur);
+  if (out.length > lines) {
+    const kept = out.slice(0, lines);
+    kept[lines - 1] = Array.from(kept[lines - 1]).slice(0, max - 1).join("") + "…";
+    return kept.join("<br/>");
+  }
+  return out.map((l) => (Array.from(l).length > max ? Array.from(l).slice(0, max - 1).join("") + "…" : l)).join("<br/>");
+}
+
 let seq = 0;
 
 /** `securityLevel: "strict"` stays on: clicks are handled by the caller from the rendered SVG, not by Mermaid. */
