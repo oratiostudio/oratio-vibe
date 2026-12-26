@@ -477,11 +477,15 @@ pub fn changed_rows<'a>(
 }
 
 /// Find a lead / operating prompt file (for example `prompts/dev-lead.md`), nearest to the root first.
+/// A run log is never one: the starter prompt has agents keep `build-log/DEVLEAD_RUN.md`, whose name would match.
 pub fn find_lead_prompt(root: &Path) -> Option<String> {
     let mut found: Vec<(usize, String)> = Vec::new();
     walk(root, root, 0, &mut |rel, depth| {
         let name = rel.rsplit('/').next().unwrap_or(rel);
-        if !name.to_lowercase().ends_with(".md") {
+        let run_log = crate::ledger::DEFAULT_PATTERNS
+            .iter()
+            .any(|p| crate::ledger::glob_match(p, name));
+        if run_log || !name.to_lowercase().ends_with(".md") {
             return;
         }
         let stem = name.rsplit_once('.').map(|x| x.0).unwrap_or(name);
@@ -915,8 +919,19 @@ pub(crate) mod tests {
             find_lead_prompt(t.path()).as_deref(),
             Some("prompts/dev-lead.md")
         );
+        // the run log an agent keeps sorts first, and is nearer to the root here
+        fs::create_dir_all(t.path().join("build-log")).unwrap();
+        fs::write(t.path().join("build-log/DEVLEAD_RUN.md"), "x").unwrap();
+        fs::write(t.path().join("devlead_t4_run.md"), "x").unwrap();
+        fs::write(t.path().join("DEVLEAD_RUN_LEDGER.md"), "x").unwrap();
+        assert_eq!(
+            find_lead_prompt(t.path()).as_deref(),
+            Some("prompts/dev-lead.md")
+        );
         let e = tempfile::tempdir().unwrap();
         assert_eq!(find_lead_prompt(e.path()), None);
+        fs::write(e.path().join("DEVLEAD_RUN.md"), "x").unwrap();
+        assert_eq!(find_lead_prompt(e.path()), None, "only a run log");
     }
 
     fn wt(branch: &str, status: &str, live: Option<Vec<&str>>, missing: bool) -> WorktreeInfo {
