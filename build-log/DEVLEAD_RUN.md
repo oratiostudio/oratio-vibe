@@ -101,7 +101,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | MP11 Add and edit items | merged | #153 | branch queue/edit-items; covered by the owner's approval of 2026-12-24 |
 | Release notes 0.2.0, second pass | merged | #154 | branch queue/release-notes; asked for by the owner on 2026-12-25 |
 | Design critique of every page | merged | #155 | branch queue/design-critique-all-pages; asked for by the owner on 2026-12-25 |
-| Retire the Flow view | open | #156 | branch queue/retire-flow; approved by the owner on 2026-12-25 |
+| Retire the Flow view | merged | #156 | branch queue/retire-flow; approved by the owner on 2026-12-25 |
 | Item dependencies: read all, show, pick | open | #157 | branch queue/item-dependencies, on top of #156; approved by the owner on 2026-12-25 |
 
 ## Decisions asked
