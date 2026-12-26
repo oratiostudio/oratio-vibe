@@ -103,7 +103,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Design critique of every page | merged | #155 | branch queue/design-critique-all-pages; asked for by the owner on 2026-12-25 |
 | Retire the Flow view | merged | #156 | branch queue/retire-flow; approved by the owner on 2026-12-25 |
 | Item dependencies: read all, show, pick | merged | #157 | branch queue/item-dependencies, on top of #156; approved by the owner on 2026-12-25 |
-| Screenshots, roadmap and to-do check | in review | #PRSCREENS | branch queue/screens-and-roadmap; asked for by the owner on 2026-12-25 |
+| Screenshots, roadmap and to-do check | in review | PRSCREENS | branch queue/screens-and-roadmap; asked for by the owner on 2026-12-25 |
 
 ## Decisions asked
 
