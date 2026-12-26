@@ -506,17 +506,24 @@ fn is_target(name: &str) -> bool {
     )
 }
 
-/// The column of a table that says how far a row is. A "Done when" column does not, and neither does a table that gives
-/// the meaning of each status.
+/// The first column named after a status. A "Done when" column is not one.
+fn status_named(header: &[String]) -> Option<usize> {
+    header.iter().map(|c| norm(c)).position(|n| {
+        any(&n, &["status", "state", "progress"]) || (has(&n, "done") && !is_target(&n))
+    })
+}
+
+/// A table that gives the meaning of each status, right after it. It explains words; its rows are not work.
+fn is_legend(header: &[String]) -> bool {
+    status_named(header)
+        .and_then(|ix| header.get(ix + 1))
+        .map(|c| norm(c))
+        .is_some_and(|n| any(&n, &["meaning", "means"]) && !is_target(&n))
+}
+
+/// The column of a table that says how far a row is.
 pub(crate) fn status_col(header: &[String]) -> Option<usize> {
-    let names: Vec<String> = header.iter().map(|c| norm(c)).collect();
-    let ix = names.iter().position(|n| {
-        any(n, &["status", "state", "progress"]) || (has(n, "done") && !is_target(n))
-    })?;
-    let explained = names
-        .get(ix + 1)
-        .is_some_and(|n| any(n, &["meaning", "means"]) && !is_target(n));
-    (!explained).then_some(ix)
+    status_named(header).filter(|_| !is_legend(header))
 }
 
 /// Where the Status cell of a row is. An unescaped `|` in a cell adds cells: read a last-column Status from the end, else look for the
@@ -587,6 +594,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     // (status column, header line, header cell count, header names a task column)
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
     let mut waits_col = None;
+    let mut legend = false;
 
     let lines: Vec<&str> = text.lines().collect();
     for (i, raw) in lines.iter().enumerate() {
@@ -669,6 +677,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 None => {
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
+                    legend = is_legend(&cells);
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     // with a "Done when" column and no Status, nothing says whether a row is still to do
                     let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
@@ -684,6 +693,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         });
                     table = Some((status_col, ln, cells.len(), taskish));
                 }
+                Some(_) if legend => {}
                 Some((status_col, hdr, width, taskish)) => {
                     if ln == hdr + 1 && is_separator(&cells) {
                         continue;
@@ -983,6 +993,13 @@ mod tests {
             let md = format!("{head}\n|---|---|---|\n| building | in progress | merged |\n| done | done | final |\n");
             assert!(parse_markdown("PLAN.md", &md, &role()).is_empty(), "{head}");
         }
+        // nor where a heading, or the file, would give its rows a meaning
+        let md = "## Next\n\n| Ticket state | Meaning |\n|---|---|\n| queued | Approved, waits |\n\n| Ticket | Size |\n|---|---|\n| 7 | S |\n";
+        let it = parse_markdown("PLAN.md", md, &role());
+        assert_eq!((it.len(), it[0].text.as_str()), (1, "7 — S"));
+        let md = "| State | Meaning |\n|---|---|\n| building | the agent works |\n";
+        let r = role_for("IN_FLIGHT.md").unwrap();
+        assert!(parse_markdown("IN_FLIGHT.md", md, &r).is_empty());
         // work on words: the meaning is what is written, the status is how far it is
         let md = "| Term | Meaning | Status |\n|---|---|---|\n| shed | a hut | todo |\n";
         assert_eq!(parse_markdown("PLAN.md", md, &role()).len(), 1);
