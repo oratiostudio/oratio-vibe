@@ -37,7 +37,7 @@ export function mergeQueue(scan: Queue, snap: Queue): Queue {
   const held = new Set(snap.onHold.map((h) => h.id));
   const extra = scan.onHold.filter((h) => !held.has(h.id));
   const extraIds = new Set(extra.map((h) => h.id));
-  return { ready: snap.ready.filter((e) => !extraIds.has(e.id)), onHold: [...snap.onHold, ...extra] };
+  return { ...snap, ready: snap.ready.filter((e) => !extraIds.has(e.id)), onHold: [...snap.onHold, ...extra] };
 }
 
 /** What is sent to the hand-off: the included items in the owner's order, and everything on hold. */

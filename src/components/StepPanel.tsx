@@ -8,6 +8,7 @@ import { pieceView, signLine, type Graph, type Piece } from "../lib/graph";
 import { ONLY_WHILE_RUN, placeText, runnerFacts, sessionFacts, stepOf, tiedBy, workersOf, type Fact, type Reports, type SessionModels, type StepId } from "../lib/step";
 import type { Project, Sel } from "../lib/types";
 import { Modal } from "./Modal";
+import { Waiting } from "./Waiting";
 
 export type Panel = { t: "step"; id: StepId } | { t: "piece"; key: string };
 
@@ -86,6 +87,7 @@ function PieceBody({ x, p, live, models, masked, onOpen }: { x: Piece; p: Projec
       <ul className="reasons">
         {x.signs.map((s, i) => { const l = signLine(s, x.place, masked); return <li key={i}>{l.what}: {l.word}</li>; })}
       </ul>
+      {x.itemId !== null && <Waiting p={p} id={x.itemId} masked={masked} onSelect={onOpen} />}
       {tiedBy(x).map((t) => <p key={t} className="muted small">{t}</p>)}
       {workers.map((w) => <div key={w.key}><h3 className="h3">{w.title}</h3><Facts f={w.facts} tokens={w.tokens} /></div>)}
       {workers.length === 0 && <><h3 className="h3">Who works on it</h3><Facts f={{ loop: "Not known: no session and no runner job is tied to it.", tool: "Not known.", model: "Not known." }} /></>}

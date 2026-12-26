@@ -12,7 +12,7 @@ const items = [
 ];
 const p = {
   path: "/r/vault", name: "vault", items, git: true, gh: "ok", defaultBranch: "main",
-  prs: [{ number: 7, title: "Llama work", branch: "claude/llama" }], branches: [{ name: "claude/llama" }],
+  prs: [{ number: 7, title: "Llama work", branch: "claude/llama" }], branches: [{ name: "claude/llama" }], queue: { ready: [], onHold: [] },
 } as unknown as Project;
 const pull = (checks: string, place: Place, o: object = {}) => ({ from: "pull", number: 7, draft: false, checks, place, by: null, ...o }) as Sign;
 const job = (state: string, place: Place | null, o: object = {}) => ({ from: "job", id: 4, state, pr: null, place, by: null, ...o }) as Sign;

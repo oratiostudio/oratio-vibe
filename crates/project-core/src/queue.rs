@@ -1,11 +1,12 @@
 //! The work queue: which unfinished items are ready to be handed to a coding session, in what
 //! order, and which are on hold and why. Read-only: it only looks at what the scan already found.
 
-use crate::model::{Branch, Item, Kind, Project, State, WorktreeInfo};
-use crate::parse::{any, has, norm};
+use crate::depends::{in_other_projects, is_called, queueable, Named};
+use crate::model::{Branch, Item, Project, State, WorktreeInfo};
+use crate::parse::{any, block_words, has, norm, pr_refs};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -34,6 +35,9 @@ pub struct OnHold {
 pub struct Queue {
     pub ready: Vec<QueueEntry>,
     pub on_hold: Vec<OnHold>,
+    /// For each unfinished item that waits for others: their ids, in the order it names them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub waits: BTreeMap<String, Vec<String>>,
 }
 
 /// Phrases that mark work a person or an outside account has to do. Matched on whole words, and the
@@ -73,11 +77,6 @@ pub fn item_hash(text: &str) -> String {
 fn open_question() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"(?i)\bopen question\b|\bOQ[- ]?\d+\b").unwrap())
-}
-
-pub(crate) fn depends_on() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?i)\bdepend(?:s|ent)\s+(?:on|upon)\s+([^.;,()]+)").unwrap())
 }
 
 const AGENT_PREFIXES: &[&str] = &["claude/", "codex/", "copilot/", "cursor/", "agent/"];
@@ -229,49 +228,31 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
         return false;
     };
     let (bw, item_words) = (words(rest), words(&it.text));
-    bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
-}
-
-/// Whether `it` is called `want` (normalised). A name found only in what the row says about its own dependency does not
-/// count: rows that wait for the same item would name each other. A title may itself hold the words "depends on".
-fn names(it: &Item, want: &str) -> bool {
-    norm(&it.text).contains(want)
-        && (norm(&depends_on().replace_all(&it.text, " ")).contains(want)
-            || !depends_on()
-                .captures_iter(&it.text)
-                .any(|c| norm(&c[1]).contains(want)))
-}
-
-/// The unfinished item that `it` says it depends on ("depends on X"), if any.
-fn named_dependency<'a>(it: &Item, unfinished: &[&'a Item]) -> Option<&'a Item> {
-    let c = depends_on().captures(&it.text)?;
-    let want = norm(&c[1]);
-    let want = want.trim();
-    if want.len() < 3 {
-        return None;
+    if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
+        return false;
     }
-    unfinished
-        .iter()
-        .find(|o| o.id != it.id && names(o, want))
-        .copied()
+    // a branch for what this row waits for is not work on this row
+    let (own, named) = crate::depends::own_and_named(&it.text);
+    let (own, named) = (words(&own), words(&named));
+    bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
 
-/// [`named_dependency`] among all of a project's items. The queue orders a dependency first; a runner has to
-/// wait until it is done.
+/// The first unfinished item that `it` waits for (see [`Named`]). The queue orders a dependency first; a runner has to wait until
+/// it is done.
 pub fn unfinished_dependency<'a>(items: &'a [Item], it: &Item) -> Option<&'a Item> {
-    let unfinished: Vec<&Item> = items
-        .iter()
-        .filter(|i| queueable(i) && i.state != State::Done)
-        .collect();
-    named_dependency(it, &unfinished)
+    Named::new(items).waits_for(it).first().copied()
+}
+
+/// Whether these words alone would keep a new row out of the queue, or tie it to a pull request.
+pub(crate) fn stops(text: &str) -> bool {
+    let n = norm(text);
+    block_words(&n)
+        || open_question().is_match(text)
+        || !pr_refs(text).is_empty()
+        || NEEDS_PERSON.iter().any(|ph| has(&n, norm(ph).trim()))
 }
 
 /// Build the queue with the default rules.
-/// Only items that live in a file of the project can go into a run: not code TODOs, GitHub issues or a spec's status summary.
-fn queueable(i: &Item) -> bool {
-    !matches!(i.kind, Kind::CodeTodo | Kind::Issue | Kind::Spec)
-}
-
 pub fn build_queue(p: &Project) -> Queue {
     build_queue_with(p, NEEDS_PERSON)
 }
@@ -340,32 +321,25 @@ fn build_queue_full(
             .map(|h| h.as_ref().is_some_and(|r| r.starts_with("stale claim: "))),
     );
 
-    // 2. dependencies: "depends on X" where X names another unfinished item
-    let unfinished: Vec<&Item> = p
-        .items
+    // 2. dependencies: every unfinished item a row names
+    let named = Named::new(&p.items);
+    let deps: Vec<Vec<usize>> = cand
         .iter()
-        .filter(|i| queueable(i) && i.state != State::Done)
-        .collect();
-    let deps: Vec<Option<usize>> = cand
-        .iter()
-        .enumerate()
-        .map(|(ix, it)| {
-            let target = named_dependency(it, &unfinished)?;
-            cand.iter()
-                .position(|c| c.id == target.id)
-                .filter(|t| *t != ix)
+        .map(|it| {
+            let on = named.waits_for(it);
+            on.iter()
+                .filter_map(|o| cand.iter().position(|c| c.id == o.id))
+                .collect()
         })
         .collect();
     loop {
         let mut changed = false;
         for ix in 0..cand.len() {
             if hold[ix].is_none() {
-                if let Some(t) = deps[ix] {
-                    if hold[t].is_some() {
-                        hold[ix] =
-                            Some(format!("depends on a held item: {}", short(&cand[t].text)));
-                        changed = true;
-                    }
+                if let Some(t) = deps[ix].iter().find(|t| hold[**t].is_some()) {
+                    let why = format!("depends on a held item: {}", short(&cand[*t].text));
+                    hold[ix] = Some(why);
+                    changed = true;
                 }
             }
         }
@@ -379,9 +353,9 @@ fn build_queue_full(
     let mut placed: Vec<usize> = Vec::new();
     let mut rest = ready_ix.clone();
     while !rest.is_empty() {
-        let pick = rest.iter().position(|ix| match deps[*ix] {
-            Some(t) if ready_ix.contains(&t) => placed.contains(&t),
-            _ => true,
+        let pick = rest.iter().position(|ix| {
+            let mut on = deps[*ix].iter();
+            on.all(|t| placed.contains(t) || !ready_ix.contains(t))
         });
         let at = pick.unwrap_or(0); // a dependency cycle: keep file order
         placed.push(rest.remove(at));
@@ -404,6 +378,13 @@ fn build_queue_full(
                 })
             })
             .collect(),
+        waits: (0..cand.len())
+            .filter(|i| !deps[*i].is_empty())
+            .map(|i| {
+                let on = deps[i].iter().map(|t| cand[*t].id.clone()).collect();
+                (cand[i].id.clone(), on)
+            })
+            .collect(),
     }
 }
 
@@ -418,25 +399,19 @@ pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
         .iter()
         .filter(|i| queueable(i) && matches!(i.state, State::Todo | State::Partial))
     {
-        let Some(c) = depends_on().captures(&it.text) else {
-            continue;
-        };
-        let Some((proj, text)) = c[1].split_once(':') else {
-            continue;
-        };
-        let (proj, text) = (norm(proj), norm(text));
-        let (proj, text) = (proj.trim(), text.trim());
-        if proj.len() < 2 || text.len() < 3 {
-            continue;
-        }
         // two projects can have one name: held while any matching item of any of them is unfinished; a target that is only
         // found as done does not hold
-        let named = others
-            .iter()
-            .filter(|o| o.path != p.path && norm(&o.name).trim() == proj);
-        let waits = named
-            .flat_map(|o| o.items.iter().map(move |i| (o, i)))
-            .find(|(_, i)| queueable(i) && i.state != State::Done && names(i, text));
+        let waits = in_other_projects(it).into_iter().find_map(|(proj, text)| {
+            if proj.len() < 2 || text.len() < 3 {
+                return None;
+            }
+            let named = others
+                .iter()
+                .filter(|o| o.path != p.path && norm(&o.name).trim() == proj);
+            named
+                .flat_map(|o| o.items.iter().map(move |i| (o, i)))
+                .find(|(_, i)| queueable(i) && i.state != State::Done && is_called(i, &text))
+        });
         if let Some((other, t)) = waits {
             out.push(OnHold {
                 id: it.id.clone(),
@@ -551,6 +526,7 @@ pub(crate) fn walk(root: &Path, dir: &Path, depth: usize, f: &mut dyn FnMut(&str
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::model::Kind;
     use crate::model::{Branch, Counts, Pr};
 
     fn item(n: usize, text: &str, state: State, refs: Vec<u32>) -> Item {
@@ -567,6 +543,7 @@ pub(crate) mod tests {
             hash: item_hash(text),
             row_id: None,
             full_text: None,
+            depends: None,
         }
     }
 
@@ -669,6 +646,16 @@ pub(crate) mod tests {
             "the tag is the runner's alone"
         );
         assert!(!branch_names_item("feature/add-the-export-screen", &it));
+        let waits = item(
+            1,
+            "Slice it thin, depends on Bake bread",
+            State::Todo,
+            vec![],
+        );
+        assert!(!branch_names_item("claude/bake-bread", &waits));
+        assert!(branch_names_item("claude/slice-thin", &waits));
+        let title = item(1, "Remove what depends on Flow", State::Todo, vec![]);
+        assert!(branch_names_item("claude/remove-flow", &title));
     }
 
     #[test]

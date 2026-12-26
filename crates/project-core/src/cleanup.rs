@@ -465,6 +465,7 @@ mod tests {
             hash: String::new(),
             row_id: None,
             full_text: None,
+            depends: None,
         }
     }
 

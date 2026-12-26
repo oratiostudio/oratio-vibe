@@ -50,6 +50,9 @@ pub struct Item {
     /// characters; one more, an ellipsis, says it was cut there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_text: Option<String>,
+    /// What the "Depends on" column of its table says, as written (see `depends`). Left out of every answer, as `full_text` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -240,16 +240,53 @@ fn a_code_block_that_shows_a_code_block_gets_no_items() {
 
 #[test]
 fn a_priority_never_cuts_a_dependency() {
-    let long = "x ".repeat(130);
     let t = with(&[(
         "ROADMAP.md",
-        &format!("- [ ] A1 Build it {long}\n- [ ] Ship, depends on A1 Build it\n"),
+        "- [ ] A1 Build it\n- [ ] P1 Lay the table\n- [ ] Ship, depends on A1 Build it, and after P1 Lay the table\n",
     )]);
-    let a = item(&t, "A1 Build");
-    // after the id it would part the two words that the other row names
-    assert!(preview(t.path(), &prio(&a, Some("P1")), NOW)
+    // the row is still found by its id
+    assert!(preview(t.path(), &prio(&item(&t, "A1 Build"), Some("P1")), NOW).is_ok());
+    // the other row names this one with its priority, and it is the second one it names
+    let table = item(&t, "P1 Lay");
+    assert!(preview(t.path(), &prio(&table, Some("P2")), NOW)
         .unwrap_err()
         .contains("names this one"));
+}
+
+#[test]
+fn a_new_item_can_wait_for_the_open_ones_that_have_a_name_of_their_own() {
+    let t = with(&[
+        ("ROADMAP.md", "- [ ] A1 Build the shed: oak, not pine\n- [x] A2 Buy wood\n- [ ] Paint\n- [ ] Paint the door\n- [ ] Move the hedge, depends on A1\n"),
+        ("docs/specs/shed.md", "# Shed\n\n## Open questions\n\n- Which colour is best?\n"),
+    ]);
+    let names: Vec<_> = can_wait_for(t.path()).into_iter().map(|b| b.name).collect();
+    assert_eq!(
+        names,
+        ["A1 Build the shed", "Paint the door", "Move the hedge"]
+    );
+    // as the window writes it, for two of them
+    let new = format!(
+        "Hang a lamp, depends on {}, and after {}",
+        names[0], names[1]
+    );
+    let c = preview(t.path(), &add("ROADMAP.md", 5, &[&new]), NOW).unwrap();
+    let items = parse::parse_markdown(
+        "ROADMAP.md",
+        std::str::from_utf8(&c.new).unwrap(),
+        &parse::role_for("ROADMAP.md").unwrap(),
+    );
+    assert_eq!(waits(&items).last().unwrap(), &[1, 4]);
+}
+
+#[test]
+fn a_name_brings_no_priority_and_no_goal() {
+    let t = with(&[
+        ("ROADMAP.md", "- [ ] P1 Lay the table\n- [ ] A3 P0: Oil the oven\n- [ ] Fix the P1 alert\n- [ ] Bake for G2\n- [ ] A4 Serve for G2\n- [ ] Buy flour (P2)\n"),
+        ("GOALS.md", "# Goals\n\n- G2 Everyone eats\n"),
+    ]);
+    assert_eq!(crate::goals::read(t.path()).len(), 1);
+    let names: Vec<_> = can_wait_for(t.path()).into_iter().map(|b| b.name).collect();
+    assert_eq!(names, ["Lay the table", "Oil the oven", "A4", "Buy flour"]);
 }
 
 fn log(t: &TempDir) -> Vec<LogEntry> {

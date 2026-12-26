@@ -319,6 +319,8 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 
 - **Change an item.** Open its card and pick another state or priority. **Answer a decision** under Plan, Decisions and risks. **Add items** on the
   board, from Fill the gaps, or from what an AI tool suggested: one on each line, in the file and section you pick.
+- **New items can wait for others.** Under **Wait for**, pick unfinished items that have to be done first. `depends on …` is then written at the
+  end of each new line. An item is left out of that list when no short name would mean it alone.
 - **You see the change first**: the lines that go and the lines that come, in their file. Nothing is written until you press **Save the change**.
 - **One change at a time, and only that.** The rest of the file stays as it was. If the file changed since the preview, or another item would read
   differently afterwards, nothing is written and the app says why. An answer in a list gets the date and "the owner"; in a table they go into its date and by columns, where it has them.
@@ -443,6 +445,8 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
   runner and for a session you started. Click a card for the same about that work, where the app has it from, and a button to
   its item, pull request or branch. A runner job's panel also says what it used of its attempts, turns, tokens and minutes. A session's model
   comes from its usage log, once you allow that for the project under Cost. What the app does not have reads "not known".
+- A card says what its item waits for and what finishing it unblocks, where a row [names it](#roadmapmd-format). The same two lists are in the
+  card's panel and in the item's own window, each a link to the other item.
 - The app works a place out; nothing reports it. Each card lists what it was worked out from. When two sources disagree, the
   one further along wins and the card names both.
 - Work is tied to an item by a pull request number in the item, by the item's id (such as `Q54`) as a whole word in a pull
@@ -1049,8 +1053,10 @@ adopt the same pattern and see its progress here with no setup:
   an item merges, for example `(PR #14)`; an open PR cited as `#12` in an unfinished item marks it in flight.
 - **Headings group the items.** A `## Phase 3: name` heading becomes the item's section. A short heading such as `## On hold`,
   `Blocked` or `Done` gives bare bullets under it that meaning.
-- **Dependencies are plain words.** `depends on <other item>` (naming the other item's text) puts the item after it in the
-  queue, and on hold if that item is on hold. `depends on <project>: <item>` names an unfinished item in another project of the
+- **Dependencies are plain words.** `depends on <other item>` (its id, or how its text starts) puts the item after it in the
+  queue, and on hold if that item is on hold. Name more with `, and after`: `depends on Invoice PDF export, and after AO6`. The list ends with the sentence.
+  A table can have a `Depends on` column instead (also `Dependencies`, `Blocked by`, `Waits on` or `Waits for`), with ids such as `A3, A6` or how the items start.
+  What names no item is ignored, and a finished item is nothing to wait for. `depends on <project>: <item>` names an unfinished item in another project of the
   same programme and holds the item until it is done.
 - **Held back items say why.** An item goes on the hold list, and the app never starts it, when it says `blocked by …` or
   `waiting on …`, sits under a `Blocked` or `On hold` heading, cites an `open question` (or `OQ-3`), names something only a

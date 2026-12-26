@@ -99,7 +99,7 @@ export function applyHolds(p: Project, holds: OnHold[]): Project {
   const add = holds.filter((h) => !have.has(h.id));
   if (!add.length) return p;
   const ids = new Set(add.map((h) => h.id));
-  return { ...p, queue: { ready: p.queue.ready.filter((e) => !ids.has(e.id)), onHold: [...p.queue.onHold, ...add] } };
+  return { ...p, queue: { ...p.queue, ready: p.queue.ready.filter((e) => !ids.has(e.id)), onHold: [...p.queue.onHold, ...add] } };
 }
 
 /** The log as the screen may show it: with "Hide private" on, the text of a private repository's rows is masked. */

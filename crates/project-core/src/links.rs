@@ -301,25 +301,21 @@ pub fn build(projects: &[Project]) -> LinkReport {
                     "cites its issues or pull requests",
                 );
             }
-            if let Some(c) = crate::queue::depends_on().captures(&it.text) {
-                if let Some((name, _)) = c[1].split_once(':') {
-                    let name = crate::parse::norm(name);
-                    let name = name.trim();
-                    if name.len() >= 2 {
-                        if let Some((_, o)) = projects.iter().enumerate().find(|(j, o)| {
-                            *j != i
-                                && org_of(o) == org
-                                && crate::parse::norm(&o.name).trim() == name
-                        }) {
-                            add(
-                                p,
-                                label(o),
-                                Some(o.path.clone()),
-                                at(format!("depends on {}", o.name)),
-                                "depends on its items",
-                            );
-                        }
-                    }
+            for (name, _) in crate::depends::in_other_projects(it) {
+                if name.len() < 2 {
+                    continue;
+                }
+                let other = projects.iter().enumerate().find(|(j, o)| {
+                    *j != i && org_of(o) == org && crate::parse::norm(&o.name).trim() == name
+                });
+                if let Some((_, o)) = other {
+                    add(
+                        p,
+                        label(o),
+                        Some(o.path.clone()),
+                        at(format!("depends on {}", o.name)),
+                        "depends on its items",
+                    );
                 }
             }
             for c in id_any.captures_iter(&it.text) {
@@ -403,6 +399,7 @@ mod tests {
             hash: String::new(),
             row_id: row_id.map(String::from),
             full_text: None,
+            depends: None,
         }
     }
 

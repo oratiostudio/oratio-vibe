@@ -87,7 +87,7 @@ export function recompose(c: Composed, items: Item[], queue: Queue, shown: boole
 export function carryClaims(scan: Pick<Project, "items" | "queue">, snap: Pick<Project, "items" | "queue">): Queue {
   const to = sameRows(snap.items, scan.items);
   const stale = new Map([...staleReasons(snap.queue)].map(([id, reason]) => [to.get(id), reason]));
-  return { ready: scan.queue.ready, onHold: scan.queue.onHold.map((h) => { const reason = stale.get(h.id); return reason === undefined ? h : { ...h, reason, stale: true }; }) };
+  return { ...scan.queue, onHold: scan.queue.onHold.map((h) => { const reason = stale.get(h.id); return reason === undefined ? h : { ...h, reason, stale: true }; }) };
 }
 
 /** What an update did to the queue, for the owner to read before approving. */

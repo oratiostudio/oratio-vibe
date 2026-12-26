@@ -9,6 +9,7 @@ import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
+import { Waiting } from "./Waiting";
 import { ItemEdit, type Editing } from "./EditItems";
 import { canEdit, earlyText } from "../lib/editItems";
 import { pullChecks, type GithubLook } from "../lib/checks";
@@ -190,6 +191,7 @@ function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit
           <h3>Found as</h3>
           <p>{FOUND_AS[it.kind]}</p>
         </section>
+        <Waiting p={p} id={it.id} masked={masked} onSelect={onSelect} />
         {prs.length > 0 && (
           <section>
             <h3>Open pull requests</h3>

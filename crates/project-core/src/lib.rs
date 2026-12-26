@@ -14,6 +14,7 @@ pub mod changes;
 pub mod cleanup;
 pub mod compare;
 pub mod decisions;
+mod depends;
 pub mod discover;
 pub mod edit_items;
 pub mod events;
