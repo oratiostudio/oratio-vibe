@@ -529,12 +529,10 @@ release ships a launching runner without that text.
 
 ## 11. Open questions
 
-- Should the runner push and open the pull request (as drafted), or the agent with its own narrow credential? Settled: the runner does.
-- Is a runner-owned clone acceptable for job worktrees (as drafted), at the cost of disk and a separate fetch? Settled: yes, that is how it is built.
-- What is the minimum containment for unattended jobs: is the "not contained" acknowledgement enough, or is a sandbox or
-  container required on every platform? Settled for now: `project-runner run` asks for the acknowledgement.
-- Where do credentials live on a headless Linux box with no keychain service? Settled for now: without a keychain no job starts.
 - Should a job stopped by a limit keep its branch and draft pull request for a second attempt, or start clean?
 - The dev-lead prompt keeps one ledger and ticks the tracker for a whole queue. In runner mode, does it need a one-item
   variant?
-- Which of the signals in section 6 survive the A2 survey. Settled by A2 (PR #79).
+
+Settled since by what was built: the runner pushes and opens the pull request, not the agent; job worktrees come from a clone the
+runner owns; `project-runner run` asks the owner to accept that jobs are not contained; without a keychain no job starts; and the
+A2 survey (PR #79) settled which signals of section 6 are kept.

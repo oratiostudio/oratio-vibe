@@ -232,7 +232,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [ ] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1); needs a source for the date
 - [ ] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list
 - [ ] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4)
-- [ ] Guided start check: someone who has not coded before tries it (guided start spec 8)
+- [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 
 ## On hold: decisions needed
 
