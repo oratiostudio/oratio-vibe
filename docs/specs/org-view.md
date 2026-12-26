@@ -1,6 +1,6 @@
 # Spec: org view, cross-repo map and agent experience
 
-Status: draft, not started. Decisions in section 13 were made by the owner on 2026-12-20.
+Status: built, except the age of "Needs you" rows (sections 5 and 8.1) and the shared discovery code (9.3), which waits for a worktree-explorer release. Decisions in section 13 were made by the owner on 2026-12-20.
 
 ## 1. Goal
 
@@ -250,6 +250,7 @@ Made by the owner on 2026-12-20.
 
 ## 14. Open questions
 
-- The manifest's name and folder (`.agentic/project.toml` is the working choice).
 - Whether an org-level manifest (one file listing all repositories and links) is also wanted for large orgs.
 - Whether `visibility = "unknown"` should be treated as private everywhere, as drafted, or prompt the person once.
+
+Settled: the manifest is `.agentic/project.toml`, as built (PR #57).

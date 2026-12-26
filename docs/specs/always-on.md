@@ -1,6 +1,6 @@
 # Spec: pages that update themselves, and a live graph of the work
 
-Status: in progress. The owner approved AO1 to AO8, the second package of AO5, and AO9 to AO14 on 2026-12-23. AO1 is this spec.
+Status: built, AO1 to AO16. The owner approved AO1 to AO8, the second package of AO5, and AO9 to AO14 on 2026-12-23. AO1 is this spec.
 AO15 and AO16 were approved on 2026-12-24, and confirmed the same day.
 
 ## 1. Goal

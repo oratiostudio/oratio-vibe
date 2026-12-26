@@ -9,14 +9,14 @@ across all your projects: roadmap, what is in flight, what is blocked, the backl
 pull requests behind it. Built to be digested at a glance: no walls of text, every number has a glyph and a
 word (never colour alone), and detail only opens when you click.
 
-It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, the adopter snippet and a new project's first files, each on your click, and two things that are off until you turn them on for a project: [changes to its items](#change-and-add-items) and guarded worktree cleanup.
+It is a sibling of worktree-explorer, which prunes and cleans up. This one is read-only by default; its only writes to a repository are the starter prompt, the adopter snippet and the files that New project and Fill the gaps create, each on your click, and two things that are off until you turn them on for a project: [changes to its items](#change-and-add-items) and guarded worktree cleanup.
 
 The repository also holds a separate program, the [lead runner](#lead-runner-project-runner), meant to work through approved items
 unattended. It is off by default, the app does not install or start it, and it works only while you run `project-runner run`.
 
 ## Screenshots
 
-Taken with five made-up projects and made-up pull requests, in a browser. Session lists show only in the desktop app.
+Taken with made-up projects and made-up pull requests, in a browser. Session lists show only in the desktop app.
 
 **Home**: what needs you across all projects, and what moved in the last 7 days (or 24 hours, or 30 days).
 
@@ -76,7 +76,7 @@ written to the project until you click the button.
 - **Code TODOs**: `TODO` / `FIXME` / `HACK` comments from `git grep`. Listed apart, not in the progress ring.
 - **Git**: current branch, uncommitted files, worktrees, and every branch's state against the default branch
   (merged, active ≤14 days, idle ≤60, stale), plus open pull requests through `gh` (read-only, 12 s timeout,
-  can be switched off in the header).
+  can be switched off under Settings, the gear at the top right).
 - A roadmap item that cites an open PR ("PR 265", "#12") is promoted from Next to Now.
 - **A committed manifest**, `.agentic/project.toml`, lets a repository name extra tracker files (such as `OWNER_ACTIONS.md`), say what kind each is,
   and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
@@ -89,8 +89,9 @@ written to the project until you click the button.
 | View | Shows |
 |---|---|
 | Home | How many things need you, the [program lead](#the-program-lead) with what to start with, and four charts. A click on a bar opens the list behind it. **Needs you, by project**: Claude Code sessions that wait for you, runner jobs that need a decision, open decisions, approvals and owner actions (amber), open pull requests to review, without drafts and dependency bumps (blue), and blocked work (red). **What moved** and **What is stuck** are the briefing (below). **Running now**: sessions at work, runner jobs under way, items marked in progress and draft pull requests. The **Show** menu narrows all of it to one project group or one project. Totals for each organization are under Organization. |
+| Settings | The gear at the top right. **GitHub PRs**, **Hide amounts** and **Hide private**, with a line on what each does. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Each group has one line per project: how many pieces of work stand on each step of its [graph](#graph-where-the-work-stands), how many stand on no step, and which projects of the group it depends on, declared or worked out from its task list. A count that a source could not feed reads "not known". Create and edit groups here. Click a group to see its projects. |
-| Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (blocked items, uncommitted changes, or an active branch with no pull request). Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
+| Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (uncommitted changes, or an active branch with no pull request). Blocked items are in the counts, and the **Loose ends** choice below keeps them too. Sessions that work or wait for you, and runner jobs, have a pill too. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
 | Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
 | Live | Live in the sidebar. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner run` or `serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
@@ -106,6 +107,8 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
 | Plan | Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
 | Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
+| Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
+| Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline, for this project. |
 | Safety | Readiness | What the project should have before new work starts, and what is missing. See [Readiness](#readiness). |
@@ -117,7 +120,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
 
 A view is read when it is shown, not before (see [What is kept, and for how long](#what-is-kept-and-for-how-long)); Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost or in a spot check note, or loaded under Landed
-stays while the project page is open (turning "GitHub PRs" on or off reads Landed again). The board's search text stays too. The
+stays while the project page is open; opening Settings closes the page. The board's search text stays too. The
 Worktrees cleanup ticks, the Toolchain selection and what was opened in Timeline are started afresh on return. Above the tabs, the header links to what is
 ready to hand over and to any worktree with conflicts the app has read.
 
@@ -480,8 +483,8 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
    its live state from `gh`, and flags a ledger that is behind (its pull request already merged) and approved rows that
    changed since approval. A ledger it cannot read is shown as a link, never guessed at.
 
-The app starts nothing unattended and changes a project only when you click *Create prompts/dev-lead.md*, or when you switch on guarded
-worktree cleanup for that project and confirm a removal. The session runs under your own login and approval prompts. Cleanup goes through
+The app starts nothing unattended and changes a project only on your click: the writes listed under
+[Safety model](#safety-model). The session runs under your own login and approval prompts. Cleanup goes through
 [worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
 [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
 
@@ -787,7 +790,7 @@ app does not write the manifest.
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except the starter prompt, the adopter snippet and a new project's first files, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except the starter prompt, the adopter snippet and the files that New project and Fill the gaps create, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.
@@ -839,7 +842,7 @@ Cost tracking is optional, off for every project, and about figures that are com
   removes all of them and says what it removed.
 - **It tells you before anything is switched on.** Turning cost tracking on for a project first shows a notice listing every path
   below, with each switch off until you confirm. A "Cost data on" marker sits on every screen that shows an amount, and
-  "Hide amounts" in the header masks the figures for screen sharing.
+  "Hide amounts" in Settings masks the figures for screen sharing.
 
 What the app does **not** control is what happens to the data once it is handed on. These are the paths by which it can leave
 this computer, and what the app does about each:

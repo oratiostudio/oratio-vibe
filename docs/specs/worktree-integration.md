@@ -47,21 +47,21 @@ allowed is decided by `worktree-core` at the moment it runs.
 | Guarded writes | none, by design | `remove_worktree`, `delete_branch`, `delete_gone_branch`, `prune_worktrees`, each re-verified at run time with an undo command |
 
 `worktree-core` depends only on `serde` and `serde_json`, so adding it costs Oratio Vibe no new third-party crates.
-It is tagged `v0.3.0` in `oratiostudio/worktree-explorer`.
+It is pinned at tag `v0.3.1` in `oratiostudio/worktree-explorer`.
 
 ## 4. Dependency
 
 `crates/project-core/Cargo.toml`:
 
 ```toml
-worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag = "v0.3.0" }
+worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag = "v0.3.1", features = ["pr-merge-check"] }
 ```
 
 - Pinned to a tag, never a branch. `v0.2.0` adds a `compare` module (cross-worktree file compare) that this spec does not use: it
   only adds to the public API, leaves `git`, `proc` and `actions` unchanged, and adds no dependencies, so the pin is safe but the
   module stays unused unless a later spec needs it. `v0.3.0` adds the PR-merge check and `delete_branch_merged_by_pr` behind
-  the `pr-merge-check` feature, which is off by default and not enabled here yet, so the pin adds no code path and no
-  dependency. Moving to a newer tag is a reviewed pull request, as with any dependency.
+  the `pr-merge-check` feature, which is off by default and has been enabled here since phase 5.
+  Moving to a newer tag is a reviewed pull request, as with any dependency.
 - `Cargo.lock` records the exact commit. Dependency review and `cargo audit` cover it like any other crate.
 - From then on, `worktree-core`'s public API (`git::snapshot`, `git::discover`, `proc::*`, `actions::*` and their types) is
   a contract between two repos. worktree-explorer documents that in its README and bumps the tag's minor version for
@@ -224,7 +224,7 @@ Phases 1 to 3 change nothing on disk and can ship without the promise change. Ph
 
 - Phases 1 to 5 are built. Phase 4 writes only through `src-tauri/src/cleanup.rs`. Differences from section 7 as built: cleanup results are shown in the app and not
   copied into the run ledger view (decision below); undo commands are appended to `cleanup-undo.log` in the app's data folder.
-- Phase 5 as built: `worktree-core` v0.3.0 is pinned with its `pr-merge-check` feature on in `project-core` (which asks GitHub, read-only, to
+- Phase 5 as built: `worktree-core` v0.3.0 was pinned (now v0.3.1) with its `pr-merge-check` feature on in `project-core` (which asks GitHub, read-only, to
   decide what to show) and `src-tauri` (which calls `delete_branch_merged_by_pr`). The "Merged by PR #n (verify)" line was never needed:
   a proved branch becomes a normal candidate (`deleteMergedByPr`) with no warning tick box, and an unproved one is simply not offered.
   The pull request is itself the reason to show it, so an item or ledger row is not required for this kind. It replaces the "remote branch

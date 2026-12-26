@@ -127,7 +127,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] C3 Job worktree and branch creation, clean-start checks, cleanup via worktree-core (PR #83)
 - [x] C4 Merge loop: push and open the pull request, further turns, next job on merge and green, pause on red or two failures (PR #90)
 - [x] C5 Enforced limits per job and global stop (PR #93)
-- [ ] C5 follow-up: settings screen for the job limits and the global stop
+- [ ] C5 follow-up: settings screen for the job limits (the global stop is on the Live view since D3)
 - [x] C7 Optional GitHub auto-merge, off per repository by default, behind branch protection and an independent review check (PR #98)
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
 - [x] D1 App to runner link over a local socket (PR #89)
@@ -137,7 +137,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] C9 Generic ACP adapter, tested against a fake agent only and refused by the merge loop, depends on C2 (PR #97)
 - [ ] C9 follow-up: confirm the ACP adapter's messages and token fields against an installed agent
 - [x] D3 Start, pause and stop controls for the runner in the app, with the audit log on screen (PR #95)
-- [x] D3 follow-up: approve-queue control in the app, depends on C4
+- [x] D3 follow-up: approve-queue control in the app, depends on C4 (PR #103)
 - [x] D4 Runner usage in the cost, forecast and programme views, ledger export and job read tools, depends on C2 (PR #92)
 - [x] E1 Docs and an example workflow for the GitHub Actions mode on private repositories (docs/github-actions-mode.md; not run on GitHub) (PR #96)
 - [x] E2 README, SECURITY.md and CONTRIBUTING.md for the project runner (PR #99)
@@ -147,56 +147,56 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] MP1 Landed view: what reached the default branch, with checks, reviews, linked items and attention flags (spec 4) (PR #106)
 - [ ] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view
 - [x] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view (PR #108)
-- [x] Keep what the pages read (Timeline, Toolchain, Agents, Landed, Worktrees), show its age, refresh in the background, and save the GitHub answers that cannot change (asked for by the owner)
+- [x] Keep what the pages read (Timeline, Toolchain, Agents, Landed, Worktrees), show its age, refresh in the background, and save the GitHub answers that cannot change (asked for by the owner) (PR #110)
 - [x] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate (PR #111)
-- [x] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3)
-- [x] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record
+- [x] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3) (PR #122)
+- [x] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record (PR #128)
 - [ ] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record
-- [x] MP7 Goals tracker kind with progress per goal (spec 6.1), depends on MP1 Landed view
-- [x] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2)
-- [x] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks
+- [x] MP7 Goals tracker kind with progress per goal (spec 6.1), depends on MP1 Landed view (PR #130)
+- [x] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2) (PR #129)
+- [x] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks (PR #131)
 - [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
-- [x] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception
-- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar, hiding Live. The rest after MP4, depends on MP3 Spot checks
+- [x] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception (PR #153)
+- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar (Live, Agents and Timeline are still entries of their own) and hiding Live while the runner is off, depends on MP3 Spot checks
 
 ## Always-on graph (docs/specs/always-on.md)
 
 - [x] AO1 Always-on spec and roadmap rows (PR #112)
 - [x] AO2 Local changes show by themselves: a watcher in the app, a settings file, and approving refuses a row that changed (spec 5), depends on AO1 Always-on spec (PR #113)
-- [x] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes
-- [x] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes
-- [x] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3
-- [x] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO4 Sessions and runner jobs
-- [x] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph
-- [x] AO8 Graph strip on Program (spec 6), depends on AO6 Live graph
-- [x] AO9 Landed changes saved while the page is closed (spec 7), depends on AO5 The app stays on
-- [x] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on AO4 Sessions and runner jobs
-- [x] AO11 Harness view comparing the tools (spec 7), depends on MP4 Guardrails card
-- [x] AO12 Runner keeps harness, model and step (spec 7), depends on MP4 Guardrails card, and after AO6
-- [x] Runner keeps tool, model and step for each agent turn, not only the last (spec 7), depends on AO12 Runner keeps harness
-- [x] AO13 Model names from usage logs (spec 7)
-- [x] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names
-- [x] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10
-- [x] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15
+- [x] AO3 GitHub changes show by themselves: pull requests, their checks and the default branch (spec 5), depends on AO2 Local changes (PR #114)
+- [x] AO4 Sessions and runner jobs on Home and project cards (spec 5), depends on AO3 GitHub changes (PR #115)
+- [x] AO5 The app stays on after the window closes: menu bar icon, pause, open at login (spec 5), depends on Decide whether AO5 may add a second package, and after AO3 (PR #119)
+- [x] AO6 Live graph for a project, five steps with the work on them (spec 6), depends on AO4 Sessions and runner jobs (PR #116)
+- [x] AO7 Step panel with loop, tool and model (spec 6), depends on AO6 Live graph (PR #117)
+- [x] AO8 Graph strip on Program (spec 6), depends on AO6 Live graph (PR #118)
+- [x] AO9 Landed changes saved while the page is closed (spec 7), depends on AO5 The app stays on (PR #120)
+- [x] AO10 Briefing without AI: what moved, what is stuck, what needs you (spec 7), depends on AO4 Sessions and runner jobs (PR #121)
+- [x] AO11 Harness view comparing the tools (spec 7), depends on MP4 Guardrails card (PR #123)
+- [x] AO12 Runner keeps harness, model and step (spec 7), depends on MP4 Guardrails card, and after AO6 (PR #124)
+- [x] Runner keeps tool, model and step for each agent turn, not only the last (spec 7), depends on AO12 Runner keeps harness (PR #134)
+- [x] AO13 Model names from usage logs (spec 7) (PR #125)
+- [x] AO14 Model view with tokens and results by model (spec 7), depends on AO13 Model names (PR #126)
+- [x] AO15 Program lead switch and preview (spec 7), depends on Decide whether to build AO15 and AO16, and after AO10 (PR #133)
+- [x] AO16 Program lead note (spec 7), depends on Decide whether to build AO15 and AO16, and after AO15 (PR #138)
 
 ## Guided start and onboarding (docs/specs/guided-start.md)
 
 Asked for by the owner on 2026-12-23. All approved on 2026-12-24.
 
-- [x] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8
-- [x] GS2 Survey with multiple-choice answers kept in the record, and the token disclaimer (spec 4), depends on GS1
-- [x] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey
-- [x] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2
-- [x] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project
-- [x] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project
+- [x] GS1 "Is this project ready?": one list of needs and its checks, read-only, for every project (spec 3 and 6), depends on Decide whether to build the guided start, and after MP7 and MP8 (PR #142)
+- [x] GS2 Survey with multiple-choice answers kept in the record, and the token disclaimer (spec 4), depends on GS1 (PR #143)
+- [x] GS3 The list of needs over MCP, read-only (spec 7), depends on GS2 Survey (PR #144)
+- [x] GS4 New project: preview and create the design document, goals, risks, agent rules and tracker (spec 5), depends on Decide the AGENTS.md write exception, and after GS2 (PR #149)
+- [x] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project (PR #150)
+- [x] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project (PR #152)
 
 ## Agent roles and review loops (docs/specs/agent-roles.md)
 
 AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 
-- [x] AR1 Agent roles spec and roadmap rows
-- [x] AR2 A command that starts the runner, `project-runner run` (spec 6), depends on AR1 Agent roles spec, and after AO12
-- [~] AR3 The builder gets the error text of a failed check (spec 6), depends on AR1 Agent roles spec
+- [x] AR1 Agent roles spec and roadmap rows (PR #135)
+- [x] AR2 A command that starts the runner, `project-runner run` (spec 6), depends on AR1 Agent roles spec, and after AO12 (PR #136)
+- [x] AR3 The builder gets the error text of a failed check (spec 6), depends on AR1 Agent roles spec (PR #137)
 - [ ] AR4 First real run on a test repository (spec 6), depends on AR2 A command that starts the runner, after AR3, and after owner work: the test repository, its rule and the token
 - [ ] AR5 Private repositories: the runner signs in as a GitHub App (spec 6), depends on Decide on AR5, and after AR4
 - [ ] AR6 Runner settings and a Start button in the app (spec 6), depends on Decide on AR6, and after AR4
@@ -212,15 +212,27 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
 - [x] Rescan the tracker when the window regains focus and from the Run tab's Refresh, so the queue and the changed-rows warning do not go stale (PR #48)
-- [x] Check the Run tab's starter prompt panel in the running desktop app and add Run screenshots to docs/screenshots (taken from the 0.1.2 build on main with a demo project, toolbar cropped out)
+- [x] Check the Run tab's starter prompt panel in the running desktop app and add Run screenshots to docs/screenshots (taken from the 0.1.2 build on main with a demo project, toolbar cropped out) (PR #23)
 - [x] Verify the build-provenance attestations on the 0.1.2 release files (checked the macOS arm64 CLI archive, the universal .dmg and the Windows setup .exe on 2026-12-15; the other 12 files were not checked) (PR #19)
 - [x] Re-verify that the app makes no network requests of its own before each release that touches cost data (design 3). Checked 2026-12-15 on a 0.1.2 build with phases 1 to 8: no code that opens a connection, and no internet sockets while the Run tab, a run approval and a hand-off were used. Export step re-checked 2026-12-15 on the code only (live export check still outstanding): `export.rs` and `export_report_cmd` have no network or process calls, `reqwest` is built only for Android and non-macOS Apple targets, the front end only fetches same-origin mock files, and the release CSP limits `connect-src` to the app. Repeat before any release that changes what exports or adds a dependency (PR #53)
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
 - [x] Format the Rust code with cargo fmt and check the formatting in CI (PR #87)
-- [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done; the notes were brought up to date and the code was checked again on 2026-12-25 (PR #154). Look at the screenshots again after the design pass of all pages. Left for the owner: the live check of connections, the tag, the draft and publishing
+- [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done; the notes were brought up to date and the code was checked again on 2026-12-25 (PR #154). The screenshots were taken again after the design pass of all pages (PR #158). Left for the owner: the live check of connections, the tag, the draft and publishing
 - [x] Retire the Flow view: it repeated the Board, and Graph and Branches & PRs already show its links (PR #156)
 - [x] Make item dependencies useful: read every item a row says it depends on, also from a table's "Depends on" column, show what an item waits for and what finishing it unblocks, and let the owner pick them when adding an item (PR #157)
+- [x] Home leads with what needs you across all projects (PR #101)
+- [x] Plain words in the interface text (PR #102)
+- [x] Rename to Oratio Vibe, with the sidebar layout (PR #104)
+- [x] Home as a dashboard, with the program lead panel near the top (PRs #139, #141)
+- [x] Survey: name the programs a project needs, documents as a kind of project, optional programs, and a changed answer is not lost (PRs #145, #147, #148)
+- [x] New app icons (PR #151)
+- [x] Design pass of every page, with a Settings page and clickable project cards (PR #155)
+- [x] README screenshots taken again, and every roadmap row, spec status and to-do list checked against the code (PR #158)
+- [ ] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1); needs a source for the date
+- [ ] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list
+- [ ] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4)
+- [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 
 ## On hold: decisions needed
 

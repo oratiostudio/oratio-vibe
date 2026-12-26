@@ -1,7 +1,6 @@
 # Spec: a managed program for vibe coding
 
-Status: in progress. Steps 1 (the Landed view), 2 (the permanent record and audit export), 3 (spot checks), 4 (the guardrails
-card) and 5 (the launch record) are built, and step 12 in part; steps 6 to 11 are not started.
+Status: in progress. Steps 1 to 5, 7 to 9 and 11 are built, and step 12 in part; steps 6 and 10 are not started.
 
 ## 1. Goal
 
@@ -24,6 +23,8 @@ that, and only the owner can set them.
   Whether other runner work should pause meanwhile is an open question (section 11).
 
 ## 3. What exists today
+
+This is how it was before step 1. The "As built" notes further down say what exists now.
 
 - `pull_view.rs` reads one pull request's checks and flags edits to check files and removed or skipped tests. In the app
   only the Live view uses it, for runner jobs; the runner's auto-merge check uses `file_flags`.
@@ -491,7 +492,7 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Steps 1 to 3 are built, and the project page tabs of step 12 (brought forward by the owner on 2026-12-23). The rest is a plan.
+- Steps 1 to 5, 7 to 9 and 11 are built, and part of step 12 (its project page tabs were brought forward by the owner on 2026-12-23). Steps 6 and 10 are a plan.
 - The record is written whenever the Landed view loads, and since AO9 of [always-on.md](always-on.md) by itself when the default
   branch moves, with no separate switch, and the view says so.
 - The first record holds the newest page; what is older is added only by "Load older changes". What landed after a longer absence is
@@ -505,5 +506,7 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 
 ## 11. Open questions
 
-- Approve an AGENTS.md write exception for editing tracker items? Approved on 2026-12-24; the wording is in [guided-start.md](guided-start.md), section 9.
 - Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
+
+Settled: the AGENTS.md write exception for editing tracker items was approved on 2026-12-24; the wording is in
+[guided-start.md](guided-start.md), section 9.
