@@ -321,21 +321,7 @@ fn classify_status(s: &str, strict: bool) -> Option<State> {
     }
     // a cell that leads with a done word but admits it is not wired, untested or still open is partial work;
     // this runs before the todo words below, which would otherwise read "open" or "not yet" as not started
-    if strict
-        && LEADS_DONE.iter().any(|w| n.starts_with(&format!(" {w} ")))
-        && any(
-            &n,
-            &[
-                "not wired",
-                "not yet",
-                "untested",
-                "not tested",
-                "re check",
-                "recheck",
-                "still open",
-            ],
-        )
-    {
+    if strict && LEADS_DONE.iter().any(|w| n.starts_with(&format!(" {w} "))) && any(&n, &CAVEATS) {
         return Some(State::Partial);
     }
     if any(
@@ -405,23 +391,49 @@ fn classify_status(s: &str, strict: bool) -> Option<State> {
     None
 }
 
+/// What a "done" text says when work is left.
+const CAVEATS: [&str; 7] = [
+    "not wired",
+    "not yet",
+    "untested",
+    "not tested",
+    "re check",
+    "recheck",
+    "still open",
+];
+
 /// The state a plain list line gives itself by starting with a done mark: "Done (#26): the parser", "Merged #12 - x",
-/// "✅ Login". The mark has to be set apart from the text, so "Merged view of branches" and "Complete the move" stay
-/// work. Only the mark is read, with its caveats ("Done (#5, not wired yet): x" is partial), never the text after it.
+/// "Done (#26) the parser", "✅ Login". The mark is set apart from the text or names a pull request or a date, so
+/// "Merged view of branches" stays work, and so does "Complete PR #12: …", which asks for something. A caveat in the
+/// mark or at the start of a later clause ("Done (#5): sync, not yet wired") makes it partial.
 fn leading_done(body: &str) -> Option<State> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(
-        &R,
-        r"(?i)^(?:✅|((?:done|merged|complete|completed|shipped|built|released|landed|finished)(?:\s*\([^)]*\)|,?\s+(?:(?:in|via|by|on)\s+)?(?:PRs?\s*)?(?:#\d+|\d{4}-\d{2}-\d{2}))*)\s*(?::|\s[-–—]\s|[.]?$))",
-    );
+    static CLAUSE: OnceLock<Regex> = OnceLock::new();
+    const REF: &str = r"(?:(?:in|via|by|on)\s+)?(?:PRs?\s*)?(?:#\d+|\d{4}-\d{2}-\d{2})\b";
+    let r = R.get_or_init(|| {
+        let word = "done|merged|completed|shipped|built|released|landed|finished";
+        let end = r"\s*(?::|\s[-–—]\s|[.]?$)";
+        Regex::new(&format!(
+            r"(?i)^(?:✅|((?:{word})(?:\s*\(\s*{REF}[^)]*\)|,?\s+{REF})+|(?:{word}|complete)(?:\s*\([^)]*\))?{end}))"
+        ))
+        .unwrap()
+    });
     let text = clean(body);
     let c = r.captures(&text)?;
-    match c.get(1) {
-        Some(mark) => status_state(mark.as_str())
-            .filter(|s| matches!(s, State::Done | State::Partial))
-            .or(Some(State::Partial)),
-        None => Some(State::Done),
-    }
+    let clause = re(&CLAUSE, r"[,;:(.–—]|\s-\s|\bbut\b");
+    let left = clause.split(&text[c[0].len()..]).any(|t| {
+        CAVEATS
+            .iter()
+            .any(|w| norm(t).starts_with(&format!(" {w} ")))
+    });
+    let done = c
+        .get(1)
+        .is_none_or(|m| status_state(m.as_str()) == Some(State::Done));
+    Some(if done && !left {
+        State::Done
+    } else {
+        State::Partial
+    })
 }
 
 pub(crate) fn block_words(n: &str) -> bool {
@@ -891,7 +903,7 @@ mod tests {
     #[test]
     fn a_list_line_that_starts_with_a_done_mark_is_done() {
         let spec = role_for("docs/specs/a.md").unwrap();
-        let md = "# Compare\n\n## 13. Phasing\n\n1. Done (#26): core `file_versions`, with tests.\n2. **Done (#29):** open-in-editor actions.\n3. Merged #12 - blocked by nothing now\n4. Shipped in PR #30, 2026-12-01: suggestions\n5. \u{2705} Login\n6. Done (#5, not wired yet): sync\n7. Merged view of branches\n8. Complete the move: all files\n9. Done when the tests pass: export\n10. Built-in editor\n11. Released files are listed\n";
+        let md = "# Compare\n\n## 13. Phasing\n\n1. Done (#26): core `file_versions`, with tests.\n2. **Done (#29):** open-in-editor actions.\n3. Merged #12 - blocked by nothing now\n4. Shipped in PR #30, 2026-12-01: suggestions\n5. \u{2705} Login\n6. Done (#5, not wired yet): sync\n7. Merged view of branches\n8. Complete the move: all files\n9. Done when the tests pass: export\n10. Built-in editor\n11. Released files are listed\n12. Done (#26) core parser\n13. Complete PR #12: answer the review\n14. Complete (#12): the review\n15. Done (#5): sync, not yet wired\n16. Done (#9): list branches not yet merged\n17. Built (v2) editor\n";
         let states = |md: &str, role: &FileRole| -> Vec<State> {
             let rows = parse_markdown("docs/specs/a.md", md, role).into_iter();
             rows.map(|i| i.state).collect()
@@ -899,7 +911,10 @@ mod tests {
         use State::*;
         assert_eq!(
             states(md, &spec),
-            [Done, Done, Done, Done, Done, Partial, Todo, Todo, Todo, Todo, Todo]
+            [
+                Done, Done, Done, Done, Done, Partial, Todo, Todo, Todo, Todo, Todo, Done, Todo,
+                Done, Partial, Done, Todo
+            ]
         );
         let next = "## Next\n- Done (#1): a thing\n- Another thing\n- [ ] Done (#2): the box says it is open\n## Notes\n- Done (#3): prose\n";
         assert_eq!(states(next, &role()), [Done, Todo, Todo]);
