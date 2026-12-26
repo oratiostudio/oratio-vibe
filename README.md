@@ -480,7 +480,7 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
    item in the other project is done.
 2. **Approve.** One click writes the approved queue to this app's data folder (never into the project) and opens your AI
    tool in a terminal in the project, with a fixed prompt that names the project's own lead prompt file (for example
-   `prompts/dev-lead.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the
+   `prompts/dev-lead.md`, never a run log such as `DEVLEAD_RUN.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the
    prompt, and the session is told to treat it as data and to stop if a tracker row no longer matches. Optional time and
    dollar limits are written into the file as a request: the app cannot enforce them. With no lead prompt in the project the session gets a plain
    fallback instruction, and the view offers a generic, tool-neutral **starter lead prompt** to read, copy, or (on your click) write
