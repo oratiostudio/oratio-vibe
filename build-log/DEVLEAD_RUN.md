@@ -107,7 +107,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Spec tables wrongly counted as items | merged | #159 | branch queue/spec-rows; approved by the owner on 2026-12-25 |
 | Warn when a folder is behind main | merged | #160 | branch queue/folder-behind; approved by the owner on 2026-12-25 |
 | Finished rows counted as to do, finished sessions missing from Home | merged | #161 | branch queue/finished-work; approved by the owner on 2026-12-25 |
-| Run log taken for the lead prompt in hand-offs | in review | #162 | branch queue/lead-prompt; found in the release check of 0.2.0 on 2026-12-26 |
+| Run log taken for the lead prompt in hand-offs | merged | #162 | branch queue/lead-prompt; found in the release check of 0.2.0 on 2026-12-26 |
+| Release 0.2.0 marked as published | in review | PRRD | branch queue/release-done; the release was asked for by the owner on 2026-12-26 |
 
 ## Decisions asked
 
@@ -117,7 +118,7 @@ None yet.
 
 - [ ] E1, only if the Actions mode is wanted: the owner's setup steps in docs/github-actions-mode.md (private repository, protected environment with the API key, branch protection, pinned action commits) and a first trial run.
 - [ ] AR4, in January 2027: the owner sets up the test repository, the rule on its main branch and the token.
-- [ ] Release 0.2.0: the live check of connections, the tag, the draft and publishing (release checklist in CONTRIBUTING.md).
+- [x] Release 0.2.0: published on 2026-12-26.
 
 C7 auto-merge (owner):
 - Set up an independent code and security review check with its own app; make it required; it must report failure, never neutral or skipped, when it does not approve.
