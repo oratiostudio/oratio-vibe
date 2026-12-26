@@ -7,11 +7,9 @@ import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, PlusIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
-import { flowCode, selFromNode } from "../lib/flow";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
-import type { Palette } from "../lib/mermaid";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
@@ -37,11 +35,10 @@ import { ReadinessView } from "./ReadinessView";
 import { GuardrailsView } from "./GuardrailsView";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
-import { MermaidView } from "./MermaidView";
 import { AgentBadge, Pill, Ring, useCopy } from "./ui";
 
-export function ProjectView({ p, note, work = null, warnings = [], themeTick, initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
-  p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; themeTick: number; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
+export function ProjectView({ p, note, work = null, warnings = [], initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
+  p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
 }) {
   const [tabs, setTabs] = useState(START);
   const tab = tabs.view;
@@ -82,10 +79,6 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
   const wts = shownWorktrees(wantLive, wtRead, held(`worktrees:true:${p.path}`), held(`worktrees:false:${p.path}`));
   const wtErr = wts ? null : wtRead.error ?? null;
   const none = p.items.length === 0;
-
-  // No selection mark in the diagram: the details cover it, and redrawing would drop the box focus returns to.
-  const build = useCallback((pal: Palette) => flowCode(p, pal, null, masked), [p, masked]);
-  const onNode = useCallback((id: string) => select(selFromNode(id, p)), [p, select]);
 
   const counts: Partial<Record<ViewId, number>> = {
     run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
@@ -165,13 +158,6 @@ export function ProjectView({ p, note, work = null, warnings = [], themeTick, in
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
-          {tab === "flow" && (
-            <div className="box">
-              <p className="muted small hint">Click or Tab + Enter on any box to read it. Solid arrows are structure, dashed arrows are links to pull requests.</p>
-              {/* Remounted when the mask changes, so the drawing with the other text never stays up while it redraws. */}
-              <MermaidView key={String(masked)} build={build} themeTick={themeTick} onNode={onNode} />
-            </div>
-          )}
           {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
           {tab === "guardrails" && <GuardrailsView p={p} useGh={useGh} masked={masked} />}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}

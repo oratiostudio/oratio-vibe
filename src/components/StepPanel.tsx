@@ -11,7 +11,7 @@ import { Modal } from "./Modal";
 
 export type Panel = { t: "step"; id: StepId } | { t: "piece"; key: string };
 
-const OPEN: Record<Sel["t"], string> = { item: "Open the item", pr: "Open the pull request", branch: "Open the branch", worktree: "Open the worktree", lane: "Open the lane" };
+const OPEN: Record<Sel["t"], string> = { item: "Open the item", pr: "Open the pull request", branch: "Open the branch", worktree: "Open the worktree" };
 
 /** The panel of a step or of a piece of work. It follows the graph while it is open. */
 export function StepPanel({ panel, onClose, returnTo, ...rest }: {

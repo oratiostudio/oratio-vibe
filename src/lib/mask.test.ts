@@ -8,8 +8,6 @@ import { CodeTodos, Git, ManifestDraft, ProjectView, Worktrees } from "../compon
 import { ChangedNote, HoldList, LedgerRows, Queue, RunnerJobs, SessionList } from "../components/RunView";
 import { manifestNote } from "./adopter";
 import { actionText } from "./board";
-import { flowCode } from "./flow";
-import type { Palette } from "./mermaid";
 import type { Item, LedgerRow, Project, Session, WorktreeInfo } from "./types";
 
 // Every piece of item text in these made-up fixtures says "llama", so one match is one leak.
@@ -32,15 +30,6 @@ const masks = (html: (masked: boolean) => string) => {
   expect(html(true)).not.toMatch(/llama/i);
 };
 const sel = { sel: null, onSel: () => {} };
-
-describe("Flow tab", () => {
-  const pal = new Proxy({}, { get: () => "#000" }) as Palette;
-  it("masks node labels, which are also their accessible names", () => {
-    masks((m) => flowCode(project(), pal, null, m));
-    const code = flowCode(project(), pal, null, true);
-    for (const t of ["PX-03 — Private item", "Private branch", "#35;7 Private item"]) expect(code).toContain(t);
-  });
-});
 
 describe("Branches & PRs tab", () => {
   it("masks titles and branch names and keeps the number and counts", () => {
@@ -126,7 +115,7 @@ describe("details actions and the draft project file", () => {
 
 describe("project header", () => {
   const page = (o: Partial<Project>, hidePrivate = true) => render(ProjectView, {
-    p: project({ items: [], ...o }), themeTick: 0, onBack: () => {}, onRefresh: () => {}, loading: false, useGh: false, hidePrivate,
+    p: project({ items: [], ...o }), onBack: () => {}, onRefresh: () => {}, loading: false, useGh: false, hidePrivate,
   });
   const header = (html: string) => html.slice(html.indexOf("<header"), html.indexOf("</header>"));
   it("masks the branch and why a project file was refused", () => {

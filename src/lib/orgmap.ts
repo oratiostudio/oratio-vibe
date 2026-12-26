@@ -1,6 +1,5 @@
 import type { LinkReport, Project, RepoLink } from "./types";
-import type { Palette } from "./mermaid";
-import { label } from "./flow";
+import { label, type Palette } from "./mermaid";
 import { blocked, isPrivate, linkText, needsYou, privacyLabel, visibilityOf } from "./org";
 
 /** Past this many boxes, repositories with no links collapse into one "N unlinked" box (spec 7). */

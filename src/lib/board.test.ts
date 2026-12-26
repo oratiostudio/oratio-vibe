@@ -91,7 +91,7 @@ describe("details dialog", () => {
     expect(neighbours(["a"], "z")).toEqual({ prev: null, next: null, at: -1 });
   });
   it.each<Sel>([
-    { t: "item", id: "a" }, { t: "pr", n: 7 }, { t: "branch", name: "llama-branch" }, { t: "worktree", path: "/w/llama" }, { t: "lane", s: "todo" }, { t: "lane", s: "git" },
+    { t: "item", id: "a" }, { t: "pr", n: 7 }, { t: "branch", name: "llama-branch" }, { t: "worktree", path: "/w/llama" },
   ])("masks a private repository's $t details", (sel) => {
     expect(open(sel, false)).toMatch(/llama/i);
     // The prompt behind the buttons is not drawn, so nothing of the item text is on screen.

@@ -28,7 +28,7 @@ spec adds that, for any person or team, with no rule specific to one organisatio
 
 ## 3. What exists today
 
-- Scan of a folder, per-project cards, Board, Flow (one project), Hand to agent, Worktrees.
+- Scan of a folder, per-project cards, Board, Flow (one project; retired on 2026-12-25), Hand to agent, Worktrees.
 - Tracker files are found by name only (`ROADMAP`, `BACKLOG`, `TODO`, `TASKS`, `PLAN`, `STATE`, `IN_FLIGHT`, `PROGRESS`,
   `CHECKLIST`), plus specs and plans folders and GitHub issues. A file such as `OWNER_ACTIONS.md` or `DECISION_LOG.md` is not read.
 - Checklists that are procedures (a release checklist) count as roadmap work and swamp "Next".
@@ -136,7 +136,7 @@ A Mermaid flowchart per org.
 - **Drill down:** clicking an arrow opens a panel listing the documents and items behind it on both sides; clicking a box
   opens that project. A "show documents" switch expands one repository into its tracker files.
 - **Size:** past a set number of repositories, boxes with no links collapse into one "N unlinked" box.
-- Same rules as the existing Flow view: every box is reachable by keyboard, never colour alone, and labels are escaped
+- Every box is reachable by keyboard, never colour alone, and labels are escaped
   before they reach Mermaid.
 
 ## 8. MCP and command line

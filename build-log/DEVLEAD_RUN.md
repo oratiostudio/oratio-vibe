@@ -99,7 +99,9 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | GS5 Fill the gaps | merged | #150 | branch queue/onboarding; covered by the owner's approval of 2026-12-24 |
 | GS6 AI drafts over MCP | merged | #152 | branch queue/ai-drafts; covered by the owner's approval of 2026-12-24 |
 | MP11 Add and edit items | merged | #153 | branch queue/edit-items; covered by the owner's approval of 2026-12-24 |
-| Release notes 0.2.0, second pass | open | #154 | branch queue/release-notes; asked for by the owner on 2026-12-25 |
+| Release notes 0.2.0, second pass | merged | #154 | branch queue/release-notes; asked for by the owner on 2026-12-25 |
+| Design critique of every page | merged | #155 | branch queue/design-critique-all-pages; asked for by the owner on 2026-12-25 |
+| Retire the Flow view | open | PRFLOW | branch queue/retire-flow; approved by the owner on 2026-12-25 |
 
 ## Decisions asked
 
