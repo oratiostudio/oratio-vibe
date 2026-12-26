@@ -64,8 +64,9 @@ written to the project until you click the button.
   - table rows that have a `Status` column (blank status means not started). A `Done when` column is not a status, and a table
     that gives the meaning of each status is not a task list;
   - bare bullets, only where the file or a short heading gives them a meaning (`Backlog`, `In progress`,
-    `Blocked`, `Done`); long prose bullets and prose headings are ignored. A bare
-    bullet or numbered line that starts with a done mark set apart from its text ("Done (#26): the parser") is done.
+    `Blocked`, `Done`); long prose bullets and prose headings are ignored. Under these, a bare
+    bullet or numbered line that starts with a done mark ("Done (#26): the parser", "✅ Login") is done, and partly done when it
+    adds that something is left ("not yet wired", "untested");
   - Anything it cannot place is skipped, never guessed. `archive/`, `node_modules/`, `target/` etc. are skipped.
 - **Specs and plans folders.** Any `.md` file under a folder named `specs`, `spec`, `plans` or `plan` (for example
   `docs/specs/`) is read whatever it is called. Its `Status:` line becomes one summary item, bullets and numbered lines under
