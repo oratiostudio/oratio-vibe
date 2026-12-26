@@ -106,7 +106,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Screenshots, roadmap and to-do check | merged | #158 | branch queue/screens-and-roadmap; asked for by the owner on 2026-12-25 |
 | Spec tables wrongly counted as items | merged | #159 | branch queue/spec-rows; approved by the owner on 2026-12-25 |
 | Warn when a folder is behind main | merged | #160 | branch queue/folder-behind; approved by the owner on 2026-12-25 |
-| Finished rows counted as to do, finished sessions missing from Home | in review | PRFW | branch queue/finished-work; approved by the owner on 2026-12-25 |
+| Finished rows counted as to do, finished sessions missing from Home | in review | #161 | branch queue/finished-work; approved by the owner on 2026-12-25 |
 
 ## Decisions asked
 
