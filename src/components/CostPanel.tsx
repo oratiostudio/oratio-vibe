@@ -88,7 +88,7 @@ export function CostSetup({ projectPath, onChange }: { projectPath: string; onCh
   return (
     <div className="costsetup">
       <p className="muted small">
-        Cost tracking is <b>off</b> for this project. Run log figures are hidden. <Button onClick={enable}>Turn on cost tracking…</Button>
+        Cost tracking is <b>off</b> for this project. Run log figures are hidden. <Button variant="primary" onClick={enable}>Turn on cost tracking…</Button>
       </p>
       {step === "notice" && (
         <div className="box costbox" role="dialog" aria-label="Before you turn on cost tracking">
@@ -322,7 +322,7 @@ export function UsageReader({ path, rec, price, onSaved, masked }: { path: strin
   };
   return (
     <div className="muted small">
-      {!on && !folders && <>Measured usage: the app can read the tokens and the names of the models that Claude Code recorded for this project. <button className="linkbtn" onClick={review}>Review and allow…</button></>}
+      {!on && !folders && <>Measured usage: the app can read the tokens and the names of the models that Claude Code recorded for this project. <Button variant="primary" onClick={review}>Review and allow…</Button></>}
       {!on && folders && masked && <p>🔒 {UNLOCK} to review the folders before allowing this.</p>}
       {!on && folders && !masked && (
         <div className="box costbox">

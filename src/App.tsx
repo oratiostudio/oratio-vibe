@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BaseStyles, Button, Checkbox, Flash, FormControl, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
-import { DeviceDesktopIcon, FileDirectoryIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
+import { BaseStyles, Button, Flash, IconButton, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
+import { DeviceDesktopIcon, FileDirectoryIcon, GearIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
 import { pages } from "./lib/cache";
 import { useTheme, type ThemeChoice } from "./lib/theme";
@@ -19,6 +19,7 @@ import type { AiDraft } from "./lib/aiDrafts";
 import { useAiDrafts } from "./lib/useAiDrafts";
 import type { Pick } from "./lib/homeFilter";
 import { ProjectView } from "./components/ProjectView";
+import { Settings } from "./components/Settings";
 import { OrgView } from "./components/OrgView";
 import { AgentsView } from "./components/AgentsView";
 import { TimelineView } from "./components/TimelineView";
@@ -56,6 +57,7 @@ export default function App() {
   const [pick, setPick] = useState<Pick | null>(null);
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
   const [creating, setCreating] = useState(false);
   /** What AI tools drafted, the list of it, and the draft that New project starts from. */
   const drafts = useAiDrafts();
@@ -99,7 +101,7 @@ export default function App() {
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
       <BaseStyles>
         <div className="app">
-          <Sidebar view={view} current={!(open && slot?.data)} counts={counts} onSelect={(v) => { setOpen(null); setGroup(null); setView(v); }} />
+          <Sidebar view={view} current={!settings && !(open && slot?.data)} counts={counts} onSelect={(v) => { setSettings(false); setOpen(null); setGroup(null); setView(v); }} />
           <div className="content">
           <header className="header">
             <div className="rootbox">
@@ -107,27 +109,18 @@ export default function App() {
                 aria-label="Folder to scan" block leadingVisual={FileDirectoryIcon} value={draft ?? r.root} spellCheck={false} placeholder="Folder to scan"
                 onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") commitRoot((draft ?? r.root).trim()); }}
               />
-              {isDesktop && <Button onClick={async () => { const f = await api.pickFolder(); if (f) commitRoot(f); }}>Browse…</Button>}
+              <Button disabled={!isDesktop} title={isDesktop ? undefined : "Choosing a folder needs the desktop app. Type the path here instead."} onClick={async () => { const f = await api.pickFolder(); if (f) commitRoot(f); }}>Browse…</Button>
               <Button variant="primary" leadingVisual={SearchIcon} disabled={r.scanning} onClick={() => commitRoot((draft ?? r.root).trim())}>{r.scanning ? "Scanning…" : "Scan"}</Button>
             </div>
-            <FormControl layout="horizontal">
-              <Checkbox checked={r.useGh} disabled={!r.root} onChange={(e) => { pages.clear(); void r.setUseGh(e.target.checked); }} />
-              <FormControl.Label>GitHub PRs</FormControl.Label>
-            </FormControl>
-            <FormControl layout="horizontal">
-              <Checkbox checked={amounts.hidden} onChange={(e) => amounts.setHidden(e.target.checked)} />
-              <FormControl.Label>Hide amounts</FormControl.Label>
-            </FormControl>
-            <FormControl layout="horizontal">
-              <Checkbox checked={hidePrivate.hidden} onChange={(e) => hidePrivate.setHidden(e.target.checked)} />
-              <FormControl.Label>Hide private</FormControl.Label>
-            </FormControl>
             <span className="spacer" />
+            <div className="themebox">
+            <IconButton icon={GearIcon} aria-label="Settings" aria-current={settings ? "page" : undefined} variant={settings ? "default" : "invisible"} onClick={() => setSettings(true)} />
             <SegmentedControl aria-label="Color theme" onChange={(i) => setChoice(THEMES[i])}>
               <SegmentedControl.Button selected={choice === "system"} leadingVisual={DeviceDesktopIcon}>System</SegmentedControl.Button>
               <SegmentedControl.Button selected={choice === "light"} leadingVisual={SunIcon}>Light</SegmentedControl.Button>
               <SegmentedControl.Button selected={choice === "dark"} leadingVisual={MoonIcon}>Dark</SegmentedControl.Button>
             </SegmentedControl>
+            </div>
           </header>
           <main className="main" ref={main} tabIndex={-1}>
             {r.error && <Flash variant="danger">{r.error}</Flash>}
@@ -136,7 +129,10 @@ export default function App() {
             </div>
             <p className="muted small" role="status">{r.githubWait !== null && waitText(r.githubWait)}</p>
             <Paused.Provider value={r.paused}>
-            {r.unread && view !== "live" ? (
+            {settings ? (
+              <Settings useGh={r.useGh} canGh={!!r.root} hideAmounts={amounts.hidden} hidePrivate={hidePrivate.hidden}
+                onGh={(on) => { pages.clear(); void r.setUseGh(on); }} onAmounts={amounts.setHidden} onPrivate={hidePrivate.setHidden} />
+            ) : r.unread && view !== "live" ? (
               <div className="empty">Nothing was read since the app was opened, because reading is paused. Scan reads everything once.</div>
             ) : open && slot?.data ? (
               <ProjectView key={open.path} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} themeTick={tick} initialItem={open.item} initialAdd={open.add} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />

@@ -119,8 +119,10 @@ export function LandedView({ p, useGh, hidePrivate, onItem, active = true, recor
       <Freshness entry={entry} />
       {landed?.olderKept && <p className="muted small">The older changes you loaded are as they were when loaded; only the newest page is refreshed.</p>}
       {/* siblings: each needs its own key, or React keeps a second copy when the list changes */}
-      <StatusReport key={`status ${p.path}`} projects={[p]} useGh={useGh} masked={masked} />
-      <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
+      <div className="ld-exports">
+        <StatusReport key={`status ${p.path}`} projects={[p]} useGh={useGh} masked={masked} />
+        <ExportRecord key={`export ${p.path}`} p={p} useGh={useGh} masked={masked} />
+      </div>
       {view === "listed" && landed?.record && <RecordLine status={landed.record} masked={masked} online={onGithub(p)} />}
       {view === "sessions" ? <SessionsList key={`sessions ${p.path}`} p={p} changed={`${approved} ${recordedAt} ${landed?.record?.changes}`} masked={masked} /> : view === "saved" ? <SavedRecord key={`saved ${p.path}`} p={p} read={landed?.record} approved={approved} branch={landed?.defaultBranch ?? null} masked={masked} /> : <>
         {!landed && <SavedFirst key={p.path} p={p} masked={masked} failed={!entry.busy && !!entry.error} />}

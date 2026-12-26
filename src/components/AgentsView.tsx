@@ -70,15 +70,17 @@ export function AgentsView({ slots, useGh, hidePrivate }: { slots: Record<string
 
   return (
     <div className="orgview">
-      <div className="toolbar">
+      <div className="pagehead">
         <h2 className="h2">Agents in {current[0]}</h2>
-        <Button onClick={readAgain}>Read again</Button>
-        <Freshness entry={together(entries)} />
-        {orgs.length > 1 && (
-          <label className="sort">Organization <Select value={current[0]} onChange={(e) => setName(e.target.value)}>
-            {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}
-          </Select></label>
-        )}
+        <div className="pagetools">
+          <Freshness entry={together(entries)} />
+          {orgs.length > 1 && (
+            <label className="sort">Organization <Select value={current[0]} onChange={(e) => setName(e.target.value)}>
+              {orgs.map(([o, ps]) => <Select.Option key={o} value={o}>{o} ({ps.length})</Select.Option>)}
+            </Select></label>
+          )}
+          <Button onClick={readAgain}>Read again</Button>
+        </div>
       </div>
       <p className="muted small">Read from pull request, commit and branch metadata. Anyone can type a commit note or a branch name, so this is for reporting only.</p>
       <ToolCompare projects={projects} hidePrivate={hidePrivate} />

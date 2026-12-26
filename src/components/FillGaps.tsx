@@ -130,7 +130,7 @@ export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails,
           <p className="hsub">Add these to your roadmap if you agree. You see the change before it is saved.</p>
           <ul className="survey-list">{gaps.rows.map((r) => <li key={r}><span>{r}</span></li>)}</ul>
           <div className="survey-acts">
-            {onAdd && <Button onClick={() => onAdd(gaps.rows)}>Add to the roadmap</Button>}
+            {onAdd && <Button variant="primary" onClick={() => onAdd(gaps.rows)}>Add to the roadmap</Button>}
             <Button onClick={() => c.copy("rows", rowsText(gaps.rows))}>{c.done === "rows" ? "Copied ✓" : `Copy ${gaps.rows.length === 1 ? "it" : "them"} as roadmap lines`}</Button>
           </div>
         </section>

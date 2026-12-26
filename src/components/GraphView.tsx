@@ -92,7 +92,7 @@ function Row({ title, hint, empty, pieces, ...shared }: { title: string; hint?: 
       <h2 className="h2">{title} <span className="count">{pieces.length}</span></h2>
       {hint && <p className="muted small">{hint}</p>}
       {pieces.length === 0 && <p className="muted small">{empty}</p>}
-      <ol className="gsteps">
+      {pieces.length > 0 && <ol className="gsteps">
         {STEPS.map((s) => (
           <li key={s.id} className="gstep">
             <h3><button type="button" className="steplink" title={`About ${s.label}`} onClick={() => shared.onPanel({ t: "step", id: s.id })}>{s.label}</button> <span className="count">{at(s.id).length}</span></h3>
@@ -114,7 +114,7 @@ function Row({ title, hint, empty, pieces, ...shared }: { title: string; hint?: 
             <Cards pieces={nowhere} {...shared} />
           </li>
         )}
-      </ol>
+      </ol>}
     </section>
   );
 }

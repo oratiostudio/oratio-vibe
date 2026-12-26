@@ -188,7 +188,8 @@ describe("Loose ends reasons", () => {
 
 describe("card status pills", () => {
   const card = (p: Project) => renderToStaticMarkup(createElement(Card, { p, warnings: [], onOpen: () => {} }));
-  const statuses = (html: string) => /<ul class="statuses"[^>]*>(.*?)<\/ul>/.exec(html)?.[1];
+  // the to-do list and the "about" list, one after the other
+  const statuses = (html: string) => { const all = [...html.matchAll(/<ul class="statuses"[^>]*>(.*?)<\/ul>/g)].map((m) => m[1]); return all.length ? all.join("") : undefined; };
 
   it("shows each status that applies, in words with a hidden glyph, with the reason as visible text", () => {
     const list = statuses(card(proj("all", { agentic: true, dirty: 2 })))!;
@@ -208,12 +209,22 @@ describe("card status pills", () => {
     expect(statuses(none)).toBeUndefined();
     for (const s of ["Loose ends", "Has a roadmap", "AI agents"]) expect(none).not.toContain(s);
   });
-  it("names the blocked count beside Loose ends only when it is the sole reason, as the count row shows it too", () => {
+  it("never repeats the blocked count in the to-do list, as the count labels show it", () => {
     const counts = { done: 0, partial: 0, todo: 0, blocked: 3 };
-    expect(statuses(card(proj("only", { counts })))).toContain("3 blocked");
+    expect(statuses(card(proj("only", { counts, items: [] })))).toBeUndefined();
     const both = statuses(card(proj("both", { counts, dirty: 2 })))!;
     expect(both).toContain("2 uncommitted");
     expect(both).not.toContain("3 blocked");
+  });
+  it("opens the project from its name, with no separate Open button", () => {
+    const html = card(proj("p"));
+    expect(html).toContain('aria-label="Open p"');
+    expect(html).not.toContain(">Open</button>");
+  });
+  it("keeps the agent badge on a project that has no roadmap", () => {
+    const html = card(proj("bare", { agentic: true, signals: [".claude/"], items: [], counts: { done: 0, partial: 0, todo: 0, blocked: 0 } }));
+    expect(html).toContain("No roadmap");
+    expect(html).toContain("Uses AI agents");
   });
   it("does not repeat the uncommitted count in the footer", () => {
     expect(card(proj("dirty", { dirty: 2 }))).not.toContain("2 changed");

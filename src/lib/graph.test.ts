@@ -67,9 +67,12 @@ describe("the graph", () => {
     piece("build", [branch], null, "b"), piece("build", [session("busy", { branch: "main" })], null, "s"),
     piece("approve", [job("queued", "approve")], null, "j"), piece(null, [job("needs decision", null)], null, "n"),
   ]);
-  it("always draws the five steps, in order, and says when there is nothing", () => {
-    const heads = [...html(graph([])).matchAll(/class="steplink"[^>]*>([A-Z][a-z]+)/g)].map((m) => m[1]);
-    expect(heads).toEqual(["Approve", "Build", "Checks", "Review", "Merge"]);
+  it("draws the five steps, in order, once there is something, and says when there is nothing", () => {
+    const steps = (h: string) => [...h.matchAll(/class="steplink"[^>]*>([A-Z][a-z]+)/g)].map((m) => m[1]);
+    expect(steps(html(all))).toContain("Approve");
+    expect(steps(html(all)).slice(0, 5)).toEqual(["Approve", "Build", "Checks", "Review", "Merge"]);
+    // with no item the five empty boxes would only repeat each other
+    expect(steps(html(graph([])))).toEqual([]);
     expect(text(html(graph([])))).toContain("No item is ready");
     expect(html(graph([]))).not.toContain("Not linked");
   });

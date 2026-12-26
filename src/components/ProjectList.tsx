@@ -4,7 +4,7 @@ import { PlusIcon } from "@primer/octicons-react";
 import type { Slot } from "../lib/useProjects";
 import type { LinkReport, Programme, Project } from "../lib/types";
 import { activityScore, ago, hasRoadmap, looseEnds, needsAttention } from "../lib/format";
-import { AgentBadge, Bar, Pill, Ring } from "./ui";
+import { AgentBadge, Pill, Ring } from "./ui";
 import { FILTERS, focusFilter, scopeOf, type Filter } from "../lib/homeFilter";
 import { warningsFor } from "../lib/useLinks";
 import { useNow } from "../lib/useNow";
@@ -97,23 +97,21 @@ export function ProjectList({ hidePrivate, slots, notes = {}, work = null, group
 export function Card({ p, masked = false, badges = [], trouble = [], warnings, onOpen }: { p: Project; masked?: boolean; /** Sessions and runner jobs. */ badges?: Badge[]; /** Failed checks on GitHub, in words. */ trouble?: string[]; warnings: string[]; onOpen: () => void }) {
   const none = !hasRoadmap(p);
   const ends = looseEnds(p);
-  // the count row below already says how many are blocked, so that is repeated here only when it is the sole reason
-  const loose = ends.length > 1 ? ends.filter((r) => !r.endsWith(" blocked")) : ends;
+  // the counts below already say how many are blocked, so that is never repeated here
+  const loose = ends.filter((r) => !r.endsWith(" blocked"));
   const missing = missingText(masked ? hideAnswers(p.readiness ?? []) : p.readiness);
   return (
     <div className="card pickable">
       <div className="card-top">
-        <Ring percent={p.percent} size={64} empty={none} />
+        <Ring percent={p.percent} size={64} empty={none} counts={p.counts} />
         <div className="card-title">
-          <h3>{p.name}</h3>
+          <h3><button type="button" className="opens namebtn" aria-label={`Open ${p.name}`} onClick={onOpen}>{p.name}</button></h3>
         </div>
       </div>
       {/* Four parts in every card, empty or not: the grid lines each one up with its neighbours (see `.projects` in styles.css). */}
       <div className="card-status">
-        {(p.agentic || !none || badges.length > 0 || trouble.length > 0 || loose.length > 0 || missing) && (
-          <ul className="statuses" aria-label={`Status of ${p.name}`}>
-            {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
-            {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+        {(badges.length > 0 || trouble.length > 0 || loose.length > 0 || missing) && (
+          <ul className="statuses" aria-label={`To do in ${p.name}`}>
             {badges.map((b) => <li key={b.text}><Label variant={b.variant}><span aria-hidden="true">{b.glyph}&nbsp;</span>{b.text}</Label></li>)}
             {trouble.length > 0 && <li className="loose"><Label variant="danger"><span aria-hidden="true">✕&nbsp;</span>Checks failed</Label> <span className="muted small">{trouble.join(", ")}</span></li>}
             {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
@@ -126,12 +124,17 @@ export function Card({ p, masked = false, badges = [], trouble = [], warnings, o
           <p className="muted small">{p.noTracker ? <><b>No task list.</b> </> : null}No roadmap, backlog or in-progress file found. Add a <code>ROADMAP.md</code> or <code>TODO.md</code> with checkboxes.</p>
         ) : (
           <>
-            <Bar counts={p.counts} />
             <div className="pills">
               <Pill s="partial" n={p.counts.partial} /><Pill s="todo" n={p.counts.todo} />
               <Pill s="blocked" n={p.counts.blocked} /><Pill s="done" n={p.counts.done} />
             </div>
           </>
+        )}
+        {(p.agentic || !none) && (
+          <ul className="statuses" aria-label={`About ${p.name}`}>
+            {p.agentic && <li><AgentBadge agentic signals={p.signals} /></li>}
+            {!none && <li><Label variant="secondary"><span aria-hidden="true">☰&nbsp;</span>Has a roadmap</Label></li>}
+          </ul>
         )}
         {p.manifest?.state === "invalid" && <p className="muted small" role="alert">⚠ <code>.agentic/project.toml</code> was not used: {p.manifest.value}</p>}
         {warnings.map((w, i) => <p key={i} className="muted small" role="alert">⚠ {w}</p>)}
@@ -141,7 +144,6 @@ export function Card({ p, masked = false, badges = [], trouble = [], warnings, o
           {p.git ? <span className="branch" title={`Current branch: ${p.branch ?? "detached"}`}>⑂ {p.branch ?? "detached"}</span> : <span title="Has .github but no .git">no git</span>}
           <span>{p.prs.length > 0 && <>{p.prs.length} PR{p.prs.length > 1 ? "s" : ""} · </>}{ago(p.lastCommitTs)}</span>
         </div>
-        <button type="button" className="act opens" aria-label={`Open ${p.name}`} onClick={onOpen}>Open</button>
       </div>
     </div>
   );

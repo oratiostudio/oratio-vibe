@@ -71,7 +71,7 @@ export function LiveView({ slots, useGh, hidePrivate }: { slots: Record<string, 
 
   return (
     <div className="orgview">
-      <div className="toolbar">
+      <div className="pagehead">
         <h2 className="h2">Live</h2>
         {reply?.type === "live" && <span className="muted small">{reply.running} running{reply.truncated && " · older jobs are not shown"}</span>}
       </div>
