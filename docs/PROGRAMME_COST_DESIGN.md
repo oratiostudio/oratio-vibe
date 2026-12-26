@@ -159,8 +159,8 @@ Answered by the owner on 2026-12-15. They were open questions in the first versi
    stay a request in the hand-off file and the app gives soft alerts; the interface says nothing is enforced.
 
    *Amendment, 2026-12-21:* the owner's approved queue of this date adds a separate runner that owns the process of the jobs
-   it launches, and decides that per-job limits are enforced there. See [specs/lead-runner.md](specs/lead-runner.md). Nothing
-   is built yet. For sessions the owner starts, the decision above and section 5.5 stand unchanged.
+   it launches, and decides that per-job limits are enforced there. See [specs/lead-runner.md](specs/lead-runner.md). That is built
+   since C5 (PR #93), for the jobs of the runner only. For sessions the owner starts, the decision above and section 5.5 stand unchanged.
 5. **No encryption at rest by the app.** The app records how many tokens were spent and what that cost; it never writes those
    figures into a repository, and the files it produces (run records, the price table, exports) are the user's to protect. It
    holds no key. The cost notice and SECURITY.md say the files are not encrypted.

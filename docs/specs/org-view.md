@@ -1,6 +1,6 @@
 # Spec: org view, cross-repo map and agent experience
 
-Status: draft, not started. Decisions in section 13 were made by the owner on 2026-12-20.
+Status: built, except the age of "Needs you" rows (sections 5 and 8.1) and the shared discovery code (9.3), which waits for a worktree-explorer release. Decisions in section 13 were made by the owner on 2026-12-20.
 
 ## 1. Goal
 

@@ -102,7 +102,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Release notes 0.2.0, second pass | merged | #154 | branch queue/release-notes; asked for by the owner on 2026-12-25 |
 | Design critique of every page | merged | #155 | branch queue/design-critique-all-pages; asked for by the owner on 2026-12-25 |
 | Retire the Flow view | merged | #156 | branch queue/retire-flow; approved by the owner on 2026-12-25 |
-| Item dependencies: read all, show, pick | open | #157 | branch queue/item-dependencies, on top of #156; approved by the owner on 2026-12-25 |
+| Item dependencies: read all, show, pick | merged | #157 | branch queue/item-dependencies, on top of #156; approved by the owner on 2026-12-25 |
+| Screenshots, roadmap and to-do check | in review | #PRSCREENS | branch queue/screens-and-roadmap; asked for by the owner on 2026-12-25 |
 
 ## Decisions asked
 
@@ -111,12 +112,14 @@ None yet.
 ## Operational checklist
 
 - [ ] E1, only if the Actions mode is wanted: the owner's setup steps in docs/github-actions-mode.md (private repository, protected environment with the API key, branch protection, pinned action commits) and a first trial run.
+- [ ] AR4, in January 2027: the owner sets up the test repository, the rule on its main branch and the token.
+- [ ] Release 0.2.0: the live check of connections, the tag, the draft and publishing (release checklist in CONTRIBUTING.md).
 
 C7 auto-merge (owner):
 - Set up an independent code and security review check with its own app; make it required; it must report failure, never neutral or skipped, when it does not approve.
 - In the ruleset: require code-owner review, dismiss stale approvals on push, bind every required check to its app, no bypass for the runner's identity.
-- Extend CODEOWNERS to cover the review paths of spec section 7.1.
+- CODEOWNERS already covers the review paths of spec section 7.1: it names the owner for every path.
 
 ## Ready for the next queue
 
-None yet.
+C5 follow-up, MP1 follow-up, MP6, MP10 and the rest of MP12. Being listed here is not approval.

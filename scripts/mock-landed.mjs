@@ -125,7 +125,7 @@ writeFileSync(at("spot.json"), byProject(spot));
 const briefed = projects.map((p, n) => {
   const list = n % 3 === 2 ? [] : rows.slice(0, 5 - (n % 3) * 3).map(({ sha, title, when, how, attention }) => ({ sha, title, when, how, attention, verdict: null }));
   return {
-    path: p.path, changes: list, total: list.length, flagged: list.filter((c) => c.attention.length).length, readTo: n % 4 === 3 ? null : START,
+    path: p.path, changes: list, times: list.map((c) => c.when), total: list.length, flagged: list.filter((c) => c.attention.length).length, readTo: n % 4 === 3 ? null : START,
     whole: n % 5 !== 4, current: n % 2 === 0, error: null,
   };
 });
