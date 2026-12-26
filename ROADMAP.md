@@ -232,7 +232,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
 - [x] Format the Rust code with cargo fmt and check the formatting in CI (PR #87)
-- [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done; the notes were brought up to date and the code was checked again on 2026-12-25 (PR #154). The screenshots were taken again after the design pass of all pages (PR #158). Left for the owner: the live check of connections, the tag, the draft and publishing
+- [x] Release 0.2.0: published on 2026-12-26 from commit 8f380de, after a live check of connections and with every attestation verified (notes in `docs/releases/v0.2.0.md`) (PR #164)
 - [x] Retire the Flow view: it repeated the Board, and Graph and Branches & PRs already show its links (PR #156)
 - [x] Make item dependencies useful: read every item a row says it depends on, also from a table's "Depends on" column, show what an item waits for and what finishing it unblocks, and let the owner pick them when adding an item (PR #157)
 - [x] Home leads with what needs you across all projects (PR #101)
