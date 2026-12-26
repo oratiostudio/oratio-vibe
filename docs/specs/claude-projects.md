@@ -50,8 +50,8 @@ Two files in `.claude/agents/`:
 
 - `rust-reviewer` cannot run `git diff`, so the session that starts it gives it the change or the list of files.
 - `test-runner` needs a shell, so its "never edit" is an instruction and not a barrier.
-- `.gitignore` ignores all of `.claude/` today, so neither file would be committed. CP2 replaces that line with `.claude/*`,
-  `!.claude/agents/` and `!.claude/skills/`. Local settings and worktrees stay ignored.
+- `.gitignore` lets in only `.claude/agents/` and `.claude/skills/` at the top of the repository (CP2). Local settings, worktrees and
+  any `.claude/` folder further down stay ignored.
 - These are for sessions a person started. They are not the runner's reviewers and do not replace AR8 ([agent-roles.md](agent-roles.md)).
 
 ## 5. The `/vibe-next` skill
