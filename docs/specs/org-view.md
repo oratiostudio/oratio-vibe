@@ -232,7 +232,9 @@ separate, later phase, and needs a worktree-explorer release first.
 - [x] Phase 5, agent instruction files (PR #70 has `AGENTS.md` with CLAUDE.md pointing to it; PR #71 has the adopter snippet and the manifest starter): `AGENTS.md` here, the adopter snippet and the manifest starter
 - [x] Phase 6, worktree-core evidence: move the pin, show verdicts and reasons, and the hand-off in `get_cleanup_candidates` (PR #72: verdicts and reasons shown, pin stays at v0.3.1; PR #75: the get_cleanup_candidates hand-off)
 - [x] Phase 7, repositories not checked out: opt-in read of manifests and trackers through `gh`, with limits and tests
-- [ ] Phase 8, shared discovery code moved into `worktree-core`, after a worktree-explorer release
+
+Phase 8, shared discovery code moved into `worktree-core`, waits for a worktree-explorer release. Its row is in
+[ROADMAP.md](../../ROADMAP.md), Phase 10, so that it is listed once.
 
 ## 13. Decisions
 
