@@ -47,42 +47,78 @@ fn only_shared_agents_and_skills_can_be_committed() {
     }
 }
 
-/// The value of a top-level key in the block between the `---` lines at the start of an agent file.
-fn header(text: &str, key: &str) -> Option<String> {
-    let block = text.strip_prefix("---\n")?.split_once("\n---\n")?.0;
-    let start = format!("{key}: ");
-    let line = block.lines().find_map(|l| l.strip_prefix(&start))?;
-    Some(line.trim().to_string())
+/// The four header values of an agent file: name, model, tools, description. Every header line must be a plain `key: value` with one of
+/// these keys, and each key is there once: Claude Code takes the last of two, a line may go on in the next one, and any other key could
+/// give the agent more than its tool list says.
+fn header(text: &str) -> Result<[String; 4], String> {
+    const KEYS: [&str; 4] = ["name", "model", "tools", "description"];
+    // Windows checks files out with \r\n
+    let text = text.replace("\r\n", "\n");
+    let block = text
+        .strip_prefix("---\n")
+        .and_then(|t| t.split_once("\n---\n"))
+        .ok_or("no header")?
+        .0;
+    let mut values: [Option<String>; 4] = Default::default();
+    for line in block.lines() {
+        let (key, value) = line.split_once(": ").ok_or(format!("odd line {line:?}"))?;
+        let at = KEYS.iter().position(|k| *k == key);
+        let at = at.ok_or(format!("key {key:?} is not allowed"))?;
+        if value.trim().is_empty() || values[at].replace(value.trim().to_string()).is_some() {
+            return Err(format!("{key} is empty or there twice"));
+        }
+    }
+    if values.iter().any(Option::is_none) {
+        return Err("a key is missing".into());
+    }
+    Ok(values.map(Option::unwrap))
 }
 
 #[test]
 fn a_shared_agent_has_only_the_tools_the_spec_gives_it() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.claude/agents");
-    let mut found: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|f| f.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "md"))
-        .map(|p| {
-            // Windows checks files out with \r\n
-            let text = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
-            let get = |key| header(&text, key).unwrap_or_else(|| panic!("{p:?} has no {key}"));
-            assert!(!get("description").is_empty(), "{p:?}");
-            // a left-out list would mean every tool, and a mode or a hook would loosen what the list allows
-            for key in ["permissionMode", "hooks", "mcpServers", "memory"] {
-                let has = |l: &str| l.starts_with(&format!("{key}:"));
-                assert!(!text.lines().any(has), "{p:?} has {key}");
-            }
-            (get("name"), get("model"), get("tools"))
-        })
-        .collect();
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_name() == ".DS_Store" {
+            continue;
+        }
+        // Claude Code also loads agents from folders in here
+        assert!(entry.file_type().unwrap().is_file(), "{path:?} is no file");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let [name, model, tools, _] = header(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        found.push([name, model, tools]);
+    }
     found.sort();
-    let want = [
-        ("rust-reviewer", "sonnet", "Read, Grep, Glob"),
-        ("test-runner", "haiku", "Bash, Read"),
-    ];
-    let want = want.map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()));
     assert_eq!(
-        found, want,
+        found,
+        [
+            ["rust-reviewer", "sonnet", "Read, Grep, Glob"],
+            ["test-runner", "haiku", "Bash, Read"],
+        ],
         "a new agent or tool is a change to docs/specs/claude-projects.md section 4"
     );
+}
+
+#[test]
+fn a_header_that_could_loosen_an_agent_is_refused() {
+    let base = "name: a\ndescription: b\nmodel: haiku\ntools: Read";
+    let read = |block: &str| header(&format!("---\n{block}\n---\nText\n"));
+    assert_eq!(read(base).unwrap(), ["a", "haiku", "Read", "b"]);
+    assert!(header(&format!("---\r\n{}\r\n---\r\n", base.replace('\n', "\r\n"))).is_ok());
+    for more in [
+        "tools: Bash",
+        "  , Bash",
+        "  - Bash",
+        "permissionMode: bypassPermissions",
+        "\"permissionMode\": bypassPermissions",
+        "hooks : x",
+        "hooks:",
+        "skills: x",
+    ] {
+        assert!(read(&format!("{base}\n{more}")).is_err(), "{more}");
+    }
+    assert!(read("name: a\ndescription: b\nmodel: haiku").is_err());
+    assert!(header("name: a").is_err());
 }
