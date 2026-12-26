@@ -1,4 +1,5 @@
 // Where a project's work stands, as `project_core::graph` works it out from the scan, GitHub, the sessions and the runner's jobs.
+import { names, unblocks, waitsFor } from "./depends";
 import { itemView, PRIVATE_BRANCH } from "./board";
 import { CHECK_STATES, type CheckState, type GithubLook } from "./checks";
 import { stateMark, type Mark } from "./live";
@@ -92,7 +93,13 @@ export function pieceView(p: Project, x: Piece, masked: boolean): PieceView {
     const v = item && itemView(item, masked);
     // "ready to start" says nothing once there is work on it, unless that is still what places it
     const signs = x.signs.filter((s) => s.from !== "row" || !work.length || s.waits || (s.place !== null && s.place === x.place));
-    return { tag: v?.tag ?? null, title: v?.rest ?? "An item", lines: signs.map((s) => signLine(s, x.place, masked)), sel: { t: "item", id: x.itemId } };
+    const on = waitsFor(p, x.itemId), next = unblocks(p, x.itemId).map((u) => u.item);
+    const lines = signs.map((s) => {
+      const l = signLine(s, x.place, masked);
+      return s.from === "row" && s.waits && on.length ? { ...l, word: `waits for ${names(on, masked)}` } : l;
+    });
+    if (next.length) lines.push({ what: "Unblocks", glyph: "→", word: names(next, masked), tone: "idle" });
+    return { tag: v?.tag ?? null, title: v?.rest ?? "An item", lines, sel: { t: "item", id: x.itemId } };
   }
   const lines = work.map((s) => signLine(s, x.place, masked));
   const pull = work.find((s) => s.from === "pull" || s.from === "merged");

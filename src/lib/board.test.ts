@@ -11,7 +11,7 @@ import type { Item, Project, Sel, WorktreeInfo } from "./types";
 const item = (id: string, text: string, o: Partial<Item> = {}): Item => ({
   id, text, state: "todo", kind: "checkbox", file: "ROADMAP.md", line: 3, section: "Roadmap › Phase two", refs: [], tag: null, hash: "h", ...o,
 });
-const project = (items: Item[], o: Partial<Project> = {}) => ({ path: "/r/vault", name: "vault", items, codeTodos: [], prs: [], branches: [], sources: [], manifest: { state: "absent" }, ...o }) as unknown as Project;
+const project = (items: Item[], o: Partial<Project> = {}) => ({ path: "/r/vault", name: "vault", items, codeTodos: [], prs: [], branches: [], sources: [], manifest: { state: "absent" }, queue: { ready: [], onHold: [] }, ...o }) as unknown as Project;
 const secret = item("a", "PX-03 — Feed the llama", { rowId: "PX-03", section: "Secret plan › Llama care", refs: [7] });
 
 describe("card text", () => {

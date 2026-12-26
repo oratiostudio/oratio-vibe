@@ -18,6 +18,7 @@ fn row(n: usize, text: &str, state: State) -> Item {
         hash: item_hash(text),
         row_id: parse::row_id(text),
         full_text: None,
+        depends: None,
     }
 }
 

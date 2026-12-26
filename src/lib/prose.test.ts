@@ -95,7 +95,7 @@ describe("item details", () => {
   const full = "PX-03 — Feed the llama: use `feed()` **daily** <img src=x>, see HD-043 and SPEC 8, then LASTWORD";
   const items = [item("a", "PX-03 — Feed the llama: use…", { rowId: "PX-03", refs: [9], fullText: full }), item("b", "HD-043 — Water", { rowId: "HD-043" })];
   const open = (masked = false, list = items) => renderToStaticMarkup(createElement(Detail, {
-    p: { path: "/r/vault", name: "vault", items: list, codeTodos: [], prs: [], branches: [], sources: [] } as unknown as Project,
+    p: { path: "/r/vault", name: "vault", items: list, codeTodos: [], prs: [], branches: [], sources: [], queue: { ready: [], onHold: [] } } as unknown as Project,
     wts: [], sel: { t: "item", id: "a" }, onSelect: () => {}, onClose: () => {}, masked,
   }));
 

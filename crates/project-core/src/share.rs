@@ -92,6 +92,7 @@ fn blank(it: &mut Item) {
     };
     it.section = String::new();
     it.full_text = None;
+    it.depends = None;
 }
 
 fn all_items(p: &mut Project) -> impl Iterator<Item = &mut Item> {
@@ -131,13 +132,16 @@ pub fn redact(p: &Project) -> Project {
     q
 }
 
-/// `p` as it may leave: itself when its text is open, else the redacted copy. Either way without `full_text`.
+/// `p` as it may leave: itself when its text is open, else the redacted copy. Either way without `full_text` and `depends`.
 pub fn for_output(p: &Project) -> Project {
     if !text_open(p) {
         return redact(p);
     }
     let mut q = p.clone();
-    all_items(&mut q).for_each(|i| i.full_text = None);
+    all_items(&mut q).for_each(|i| {
+        i.full_text = None;
+        i.depends = None;
+    });
     q
 }
 
@@ -208,6 +212,7 @@ mod tests {
             hash: crate::queue::item_hash(text),
             row_id: Some("Q7".into()),
             full_text: None,
+            depends: None,
         };
         let mut p = Project {
             name: "priv".into(),
@@ -239,6 +244,7 @@ mod tests {
     fn the_long_form_never_leaves() {
         let mut p = private_project();
         let long = Some("TAILWORD".to_string());
+        p.items[0].depends = Some("DEPENDSTAIL".into());
         p.items[0].full_text = long.clone();
         p.code_todos = p.items.clone();
         p.tracked = vec![crate::model::TrackedItem {
@@ -250,7 +256,9 @@ mod tests {
             p.share_private_items = shared;
             let json = serde_json::to_string(&for_output(&p)).unwrap();
             assert!(
-                !json.contains("TAILWORD") && !json.contains("fullText"),
+                !json.contains("TAILWORD")
+                    && !json.contains("fullText")
+                    && !json.contains("DEPENDSTAIL"),
                 "{shared}: {json}"
             );
         }

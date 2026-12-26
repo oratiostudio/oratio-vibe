@@ -7,7 +7,7 @@ import { placeText, reported, runnerFacts, sessionFacts, sessionModelText, tiedB
 import type { Project } from "./types";
 
 const p = {
-  path: "/r/vault", name: "vault", git: true, gh: "ok", defaultBranch: "main", prs: [], branches: [], leadPrompt: "prompts/llama.md",
+  path: "/r/vault", name: "vault", git: true, gh: "ok", defaultBranch: "main", prs: [], branches: [], leadPrompt: "prompts/llama.md", queue: { ready: [], onHold: [] },
   items: [{ id: "i0", text: "Q1 — Feed the llama", rowId: "Q1", state: "todo", section: "", file: "ROADMAP.md" }],
 } as unknown as Project;
 const job = (state: string, place: Place | null) => ({ from: "job", id: 4, state, pr: 7, place, by: "number" }) as Sign;

@@ -405,7 +405,7 @@ fn classify_status(s: &str, strict: bool) -> Option<State> {
     None
 }
 
-fn block_words(n: &str) -> bool {
+pub(crate) fn block_words(n: &str) -> bool {
     any(
         n,
         &[
@@ -542,6 +542,7 @@ fn make(
         hash,
         row_id,
         full_text,
+        depends: None,
     })
 }
 
@@ -565,6 +566,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut in_code = false;
     // (status column, header line, header cell count, header names a task column)
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
+    let mut waits_col = None;
 
     let lines: Vec<&str> = text.lines().collect();
     for (i, raw) in lines.iter().enumerate() {
@@ -647,6 +649,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 None => {
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
+                    waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     let taskish = cells.iter().any(|c| {
                         any(
                             &norm(c),
@@ -707,7 +710,14 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         if st != State::Done && block_words(&norm(&body)) {
                             st = State::Blocked;
                         }
-                        if let Some(it) = make(rel_path, ln, &section(), &body, st, Kind::Table) {
+                        if let Some(mut it) = make(rel_path, ln, &section(), &body, st, Kind::Table)
+                        {
+                            // with cells too many, nothing says which one this is
+                            let cell = waits_col.filter(|_| cells.len() == width);
+                            it.depends = cell
+                                .and_then(|c| cells.get(c))
+                                .map(|c| clean(c))
+                                .filter(|c| c.chars().any(char::is_alphanumeric));
                             items.push(it);
                         }
                     }

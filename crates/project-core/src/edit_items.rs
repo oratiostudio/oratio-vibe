@@ -6,6 +6,7 @@
 //! this cannot change without guessing is refused with the reason.
 
 use crate::decisions::{self, Columns, LogEntry, LogKind, LogState};
+use crate::depends::Named;
 use crate::handoff::iso_utc;
 use crate::landed::slug_of;
 use crate::model::{Item, Kind};
@@ -358,16 +359,15 @@ fn others_stay(before: &[Item], after: &[Item], line: u32) -> Result<Item, Strin
     mine.ok_or_else(other)
 }
 
-/// Which row each row waits for, by line.
-fn waits(items: &[Item]) -> Vec<Option<u32>> {
-    let mut named = items.to_vec();
-    for (n, it) in named.iter_mut().enumerate() {
+/// Which rows each row waits for, by line.
+fn waits(items: &[Item]) -> Vec<Vec<u32>> {
+    let mut own = items.to_vec();
+    for (n, it) in own.iter_mut().enumerate() {
         it.id = format!("i{n}");
     }
-    named
-        .iter()
-        .map(|it| crate::queue::unfinished_dependency(&named, it).map(|o| o.line))
-        .collect()
+    let named = Named::new(&own);
+    let lines = |it| named.waits_for(it).iter().map(|o| o.line).collect();
+    own.iter().map(lines).collect()
 }
 
 fn find<'a>(items: &'a [Item], line: u32, hash: &str) -> Result<&'a Item, String> {
@@ -1085,6 +1085,42 @@ pub fn places(root: &Path) -> Vec<Place> {
         }
     }
     out
+}
+
+/// An unfinished item that a new one can wait for.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Before {
+    pub text: String,
+    /// What the new row says after "depends on" to mean this item.
+    pub name: String,
+}
+
+/// The unfinished items that can be named so that the app finds them again, in the order of the files. Not the open questions
+/// of a spec.
+pub fn can_wait_for(root: &Path) -> Vec<Before> {
+    let mut items = vec![];
+    for t in trackers(root) {
+        let (Some(role), Ok(bytes)) = (t.items.as_ref(), read(root, &t.file)) else {
+            continue;
+        };
+        if let Ok(f) = File::of(&t.file, &bytes) {
+            for it in parse::parse_markdown(&t.file, f.text, role) {
+                let id = format!("i{}", items.len());
+                items.push((Item { id, ..it }, role.spec));
+            }
+        }
+    }
+    let (all, spec): (Vec<Item>, Vec<bool>) = items.into_iter().unzip();
+    let named = Named::new(&all);
+    let work = all.iter().zip(spec).filter(|(_, spec)| !spec);
+    work.filter(|(i, _)| i.state != State::Done)
+        .filter_map(|(i, _)| {
+            let name = named.name_for(i)?;
+            let text = i.text.clone();
+            Some(Before { text, name })
+        })
+        .collect()
 }
 
 /// The kind of the line in the project's record: one saved change to a tracker file, without its text.

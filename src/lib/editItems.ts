@@ -15,7 +15,9 @@ export interface ItemRow { state: State; states: State[]; priority: string | nul
 /** `section`: null is the end of the file. */
 export interface Place { file: string; after: number; section: string | null; open: number }
 export interface Gate { /** What is required and not met. */ left: string[]; aside: { why: string; at: string } | null; /** It has items already, so the hold can be set aside. */ underWay: boolean }
-export interface AddItemsInfo { places: Place[]; gate: Gate }
+/** An unfinished item that new ones can wait for. `name`: how a row names it so that the app finds it. */
+export interface Before { text: string; name: string }
+export interface AddItemsInfo { places: Place[]; gate: Gate; before: Before[] }
 export interface SavedEdit { file: string; line: number; notNoted: string | null }
 
 /** The need that `set_need_aside_cmd` takes for the hold on new items. As `HOLD` in `survey.rs`. */
@@ -29,6 +31,10 @@ export const isHeld = (g: Gate): boolean => g.left.length > 0 && !(g.aside && g.
 
 /** One item a line. A list or checkbox mark that was pasted along is not part of it. */
 export const itemLines = (text: string): string[] => text.split("\n").map((l) => l.replace(/^\s*(?:[-*+]\s+)?(?:\[ \]\s+)?/, "").trim()).filter(Boolean);
+
+/** The same lines, each saying what it waits for, in words that `depends.rs` reads. */
+export const waitingLines = (items: string[], names: string[]): string[] =>
+  names.length ? items.map((i) => `${i.replace(/[\s.,;:]+$/, "")}, depends on ${names.join(", and after ")}`) : items;
 
 /** Why these cannot be added, or null. */
 export function itemsProblem(items: string[]): string | null {

@@ -1,7 +1,7 @@
 import { Button, Flash, Select } from "@primer/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isDesktop } from "../lib/api";
-import { firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, placeKeys, placeText, savedText, type AddItemsInfo, type Change, type Edit, type Gate, type ItemRow, type SavedEdit } from "../lib/editItems";
+import { firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, placeKeys, placeText, savedText, waitingLines, type AddItemsInfo, type Before, type Change, type Edit, type Gate, type ItemRow, type SavedEdit } from "../lib/editItems";
 import { STATE_META } from "../lib/format";
 import { MAX_ANSWER } from "../lib/survey";
 import type { DecisionEntry, Item, Project, State } from "../lib/types";
@@ -177,6 +177,7 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
   const [failed, setFailed] = useState<string | null>(null);
   const [text, setText] = useState(start.join("\n"));
   const [picked, setPicked] = useState<string | null>(null);
+  const [names, setNames] = useState<string[]>([]);
   const [leaving, setLeaving] = useState(false);
   const c = useChange(p.path, edit);
   const head = useRef<HTMLHeadingElement>(null);
@@ -189,14 +190,17 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
   useEffect(() => { void read(); }, [read, p, c.error]);
   const stage = c.saved ? "saved" : c.plan ? "preview" : "write";
   useEffect(() => { head.current?.focus(); }, [stage]);
-  const items = itemLines(text), problem = itemsProblem(items);
+  const before = info?.before ?? [];
+  // one that was finished meanwhile is nothing to wait for
+  const on = names.filter((x) => before.some((b) => b.name === x));
+  const written = itemLines(text), items = waitingLines(written, on), problem = itemsProblem(items);
   const keys = placeKeys(info?.places ?? []);
   const gone = picked !== null && !keys.includes(picked);
   const n = picked !== null && !gone ? keys.indexOf(picked) : firstPlace(info?.places ?? []);
   const at = info?.places[n];
   const held = !!info && isHeld(info.gate);
   // while it asks, only its own button loses the text
-  const close = () => { if (c.saving || leaving) return; if (!c.saved && items.join("\n") !== itemLines(start.join("\n")).join("\n")) setLeaving(true); else onClose(); };
+  const close = () => { if (c.saving || leaving) return; if (!c.saved && written.join("\n") !== itemLines(start.join("\n")).join("\n")) setLeaving(true); else onClose(); };
   return (
     <Modal label="Add items" returnTo={returnTo} contentKey={stage} onClose={close} lead={<b>Add items</b>}>
       <div className="survey newp">
@@ -218,6 +222,7 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
                 <label><span>Items, one on each line</span><textarea rows={6} readOnly={c.busy} value={text} onChange={(e) => { setText(e.target.value); setLeaving(false); }} /></label>
                 {problem && <span role="alert">⚠ {problem}</span>}
                 <label className="iplace"><span>Where</span><Select value={keys[n]} onChange={(e) => setPicked(e.target.value)}>{info.places.map((x, i) => <Select.Option key={keys[i]} value={keys[i]}>{placeText(x)}</Select.Option>)}</Select></label>
+                {before.length > 0 && <WaitFor before={before} names={on} disabled={c.busy} onNames={setNames} />}
                 {gone && <span role="alert">⚠ The place you had is no longer in the file. Look at where the items go now.</span>}
                 <div className="survey-acts"><Button type="submit" variant="primary" disabled={!items.length || !!problem || !edit.on || c.busy}>{c.busy ? "Preparing…" : "Show the change"}</Button></div>
               </form>
@@ -228,6 +233,32 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
         {stage === "saved" && <div className="survey-acts"><Button variant="primary" onClick={onClose}>Close</Button></div>}
       </div>
     </Modal>
+  );
+}
+
+/** Which unfinished items the new ones wait for. */
+export function WaitFor({ before, names, disabled, onNames }: { before: Before[]; names: string[]; disabled?: boolean; onNames: (names: string[]) => void }) {
+  const pick = useRef<HTMLSelectElement>(null);
+  const label = (b: Before) => { const t = [...b.text]; return t.length > 90 ? `${t.slice(0, 90).join("").trimEnd()}…` : b.text; };
+  return (
+    <div className="iplace">
+      <label className="iplace"><span>Wait for (optional)</span>
+        <Select ref={pick} value="" disabled={disabled} onChange={(e) => { if (e.target.value) onNames([...names, e.target.value]); }}>
+          <Select.Option value="">{names.length ? "Pick another item" : "Pick an item that has to be done first"}</Select.Option>
+          {before.filter((b) => !names.includes(b.name)).map((b) => <Select.Option key={b.name} value={b.name}>{label(b)}</Select.Option>)}
+        </Select>
+      </label>
+      {names.length > 0 && (
+        <>
+          <span className="hsub">Every item above will say that it depends on:</span>
+          <ul className="iwaits">
+            {names.map((x) => (
+              <li key={x}><span>{x}</span><Button type="button" disabled={disabled} aria-label={`Remove ${x}`} onClick={() => { onNames(names.filter((y) => y !== x)); pick.current?.focus(); }}>Remove</Button></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 

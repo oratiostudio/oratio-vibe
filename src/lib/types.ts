@@ -76,7 +76,8 @@ export interface Session { path: string; branch: string | null; pid: number; nam
 export interface QueueEntry { id: string; hash: string }
 /** `stale`: a claim by an agent-named branch that looks abandoned. Still held until the owner takes the item back. */
 export interface OnHold { id: string; reason: string; stale?: boolean }
-export interface Queue { ready: QueueEntry[]; onHold: OnHold[] }
+/** `waits`: the ids of the unfinished items that each item waits for. */
+export interface Queue { ready: QueueEntry[]; onHold: OnHold[]; waits?: Record<string, string[]> }
 export interface ApprovedItem { id: string; text: string; hash: string; file: string; line: number; section: string }
 export interface HeldItem { id: string; text: string; reason: string }
 export interface Limits { perItemMinutes: number | null; perItemUsd: number | null; runMinutes: number | null; runUsd: number | null; perItemTokens?: number | null; runTokens?: number | null }

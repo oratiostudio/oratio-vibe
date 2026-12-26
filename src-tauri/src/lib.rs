@@ -939,6 +939,8 @@ async fn preview_item_edit_cmd(
 #[serde(rename_all = "camelCase")]
 struct AddItems {
     places: Vec<project_core::edit_items::Place>,
+    /// What new items can wait for.
+    before: Vec<project_core::edit_items::Before>,
     gate: project_core::edit_items::Gate,
 }
 
@@ -955,6 +957,7 @@ async fn add_items_cmd(
         let p = scan_project(&dir.to_string_lossy(), &ScanOptions { use_gh: false })?;
         Ok(AddItems {
             places: project_core::edit_items::places(&dir),
+            before: project_core::edit_items::can_wait_for(&dir),
             gate: item_gate(&data, &p, use_gh)?,
         })
     })

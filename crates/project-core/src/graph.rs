@@ -3,12 +3,13 @@
 //!
 //! A placement is worked out, not reported. When two signs disagree, the one further along wins, and both are kept.
 
+use crate::depends::Named;
 use crate::events::CheckState;
 use crate::github_watch::Look;
 use crate::landed::{cites_elsewhere, names};
 use crate::links::slug_of;
 use crate::model::{Item, Project, State};
-use crate::queue::{branch_names_item, unfinished_dependency};
+use crate::queue::branch_names_item;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -502,6 +503,7 @@ fn finish(p: &Project, mut out: Pieces, old_branches: u32) -> Graph {
         .iter()
         .map(|h| (h.id.as_str(), h.reason.as_str()))
         .collect();
+    let named = Named::new(&p.items);
     let mut held = 0;
     let mut copies: HashMap<String, u32> = HashMap::new();
     let mut pieces: Vec<(usize, Piece)> = Vec::new();
@@ -530,8 +532,7 @@ fn finish(p: &Project, mut out: Pieces, old_branches: u32) -> Graph {
         let mut signs = vec![Sign {
             what: What::Row {
                 state: i.state,
-                waits: waits_held
-                    || (turn.is_some() && unfinished_dependency(&p.items, i).is_some()),
+                waits: waits_held || (turn.is_some() && !named.waits_for(i).is_empty()),
                 reason: reason.map(String::from),
             },
             place,

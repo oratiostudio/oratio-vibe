@@ -220,7 +220,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] Format the Rust code with cargo fmt and check the formatting in CI (PR #87)
 - [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done; the notes were brought up to date and the code was checked again on 2026-12-25 (PR #154). Look at the screenshots again after the design pass of all pages. Left for the owner: the live check of connections, the tag, the draft and publishing
 - [x] Retire the Flow view: it repeated the Board, and Graph and Branches & PRs already show its links (PR #156)
-- [ ] Make item dependencies useful: read every item a row says it depends on, show what an item waits for and what finishing it unblocks, and let the owner pick them when adding an item
+- [x] Make item dependencies useful: read every item a row says it depends on, also from a table's "Depends on" column, show what an item waits for and what finishing it unblocks, and let the owner pick them when adding an item (PR DEPS1)
 
 ## On hold: decisions needed
 

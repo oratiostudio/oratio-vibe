@@ -663,6 +663,7 @@ fn read_code_todos(root: &Path, p: &mut Project) {
             tag: t,
             row_id: None,
             full_text,
+            depends: None,
         });
     }
 }
@@ -917,6 +918,7 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
             hash,
             row_id: None,
             full_text,
+            depends: None,
         });
     }
     out
