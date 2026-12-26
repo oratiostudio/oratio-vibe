@@ -278,6 +278,17 @@ fn a_new_item_can_wait_for_the_open_ones_that_have_a_name_of_their_own() {
     assert_eq!(waits(&items).last().unwrap(), &[1, 4]);
 }
 
+#[test]
+fn a_name_brings_no_priority_and_no_goal() {
+    let t = with(&[
+        ("ROADMAP.md", "- [ ] P1 Lay the table\n- [ ] A3 P0: Oil the oven\n- [ ] Fix the P1 alert\n- [ ] Bake for G2\n- [ ] A4 Serve for G2\n- [ ] Buy flour (P2)\n"),
+        ("GOALS.md", "# Goals\n\n- G2 Everyone eats\n"),
+    ]);
+    assert_eq!(crate::goals::read(t.path()).len(), 1);
+    let names: Vec<_> = can_wait_for(t.path()).into_iter().map(|b| b.name).collect();
+    assert_eq!(names, ["Lay the table", "Oil the oven", "A4", "Buy flour"]);
+}
+
 fn log(t: &TempDir) -> Vec<LogEntry> {
     let text = fs::read_to_string(t.path().join("DECISIONS.md")).unwrap();
     decisions::parse("DECISIONS.md", &text, LogKind::Decision)

@@ -112,6 +112,16 @@ fn reads_the_column_of_a_table() {
 }
 
 #[test]
+fn a_name_in_the_middle_of_a_title_is_found_and_a_list_is_not_a_title() {
+    let text = "- [ ] Bake, depends on AO6, Buy the flour\n- [ ] Cook, depends on the flour\n- [ ] Buy the flour\n- [ ] Finish the oven work\n- [ ] Ship, depends on the oven work and after Buy the flour\n- [ ] Show and tell, depends on show and hide\n- [ ] Show it\n";
+    assert_eq!(waits(text, 1), [2]);
+    assert_eq!(waits(text, 4), [3, 2]);
+    assert_eq!(waits(text, 5), Vec::<usize>::new());
+    let text = "- [ ] Rewrite ROADMAP.md now\n- [ ] AO6 Stay on\n- [ ] X, depends on Rewrite ROADMAP.md, and after AO6. After that, rest\n";
+    assert_eq!(waits(text, 2), [0, 1]);
+}
+
+#[test]
 fn a_title_is_found_behind_an_id_and_a_priority() {
     let text = "- [ ] A1 (P1) Bake bread\n- [ ] P2: Lay the table\n- [ ] P2P sync now\n- [ ] X, depends on nothing, Bake bread, Lay the table, sync now\n";
     assert_eq!(waits(text, 3), [0, 1]);
@@ -153,7 +163,7 @@ fn a_name_for_a_new_row_means_that_item_only() {
     let text = "- [ ] MP4 Guardrails card, with a long text\n- [ ] Bake bread: rye\n- [ ] Bake bread: wheat\n- [ ] Buy flour and salt\n- [ ] Buy flour\n- [ ] Fix #12 at the door\n- [ ] Decide whether to build the new oven\n- [x] AR1 Done\n";
     let items = read(text);
     let named = Named::new(&items);
-    let name = |n: usize| named.name_for(&items[n]);
+    let name = |n: usize| named.name_for(&items[n], &BTreeSet::new());
     assert_eq!(name(0).as_deref(), Some("MP4 Guardrails card"));
     assert_eq!((name(1), name(2)), (None, None));
     assert_eq!(name(3).as_deref(), Some("Buy flour and salt"));
@@ -163,7 +173,7 @@ fn a_name_for_a_new_row_means_that_item_only() {
     assert_eq!(name(5), None);
     // each name, put in a row, finds its item, alone and as the second one
     for (n, it) in items.iter().enumerate() {
-        let Some(name) = named.name_for(it) else {
+        let Some(name) = named.name_for(it, &BTreeSet::new()) else {
             continue;
         };
         for row in [
@@ -187,4 +197,27 @@ fn names_items_of_other_projects() {
         in_other_projects(it),
         [of("shop", "open the door"), of("bakery", "rye bread")]
     );
+}
+
+#[test]
+fn a_cell_finds_titles_as_written_and_ids_of_its_own_file() {
+    let head = "| ID | Task | Depends on | Status |\n|---|---|---|---|\n";
+    let text = format!("{head}| A2 | Door | A1 | todo |\n| A3 | Lamp | After launch checklist | todo |\n| A4 | Roof | after A3, B1 | todo |\n| A5 | Path | A3 and After launch checklist | todo |\n");
+    let mut items = read(&text);
+    let mut other = read("- [ ] A1 Another shed\n- [ ] B1 Bricks\n- [ ] After launch checklist\n");
+    for (n, i) in other.iter_mut().enumerate() {
+        i.id = format!("o{n}");
+        i.file = "other.md".into();
+    }
+    items.extend(other);
+    let named = Named::new(&items);
+    let on = |n: usize| -> Vec<&str> {
+        let on = named.waits_for(&items[n]).into_iter();
+        on.map(|o| o.id.as_str()).collect()
+    };
+    // A1 is not in this file, which has other rows with an A; no row here has a B
+    assert_eq!(on(0), Vec::<&str>::new());
+    assert_eq!(on(1), ["o2"]);
+    assert_eq!(on(2), ["i1", "o1"]);
+    assert_eq!(on(3), ["i1", "o2"]);
 }

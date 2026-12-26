@@ -228,7 +228,13 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
         return false;
     };
     let (bw, item_words) = (words(rest), words(&it.text));
-    bw.len() >= 2 && bw.iter().all(|w| item_words.contains(w))
+    if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
+        return false;
+    }
+    // a branch for what this row waits for is not work on this row
+    let (own, named) = crate::depends::own_and_named(&it.text);
+    let (own, named) = (words(&own), words(&named));
+    bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
 
 /// The first unfinished item that `it` waits for (see [`Named`]). The queue orders a dependency first; a runner has to wait until
@@ -640,6 +646,16 @@ pub(crate) mod tests {
             "the tag is the runner's alone"
         );
         assert!(!branch_names_item("feature/add-the-export-screen", &it));
+        let waits = item(
+            1,
+            "Slice it thin, depends on Bake bread",
+            State::Todo,
+            vec![],
+        );
+        assert!(!branch_names_item("claude/bake-bread", &waits));
+        assert!(branch_names_item("claude/slice-thin", &waits));
+        let title = item(1, "Remove what depends on Flow", State::Todo, vec![]);
+        assert!(branch_names_item("claude/remove-flow", &title));
     }
 
     #[test]

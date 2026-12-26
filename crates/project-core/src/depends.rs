@@ -4,6 +4,7 @@
 use crate::model::{Item, Kind, State};
 use crate::parse::{norm, row_id};
 use regex::Regex;
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -51,8 +52,10 @@ enum How {
     First,
     /// After ", and after": the same, for two words or more.
     Joined,
-    /// A bare part of a list, or a cell of a table: only an id, or how an item starts. It may as well be another remark.
+    /// A bare part of a list: only an id, or how an item starts. It may as well be another remark.
     Bare,
+    /// A part of a table's cell: as [`How::Bare`], and an id is one of its own file where that file numbers its rows so.
+    Cell,
 }
 
 #[derive(Clone, Debug)]
@@ -70,8 +73,13 @@ fn in_text(text: &str) -> Vec<Name> {
         let mut pos = m.end();
         let mut how = How::First;
         from = loop {
-            let len = text[pos..].find(['.', ';', ',', '(', ')']);
-            let end = len.map_or(text.len(), |l| pos + l);
+            // the dot of "ROADMAP.md" or "1.2" ends nothing
+            let ends = |(l, c): &(usize, char)| match c {
+                '.' => !text[pos + l + 1..].starts_with(char::is_alphanumeric),
+                _ => [';', ',', '(', ')'].contains(c),
+            };
+            let stop = text[pos..].char_indices().find(ends);
+            let end = stop.map_or(text.len(), |(l, _)| pos + l);
             let part = &text[pos..end];
             // a second "depends on" is a list of its own
             if how != How::First && says().is_match(part) {
@@ -120,9 +128,9 @@ fn in_cell(cell: &str) -> Vec<Name> {
     b.replace_all(cell, " ")
         .split([',', ';'])
         .map(|part| Name {
-            raw: further(part),
+            raw: part.trim().to_string(),
             at: 0..0,
-            how: How::Bare,
+            how: How::Cell,
         })
         .collect()
 }
@@ -173,14 +181,8 @@ pub(crate) fn is_called(it: &Item, want: &str) -> bool {
     if !norm(&it.text).contains(&want) {
         return false;
     }
-    let own: Vec<Name> = in_text(&it.text)
-        .into_iter()
-        .filter(|n| n.how != How::Bare)
-        .collect();
-    let mut rest = it.text.clone();
-    for n in own.iter().rev() {
-        rest.replace_range(n.at.clone(), " ");
-    }
+    let own = in_text(&it.text);
+    let (rest, _) = own_and_named(&it.text);
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))
 }
@@ -234,23 +236,38 @@ impl<'a> Named<'a> {
         }
         // "MP7 and MP8" is two names, unless an item is called that. An id says which item it is, also when the words after it
         // changed since
-        let parts = between().split(&n.raw).map(|p| Name {
-            raw: further(p),
-            at: 0..0,
-            how: How::Bare,
+        let parts = between().split(&n.raw).enumerate().map(|(i, p)| {
+            let how = match n.how {
+                How::First | How::Joined if i == 0 => How::Joined,
+                How::Cell => How::Cell,
+                _ => How::Bare,
+            };
+            // "After" may be the first word of a title
+            [p.trim().to_string(), further(p)].map(|raw| Name { raw, at: 0..0, how })
         });
         parts
-            .filter_map(|p| self.one(it, &p).or_else(|| self.by_id(it, &p.raw)))
+            .filter_map(|[whole, p]| {
+                let found = self.one(it, &whole).or_else(|| self.one(it, &p));
+                found.or_else(|| self.by_id(it, &p))
+            })
             .collect()
     }
 
-    /// The item with the id that `raw` starts with. Two files can use the same ids: those of its own file go first.
-    fn by_id(&self, it: &Item, raw: &str) -> Option<&'a Item> {
-        let id = row_id(raw)?;
+    /// The item with the id that `n` starts with. Two files can use the same ids: those of its own file go first.
+    fn by_id(&self, it: &Item, n: &Name) -> Option<&'a Item> {
+        let id = row_id(&n.raw)?;
         let all: Vec<&Item> = self.others(it).map(|(o, ..)| *o).collect();
         let all = all.into_iter().filter(|o| o.row_id.as_ref() == Some(&id));
         let (here, there) = all.partition(|o| o.file == it.file);
-        open_first(here).or_else(|| open_first(there))
+        // a row of its own file that is not read as an item, such as a withdrawn one, is not the same id somewhere else
+        let kind = |id: &str| {
+            id.trim_end_matches(|c: char| c.is_ascii_digit())
+                .to_string()
+        };
+        let numbers = |o: &Item| o.row_id.as_deref().map(kind) == Some(kind(&id));
+        let mut rows = self.items.iter().map(|(o, ..)| *o);
+        let own = n.how == How::Cell && rows.any(|o| o.file == it.file && numbers(o));
+        open_first(here).or_else(|| open_first(there).filter(|_| !own))
     }
 
     fn others(&self, it: &Item) -> impl Iterator<Item = &(&'a Item, String, String)> {
@@ -265,7 +282,7 @@ impl<'a> Named<'a> {
         let want = want.trim();
         let several = want.contains(' ');
         if row_id(&n.raw).is_some_and(|id| id == n.raw) {
-            if let Some(o) = self.by_id(it, &n.raw) {
+            if let Some(o) = self.by_id(it, n) {
                 return Some(o);
             }
         }
@@ -282,7 +299,7 @@ impl<'a> Named<'a> {
         let loose = match n.how {
             How::First => want.chars().count() >= 3,
             How::Joined => several,
-            How::Bare => false,
+            How::Bare | How::Cell => false,
         };
         let p = pattern(want, false);
         let mut called = self.others(it).filter(|(o, text, _)| {
@@ -291,9 +308,16 @@ impl<'a> Named<'a> {
         loose.then(|| called.next().map(|(o, ..)| *o)).flatten()
     }
 
-    /// Words for `it` that a new row can put after "depends on" and that mean this item and no other. `None` when there are none.
-    pub fn name_for(&self, it: &Item) -> Option<String> {
-        let head = it.text.split(['.', ';', ',', '(', ')', ':', '…']).next();
+    /// Words for `it` that a new row can put after "depends on" and that mean this item and no other. They give the new row no
+    /// priority and none of the ids in `taken`. `None` when there are none.
+    pub fn name_for(&self, it: &Item, taken: &BTreeSet<String>) -> Option<String> {
+        static P: OnceLock<Regex> = OnceLock::new();
+        let p = P.get_or_init(|| Regex::new(r"^[\s:.—–-]*\(?P[0-3]\b\)?[:,.]?\s*").unwrap());
+        let title = it.row_id.as_deref().and_then(|id| it.text.strip_prefix(id));
+        let title = title.unwrap_or(&it.text);
+        // without its own priority in front, and then without its id too: that is how a title starts
+        let text = p.find(title).map_or(&it.text[..], |m| &title[m.end()..]);
+        let head = text.split(['.', ';', ',', '(', ')', ':', '…']).next();
         let head = head.unwrap_or("").trim();
         let mut short = String::new();
         for w in head.split_whitespace() {
@@ -308,6 +332,8 @@ impl<'a> Named<'a> {
         let id = it.row_id.clone().unwrap_or_default();
         [short, head.to_string(), id]
             .into_iter()
+            .filter(|name| crate::org::priority_of(name).is_none())
+            .filter(|name| crate::goals::ids_in(name).is_disjoint(taken))
             .find(|name| self.means_only(name, it))
     }
 
@@ -341,9 +367,26 @@ impl<'a> Named<'a> {
 pub(crate) fn in_other_projects(it: &Item) -> Vec<(String, String)> {
     names_of(it)
         .iter()
-        .filter_map(|n| n.raw.split_once(':'))
-        .map(|(p, i)| (norm(p).trim().to_string(), norm(i).trim().to_string()))
+        .map(|n| match n.how {
+            How::Cell => further(&n.raw),
+            _ => n.raw.clone(),
+        })
+        .filter_map(|raw| {
+            let (p, i) = raw.split_once(':')?;
+            Some((norm(p).trim().to_string(), norm(i).trim().to_string()))
+        })
         .collect()
+}
+
+/// The words of a row outside the names of what it waits for, and those names.
+pub(crate) fn own_and_named(text: &str) -> (String, String) {
+    let names = in_text(text);
+    let mut own = text.to_string();
+    for n in names.iter().rev() {
+        own.replace_range(n.at.clone(), " ");
+    }
+    let named: Vec<&str> = names.iter().map(|n| n.raw.as_str()).collect();
+    (own, named.join(" "))
 }
 
 #[cfg(test)]

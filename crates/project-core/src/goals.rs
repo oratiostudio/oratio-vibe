@@ -258,7 +258,7 @@ pub fn add(all: &mut Vec<Goal>, more: Vec<Goal>) {
     }
 }
 
-fn ids_in(text: &str) -> BTreeSet<String> {
+pub(crate) fn ids_in(text: &str) -> BTreeSet<String> {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| {
         Regex::new(r"(?:^|[^A-Za-z0-9_/#-])([A-Z]{1,5}-\d{1,5}|[A-Z]{1,3}\d{1,5})").unwrap()

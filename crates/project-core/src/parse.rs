@@ -786,6 +786,20 @@ mod tests {
     }
 
     #[test]
+    fn keeps_what_the_depends_on_column_says() {
+        let role = role_for("ROADMAP.md").unwrap();
+        let of = |text: &str| -> Vec<Option<String>> {
+            let rows = parse_markdown("ROADMAP.md", text, &role).into_iter();
+            rows.map(|i| i.depends).collect()
+        };
+        let text = "| ID | Task | Depends on | Status |\n|---|---|---|---|\n| A1 | Shed | — | todo |\n| A2 | Door | **A1**, A3 | todo |\n| A3 | Roof | A1 | A2 | todo |\n";
+        // the last row has a cell too many
+        assert_eq!(of(text), [None, Some("A1, A3".into()), None]);
+        assert_eq!(of(&text.replace("Depends on", "Notes")), [None, None, None]);
+        assert_eq!(of("- [ ] X, depends on A1\n"), [None]);
+    }
+
+    #[test]
     fn a_shortened_row_also_carries_its_whole_text() {
         let tail = format!("{} `run()` **now** [the end](http://x)", "word ".repeat(60));
         let md = format!("# Roadmap\n- [ ] Q7 short **row** `x`\n- [ ] Q8 long {tail}\n");

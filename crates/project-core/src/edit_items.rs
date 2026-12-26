@@ -1113,10 +1113,11 @@ pub fn can_wait_for(root: &Path) -> Vec<Before> {
     }
     let (all, spec): (Vec<Item>, Vec<bool>) = items.into_iter().unzip();
     let named = Named::new(&all);
+    let goals = crate::goals::read(root).into_iter().map(|g| g.id).collect();
     let work = all.iter().zip(spec).filter(|(_, spec)| !spec);
     work.filter(|(i, _)| i.state != State::Done)
         .filter_map(|(i, _)| {
-            let name = named.name_for(i)?;
+            let name = named.name_for(i, &goals)?;
             let text = i.text.clone();
             Some(Before { text, name })
         })
