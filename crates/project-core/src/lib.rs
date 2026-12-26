@@ -20,6 +20,7 @@ pub mod edit_items;
 pub mod events;
 pub mod export;
 pub mod exposure;
+pub mod folder;
 pub mod git;
 pub mod github_watch;
 pub mod goals;

@@ -90,6 +90,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         branch: None,
         head: None,
         default_branch: None,
+        folder: None,
         dirty: 0,
         remote: None,
         last_commit_ts: 0,
@@ -127,6 +128,13 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     }
 
     let roadmap_found = read_trackers(&root, &mut p);
+    if let Some(default) = p.default_branch.as_deref() {
+        // a file that the manifest lists counts also when it has no rows here yet
+        let listed = declared_trackers(&p.manifest);
+        let mut files: Vec<String> = listed.iter().map(|t| norm_path(&t.path)).collect();
+        files.extend(p.sources.iter().cloned());
+        p.folder = crate::folder::read(&root, default, p.branch.as_deref(), &files);
+    }
 
     if is_git {
         read_code_todos(&root, &mut p);
@@ -922,6 +930,17 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
         });
     }
     out
+}
+
+/// Whether [`collect_trackers`] would take this file, by its path alone: for a file that is in a commit and not in the folder.
+pub(crate) fn is_named_tracker(rel: &str) -> bool {
+    let mut dirs: Vec<&str> = rel.split('/').collect();
+    let name = dirs.pop().unwrap_or_default();
+    let read = |d: &&str| !d.starts_with('.') && !SKIP_DIRS.contains(d);
+    name.ends_with(".md")
+        && dirs.len() <= 3
+        && dirs.iter().all(read)
+        && parse::role_for(rel).is_some()
 }
 
 pub(crate) fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {

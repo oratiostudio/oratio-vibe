@@ -104,7 +104,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Retire the Flow view | merged | #156 | branch queue/retire-flow; approved by the owner on 2026-12-25 |
 | Item dependencies: read all, show, pick | merged | #157 | branch queue/item-dependencies, on top of #156; approved by the owner on 2026-12-25 |
 | Screenshots, roadmap and to-do check | merged | #158 | branch queue/screens-and-roadmap; asked for by the owner on 2026-12-25 |
-| Spec tables wrongly counted as items | in review | #159 | branch queue/spec-rows; approved by the owner on 2026-12-25 |
+| Spec tables wrongly counted as items | merged | #159 | branch queue/spec-rows; approved by the owner on 2026-12-25 |
+| Warn when a folder is behind main | in review | #160 | branch queue/folder-behind; approved by the owner on 2026-12-25 |
 
 ## Decisions asked
 

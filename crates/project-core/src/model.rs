@@ -124,6 +124,9 @@ pub struct Project {
     #[serde(default)]
     pub head: Option<String>,
     pub default_branch: Option<String>,
+    /// How the folder differs from the default branch, where that can make its items out of date (see `folder`).
+    #[serde(default)]
+    pub folder: Option<crate::folder::Folder>,
     pub dirty: u32,
     pub remote: Option<String>,
     pub last_commit_ts: i64,
