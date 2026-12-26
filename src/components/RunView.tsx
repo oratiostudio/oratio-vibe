@@ -19,6 +19,7 @@ import { carryClaims, compose, composedNote, recompose, rowKeys } from "../lib/f
 import { CostAlertNote, CostMarker } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
+import { FolderCheck } from "./FolderNote";
 import { SharePrivateSwitch } from "./SharePrivate";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -351,6 +352,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
         )}
       </details>
 
+      <FolderCheck p={p} masked={masked} />
       <div className="actions">
         <Button variant="primary" leadingVisual={PlayIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(true)}>Approve {chosen} and open in {tool.info.short}</Button>
         <Button leadingVisual={CopyIcon} disabled={busy || unread || chosen === 0} onClick={() => approve(false)}>Approve and copy prompt</Button>

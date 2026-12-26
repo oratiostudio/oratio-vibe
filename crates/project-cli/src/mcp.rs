@@ -113,7 +113,20 @@ fn summary(p: &Project) -> Value {
     json!({
         "name": p.name, "path": p.path, "agentic": p.agentic, "signals": p.signals,
         "percentDone": p.percent, "counts": p.counts, "branch": p.branch, "dirtyFiles": p.dirty,
-        "openPrs": p.prs.len(), "trackerFiles": p.sources,
+        "openPrs": p.prs.len(), "trackerFiles": p.sources, "folder": folder(p),
+    })
+}
+
+/// That the items may be out of date, because the folder is not what the default branch has; `null` when nothing says so.
+fn folder(p: &Project) -> Value {
+    let Some(f) = &p.folder else {
+        return Value::Null;
+    };
+    json!({
+        "commitsBehindDefaultBranch": f.behind,
+        "trackerFilesNewerThere": f.newer,
+        "trackerFilesNotMerged": f.unmerged,
+        "note": "The items are read from this folder as it is. Check a row against the default branch before you start it. Compared as of the last fetch.",
     })
 }
 
@@ -561,6 +574,7 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                 "project": p.name,
                 "note": DATA_NOTE,
                 "leadPrompt": p.lead_prompt,
+                "folder": folder(p),
                 "ready": p.queue.ready.iter().filter_map(|e| item(&e.id)).map(|i| item_json(p, i)).collect::<Vec<_>>(),
                 "onHold": p.queue.on_hold.iter().filter_map(|h| item(&h.id).map(|i| { let mut v = item_json(p, i); v["reason"] = json!(if share::text_open(p) { h.reason.clone() } else { share::safe_reason(&h.reason) }); v })).collect::<Vec<_>>(),
             }))
@@ -1100,6 +1114,32 @@ mod tests {
         let v = ask(json!({ "name": "app" }), &[p]).unwrap();
         assert_eq!(v["project"], "app");
         assert!(v["withheld"].is_string());
+    }
+
+    #[test]
+    fn the_queue_says_when_the_folder_is_behind() {
+        let mut p = Project {
+            name: "app".into(),
+            ..Default::default()
+        };
+        let ask = |p: &Project| {
+            call(
+                "get_queue",
+                &json!({ "name": "app" }),
+                std::slice::from_ref(p),
+            )
+            .unwrap()
+        };
+        assert_eq!(ask(&p)["folder"], Value::Null);
+        p.folder = Some(project_core::folder::Folder {
+            behind: 3,
+            newer: vec!["ROADMAP.md".into()],
+            unmerged: vec![],
+        });
+        let v = ask(&p);
+        assert_eq!(v["folder"]["commitsBehindDefaultBranch"], 3);
+        assert_eq!(v["folder"]["trackerFilesNewerThere"], json!(["ROADMAP.md"]));
+        assert_eq!(summary(&p)["folder"], v["folder"]);
     }
 
     // PROJECT_EXPLORER_DATA is process-wide, so the tests that set it run one at a time.

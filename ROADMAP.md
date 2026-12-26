@@ -230,6 +230,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] Design pass of every page, with a Settings page and clickable project cards (PR #155)
 - [x] README screenshots taken again, and every roadmap row, spec status and to-do list checked against the code (PR #158)
 - [x] A spec's "Done when" tables and tables that explain statuses no longer count as items (PR #159)
+- [x] A warning when a project's folder is behind its default branch or has items that are not merged, on its page, in Hand to agent and over MCP (PR #PRFOLD)
 - [ ] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1); needs a source for the date
 - [ ] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list
 - [ ] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4)

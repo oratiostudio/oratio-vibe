@@ -25,10 +25,13 @@ export interface Pr {
   number: number; title: string; branch: string; /** From another repository. */ fork?: boolean; isDraft: boolean; url: string; updatedAt: string; author: string;
 }
 export interface Counts { done: number; partial: number; todo: number; blocked: number }
+/** Compared with the default branch as this computer last fetched it. */
+export interface Folder { behind: number; /** Files with items that are newer there. */ newer: string[]; /** Files with items that this branch changed and that are not merged yet. */ unmerged: string[] }
 export interface Project {
   path: string; name: string; git: boolean; githubDir: boolean; agentic: boolean; signals: string[];
   branch: string | null;
   head?: string | null; defaultBranch: string | null; dirty: number; remote: string | null; lastCommitTs: number;
+  /** How the folder differs from the default branch, where that can make its items out of date; absent or null when it does not. */ folder?: Folder | null;
   worktrees: number; items: Item[]; counts: Counts; percent: number; codeTodos: Item[]; codeTodoTotal: number;
   sources: string[]; branches: Branch[]; prs: Pr[]; gh: string;
   queue: Queue; leadPrompt: string | null; ledgers: string[];

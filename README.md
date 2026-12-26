@@ -78,6 +78,10 @@ written to the project until you click the button.
 - **Git**: current branch, uncommitted files, worktrees, and every branch's state against the default branch
   (merged, active ≤14 days, idle ≤60, stale), plus open pull requests through `gh` (read-only, 12 s timeout,
   can be switched off under Settings, the gear at the top right).
+- **A folder that is not up to date**: items are read from the folder as it is, on the branch that is checked out. The app never
+  fetches or pulls. A project page says how many commits the folder is behind the default branch, and warns when a file with
+  items is newer there (finished work can still show as to do) or was changed on this branch and is not merged yet. Hand to
+  agent repeats the warning beside the approve buttons. It compares with what was last fetched, so newer merges are not seen.
 - A roadmap item that cites an open PR ("PR 265", "#12") is promoted from Next to Now.
 - **A committed manifest**, `.agentic/project.toml`, lets a repository name extra tracker files (such as `OWNER_ACTIONS.md`), say what kind each is,
   and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
@@ -973,7 +977,7 @@ Tools. All but the last three are read-only and carry `readOnlyHint`:
 | `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
 | `get_project_needs` | What a project needs before work starts: each need with its state, why it matters and what to do, the open questions for you with their choices, and the notice about tokens. Without a name: the list for a new project. It saves no answer and creates nothing; you answer in the app |
 | `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
-| `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason); its run ledger's progress |
+| `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason, and `folder` when the folder is behind the default branch); its run ledger's progress |
 | `get_jobs` | The lead runner's jobs for a project's repository: state, pull request, tokens and agent minutes. Figures and item ids follow the same switches as a run ledger. It cannot approve, start or stop anything |
 | `get_agents` | Which coding agent works where, per repository and org: pull requests, commits, branches and lead time, with confidence in words. Reporting only |
 | `get_org` | Orgs found; for one org its repositories (role, visibility, counts) and the four band totals |

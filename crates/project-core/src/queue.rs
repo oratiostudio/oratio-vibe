@@ -558,6 +558,7 @@ pub(crate) mod tests {
             signals: vec![],
             branch: None,
             default_branch: None,
+            folder: None,
             dirty: 0,
             remote: None,
             last_commit_ts: 0,
