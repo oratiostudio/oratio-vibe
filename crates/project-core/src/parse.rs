@@ -405,6 +405,25 @@ fn classify_status(s: &str, strict: bool) -> Option<State> {
     None
 }
 
+/// The state a plain list line gives itself by starting with a done mark: "Done (#26): the parser", "Merged #12 - x",
+/// "✅ Login". The mark has to be set apart from the text, so "Merged view of branches" and "Complete the move" stay
+/// work. Only the mark is read, with its caveats ("Done (#5, not wired yet): x" is partial), never the text after it.
+fn leading_done(body: &str) -> Option<State> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(
+        &R,
+        r"(?i)^(?:✅|((?:done|merged|complete|completed|shipped|built|released|landed|finished)(?:\s*\([^)]*\)|,?\s+(?:(?:in|via|by|on)\s+)?(?:PRs?\s*)?(?:#\d+|\d{4}-\d{2}-\d{2}))*)\s*(?::|\s[-–—]\s|[.]?$))",
+    );
+    let text = clean(body);
+    let c = r.captures(&text)?;
+    match c.get(1) {
+        Some(mark) => status_state(mark.as_str())
+            .filter(|s| matches!(s, State::Done | State::Partial))
+            .or(Some(State::Partial)),
+        None => Some(State::Done),
+    }
+}
+
 pub(crate) fn block_words(n: &str) -> bool {
     any(
         n,
@@ -794,7 +813,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 {
                     continue;
                 }
-                if st != State::Done && block_words(&norm(body)) {
+                let own = leading_done(body).filter(|_| st != State::Done);
+                if let Some(own) = own {
+                    st = own;
+                } else if st != State::Done && block_words(&norm(body)) {
                     st = State::Blocked;
                 }
                 if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
@@ -864,6 +886,25 @@ mod tests {
         let over = clean_with_full(&"é".repeat(MAX_FULL_TEXT + 50)).1.unwrap();
         assert_eq!(over.chars().count(), MAX_FULL_TEXT + 1);
         assert!(over.ends_with('…'));
+    }
+
+    #[test]
+    fn a_list_line_that_starts_with_a_done_mark_is_done() {
+        let spec = role_for("docs/specs/a.md").unwrap();
+        let md = "# Compare\n\n## 13. Phasing\n\n1. Done (#26): core `file_versions`, with tests.\n2. **Done (#29):** open-in-editor actions.\n3. Merged #12 - blocked by nothing now\n4. Shipped in PR #30, 2026-12-01: suggestions\n5. \u{2705} Login\n6. Done (#5, not wired yet): sync\n7. Merged view of branches\n8. Complete the move: all files\n9. Done when the tests pass: export\n10. Built-in editor\n11. Released files are listed\n";
+        let states = |md: &str, role: &FileRole| -> Vec<State> {
+            let rows = parse_markdown("docs/specs/a.md", md, role).into_iter();
+            rows.map(|i| i.state).collect()
+        };
+        use State::*;
+        assert_eq!(
+            states(md, &spec),
+            [Done, Done, Done, Done, Done, Partial, Todo, Todo, Todo, Todo, Todo]
+        );
+        let next = "## Next\n- Done (#1): a thing\n- Another thing\n- [ ] Done (#2): the box says it is open\n## Notes\n- Done (#3): prose\n";
+        assert_eq!(states(next, &role()), [Done, Todo, Todo]);
+        let done = "## Done\n- Done (#5, not wired yet): sync\n";
+        assert_eq!(states(done, &role()), [Done], "the heading already said so");
     }
 
     #[test]

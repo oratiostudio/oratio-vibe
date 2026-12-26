@@ -53,18 +53,19 @@ export function workBadges(w: Work | null | undefined, path: string, now: number
     [decide, { text: n(decide, "runner job needs your decision", "runner jobs need your decision"), variant: "attention", glyph: "!" }, "j"],
     [count("busy"), { text: n(count("busy"), "session working", "sessions working"), variant: "accent", glyph: "▶" }, "s"],
     [active, { text: n(active, "runner job under way", "runner jobs under way"), variant: "accent", glyph: "▶" }, "j"],
+    [count("idle"), { text: n(count("idle"), "session finished or idle", "sessions finished or idle"), variant: "secondary", glyph: "○" }, "s"],
     [count("unknown"), { text: n(count("unknown"), "session, state unknown", "sessions, state unknown"), variant: "secondary", glyph: "?" }, "s"],
   ];
   return all.flatMap(([k, b, from]) => (!k ? [] : ages[from] ? [{ ...b, text: `${b.text} (${ages[from]})`, variant: "secondary" as const }] : [b]));
 }
 
-/** For "Running now": sessions at work or in a state the app does not know, and runner jobs under way. */
+/** For "Running now": every open session but those that wait for the owner, which "Needs you" has, and runner jobs under way. */
 export function atWork(w: Work | null | undefined, projects: Project[], everything: boolean): FlightRow[] {
   const at = new Map(projects.map((p) => [p.path, p]));
   const sessions = (w?.sessions.found?.list ?? []).flatMap((s): FlightRow[] => {
     const p = at.get(s.path);
-    if (!p || (s.status !== "busy" && s.status !== "unknown")) return [];
-    return [{ p, kind: "session", known: s.status === "busy", text: s.name || "Unnamed session", hidden: "Private session" }];
+    if (!p || s.status === "waiting") return [];
+    return [{ p, kind: "session", known: s.status !== "unknown", idle: s.status === "idle", text: s.name || "Unnamed session", hidden: "Private session" }];
   });
   const jobs = jobsOf(w).flatMap((j): FlightRow[] => {
     const p = j.path === null ? undefined : at.get(j.path);
