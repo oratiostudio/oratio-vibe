@@ -212,7 +212,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 
 Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for the owner.
 
-- [ ] CP1 Claude projects spec and roadmap rows
+- [x] CP1 Claude projects spec and roadmap rows (PR #163)
 - [ ] CP2 Share Claude Code agents and skills in the repository: stop ignoring `.claude/agents/` and `.claude/skills/`, keep the rest of `.claude/` ignored (spec 4), depends on CP1 Claude projects spec
 - [ ] CP3 Rust reviewer and test runner agents (spec 4), depends on CP2 Share Claude Code agents
 - [ ] CP4 Setup guide for running this repository from a Claude project, with the instructions to paste (spec 3), depends on CP1 Claude projects spec
