@@ -218,7 +218,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] Add a release checklist (version bump files, tag, review the draft, publish) to CONTRIBUTING.md (PR #18)
 - [x] Add this file's own format notes to the README so other projects can adopt the same pattern (PR #18)
 - [x] Format the Rust code with cargo fmt and check the formatting in CI (PR #87)
-- [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done; the notes were brought up to date and the code was checked again on 2026-12-25 (PR #154). The screenshots were taken again after the design pass of all pages (PR #PRSCREENS). Left for the owner: the live check of connections, the tag, the draft and publishing
+- [~] Release 0.2.0: notes in `docs/releases/v0.2.0.md`, new screenshots and a check of the code for network access are done; the notes were brought up to date and the code was checked again on 2026-12-25 (PR #154). The screenshots were taken again after the design pass of all pages (PR #158). Left for the owner: the live check of connections, the tag, the draft and publishing
 - [x] Retire the Flow view: it repeated the Board, and Graph and Branches & PRs already show its links (PR #156)
 - [x] Make item dependencies useful: read every item a row says it depends on, also from a table's "Depends on" column, show what an item waits for and what finishing it unblocks, and let the owner pick them when adding an item (PR #157)
 - [x] Home leads with what needs you across all projects (PR #101)
@@ -228,7 +228,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] Survey: name the programs a project needs, documents as a kind of project, optional programs, and a changed answer is not lost (PRs #145, #147, #148)
 - [x] New app icons (PR #151)
 - [x] Design pass of every page, with a Settings page and clickable project cards (PR #155)
-- [x] README screenshots taken again, and every roadmap row, spec status and to-do list checked against the code (PR #PRSCREENS)
+- [x] README screenshots taken again, and every roadmap row, spec status and to-do list checked against the code (PR #158)
 - [ ] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1); needs a source for the date
 - [ ] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list
 - [ ] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4)
