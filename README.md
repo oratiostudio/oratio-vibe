@@ -2,7 +2,7 @@
 
 Oratio Vibe is a product and program management tool for people who build with AI ("vibe coders"), to track their work, code and costs.
 
-*Oratio Vibe was formerly Project Explorer.* The repository, the command-line tool (`project-cli`), the MCP server name (`project-explorer`), the app identifier and data folder, and the download names of the command-line archives keep the old name.
+*Oratio Vibe was formerly Project Explorer.* The command-line tool (`project-cli`), the MCP server name (`project-explorer`), the app identifier and data folder, and the download names of the command-line archives keep the old name.
 
 A read-only-by-default desktop app (Tauri 2 · Rust · React · Mermaid) that gives one visual snapshot of the work
 across all your projects: roadmap, what is in flight, what is blocked, the backlog, and the branches and
