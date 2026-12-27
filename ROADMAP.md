@@ -217,7 +217,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] CP3 Rust reviewer and test runner agents (spec 4), depends on CP2 Share Claude Code agents (PR #166)
 - [~] CP4 Setup guide for running this repository from a Claude project, with the instructions to paste (spec 3); written (PRCP4), done when the owner has set up a project from it and one item reached a pull request, depends on CP1 Claude projects spec
 - [x] CP5 `/vibe-next` skill: show the next ready item, check for clashes, and wait for the owner's go-ahead (spec 5), depends on CP2 Share Claude Code agents (PR #167)
-- [ ] CP6 Hosted MCP server spec, design only (spec 6), depends on CP1 Claude projects spec
+- [x] CP6 Hosted MCP server spec, design only (spec 6; docs/specs/hosted-mcp.md), depends on CP1 Claude projects spec (PRCP6)
 - [ ] CP7 Hosted MCP server: read-only tools for public repositories (spec 6), depends on Decide on CP7, and after CP6
 - [ ] CP8 Hosted MCP server: sign-in and private repositories (spec 6), depends on Decide on CP8, and after CP7
 - [ ] CP9 Connect the hosted MCP server to Claude projects and update the setup guide (spec 6), depends on CP7 Hosted MCP server, and after CP4
@@ -275,5 +275,5 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [ ] Decide on AR7: whether to build it, and whether flows are saved in the app's data folder or in each repository (agent roles spec 9)
 - [ ] Decide on AR8: whether to build it and the review loop, and whether findings go only to the app or also to the pull request (agent roles spec 9)
 - [ ] Decide on AR12: whether to build it and the UX reviewer, and how that sees the app (agent roles spec 9)
-- [ ] Decide on CP7: whether to build the hosted MCP server, and whether it lives in oratio-cloud or here (Claude projects spec 6); recommendation: in oratio-cloud
-- [ ] Decide on CP8: whether private repositories may be served at all, and how an owner signs in (Claude projects spec 6); recommendation: only after CP7 has been used
+- [ ] Decide on CP7: whether to build the hosted MCP server, and whether it lives in oratio-cloud or here (docs/specs/hosted-mcp.md section 12); recommendation: not yet, and in oratio-cloud when threads need an order across several repositories
+- [ ] Decide on CP8: whether private repositories may be served at all, and how an owner signs in (docs/specs/hosted-mcp.md section 12); recommendation: only after CP7 has been used and a security review, with GitHub sign-in
