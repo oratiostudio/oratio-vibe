@@ -48,6 +48,8 @@ Add or update a test for every behaviour you change.
   instruction to every Claude Code session in this repository, so review it like code, and keep personal paths and secrets out of it.
   There are two agents: `rust-reviewer` reads a Rust change you give it, and `test-runner` runs the checks and reports failures.
   There is one skill: `/vibe-next` shows the next ready roadmap item and waits for your go-ahead.
+- **Working from a Claude project.** [The setup guide](docs/claude-project-guide.md) has the cloud environment, the instructions to paste and
+  how to send the first item.
 - **Changing how trackers are parsed.** Keep the rule generic: a project describes its own files in its manifest (`.agentic/project.toml`),
   not in a rule that names one project's file. Put the change in `crates/project-core/src/parse.rs` and add a test there, in the style of
   the existing ones: the markdown that triggers it, and the items you expect (and, for a row that must stay out, that it does). If the

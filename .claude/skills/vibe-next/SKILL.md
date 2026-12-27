@@ -49,10 +49,20 @@ Then look the row up in `origin/main:ROADMAP.md`. If it is done or gone there, s
 
 Look for someone who is already on this item:
 
-- **Open pull requests:** `gh pr list --state open --limit 100 --json number,title,headRefName,isDraft,isCrossRepository,url`. A pull request with
-  `isCrossRepository` comes from a fork, and its branch is not in the list below: read only the
-  rows it changes, with `gh pr diff <number> | grep -E '^[-+]- \[' | cut -c1-200`.
-  Without `gh`, use the branches below, and say that pull requests were not checked.
+- **Open pull requests**, with this command as it is. It uses `gh api`, because Claude Code's cloud refuses the `gh` commands made for pull requests:
+
+  ```bash
+  gh api --paginate 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[] | {number, title, branch: .head.ref, fork: (.head.repo.full_name != .base.repo.full_name), draft, url: .html_url}'
+  ```
+
+  One with `fork` true has a branch that is not in the list below: read only the rows it changes, with its number in place of `NUMBER`:
+
+  ```bash
+  gh api 'repos/{owner}/{repo}/pulls/NUMBER' -H 'Accept: application/vnd.github.diff' | grep -E '^[-+]- \[' | cut -c1-200
+  ```
+
+  If `gh` cannot tell which repository this is, put the owner and name from `git remote get-url origin` in place of `{owner}/{repo}`. If the
+  first command still fails, use the branches below, and say that pull requests were not checked.
 - **Worktrees:** `git worktree list`.
 - **Every branch:** `git branch -a --no-merged origin/main`, and what each one changes in the roadmap, with this command as it is:
 
