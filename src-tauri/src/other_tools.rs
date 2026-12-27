@@ -67,10 +67,12 @@ mod tests {
         }
         let d = tempfile::tempdir().unwrap();
         // a stand-in: a script of that name, run by the shell
-        std::fs::write(d.path().join("codex"), "sleep 30\nexit 0\n").unwrap();
+        std::fs::write(d.path().join("codex"), "read line\n").unwrap();
         let mut child = std::process::Command::new("sh")
             .arg("codex")
             .current_dir(d.path())
+            // the script waits on this pipe, so no second process is left behind
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let folder = d.path().to_string_lossy().into_owned();

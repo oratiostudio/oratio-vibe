@@ -1,6 +1,7 @@
 import { launchesBySession, startedText } from "../lib/launches";
 import { otherToolsText, type OtherTool } from "../lib/otherTools";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Paused } from "../lib/useCached";
+import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, Select, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
@@ -79,9 +80,15 @@ export function Sessions({ path, p, work, masked, active = true }: { path: strin
   // asked when the view is shown and on Refresh, never on a timer: it reads the computer's process list
   const [others, setOthers] = useState<OtherTool[] | null | undefined>(undefined);
   const [asked, setAsked] = useState(0);
+  const paused = useContext(Paused);
+  const looked = useRef(-1);
   useEffect(() => {
     if (!isDesktop || !p || !active) return;
+    // while reading is paused, only the first showing and Refresh look again
+    if (paused && looked.current === asked) return;
+    looked.current = asked;
     let live = true;
+    setOthers(undefined);
     api.otherTools(path).then((f) => { if (live) setOthers(f); }, () => { if (live) setOthers(null); });
     return () => { live = false; };
   }, [path, active, asked]); // eslint-disable-line react-hooks/exhaustive-deps

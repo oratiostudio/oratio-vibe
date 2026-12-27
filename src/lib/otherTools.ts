@@ -5,5 +5,8 @@ export interface OtherTool { tool: string; pid: number }
 export function otherToolsText(found: OtherTool[] | null): string {
   if (!found) return "Whether another tool is running could not be checked.";
   if (!found.length) return "No other coding tool was seen running here.";
-  return `Also running here: ${found.map((f) => `${f.tool} (pid ${f.pid})`).join(", ")}.`;
+  // one tool often runs as a parent and a child process
+  const pids = new Map<string, number[]>();
+  for (const f of found) pids.set(f.tool, [...(pids.get(f.tool) ?? []), f.pid]);
+  return `Also running here: ${[...pids].map(([tool, p]) => `${tool} (${p.length > 1 ? "pids" : "pid"} ${p.join(", ")})`).join(", ")}.`;
 }
