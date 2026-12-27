@@ -291,7 +291,15 @@ fn an_approval_of_an_earlier_commit_is_said() {
     assert!(!with(&[old, ("bo", "APPROVED", Some("head"))], 0));
     assert!(!with(&[old, ("ann", "DISMISSED", Some("old"))], 0));
     assert!(!with(&[("ann", "APPROVED", None)], 0));
-    assert!(!with(&[old], 40));
+    // older reviews left out of the answer cannot be of a later commit
+    assert!(with(&[old], 40));
+    let bot = one(|c| {
+        pr(c)["headRefOid"] = json!("head");
+        pr(c)["reviews"] = json!({ "totalCount": 1, "nodes": [{ "state": "APPROVED",
+            "submittedAt": "2026-01-01T12:00:00Z", "commit": { "oid": "old" },
+            "author": actor_json("copilot-pull-request-reviewer", "Bot") }] });
+    });
+    assert!(bot.review.bots_earlier && !bot.review.people_earlier);
 }
 
 #[test]

@@ -725,11 +725,12 @@ fn reviews(pull: &Value, whole: bool) -> Review {
         }
     };
     let head = str_of(&pull["headRefOid"]);
-    // Only when every approval's commit is known: otherwise one of them may be of what was merged. With reviews cut
-    // off, a later one could be too.
+    // Only when every approval's commit is known: otherwise one of them may be of what was merged. The query keeps
+    // the newest reviews, so the ones it left out are of commits no later than these.
     let earlier = |bot: bool| {
         of(bot) == "approved"
-            && !cut
+            && !untimed
+            && whole
             && !head.is_empty()
             && latest
                 .iter()

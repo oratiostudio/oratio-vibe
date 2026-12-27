@@ -132,5 +132,6 @@ describe("approval of an earlier commit", () => {
     expect(peopleMark(review)).toMatchObject({ tone: "warn", word: "Approved by someone else, at an earlier commit" });
     expect(botsText(review)).toBe("A bot approved");
     expect(peopleMark({ people: "approved", bots: "none" }).tone).toBe("ok");
+    expect(botsText({ ...review, botsEarlier: true })).toBe("A bot approved an earlier commit");
   });
 });
