@@ -60,7 +60,7 @@ export function RunView({ p, work, data, onRefresh, masked, active = true, onCos
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
       <ToolPicker path={p.path} />
-      <Sessions path={p.path} p={p} work={work} masked={masked} />
+      <Sessions path={p.path} p={p} work={work} masked={masked} active={active} />
       <Queue p={p} onRefresh={onRefresh} masked={masked} active={active} />
       <Progress p={p} data={data} onRefresh={onRefresh} masked={masked} active={active} onCost={onCost} />
     </div>
@@ -68,7 +68,7 @@ export function RunView({ p, work, data, onRefresh, masked, active = true, onCos
 }
 
 /** This project's Claude Code sessions, from the watcher's list. */
-export function Sessions({ path, p, work, masked }: { path: string; p?: Project; work: Work | null; masked: boolean }) {
+export function Sessions({ path, p, work, masked, active = true }: { path: string; p?: Project; work: Work | null; masked: boolean; active?: boolean }) {
   const [started, setStarted] = useState<Map<string, LaunchedSession>>(new Map());
   const now = useNow();
   const read = work?.sessions;
@@ -80,11 +80,12 @@ export function Sessions({ path, p, work, masked }: { path: string; p?: Project;
   // read again only when another session appears or one ends
   const ids = list.map((s) => s.sessionId ?? "").join(" ").trim();
   useEffect(() => {
-    if (!ids || !p) return;
+    if (!ids || !p || !active) return;
     let live = true;
-    api.launches(p).then((page) => { if (live) setStarted(launchesBySession(page.sessions)); }, () => {});
+    api.launches(p).then((page) => { // a record that could not be read just now keeps what was already shown
+      if (live && !(page.status.warning && !page.sessions.length)) setStarted(launchesBySession(page.sessions)); }, () => {});
     return () => { live = false; };
-  }, [path, ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [path, ids, active]); // eslint-disable-line react-hooks/exhaustive-deps
   // a click that failed is forgotten once a later read arrives
   const why = read?.error ?? (err && err.readAt === read?.readAt ? err.why : null);
   return (
