@@ -17,7 +17,7 @@ project-core = { path = "../crates/project-core" }
 project-runner = { path = "../crates/project-runner" }
 project-watch = { path = "../crates/project-watch" }
 runner-link = { path = "../crates/runner-link" }
-worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag = "v0.3.1", features = ["pr-merge-check"] }
+worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag = "v0.4.0", features = ["pr-merge-check"] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
