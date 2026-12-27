@@ -22,6 +22,17 @@ const ASK_FILES: &[&str] = &[
     "**/requirements*.txt",
     "**/go.mod",
     "**/go.sum",
+    "**/yarn.lock",
+    "**/pnpm-lock.yaml",
+    "**/poetry.lock",
+    "**/uv.lock",
+    "**/Gemfile*",
+    "**/pom.xml",
+    "**/build.gradle*",
+    ".circleci/**",
+    "**/Jenkinsfile",
+    "**/spec/**",
+    "**/test_*.py",
     "**/tests/**",
     "**/test/**",
     "**/__tests__/**",
@@ -60,21 +71,62 @@ pub fn settings(dir: &Path) -> String {
             for end in [
                 format!(" * {b}"),
                 format!(" * {b} *"),
+                format!(" * +{b}"),
+                format!(" * +{b} *"),
                 format!(" *:{b}"),
                 format!(" *:{b} *"),
                 format!(" *refs/heads/{b}"),
                 format!(" *refs/heads/{b} *"),
             ] {
-                deny.push(format!("Bash({push}{end})"));
+                deny.push(format!("{push}{end}"));
             }
         }
     }
-    deny.extend(["Bash(gh pr merge)".into(), "Bash(gh pr merge *)".into()]);
+    deny.extend(["gh pr merge".into(), "gh pr merge *".into()]);
     // A push that names no branch may be a push of the default branch.
-    let mut ask: Vec<String> = vec!["Bash(git push)".into(), "Bash(git push origin)".into()];
+    let ask = [
+        "git push",
+        "git push origin",
+        "git push *HEAD",
+        "git push -f",
+        "git push --force*",
+        "git push * --force*",
+        "git push *--all*",
+        "git push *--mirror*",
+        "git -C * push",
+    ];
+    // Claude Code on Windows also runs commands through PowerShell, which has rules of its own.
+    let both = |rules: Vec<&str>| -> Vec<String> {
+        ["Bash", "PowerShell"]
+            .iter()
+            .flat_map(|tool| rules.iter().map(move |r| format!("{tool}({r})")))
+            .collect()
+    };
+    let deny = both(deny.iter().map(String::as_str).collect());
+    let mut ask = both(ask.to_vec());
     ask.extend(ASK_FILES.iter().map(|f| format!("Edit({f})")));
     let value = json!({ "permissions": { "deny": deny, "ask": ask } });
     format!("{value:#}\n")
+}
+
+/// The main checkout of the repository `dir` is a worktree of, when it is one.
+fn main_checkout(dir: &Path) -> Option<PathBuf> {
+    let common = git::run(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()?;
+    let common = PathBuf::from(common.trim());
+    (common.file_name()? == ".git").then(|| common.parent().map(Path::to_path_buf))?
+}
+
+/// Whether the guard is on for this folder or for the project it is a worktree of.
+fn on(data_dir: &Path, dir: &Path) -> Result<bool, String> {
+    Ok(exposure::session_guard_enabled(data_dir, dir)?
+        || match main_checkout(dir) {
+            Some(main) => exposure::session_guard_enabled(data_dir, &main)?,
+            None => false,
+        })
 }
 
 fn file(data_dir: &Path, dir: &Path) -> PathBuf {
@@ -87,9 +139,12 @@ fn file(data_dir: &Path, dir: &Path) -> PathBuf {
 /// The file to start a Claude session with: `None` when the guard is off. An error when it is on and the file cannot
 /// be written, so that no session starts without the rules the owner asked for.
 pub fn prepare(data_dir: Option<&Path>, dir: &Path) -> Result<Option<PathBuf>, String> {
-    let Some(data) = data_dir.filter(|d| exposure::session_guard_enabled(Some(d), dir)) else {
+    let Some(data) = data_dir else {
         return Ok(None);
     };
+    if !on(data, dir)? {
+        return Ok(None);
+    }
     let path = file(data, dir);
     let why = |e: std::io::Error| format!("The session guard could not be written: {e}");
     fs::create_dir_all(data.join("session-guards")).map_err(why)?;
@@ -139,7 +194,46 @@ mod tests {
         assert!(has("deny", "Bash(git push * main)"));
         assert!(has("deny", "Bash(git push *:master)"));
         assert!(has("deny", "Bash(gh pr merge *)"));
+        assert!(has("deny", "Bash(git push * +main)"));
+        assert!(has("deny", "PowerShell(git push * main)"));
+        assert!(has("ask", "Bash(git push *HEAD)"));
         assert!(has("ask", "Edit(.github/**)"));
+    }
+
+    #[test]
+    fn a_worktree_of_a_guarded_project_is_guarded() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, dir, tree) = (
+            t.path().join("data"),
+            t.path().join("app"),
+            t.path().join("tree"),
+        );
+        fs::create_dir(&dir).unwrap();
+        let run = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "{args:?}");
+        };
+        run(&["init", "-q"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        run(&["worktree", "add", "-q", tree.to_str().unwrap()]);
+        exposure::set_session_guard(&data, dir.to_str().unwrap(), true).unwrap();
+        assert!(prepare(Some(&data), &tree).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_stops_the_start() {
+        let (_t, data, dir) = project();
+        fs::create_dir_all(&data).unwrap();
+        fs::write(exposure::session_guard_file(&data), "[").unwrap();
+        assert!(prepare(Some(&data), &dir).is_err());
+        assert!(exposure::set_session_guard(&data, dir.to_str().unwrap(), true).is_err());
     }
 
     #[cfg(unix)]

@@ -32,15 +32,19 @@ pub fn start(
     open: Open,
 ) -> Result<Launched, String> {
     let mut session = (tool == Tool::Claude).then(SessionId::new);
-    if let Some(id) = session.take() {
-        session = Some(
-            match guard::prepare(data_dir.as_ref().ok().copied(), dir)? {
-                Some(file) => id.with_settings(&file),
-                None => id,
-            },
-        );
+    // A guard that cannot be put in place is a failed start, recorded like any other.
+    let mut refused = None;
+    if tool == Tool::Claude {
+        match guard::prepare(data_dir.as_ref().ok().copied(), dir) {
+            Ok(Some(file)) => session = session.map(|s| s.with_settings(&file)),
+            Ok(None) => {}
+            Err(why) => refused = Some(why),
+        }
     }
-    let opened = open(dir, tool, program, session.as_ref(), &prompt);
+    let opened = match refused {
+        Some(why) => Err(why),
+        None => open(dir, tool, program, session.as_ref(), &prompt),
+    };
     launch.tool = Some(tool.id().into());
     launch.result = match &opened {
         Ok(l) if l.launched => "started",
@@ -176,6 +180,44 @@ mod tests {
             .unwrap();
         let text = std::fs::read_to_string(file.path()).unwrap();
         assert!(!text.contains("secret words") && !text.contains("no such file"));
+    }
+
+    #[test]
+    fn the_guard_goes_with_a_claude_start_and_stops_one_it_cannot_cover() {
+        let (t, p) = fixture();
+        let data = t.path().join("data");
+        let dir = Path::new(&p.path);
+        project_core::exposure::set_session_guard(&data, &p.path, true).unwrap();
+        let go = |expect_open: bool| {
+            let launch = Launch {
+                id: launches::new_id(),
+                from: "project".into(),
+                ..Launch::default()
+            };
+            start(
+                Ok(&data),
+                dir,
+                (Tool::Claude, "x"),
+                "hi".into(),
+                launch,
+                0,
+                &|_, _, _, session, _| {
+                    assert!(expect_open);
+                    let args = Tool::Claude.args(session);
+                    assert!(args.contains(&"--settings"), "{args:?}");
+                    Ok(opened(true))
+                },
+            )
+        };
+        assert!(go(true).is_ok());
+        std::fs::write(project_core::exposure::session_guard_file(&data), "[").unwrap();
+        assert!(go(false).is_err());
+        let results: Vec<_> = page(&data, &p, 0)
+            .sessions
+            .iter()
+            .map(|s| s.launch.result.clone())
+            .collect();
+        assert!(results.contains(&"failed".to_string()), "{results:?}");
     }
 
     #[test]

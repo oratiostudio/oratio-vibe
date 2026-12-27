@@ -121,11 +121,13 @@ struct SessionGuard {
 async fn session_guard_cmd(app: tauri::AppHandle, project: String) -> Result<SessionGuard, String> {
     let dir = project_dir(&project)?;
     let data = data_dir(&app)?;
-    blocking(move || SessionGuard {
-        on: exposure::session_guard_enabled(Some(&data), &dir),
-        preview: guard::settings(&dir),
+    blocking(move || {
+        Ok(SessionGuard {
+            on: exposure::session_guard_enabled(&data, &dir)?,
+            preview: guard::settings(&dir),
+        })
     })
-    .await
+    .await?
 }
 
 /// Turn the session guard on or off for one project. Off for every project until the owner does this.

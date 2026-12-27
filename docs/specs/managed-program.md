@@ -349,7 +349,8 @@ before the option ships.
 **Size** S. **Depends on** step 5.
 
 **As built.** `src-tauri/src/guard.rs`, shown under Safety, Guardrails. The rules name `main`, `master` and origin's default branch. A push that names
-no branch is asked about, not denied. A trial with Claude Code 2.1.352 refused the push forms the rules name, `gh pr merge` and writes to
+no branch (plain, `HEAD`, forced, `--all` or `--mirror`) is asked about, not denied; `git push -u origin` with nothing after it is not matched.
+The same rules are given for PowerShell, which has not been tried on Windows. The guard of a project also covers its worktrees. A trial with Claude Code 2.1.352 refused the push forms the rules name, `gh pr merge` and writes to
 listed files, and let other branches through. A command written another way (for example with `git -c`, an alias, a script or the GitHub API) is
 not matched. The Claude desktop app and Codex are not covered. If the guard is on and its file cannot be written, nothing is started.
 
