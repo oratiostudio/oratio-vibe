@@ -8,3 +8,8 @@ public/mock
 **/.claude/*
 !/.claude/agents/
 !/.claude/skills/
+
+# Local secrets. An example file with placeholders may be shared.
+.env
+.env.*
+!.env.example

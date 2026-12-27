@@ -110,7 +110,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] Move the worktree-core pin and show evidence verdicts and reasons in the Worktrees tab and org view (spec 9.1) (PR #72), pin already at v0.3.1 which has the evidence API
 - [x] get_cleanup_candidates MCP tool that hands cleanup to worktree-explorer's MCP server, with no write tool here (spec 9.2), depends on Move the worktree-core pin (PR #75)
 - [x] Opt-in read of manifests and trackers through gh for repositories that are not checked out (spec 6) (PR #73), depends on Cross-repo links
-- [ ] Move the shared folder-walking and worktree discovery code into worktree-core, depends on worktree-explorer: a release that exports it (spec 9.3)
+- [ ] Move the shared folder-walking and worktree discovery code into worktree-core, depends on worktree-explorer: a release that exports it (spec 9.3); blocked, waiting on that release
 - [x] Update README, SECURITY.md and CONTRIBUTING.md for the manifest, private-repository handling and remote reads (spec 11), depends on Withhold private repositories' item text (PR #76)
 
 ## Project runner (docs/specs/lead-runner.md)
@@ -133,9 +133,9 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] D1 App to runner link over a local socket (PR #89)
 - [x] D2 Live tab: runner jobs, agent telemetry, checks and test flags (PR #91)
 - [x] C8 Codex adapter, tested against a fake codex only, depends on C2 (PR #94)
-- [ ] C8 follow-up: confirm the Codex adapter's flags, sandbox settings, events and token fields against an installed Codex
+- [ ] C8 follow-up: confirm the Codex adapter's flags, sandbox settings, events and token fields against an installed Codex; blocked, waiting on Codex being installed
 - [x] C9 Generic ACP adapter, tested against a fake agent only and refused by the merge loop, depends on C2 (PR #97)
-- [ ] C9 follow-up: confirm the ACP adapter's messages and token fields against an installed agent
+- [ ] C9 follow-up: confirm the ACP adapter's messages and token fields against an installed agent; blocked, waiting on an ACP agent being installed
 - [x] D3 Start, pause and stop controls for the runner in the app, with the audit log on screen (PR #95)
 - [x] D3 follow-up: approve-queue control in the app, depends on C4 (PR #103)
 - [x] D4 Runner usage in the cost, forecast and programme views, ledger export and job read tools, depends on C2 (PR #92)
