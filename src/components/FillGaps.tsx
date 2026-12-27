@@ -35,6 +35,8 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
   const [about, setAbout] = useState<About>(emptyAbout(p.name));
   const [draft, setDraft] = useState<Draft | null>(null);
   const [made, setMade] = useState<Created | null>(null);
+  /** The question whether to write is open. */
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
@@ -49,7 +51,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
   const gaps = lacking && gapsOf(needs, lacking);
   const only = (gaps?.files ?? []).map((f) => f.path).filter((f) => !left.includes(f));
   const asks = needsAnswers(only) && (!survey.accepted || openCount(survey) > 0);
-  const go = (to: Stage) => { setError(null); setLeaving(null); setStage(to); };
+  const go = (to: Stage) => { setError(null); setLeaving(null); setAsking(false); setStage(to); };
   const run = async (f: () => Promise<void>) => {
     setBusy(true); setError(null);
     try { await f(); } catch (e) { setError(said(e)); } finally { setBusy(false); }
@@ -91,17 +93,33 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
           : made ? <Done made={made} steps={addedSteps(made.created, p, !!draft?.envOpen)} head={head} /> : null}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
-        {!leaving && stage !== "gaps" && (
+        {!leaving && stage === "preview" && asking && fresh > 0 && <WriteAsk files={fresh} pr={!!(p.remote && p.head)} busy={busy} onYes={create} onNo={() => setAsking(false)} />}
+        {!leaving && stage !== "gaps" && !(stage === "preview" && asking) && (
           <div className="survey-acts">
             {stage === "about" && <Button variant="primary" disabled={busy || missing(about, only).length > 0} onClick={preview}>{busy ? "Preparing…" : "Show the files"}</Button>}
             {stage === "about" && <Button disabled={busy} onClick={() => go("gaps")}>Back</Button>}
-            {stage === "preview" && fresh > 0 && <Button variant="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : `Create ${fresh} ${fresh === 1 ? "file" : "files"}`}</Button>}
+            {stage === "preview" && fresh > 0 && <Button variant="primary" onClick={() => { setError(null); setAsking(true); }}>{`Write ${fresh} ${fresh === 1 ? "file" : "files"}…`}</Button>}
             {stage === "preview" && <Button disabled={busy} onClick={() => go("about")}>Back</Button>}
             {stage === "done" && <Button variant="primary" onClick={close}>Back to the list</Button>}
           </div>
         )}
       </div>
     </Modal>
+  );
+}
+
+/** Asked before anything is written. `pr`: the project is on GitHub and has a commit, so a pull request can follow. */
+export function WriteAsk({ files, pr, busy, onYes, onNo }: { files: number; pr: boolean; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const n = `${files} ${files === 1 ? "file" : "files"}`;
+  const head = useRef<HTMLParagraphElement>(null);
+  // the button that was pressed is gone
+  useEffect(() => { head.current?.focus(); }, []);
+  return (
+    <div className="newp-git" role="group" aria-label="Write the files?">
+      <p ref={head} tabIndex={-1}><b>Write {n} into the project&apos;s folder?</b></p>
+      <p>{pr ? "Most repositories take changes only through a pull request. The app does not commit, push or open one: after writing, it shows the commands for a new branch, and you open the pull request on GitHub." : "The app does not commit them. After writing, it shows the commands to save them in Git."}</p>
+      <div className="survey-acts"><Button variant="primary" disabled={busy} onClick={onYes}>{busy ? "Writing…" : `Yes, write ${n}`}</Button><Button disabled={busy} onClick={onNo}>Not now</Button></div>
+    </div>
   );
 }
 

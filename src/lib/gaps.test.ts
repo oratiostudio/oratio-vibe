@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GapList, keepEditing, keptLeft } from "../components/FillGaps";
+import { GapList, keepEditing, keptLeft, WriteAsk } from "../components/FillGaps";
 import { addedSteps, gapsOf, hasGaps, needsAnswers, rowsText } from "./gaps";
 import { emptyAbout } from "./newProject";
 import type { Need, NeedState } from "./readiness";
@@ -29,6 +29,12 @@ describe("filling the gaps", () => {
     expect(keptLeft(emptyAbout("x"), left)).toEqual(left);
     expect(keptLeft({ ...emptyAbout("x"), users: "bakers" }, left)).toEqual(["GOALS.md", "RISKS.md"]);
     expect(keptLeft({ ...emptyAbout("x"), goals: [{ text: "", check: "timed" }] }, left)).toEqual(["docs/DESIGN.md", "RISKS.md"]);
+  });
+  it("asks before it writes, and says when a pull request follows", () => {
+    const ask = (files: number, pr: boolean) => renderToStaticMarkup(createElement(WriteAsk, { files, pr, busy: false, onYes: () => {}, onNo: () => {} }));
+    expect(ask(5, true)).toMatch(/Write 5 files into.*pull request.*Yes, write 5 files.*Not now/);
+    expect(ask(1, false)).toContain("Yes, write 1 file<");
+    expect(ask(1, false)).not.toContain("pull request");
   });
   it("offers a roadmap where there is none", () => {
     expect(gapsOf([], ["ROADMAP.md"]).files.map((f) => f.path)).toEqual(["ROADMAP.md"]);
