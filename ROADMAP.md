@@ -222,6 +222,34 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [ ] CP8 Hosted MCP server: sign-in and private repositories (spec 6), depends on Decide on CP8, and after CP7
 - [ ] CP9 Connect the hosted MCP server to Claude projects and update the setup guide (spec 6), depends on CP7 Hosted MCP server, and after CP4
 
+## Companion app, stage 1: the agent works from the owner's product intent
+
+Asked for by the owner on 2026-12-27: the app as a visual companion to any coding agent (Claude Code, Codex, GitHub Copilot, Cursor and Grok, Google Gemini), from idea to learning from use, with product management principles covered. All 17 rows approved for the roadmap on 2026-12-27. A row here is not approval to build it.
+
+- [ ] CA1 Project brief: purpose, users, non-goals, goals, open decisions and risks in every hand-off and prompt and over MCP, previewed first, under the private share switch
+- [ ] CA2 Done when: an acceptance check per item, shown on its card, given to the agent and asked for in the pull request
+- [ ] CA3 Every agent connected: MCP and AGENTS.md setup per tool, start Copilot, Grok Build and Antigravity, and detect and attribute Grok Build and Antigravity
+- [ ] CA4 Guidance notes: a correction or priority change written in the app, which the agent reads over MCP at its next step
+
+## Companion app, stage 2: shape, check and ship
+
+- [ ] CA5 Discovery page: target user, problem, evidence, riskiest assumption and the cheapest way to try it
+- [ ] CA6 Edit direction: change goals, non-goals and item text in the app with a preview, depends on Decide on CA6
+- [ ] CA7 Priorities and first version: tie each item to a goal, rough value and effort, and a cut line for the first release
+- [ ] CA8 Design review: key user flows, screens of each change and the owner's approval, beside AR12 and AR13
+- [ ] CA9 Agent-proposed decisions and risks over MCP, which the owner confirms
+- [ ] CA10 Quality bar: security, privacy, accessibility and speed checks for each kind of app
+- [ ] CA11 Try it: a walkthrough per item and goal, where a fail becomes a new item, depends on CA2 Done when
+- [ ] CA12 Release page: what a version holds, checks before release, release notes and how to roll back
+- [ ] CA13 Cloud agents and fresh view: show cloud work through early draft pull requests, and fetch on a click, depends on Decide on CA13
+
+## Companion app, stage 3: learn from use
+
+- [ ] CA14 Feedback inbox: issues and pasted notes turned into items tied to goals
+- [ ] CA15 Goal results: the owner records the measured value against each success check, with no telemetry
+- [ ] CA16 Operate checklist: monitoring, backup and incident items for apps that run a service
+- [ ] CA17 Look back: after a milestone, turn lessons into new agent rules
+
 ## Related work and follow-ups
 
 - [x] Add a project lead prompt (`prompts/dev-lead.md`) so every run is told to tick its tracker row in the same pull request (PR #47)
@@ -277,3 +305,5 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [ ] Decide on AR12: whether to build it and the UX reviewer, and how that sees the app (agent roles spec 9)
 - [ ] Decide on CP7: whether to build the hosted MCP server, and whether it lives in oratio-cloud or here (docs/specs/hosted-mcp.md section 12); recommendation: not yet, and in oratio-cloud when threads need an order across several repositories
 - [ ] Decide on CP8: whether private repositories may be served at all, and how an owner signs in (docs/specs/hosted-mcp.md section 12); recommendation: only after CP7 has been used and a security review, with GitHub sign-in
+- [ ] Decide on CA6: whether the app may change goals, non-goals and item text, which widens the write exception in AGENTS.md; recommendation: yes, one change at a time with a preview, as Edit items does
+- [ ] Decide on CA13: whether the app may fetch on a click, which it never does today; recommendation: yes, only on a click, changing no branch or file
