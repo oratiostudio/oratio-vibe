@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older scan. Runs on main, on the schedule and by hand
+# each get their own group, so they are never cancelled.
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     # GitHub offers code scanning and the dependency graph on private repos only with Advanced Security.
