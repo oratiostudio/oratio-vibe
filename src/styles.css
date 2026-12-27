@@ -841,6 +841,10 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .settings .settext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .settings .setlabel { font-weight: 600; }
 .settings .setcap { color: var(--fgColor-muted); font-size: var(--font-sub); }
+.settings .limits { display: flex; flex-direction: column; border-top: 1px solid var(--borderColor-default); }
+.settings .limits .setrow { cursor: default; }
+.settings .limits input { width: 140px; }
+.settings .limitfoot { padding: 12px 20px; }
 
 /* the project group editor: even spacing, label sizes like the other forms, rows as tall as a control */
 .groupform { display: flex; flex-direction: column; gap: 16px; padding: 16px 20px; }

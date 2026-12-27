@@ -25,6 +25,7 @@ use tauri::Manager;
 
 mod cleanup;
 mod project_files;
+mod runner_limits;
 mod start;
 mod stay;
 mod watch;
@@ -104,6 +105,22 @@ struct CleanupView {
     enabled: bool,
     plan: project_core::cleanup::Plan,
     live_error: Option<String>,
+}
+
+/// The runner's job limits, from `runner.json`.
+#[tauri::command]
+fn runner_limits_cmd(app: tauri::AppHandle) -> Result<runner_limits::LimitsView, String> {
+    Ok(runner_limits::read(&data_dir(&app)?))
+}
+
+/// Change them, on the owner's click.
+#[tauri::command]
+fn set_runner_limits_cmd(
+    app: tauri::AppHandle,
+    seen: runner_limits::JobLimits,
+    limits: runner_limits::JobLimits,
+) -> Result<runner_limits::LimitsView, String> {
+    runner_limits::write(&data_dir(&app)?, seen, limits)
 }
 
 /// The lead runner's jobs, read over its local socket. Sends no control message.
@@ -1975,6 +1992,8 @@ pub fn run() {
             open_worktree_in_vscode,
             open_worktree_in_claude,
             cleanup_enabled_cmd,
+            runner_limits_cmd,
+            set_runner_limits_cmd,
             set_cleanup_enabled_cmd,
             edit_items_cmd,
             set_edit_items_cmd,

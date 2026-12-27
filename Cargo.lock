@@ -2759,6 +2759,7 @@ name = "project-explorer"
 version = "0.2.0"
 dependencies = [
  "project-core",
+ "project-runner",
  "project-watch",
  "runner-link",
  "serde",

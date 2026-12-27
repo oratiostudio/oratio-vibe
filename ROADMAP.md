@@ -127,7 +127,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] C3 Job worktree and branch creation, clean-start checks, cleanup via worktree-core (PR #83)
 - [x] C4 Merge loop: push and open the pull request, further turns, next job on merge and green, pause on red or two failures (PR #90)
 - [x] C5 Enforced limits per job and global stop (PR #93)
-- [ ] C5 follow-up: settings screen for the job limits (the global stop is on the Live view since D3)
+- [x] C5 follow-up: settings screen for the job limits (the global stop is on the Live view since D3) (PR #172)
 - [x] C7 Optional GitHub auto-merge, off per repository by default, behind branch protection and an independent review check (PR #98)
 - [x] C6 keychain credentials, repo allow-list, branch protection check (PR #86)
 - [x] D1 App to runner link over a local socket (PR #89)

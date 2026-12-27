@@ -524,7 +524,8 @@ It is not in the release downloads. Build it with `cargo build --release -p proj
 
 ### Turn it on
 
-It is off unless you write `runner.json` in the app's data folder yourself; nothing creates or changes that file. The folder is
+It is off unless you write `runner.json` in the app's data folder yourself; nothing creates that file. The app's Settings page
+changes only its `limits`, when you click Save, and rewrites the file's layout. The folder is
 `~/Library/Application Support/dev.project-explorer.app` on macOS, `$XDG_DATA_HOME/dev.project-explorer.app` (by default
 `~/.local/share/...`) on Linux and `%APPDATA%\dev.project-explorer.app` on Windows. The smallest file that turns it on for a repository:
 
