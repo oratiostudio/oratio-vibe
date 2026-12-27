@@ -800,6 +800,10 @@ fn an_export_says_approvals_may_be_missing_without_naming_a_folder() {
     let json = serde_json::to_string(&run_record(&here, "old-1")).unwrap();
     fs::write(runs.join("old-1.json"), json).unwrap();
     fs::set_permissions(f.file(), fs::Permissions::from_mode(0o400)).unwrap();
+    // root writes to a read-only file all the same, as in Claude Code's cloud: nothing to test there
+    if fs::OpenOptions::new().append(true).open(f.file()).is_ok() {
+        return;
+    }
     for format in [Format::Markdown, Format::Csv] {
         let (text, _) = f.export(format, &everything(), true, NOW + 1);
         assert!(text.contains("Some run approvals may be missing"), "{text}");

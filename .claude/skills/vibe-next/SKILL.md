@@ -61,7 +61,8 @@ Look for someone who is already on this item:
   gh api 'repos/{owner}/{repo}/pulls/NUMBER' -H 'Accept: application/vnd.github.diff' | grep -E '^[-+]- \[' | cut -c1-200
   ```
 
-  If the first command fails, use the branches below, and say that pull requests were not checked.
+  If `gh` cannot tell which repository this is, put the owner and name from `git remote get-url origin` in place of `{owner}/{repo}`. If the
+  first command still fails, use the branches below, and say that pull requests were not checked.
 - **Worktrees:** `git worktree list`.
 - **Every branch:** `git branch -a --no-merged origin/main`, and what each one changes in the roadmap, with this command as it is:
 

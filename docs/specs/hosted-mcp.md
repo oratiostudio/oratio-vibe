@@ -38,14 +38,20 @@ The goal is one question answered well from a cloud thread: what is next, and wh
 | **GitHub, read by the server (recommended)** | Always the default branch as it is now. Nothing leaves the owner's computer | Sees nothing that is not pushed. Needs a GitHub App |
 | A snapshot the app uploads | Has local facts too | The app would make network requests and send private text to a server, and the answer is as old as the last upload |
 
-For each repository it may read, the server asks GitHub for four things and nothing else: who can see it, its manifest
-(`.agentic/project.toml`), its tracker files, and the numbers of its open pull requests with the branch names. It reads the default branch
-only, and takes tracker files from the same fixed list as `crates/project-core/src/remote.rs`, plus the `.md` files the manifest names
+For each repository it may read, the server asks GitHub for five things and nothing else: who can see it, its manifest
+(`.agentic/project.toml`), its tracker files, the numbers of its open pull requests and whether each comes from a fork, and the names of its
+branches. The last two tell whether someone is already on a row. It reads files from the default branch only, and takes tracker files from the same fixed list as `crates/project-core/src/remote.rs`, plus the `.md` files the manifest names
 after the same path checks and size limits.
 
-It runs the same parser and the same queue rules as the app (`parse.rs`, `queue.rs`, `share.rs`), so both give the same order for the same
-commit. Each answer carries `scannedAt` and the commit it was read from. The answers can differ when the owner's folder has changes that
-are not merged, and that is expected.
+It signs in to GitHub as the GitHub App itself, with a token for one installation that lasts an hour. In CP8 it also uses the signed-in
+person's own GitHub token, to ask what that person may see.
+
+It runs the same parser and the same queue rules as the app (`parse.rs`, `queue.rs`), so the same rows and the same branches give the same
+order. Each answer carries `scannedAt` and the commit it was read from. It can still differ from the app's answer, and that is expected:
+
+- The owner's folder has changes or branches that are not on GitHub, or is behind.
+- The runner has a job on a row and has not pushed its branch yet.
+- The app finds tracker files by name in the whole folder. The server knows only the fixed list and what the manifest names.
 
 Parsed rows are kept in memory for at most 60 seconds. Who may see them is not kept: it is checked on every call (section 6). Nothing read
 from a repository is written to disk.
@@ -60,8 +66,16 @@ from a repository is written to disk.
 | `get_item` | One row by its id or hash |
 | `whats_needed_from_owner` | Rows that wait for a person |
 
-They have the same names, arguments and answers as on the local server, so what is written for one works with the other. Each has a `title`
-and `readOnlyHint: true`, lists at most 20 rows unless asked for more and never more than 200, and names what it left out.
+They have the names and the main arguments of the local server's tools, and a row has the same fields, so `/vibe-next` can use either. Three
+things differ:
+
+- What exists only on the owner's computer is left out: in `list_projects` the folder, the branch it is on and its changed files, and in
+  `get_queue` how far the folder is behind.
+- `get_queue` takes `limit` and `cursor` like the other lists. The local one returns everything at once.
+- What a private repository gives is less (section 6).
+
+Each tool has a `title` and `readOnlyHint: true`, returns 20 rows unless asked for more and never more than 200, and says how many there are in
+all.
 
 Everything else on the local server stays local: it needs the owner's computer (`get_jobs`, `get_cleanup_candidates`, `get_project_needs`), it
 writes (`draft_project`, `suggest_answer`, `suggest_items`), or nobody has needed it from the cloud yet (`search_items`, `get_dependencies` and
@@ -94,7 +108,15 @@ CP8 adds sign-in, as [the MCP rules for authorization](https://modelcontextproto
 | How is it taken away? | On the server's page ("Sign out everywhere"), by revoking or uninstalling the GitHub App, or by taking the account off the list. Each works on the next call |
 | What does a token look like inside? | A random value with no meaning. The server stores only its hash, so ending it takes effect at once |
 
-PKCE with S256 is required. A token is bound to this server's address, and one meant for another server is refused. Using a renewal token
+Accounts and repositories are known by GitHub's number everywhere: on the list, in the sharing settings and in memory. A name can be given up and
+taken by someone else, and must not take the access along.
+
+The step to GitHub and back carries a value that works once and is tied to the browser that saw the consent page, so nobody can finish a
+sign-in that another person started. The server's own page has a short session in a cookie that other sites cannot use, and every change on it
+needs a one-time value from the page.
+
+PKCE with S256 is required. Claude's client document is compared with its one known address before anything else happens, and no other address
+is ever fetched for it. A token is bound to this server's address, and one meant for another server is refused. Using a renewal token
 twice ends the whole sign-in, because one of the two uses was not the owner's.
 
 A fixed key typed into the connector would be less work, but it does not expire, and whoever copies it has the same access. It is not
@@ -102,18 +124,21 @@ offered.
 
 ## 6. Private repositories
 
-The rules are those of `crates/project-core/src/share.rs`, and stricter in one place: the server never relies on the manifest alone to call a
-repository public.
+The rules are those of `crates/project-core/src/share.rs`, and stricter in three places: the server never relies on the manifest alone to call a
+repository public, it leaves out branch names, and it leaves out the names of repositories that a row blocks or waits for (rule 5).
 
 1. **Public** means that GitHub says so on this call and the manifest does not say otherwise. Unknown, internal, unreadable or no answer in time
    all count as private.
 2. A **private** repository is seen only by a signed-in person whose own GitHub access includes it, checked with GitHub on this call.
    To anyone else it does not exist: the answer is the same "unknown" as for a name that was never used.
-3. Even then its item text, headings and hold reasons are left out, unless that person has turned on sharing for that repository. Counts, row
-   ids, hashes, priority, `file:line` and states stay, as on the local server.
+3. Even then its item text, headings, hold reasons and branch names are left out, unless that person has turned on sharing for that repository.
+   A branch is often named after its item, so "claimed by branch …" becomes "claimed by a branch". Counts, row ids, hashes, priority,
+   `file:line`, states and pull request numbers stay, as on the local server.
 4. Sharing is off until it is turned on, for each person and each repository, on the server's own page and never through a tool. A setting that
    is missing or cannot be read means off. The switch in the desktop app is separate, and the page says so.
-5. An answer about a public repository never names a private one, not even as something a row waits for, unless rules 2 and 3 allow both.
+5. An answer about a public repository never names a private one, not even as something a row waits for or blocks, unless rule 2 lets
+   that person see it and rule 3 has its text open. The local server names such a repository in `whats_needed_from_owner` and withholds only the
+   row's text.
 6. If GitHub cannot be asked, there is no answer about a private repository. An old one is never used instead.
 
 Sharing sends the text to Claude, as it does on the local server. The page says that before the switch is turned on.
@@ -127,7 +152,9 @@ Sharing sends the text to Claude, as it does on the local server. The page says 
 | Another program poses as Claude at sign-in | Only Claude's client document and return addresses. A consent page that names what is asked for, for each client, before GitHub is shown | Someone who tricks the owner into approving on the real page |
 | An instruction inside a row | Text is returned as data in its own field, on one plain line, with a note that says so. No tool can act on it. Only the default branch is read, so a row had to be merged first | The thread that reads it has other tools. `/vibe-next` and the project's instructions tell it to report such text, which is a request and not a barrier |
 | A branch name or pull request title as an instruction | Titles are never returned. Of a pull request from a fork only the number is returned | A branch name in the repository itself, chosen by someone with write access |
-| The server is made to call another address | It calls GitHub's API only. A repository name must be a plain `owner/name`, and redirects are not followed to another host | None known |
+| Another site changes a setting, or finishes a sign-in, through the owner's browser | The one-time values and the cookie of section 5 | A flaw in the page itself, so it has no script from elsewhere |
+| A name on GitHub is given up and taken by someone else | Accounts and repositories are known by number, not by name | None known |
+| The server is made to call another address | It calls GitHub, and reads Claude's one client document. A repository name must be a plain `owner/name`, and redirects are not followed to another host | None known |
 | The server itself is broken into | GitHub's tokens encrypted at rest with a key kept apart from the database. The app's rights are read-only and cover only chosen repositories | Whoever controls the server can read those repositories, and all their contents, until the owner removes the GitHub App. This is the largest risk of CP8 |
 | Too many calls | A limit for each account, and in CP7 for each address and in all. At most 20 repositories for one answer, and 10 seconds | A slow or refused answer |
 
@@ -150,7 +177,7 @@ it. What oratio-cloud offers today was not checked for this spec.
 
 ## 9. What only the owner can do
 
-- Register the GitHub App and keep its key and client secret in the host's secret store.
+- Register the GitHub App (before CP7), install it, and keep its key and client secret in the host's secret store.
 - The address with its certificate, the hosting account and its bill.
 - A short privacy page: what is read, what is kept, for how long, and how to end it.
 - Add the connector to their own Claude account, and sign in.
@@ -158,19 +185,22 @@ it. What oratio-cloud offers today was not checked for this spec.
 ## 10. Tests
 
 - Every tool has a test on a public and on a private repository. The private one has marked words in its item text, headings, hold reasons,
-  branch names and manifest, and none of them may appear in an answer, an error or a log line. A tool without both tests fails the build.
+  branch names, manifest and in its own name, and none of them may appear in an
+  answer, an error or a log line. The one exception is its name in an answer to the person who may see it. A tool without both tests fails the build.
 - Visibility: public, private, internal, no answer, an odd answer, and a repository made private between two calls.
 - Two accounts, one repository each: neither can see, count or guess the other's.
 - Sharing: missing, damaged, on, and turned off again between two calls.
+- A renamed account, and a repository name that someone else took over: neither gets the old one's access or sharing.
+- Sign-in: a client document at another address, a return from GitHub in another browser, and a change on the page without its one-time value.
 - Tokens: expired, ended, for another server, a renewal token used twice, and a GitHub App that was removed.
-- The same commit gives the same order as `project-cli queue`.
+- A clean clone with the same branches gives the same order as `project-cli queue`.
 - A row with an instruction in it comes back as text in its own field.
 
 ## 11. Steps
 
 | Step | What | Done when |
 |---|---|---|
-| CP7 | The five tools for a fixed list of public repositories, no sign-in | A cloud thread gets the next item, it is the one `project-cli queue` gives for that commit, and no text of a private repository appears in the tests |
+| CP7 | The five tools for a fixed list of public repositories, no sign-in | A cloud thread gets the next item, it is the one `project-cli queue` gives for a clean clone, and no text of a private repository appears in the tests |
 | CP8 | Sign-in, private repositories, the page with sharing and "Sign out everywhere", and a security review by someone who did not build it | A private item is seen only by its owner, only with sharing on, and not after access is taken away in any of the ways in section 5 |
 | CP9 | Connect it to Claude projects | The guide's steps work from an empty project, and `/vibe-next` uses the server when the local one is not there |
 
