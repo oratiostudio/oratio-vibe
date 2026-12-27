@@ -173,6 +173,9 @@ pub struct Project {
     /// What the work is for, and which items say so. Empty without a goals file.
     #[serde(default)]
     pub goals: crate::goals::Goals,
+    /// When the line of each row that can wait for the owner was last changed, in seconds, by `file:line` (see `ages`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub changed: std::collections::BTreeMap<String, i64>,
     /// Owner, due date and milestone of the items whose rows say any, by `Item::id` (see `planning`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub planned: std::collections::BTreeMap<String, crate::planning::Planned>,

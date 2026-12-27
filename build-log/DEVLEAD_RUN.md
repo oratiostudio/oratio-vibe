@@ -123,7 +123,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | [i103] MP10 owners, dates and milestones | in review | #175 | branch queue/owners-dates, on top of #174 |
 | [i105] MP12 simpler navigation, the rest | in review | #176 | branch queue/simpler-nav, on top of #175 |
 | [i145] CP4 setup guide check | queued | | |
-| [i174] Age of Needs you rows | queued | | |
+| [i174] Age of Needs you rows | in review | #177 | branch queue/row-age, on top of #176; age is since the row's line was last committed |
 | [i175] Sessions follow-ups | queued | | |
 | [i176] MP1 check: Landed against a real repository | queued | | |
 

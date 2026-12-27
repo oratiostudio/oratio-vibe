@@ -1,6 +1,6 @@
 # Spec: org view, cross-repo map and agent experience
 
-Status: built, except the age of "Needs you" rows (sections 5 and 8.1) and the shared discovery code (9.3), which waits for a worktree-explorer release. Decisions in section 13 were made by the owner on 2026-12-20.
+Status: built, except the shared discovery code (9.3), which waits for a worktree-explorer release. Decisions in section 13 were made by the owner on 2026-12-20.
 
 ## 1. Goal
 
@@ -110,7 +110,7 @@ are grouped as "Local"). Programmes stay as they are, for budgets and for groupi
 A new top-level view, one per org, above the project cards. Four bands, each a count with a glyph and a word, opening to a list:
 
 1. **Needs you.** Open rows from `owner` and `decisions` trackers, and queue items on hold because they need a person. Each
-   shows its priority if the row has one (`P0` to `P3`), its age, and **what it blocks** (items in any repository that cite its id).
+   shows its priority if the row has one (`P0` to `P3`), its age (days since its line was last committed, so an edited row counts from the edit), and **what it blocks** (items in any repository that cite its id).
 2. **Blocked.** Blocked items across repositories, grouped by the thing blocking them, largest group first.
 3. **In flight.** `in-flight` rows, partly done items, open pull requests and live sessions, with the shared surface a row
    names. Two active rows naming the same surface in different repositories are flagged.

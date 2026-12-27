@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { allRead, narrowed, NEED_KINDS, needCount, needText, unaskedPulls, unreadPulls, waitingPulls, type HomeNeeds, type NeedRow } from "../lib/needs";
-import { isRemote, privacyLabel } from "../lib/org";
+import { isRemote, privacyLabel, changedText } from "../lib/org";
 import type { Project } from "../lib/types";
 import type { RemoteState } from "../lib/useRemote";
 import { unknownSessions, type Work } from "../lib/work";
@@ -87,7 +87,7 @@ function Row({ r, kind, review, hide, onOpen }: { r: NeedRow; kind: Kind; review
       <span className={`kind ${kind.tone}`}><span aria-hidden="true">{kind.glyph}</span> {kind.label}</span>
       <div className="hbody">
         <span className="htitle">{text}</span>
-        <span className="hsub">{masked && !r.path ? "Private repository" : r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 {privacyLabel(r.visibility)}</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}</span>
+        <span className="hsub">{masked && !r.path ? "Private repository" : r.project}{remote && <> · remote, not checked out</>}{r.private && <> · 🔒 {privacyLabel(r.visibility)}</>}{r.priority && <> · {r.priority}</>}{!masked && r.note && <> · {r.note}</>}{r.changed !== undefined && <> · {changedText(r.changed, Date.now())}</>}</span>
         {!masked && r.file && <span className="hsub">{r.file}{r.line ? `:${r.line}` : ""}</span>}
         {r.blocks.length > 0 && <span className="hsub">Blocks {r.blocks.length}: {r.blocks.slice(0, 3).map((b) => b.project).join(", ")}{r.blocks.length > 3 ? "…" : ""}</span>}
       </div>

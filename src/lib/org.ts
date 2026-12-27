@@ -46,6 +46,14 @@ export interface OrgRow {
   /** Rows in any repository of the org that cite this row's id. */
   blocks: { project: string; text: string }[];
   why?: string;
+  /** When the row's line was last committed, in seconds. */
+  changed?: number;
+}
+
+/** A row's age, from when its line was last committed. */
+export function changedText(changed: number, nowMs: number): string {
+  const days = Math.floor(Math.max(0, nowMs / 1000 - changed) / 86_400);
+  return days === 0 ? "changed less than a day ago" : `changed ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
 const PRIORITY = /\bP([0-3])\b/;
@@ -53,7 +61,7 @@ export const priorityOf = (text: string): string | undefined => PRIORITY.exec(te
 
 const row = (p: Project, it: Item, extra: Partial<OrgRow> = {}): OrgRow => ({
   project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: it.text, file: it.file, line: it.line,
-  id: it.id, rowId: it.rowId, priority: priorityOf(it.text), blocks: [], ...extra,
+  id: it.id, rowId: it.rowId, priority: priorityOf(it.text), blocks: [], changed: p.changed?.[`${it.file}:${it.line}`], ...extra,
 });
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
