@@ -224,7 +224,12 @@ fn reviews_separate_people_from_bots_and_never_count_the_opener() {
         one(|c| pr(c)["reviews"] = json!({ "totalCount": total.max(nodes.len()), "nodes": nodes }))
             .review
     };
-    let r = |people, bots| Review { people, bots };
+    let r = |people, bots| Review {
+        people,
+        bots,
+        people_earlier: false,
+        bots_earlier: false,
+    };
     assert_eq!(with(vec![], 0), r("none", "none"));
     assert_eq!(
         with(vec![("owner", "User", "COMMENTED")], 0),
@@ -258,6 +263,43 @@ fn reviews_separate_people_from_bots_and_never_count_the_opener() {
         with(vec![("ann", "User", "COMMENTED")], 40),
         r("unknown", "unknown")
     );
+}
+
+#[test]
+fn an_approval_of_an_earlier_commit_is_said() {
+    // (who, state, commit), against a pull request whose merged head is "head"
+    let with = |list: &[(&str, &str, Option<&str>)], total: usize| {
+        let nodes: Vec<Value> = list
+            .iter()
+            .map(|(who, state, at)| {
+                json!({ "state": state, "submittedAt": "2026-01-01T12:00:00Z",
+                    "commit": at.map(|oid| json!({ "oid": oid })), "author": actor_json(who, "User") })
+            })
+            .collect();
+        one(|c| {
+            pr(c)["headRefOid"] = json!("head");
+            pr(c)["reviews"] = json!({ "totalCount": total.max(nodes.len()), "nodes": nodes });
+        })
+        .review
+        .people_earlier
+    };
+    let old = ("ann", "APPROVED", Some("old"));
+    assert!(with(&[old], 0));
+    assert!(with(&[old, ("ann", "COMMENTED", Some("head"))], 0));
+    assert!(!with(&[("ann", "APPROVED", Some("head"))], 0));
+    assert!(!with(&[old, ("ann", "APPROVED", Some("head"))], 0));
+    assert!(!with(&[old, ("bo", "APPROVED", Some("head"))], 0));
+    assert!(!with(&[old, ("ann", "DISMISSED", Some("old"))], 0));
+    assert!(!with(&[("ann", "APPROVED", None)], 0));
+    // older reviews left out of the answer cannot be of a later commit
+    assert!(with(&[old], 40));
+    let bot = one(|c| {
+        pr(c)["headRefOid"] = json!("head");
+        pr(c)["reviews"] = json!({ "totalCount": 1, "nodes": [{ "state": "APPROVED",
+            "submittedAt": "2026-01-01T12:00:00Z", "commit": { "oid": "old" },
+            "author": actor_json("copilot-pull-request-reviewer", "Bot") }] });
+    });
+    assert!(bot.review.bots_earlier && !bot.review.people_earlier);
 }
 
 #[test]

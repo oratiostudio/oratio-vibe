@@ -216,7 +216,7 @@ export type LandedGithub = "ok" | "partial" | "off" | "noRemote" | "noGh" | "not
 /** `direct`: straight to the default branch. `otherBranch`: a pull request merged into `base`, which reached the default branch without one. */
 export interface LandedHow { kind: "pull" | "direct" | "otherBranch" | "unknown"; number: number | null; /** Repository text. */ base: string | null }
 export type LandedReviewState = "approved" | "changesRequested" | "commented" | "none" | "unknown";
-export interface LandedReview { people: LandedReviewState; bots: LandedReviewState }
+export interface LandedReview { people: LandedReviewState; bots: LandedReviewState; peopleEarlier?: boolean; botsEarlier?: boolean; }
 export interface LandedItem { itemId: string; rowId: string | null; /** Repository text. */ text: string; state: State; by: "id" | "pull" }
 /** `flags[].path` is repository text. Only `checked` with no flags means nothing risky was seen. */
 export interface LandedFiles { state: "checked" | "partial" | "notChecked"; flags: { kind: PullFlagKind; path: string }[]; note: string | null }

@@ -37,6 +37,8 @@ fn row(n: u32, when: i64) -> Row {
         review: Review {
             people: "none",
             bots: "none",
+            people_earlier: false,
+            bots_earlier: false,
         },
         items: vec![],
         files: Files {
@@ -68,6 +70,8 @@ fn local_row(n: u32, when: i64) -> Row {
     r.review = Review {
         people: "unknown",
         bots: "unknown",
+        people_earlier: false,
+        bots_earlier: false,
     };
     r.after_known = false;
     r
@@ -236,6 +240,8 @@ fn unknown_becoming_known_is_a_change_and_known_becoming_unknown_is_not() {
     partial.review = Review {
         people: "unknown",
         bots: "unknown",
+        people_earlier: false,
+        bots_earlier: false,
     };
     partial.after_known = false;
     f.save(&landed(vec![partial], "partial", None), NOW + 110);

@@ -61,6 +61,33 @@ pub fn edit_items_file(data_dir: &Path) -> PathBuf {
     data_dir.join("edit-items.json")
 }
 
+/// Project folders whose Claude sessions started by the app get the session guard rules.
+pub fn session_guard_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("session-guard.json")
+}
+
+/// Turn the session guard on or off for one project folder.
+pub fn set_session_guard(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    // Writing over a list that cannot be read would turn the guard off for the other projects.
+    read_session_guards(data_dir)?;
+    set_file(data_dir, &session_guard_file(data_dir), project, on)
+}
+
+/// Whether the session guard is on for `project`. An error when the list is there and cannot be read: unlike the
+/// other switches, "off" is the unsafe answer for this one.
+pub fn session_guard_enabled(data_dir: &Path, project: &Path) -> Result<bool, String> {
+    Ok(listed(&read_session_guards(data_dir)?, project))
+}
+
+fn read_session_guards(data_dir: &Path) -> Result<Vec<String>, String> {
+    let why = "The session guard's list of projects cannot be read (session-guard.json)";
+    match fs::read_to_string(session_guard_file(data_dir)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|_| why.into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(_) => Err(why.into()),
+    }
+}
+
 fn load_file(file: &Path) -> Vec<String> {
     fs::read_to_string(file)
         .ok()

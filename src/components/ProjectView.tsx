@@ -34,6 +34,7 @@ import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
 import { ReadinessView } from "./ReadinessView";
 import { GuardrailsView } from "./GuardrailsView";
+import { SessionGuard } from "./SessionGuard";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
 import { AgentBadge, Pill, Ring, useCopy } from "./ui";
@@ -161,7 +162,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
           {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
-          {tab === "guardrails" && <GuardrailsView p={p} useGh={useGh} masked={masked} />}
+          {tab === "guardrails" && <><GuardrailsView p={p} useGh={useGh} masked={masked} />{isDesktop && <SessionGuard key={p.path} path={p.path} />}</>}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
           {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
