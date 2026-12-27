@@ -77,6 +77,12 @@ pub struct Place {
     rank: u8,
 }
 
+impl Place {
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+}
+
 fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }

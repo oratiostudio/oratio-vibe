@@ -25,6 +25,7 @@ use tauri::Manager;
 
 mod cleanup;
 mod guard;
+mod other_tools;
 mod project_files;
 mod runner_limits;
 mod start;
@@ -269,6 +270,20 @@ fn ledger_rows(dir: &std::path::Path, p: &Project) -> Vec<project_core::ledger::
         .and_then(|l| read_ledger(dir, l, false).ok())
         .map(|l| l.rows)
         .unwrap_or_default()
+}
+
+/// Other coding agents running in a project's folder or worktrees.
+#[tauri::command]
+async fn other_tools_cmd(project: String) -> Result<Vec<other_tools::Running>, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || {
+        let folders: Vec<String> = project_core::sessions::places(&dir.to_string_lossy())
+            .iter()
+            .map(|p| p.folder().to_string_lossy().into_owned())
+            .collect();
+        other_tools::running(&folders)
+    })
+    .await?
 }
 
 /// What could be cleaned up in a project right now, and what is listed but never offered. Read-only.
@@ -2032,6 +2047,7 @@ pub fn run() {
             open_worktree_in_vscode,
             open_worktree_in_claude,
             cleanup_enabled_cmd,
+            other_tools_cmd,
             runner_on_cmd,
             runner_limits_cmd,
             session_guard_cmd,

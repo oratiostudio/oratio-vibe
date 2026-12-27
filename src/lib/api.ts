@@ -1,4 +1,5 @@
 import type { Compared } from "./compare";
+import type { OtherTool } from "./otherTools";
 import type { JobLimits, LimitsView } from "./runnerLimits";
 import type { Guardrails } from "./guardrails";
 import type { AiDrafts } from "./aiDrafts";
@@ -42,6 +43,8 @@ export const api = {
   sessionGuard: (project: string) => invoke<{ on: boolean; preview: string }>("session_guard_cmd", { project }),
   setSessionGuard: (project: string, on: boolean) => invoke<void>("set_session_guard_cmd", { project, on }),
   runnerOn: () => invoke<boolean>("runner_on_cmd"),
+  /** Desktop only: coding agents other than Claude Code running in the project's folders. */
+  otherTools: (project: string) => invoke<OtherTool[]>("other_tools_cmd", { project }),
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
   discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),
