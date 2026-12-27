@@ -112,7 +112,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | CP2 Share agents and skills folders | merged | #165 | branch queue/shared-agents; CP1 to CP6 approved by the owner on 2026-12-26 |
 | CP3 Rust reviewer and test runner agents | merged | #166 | branch queue/two-agents, on top of CP2; CP1 to CP6 approved by the owner on 2026-12-26 |
 | CP5 /vibe-next skill | merged | #167 | branch queue/vibe-next, on top of CP3; CP1 to CP6 approved by the owner on 2026-12-26 |
-| CP4 Claude project setup guide | in review | #168 | branch queue/claude-guide; the owner tries the guide after the merge; CP1 to CP6 approved by the owner on 2026-12-26 |
+| CP4 Claude project setup guide | merged | #168 | branch queue/claude-guide; the owner tries the guide after the merge; CP1 to CP6 approved by the owner on 2026-12-26 |
 | CP6 Hosted MCP server spec | in review | #169 | branch queue/hosted-spec, on top of CP4; design only; CP1 to CP6 approved by the owner on 2026-12-26 |
 
 ## Decisions asked
