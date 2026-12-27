@@ -12,6 +12,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.name }})
+    timeout-minutes: 60
     permissions:
       contents: write # create the draft release and upload assets
       id-token: write # sign build-provenance attestations (keyless, via GitHub's OIDC)
@@ -90,6 +91,7 @@ jobs:
 
   cli:
     name: CLI / MCP server (${{ matrix.target }})
+    timeout-minutes: 60
     # Runs after the desktop builds so the draft release already exists.
     needs: build
     # Runs even if one desktop leg failed: the CLI archives do not depend on it.
