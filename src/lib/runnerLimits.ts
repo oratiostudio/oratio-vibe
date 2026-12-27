@@ -4,6 +4,7 @@ export interface JobLimits { tokens: number; usd: number; turns: number; minutes
 export type LimitsView =
   | { state: "missing"; path: string }
   | { state: "invalid"; path: string }
+  | { state: "byHand"; path: string; why: string }
   | { state: "ok"; path: string; enabled: boolean; limits: JobLimits };
 
 export const FIELDS: { key: keyof JobLimits; label: string; help: string; min: number; max: number; whole: boolean }[] = [

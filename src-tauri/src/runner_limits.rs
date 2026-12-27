@@ -41,6 +41,8 @@ pub enum LimitsView {
     Missing { path: String },
     /// The runner does not accept the file, so it is off.
     Invalid { path: String },
+    /// The app cannot change it, and why.
+    ByHand { path: String, why: &'static str },
     Ok {
         path: String,
         enabled: bool,
@@ -74,14 +76,32 @@ fn limits_of(value: &Value) -> JobLimits {
     }
 }
 
+/// Larger whole numbers are rounded on their way through the page.
+const EXACT: u64 = (1 << 53) - 1;
+
 pub fn read(data_dir: &Path) -> LimitsView {
-    let path = settings::settings_file(data_dir).display().to_string();
+    let file = settings::settings_file(data_dir);
+    let path = file.display().to_string();
+    let link = fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink());
     match accepted(data_dir) {
-        Ok((value, enabled)) => LimitsView::Ok {
+        Ok(_) if link => LimitsView::ByHand {
             path,
-            enabled,
-            limits: limits_of(&value),
+            why: "it is a link",
         },
+        Ok((value, enabled)) => {
+            let limits = limits_of(&value);
+            if limits.tokens.max(limits.turns) > EXACT {
+                return LimitsView::ByHand {
+                    path,
+                    why: "it holds a number too large to show exactly",
+                };
+            }
+            LimitsView::Ok {
+                path,
+                enabled,
+                limits,
+            }
+        }
         Err(Off::Missing) => LimitsView::Missing { path },
         Err(_) => LimitsView::Invalid { path },
     }
@@ -105,7 +125,14 @@ pub fn write(data_dir: &Path, seen: JobLimits, limits: JobLimits) -> Result<Limi
     if !limits.usd.is_finite() {
         return Err("A limit is out of range".into());
     }
-    value["limits"] = json!(limits);
+    // Only what changed: a limit left to its default stays left to it.
+    let new = json!(limits);
+    let old = json!(seen);
+    for key in ["tokens", "usd", "turns", "minutes"] {
+        if new[key] != old[key] {
+            value["limits"][key] = new[key].clone();
+        }
+    }
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
 
     // The runner itself checks the new file, in a folder of its own, before it takes the old one's place.
@@ -119,7 +146,7 @@ pub fn write(data_dir: &Path, seen: JobLimits, limits: JobLimits) -> Result<Limi
             .and_then(|()| out.sync_all())
             .map_err(|e| e.to_string())?;
         drop(out);
-        accepted(&trial).map_err(|_| "A limit is out of range".to_string())?;
+        accepted(&trial).map_err(|_| "A limit is out of range, or the file would be too large")?;
         fs::rename(&new, &file).map_err(|e| e.to_string())
     })();
     let _ = fs::remove_dir_all(&trial);
@@ -164,6 +191,24 @@ mod tests {
             );
             assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn untouched_limits_are_not_written() {
+        let d = folder(r#"{"enabled":true}"#);
+        let new = JobLimits {
+            turns: 7,
+            ..JobLimits::default()
+        };
+        write(d.path(), JobLimits::default(), new).unwrap();
+        let v: Value = serde_json::from_str(&text(&d)).unwrap();
+        assert_eq!(v["limits"], json!({"turns": 7}));
+    }
+
+    #[test]
+    fn a_number_the_page_would_round_is_left_to_the_owner() {
+        let d = folder(r#"{"enabled":true,"limits":{"tokens":9007199254740993}}"#);
+        assert!(matches!(read(d.path()), LimitsView::ByHand { .. }));
     }
 
     #[test]
@@ -236,6 +281,7 @@ mod tests {
             settings::settings_file(d.path()),
         )
         .unwrap();
+        assert!(matches!(read(d.path()), LimitsView::ByHand { .. }));
         assert!(write(d.path(), JobLimits::default(), NEW).is_err());
         assert_eq!(text(&other), r#"{"enabled":true}"#);
     }
