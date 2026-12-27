@@ -1,6 +1,6 @@
 # Run ledger
 
-Status: running
+Status: finished
 Started: 2026-12-20
 Progress before: n/a
 Progress after: n/a
@@ -125,13 +125,20 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | [i145] CP4 setup guide check | needs decision | | the guide is written (#168); only the owner knows whether a project was set up from it |
 | [i174] Age of Needs you rows | in review | #177 | branch queue/row-age, on top of #176; age is since the row's line was last committed |
 | [i175] Sessions follow-ups | in review | #178 | branch queue/sessions-followups; process-alive part needs a decision |
-| [i176] MP1 check: Landed against a real repository | queued | | |
+| [i176] MP1 check: Landed against a real repository | in review | #179 | branch queue/landed-check; merge and squash checked, no rebase merge of several commits found |
 
 ## Decisions asked
 
-None yet.
+Run oratio-vibe-1798354706 (2026-12-27), asked at the end, not answered yet:
+
+- [i145]: was a Claude project set up from docs/claude-project-guide.md, and did one item reach a pull request?
+- [i175]: may the app read the computer's process list to tell whether another tool's session is alive?
 
 ## Operational checklist
+
+- [ ] Run `claude auth login` again, or `claude setup-token` for unattended jobs: the CLI warned on 2026-12-26 that the sign-in can end at any time until 2026-12-28.
+- [ ] Merge #172 to #179 in that order; each is on top of the one before. #179 also holds this ledger's last rows.
+- [ ] Install Codex and an ACP agent if [i84] and [i86] are to be confirmed.
 
 - [ ] E1, only if the Actions mode is wanted: the owner's setup steps in docs/github-actions-mode.md (private repository, protected environment with the API key, branch protection, pinned action commits) and a first trial run.
 - [ ] AR4, in January 2027: the owner sets up the test repository, the rule on its main branch and the token.
