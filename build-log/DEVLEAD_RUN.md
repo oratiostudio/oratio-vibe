@@ -115,17 +115,17 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | CP4 Claude project setup guide | merged | #168 | branch queue/claude-guide; the owner tries the guide after the merge; CP1 to CP6 approved by the owner on 2026-12-26 |
 | CP6 Hosted MCP server spec | in review | #169 | branch queue/hosted-spec, on top of CP4; design only; CP1 to CP6 approved by the owner on 2026-12-26 |
 | [i64] Run oratio-vibe-1798354706, item 1: shared discovery code | blocked | | needs a worktree-explorer change first: v0.4.0 exports no shared folder walk (its `walk` is private and skips `.github`-only folders) |
-| [i78] C5 follow-up: job limits settings screen | in review | #172 | branch queue/job-limits-settings |
+| [i78] C5 follow-up: job limits settings screen | merged | #172 | branch queue/job-limits-settings |
 | [i84] C8 follow-up: confirm the Codex adapter | blocked | | Codex is not installed |
 | [i86] C9 follow-up: confirm the ACP adapter | blocked | | no ACP agent is installed |
-| [i93] MP1 follow-up: approval of an earlier commit | in review | #173 | branch queue/earlier-commit-approval, on top of #172 |
-| [i99] MP6 session guard settings | in review | #174 | branch queue/session-guard, on top of #173 |
-| [i103] MP10 owners, dates and milestones | in review | #175 | branch queue/owners-dates, on top of #174 |
-| [i105] MP12 simpler navigation, the rest | in review | #176 | branch queue/simpler-nav, on top of #175 |
+| [i93] MP1 follow-up: approval of an earlier commit | merged | #173 | branch queue/earlier-commit-approval, on top of #172 |
+| [i99] MP6 session guard settings | merged | #174 | branch queue/session-guard, on top of #173 |
+| [i103] MP10 owners, dates and milestones | merged | #175 | branch queue/owners-dates, on top of #174 |
+| [i105] MP12 simpler navigation, the rest | merged | #176 | branch queue/simpler-nav, on top of #175 |
 | [i145] CP4 setup guide check | needs decision | | the guide is written (#168); only the owner knows whether a project was set up from it |
-| [i174] Age of Needs you rows | in review | #177 | branch queue/row-age, on top of #176; age is since the row's line was last committed |
-| [i175] Sessions follow-ups | in review | #178 | branch queue/sessions-followups; process-alive part in #180 |
-| [i176] MP1 check: Landed against a real repository | in review | #179 | branch queue/landed-check; merge and squash checked, no rebase merge of several commits found |
+| [i174] Age of Needs you rows | merged | #177 | branch queue/row-age, on top of #176; age is since the row's line was last committed |
+| [i175] Sessions follow-ups | merged | #178 | branch queue/sessions-followups; process-alive part in #180, merged |
+| [i176] MP1 check: Landed against a real repository | merged | #179 | branch queue/landed-check; merge and squash checked, no rebase merge of several commits found |
 
 ## Decisions asked
 
@@ -137,7 +137,7 @@ Run oratio-vibe-1798354706 (2026-12-27), asked at the end, not answered yet:
 ## Operational checklist
 
 - [ ] Run `claude auth login` again, or `claude setup-token` for unattended jobs: the CLI warned on 2026-12-26 that the sign-in can end at any time until 2026-12-28.
-- [ ] Merge #172 to #179 in that order; each is on top of the one before. #179 also holds this ledger's last rows.
+- [x] Merge #172 to #180: done on 2026-12-27 on the owner's word.
 - [ ] Install Codex and an ACP agent if [i84] and [i86] are to be confirmed.
 
 - [ ] E1, only if the Actions mode is wanted: the owner's setup steps in docs/github-actions-mode.md (private repository, protected environment with the API key, branch protection, pinned action commits) and a first trial run.
