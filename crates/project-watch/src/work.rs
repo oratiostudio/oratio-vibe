@@ -14,6 +14,8 @@ pub struct Placed {
     pub pid: u32,
     pub name: String,
     pub started_at_ms: i64,
+    /// Ties the session to the record of the button that started it.
+    pub session_id: String,
     /// As `Session::status`.
     pub status: String,
     pub waiting_for: Option<String>,
@@ -191,6 +193,7 @@ fn placed(mut all: Vec<Session>, places: &[Place]) -> Sessions {
                 pid: s.pid,
                 name: s.name,
                 started_at_ms: s.started_at_ms,
+                session_id: s.session_id,
                 status: s.status,
                 waiting_for: s.waiting_for,
             }),

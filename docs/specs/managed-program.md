@@ -150,7 +150,9 @@ narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm r
 - No failing or partial read produces "passed", "approved" or a zero count without saying what was not checked.
 - Local tests cover no remote, lookups off, an empty repository, a detached head and a `trunk` default branch.
 - UI tests cover the counts and their filters, masking under Hide private, and a word beside every glyph.
-- One manual check against a real repository that has all three merge styles (not recorded as done).
+- One manual check against a real repository that has all three merge styles. Done for merge and squash on
+  2026-12-27: every listed change on this repository and on `worktree-explorer` named the pull request GitHub gives for
+  it. No rebase merge of several commits was found, so that case is still covered by tests only.
 - A project scan and Home make no new calls.
 
 **Size** M. **Depends on** nothing.

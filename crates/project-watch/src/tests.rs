@@ -872,7 +872,10 @@ fn sessions_and_jobs_show_by_themselves_and_a_failure_keeps_them() {
     let a = Path::new(&root).join("a");
     let outside = std::env::temp_dir();
     *listed.lock().unwrap() = Ok(Some(vec![
-        session(&a, "waiting"),
+        project_core::sessions::Session {
+            session_id: "s-1".into(),
+            ..session(&a, "waiting")
+        },
         session(&outside, "waiting"),
         session(&outside, "something new"),
     ]));
@@ -889,6 +892,7 @@ fn sessions_and_jobs_show_by_themselves_and_a_failure_keeps_them() {
     assert_eq!(found.list.len(), 1);
     assert_eq!(found.list[0].path, a.to_string_lossy());
     assert_eq!(found.list[0].branch.as_deref(), Some("main"));
+    assert_eq!(found.list[0].session_id, "s-1");
     assert_eq!((found.elsewhere.waiting, found.elsewhere.unknown), (1, 1));
     let b = Path::new(&root).join("b").to_string_lossy().into_owned();
     until("the jobs", || {
