@@ -1,4 +1,5 @@
 import type { Compared } from "./compare";
+import type { JobLimits, LimitsView } from "./runnerLimits";
 import type { Guardrails } from "./guardrails";
 import type { AiDrafts } from "./aiDrafts";
 import type { Need } from "./readiness";
@@ -35,6 +36,9 @@ const needsDesktop = (what: string) => Promise.reject(new Error(`${what} needs t
 export interface ClearedCosts { records: number; priceVersions: number; programmeBudgets: number; exposureProjects: number; exports: number }
 
 export const api = {
+  /** Desktop only: the browser has no `runner.json`. */
+  runnerLimits: () => invoke<LimitsView>("runner_limits_cmd"),
+  setRunnerLimits: (seen: JobLimits, limits: JobLimits) => invoke<LimitsView>("set_runner_limits_cmd", { seen, limits }),
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
   discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),

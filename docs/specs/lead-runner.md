@@ -164,8 +164,9 @@ decision`. Turns are the model messages the runner counts. Each turn is charged 
 and the owner's price table, on top of the turns before it; a turn that ended without the agent's estimate blocks further
 turns until there is a price table. The global stop is
 `project-runner stop` (a `stop` file in the data folder, lifted by `resume`): no launch or fix turn starts, a running turn
-is ended and its job `parked`. Turning the runner off does the same to a running turn. The limits settings screen is not
-built.
+is ended and its job `parked`. Turning the runner off does the same to a running turn. The app's Settings page shows the limits and changes
+them in a `runner.json` that the runner accepts; it never creates the file and changes no other setting. A change holds from the
+next agent turn.
 
 ### 4.4 Agent adapters
 

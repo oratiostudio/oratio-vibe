@@ -1,5 +1,5 @@
 //! `runner.json` in the app's data folder. The owner writes it by hand; nothing in this crate creates or
-//! changes it. Every problem with it means "off".
+//! changes it. The app's Settings page changes only its `limits`, on the owner's click. Every problem with it means "off".
 //!
 //! ```json
 //! { "enabled": true, "repositories": ["owner/name"] }

@@ -1,4 +1,6 @@
 import { Checkbox } from "@primer/react";
+import { isDesktop } from "../lib/api";
+import { RunnerLimits } from "./RunnerLimits";
 
 interface Props {
   useGh: boolean;
@@ -34,6 +36,7 @@ export function Settings({ useGh, canGh, hideAmounts, hidePrivate, onGh, onAmoun
           <Checkbox checked={hidePrivate} onChange={(e) => onPrivate(e.target.checked)} />
         </label>
       </section>
+      {isDesktop && <RunnerLimits />}
     </div>
   );
 }
