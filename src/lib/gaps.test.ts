@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GapList, keepEditing } from "../components/FillGaps";
+import { GapList, keepEditing, keptLeft } from "../components/FillGaps";
 import { addedSteps, gapsOf, hasGaps, needsAnswers, rowsText } from "./gaps";
+import { emptyAbout } from "./newProject";
 import type { Need, NeedState } from "./readiness";
 
 const need = (id: string, state: NeedState = "missing", found: string[] = []): Need => ({ id, state, detail: "", found });
@@ -22,6 +23,12 @@ describe("filling the gaps", () => {
     expect(keepEditing("gaps", 0, false)).toBeNull();
     expect(keepEditing("about", 5, false)).toBeNull();
     expect(keepEditing("preview", 5, false)).toBeNull();
+  });
+  it("picks again the files whose text would be hidden", () => {
+    const left = ["docs/DESIGN.md", "GOALS.md", "RISKS.md"];
+    expect(keptLeft(emptyAbout("x"), left)).toEqual(left);
+    expect(keptLeft({ ...emptyAbout("x"), users: "bakers" }, left)).toEqual(["GOALS.md", "RISKS.md"]);
+    expect(keptLeft({ ...emptyAbout("x"), goals: [{ text: "", check: "timed" }] }, left)).toEqual(["docs/DESIGN.md", "RISKS.md"]);
   });
   it("offers a roadmap where there is none", () => {
     expect(gapsOf([], ["ROADMAP.md"]).files.map((f) => f.path)).toEqual(["ROADMAP.md"]);

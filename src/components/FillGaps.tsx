@@ -14,6 +14,11 @@ import { useCopy } from "./ui";
 type Stage = "gaps" | "questions" | "about" | "preview" | "done";
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
+/** The files not picked, without those that ask for text already typed: the form hides the fields of a file that is not picked. */
+export const keptLeft = (a: About, left: string[]): string[] => left.filter((f) => !(
+  (f === "docs/DESIGN.md" && [a.purpose, a.users, a.notFor].some((t) => t.trim())) || (f === "GOALS.md" && a.goals.some((g) => g.text.trim() || g.check.trim()))
+));
+
 /** Where "Keep editing" goes, so that the text is in view. The list of gaps has none of it: it goes where its button does. Null: stay. */
 export const keepEditing = (stage: Stage, picked: number, asks: boolean): Stage | null => (stage === "gaps" && picked > 0 ? (asks ? "questions" : "about") : null);
 
@@ -59,7 +64,13 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
     to();
   };
   const close = () => leave(onClose);
-  const stay = () => { const to = keepEditing(stage, only.length, asks); if (to) go(to); else setLeaving(null); };
+  const stay = () => {
+    const back = stage === "gaps" ? keptLeft(about, left) : left;
+    const picked = (gaps?.files ?? []).map((f) => f.path).filter((f) => !back.includes(f));
+    const to = keepEditing(stage, picked.length, needsAnswers(picked) && (!survey.accepted || openCount(survey) > 0));
+    setLeft(back);
+    if (to) go(to); else setLeaving(null);
+  };
 
   if (stage === "questions") {
     return <SurveyDialog p={p} survey={survey} onSaved={(s) => { latest.current = s; onSaved(s); }} onClose={() => { const s = latest.current; go(openCount(s) || !s.accepted ? "gaps" : "about"); }} />;
