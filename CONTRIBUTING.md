@@ -46,6 +46,7 @@ Add or update a test for every behaviour you change.
   conventions are in [docs/specs/org-view.md](docs/specs/org-view.md).
 - **Shared agents and skills.** Git takes `.claude/agents/` and `.claude/skills/` and nothing else under `.claude/`. A file there is an
   instruction to every Claude Code session in this repository, so review it like code, and keep personal paths and secrets out of it.
+  There are two agents: `rust-reviewer` reads a Rust change you give it, and `test-runner` runs the checks and reports failures.
 - **Changing how trackers are parsed.** Keep the rule generic: a project describes its own files in its manifest (`.agentic/project.toml`),
   not in a rule that names one project's file. Put the change in `crates/project-core/src/parse.rs` and add a test there, in the style of
   the existing ones: the markdown that triggers it, and the items you expect (and, for a row that must stay out, that it does). If the
