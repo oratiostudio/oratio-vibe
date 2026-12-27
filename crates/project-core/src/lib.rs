@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod adopter;
 pub mod agents;
+pub mod ages;
 pub mod ai_drafts;
 pub mod audit;
 pub mod branch_rules;
@@ -37,6 +38,7 @@ pub mod memo;
 pub mod model;
 pub mod org;
 pub mod parse;
+pub mod planning;
 pub mod prices;
 pub mod program_lead;
 pub mod programme;

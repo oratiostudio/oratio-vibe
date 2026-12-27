@@ -1325,4 +1325,23 @@ mod tests {
         let md2 = "## Active\n| Branch | Status |\n|---|---|\n| branch-1 | Building |\n";
         assert_eq!(parse_markdown("C.md", md2, &r)[0].state, State::Partial);
     }
+
+    #[test]
+    fn planning_fields_change_no_rows() {
+        let table = |head: &str, row: &str| {
+            let text = format!("# Roadmap\n\n| Task | Status |{head}\n| --- | --- |{row}\n");
+            text
+        };
+        let plain = table("", "") + "| One | todo |\n";
+        let more = table(" Owner | Due | Milestone |", " --- | --- | --- |")
+            + "| One | todo | Ann | 2027-01-01 | v1 |\n";
+        let rows = |t: &str| {
+            parse_markdown("ROADMAP.md", t, &role_for("ROADMAP.md").unwrap())
+                .iter()
+                // an "Owner" cell was already part of a row's words
+                .map(|i| (i.text.starts_with("One"), i.state))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&plain), rows(&more));
+    }
 }

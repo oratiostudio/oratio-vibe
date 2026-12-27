@@ -434,6 +434,12 @@ read, not as they were in the period, and the report says so. Spend and budget a
 
 **Size** M. **Depends on** step 7.
 
+**As built.** `planning.rs` reads "Owner", "Due" (or "Due date") and "Milestone" columns, and `(owner: …)`, `(due: YYYY-MM-DD)` and
+`(milestone: …)` in a row, beside the tracker rows. Unfinished items that are overdue or due within 7 days are listed in the app's "Needs you";
+the MCP server's `whats_needed_from_owner` does not list them, and "Start with" does not suggest them. Issues, owner and decision
+rows and repositories that are not checked out are not read for these fields. Plan has a "Milestones" view where a project has any of the fields. The
+fields are left out of output for a project whose text is withheld.
+
 ### 6.5 Step 11: add and edit items in the app
 
 **Sees.** Add an item, set its state or priority, answer a decision; a preview of the file change before saving.
@@ -464,7 +470,8 @@ adds "depends on …" to each line, with a name that was tried and means that it
 
 **Brought forward in part by the owner on 2026-12-23.** The project page now has four of these as tabs: Plan (Board, and Run
 renamed "Hand to agent"), Activity (Landed, Timeline), Cost, and Advanced (Flow, Toolchain, Branches & PRs, Worktrees, Code
-TODOs). Safety holds Spot checks and Guardrails. Live is not yet hidden. Flow was retired on 2026-12-25: it repeated the Board, and Graph and
+TODOs). Safety holds Spot checks and Guardrails. In the sidebar, Agents and Timeline are under Advanced, and Live is
+shown only while `runner.json` turns the runner on (MP12). Flow was retired on 2026-12-25: it repeated the Board, and Graph and
 Branches & PRs already show its links.
 
 **Sees.** By default: Home, Activity, Plan, Safety, Cost. Everything else sits under Advanced. Live is hidden unless the
@@ -499,7 +506,7 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Steps 1 to 9 and 11 are built, and part of step 12 (its project page tabs were brought forward by the owner on 2026-12-23). Step 10 is a plan.
+- Steps 1 to 12 are built. 
 - The record is written whenever the Landed view loads, and since AO9 of [always-on.md](always-on.md) by itself when the default
   branch moves, with no separate switch, and the view says so.
 - The first record holds the newest page; what is older is added only by "Load older changes". What landed after a longer absence is

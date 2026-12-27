@@ -6,7 +6,7 @@ import type { Project } from "./types";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const row = (text: string, o: Partial<NeedRow> = {}): NeedRow => ({ path: "/r/a", project: "a", id: "i1", text, private: false, note: "", blocks: [], ...o }) as unknown as NeedRow;
-const needs = (o: Partial<HomeNeeds> = {}): HomeNeeds => ({ sessions: [], jobs: [], decisions: [], approvals: [], reviews: [], blocked: [], ...o });
+const needs = (o: Partial<HomeNeeds> = {}): HomeNeeds => ({ sessions: [], jobs: [], decisions: [], approvals: [], dates: [], reviews: [], blocked: [], ...o });
 const red = { kind: "checks", branch: true, path: "/r/b", project: "b", text: "The default branch", hidden: "" } as unknown as Stuck;
 const project = (name: string, o: object = {}) => ({ path: `/r/${name}`, name, items: [], prs: [], branches: [], lastCommitTs: NOW / 1000, counts: { done: 1, partial: 1, todo: 0, blocked: 0 }, manifest: { state: "absent" }, gh: "ok", ...o }) as unknown as Project;
 const moved = (name: string, total: number, flagged = 0): Moved => ({ path: `/r/${name}`, changes: [], total, flagged, readTo: 1, whole: true, current: true, error: null });

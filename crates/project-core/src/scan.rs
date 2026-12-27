@@ -114,6 +114,8 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         tracked: vec![],
         log: vec![],
         goals: Default::default(),
+        planned: Default::default(),
+        changed: Default::default(),
         readiness: vec![],
         no_tracker: false,
         remote_only: false,
@@ -162,6 +164,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         it.id = format!("i{n}");
     }
     p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items);
+    p.planned = crate::planning::read(&root, &p.items);
     for (n, it) in p.code_todos.iter_mut().enumerate() {
         it.id = format!("c{n}");
     }
@@ -176,6 +179,9 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     p.percent = p.counts.percent();
     p.no_tracker = !roadmap_found && !p.items.iter().any(|i| i.kind == Kind::Issue);
     p.queue = crate::queue::build_queue(&p);
+    if is_git {
+        p.changed = crate::ages::read(&root, &p);
+    }
     p.lead_prompt = crate::queue::find_lead_prompt(&root);
     p.ledgers = crate::ledger::find_ledgers(&root, crate::ledger::DEFAULT_PATTERNS);
     p.ledger_stamp = crate::changes::files_stamp(&root, &p.ledgers);

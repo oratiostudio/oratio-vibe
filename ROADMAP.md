@@ -155,9 +155,9 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] MP7 Goals tracker kind with progress per goal (spec 6.1), depends on MP1 Landed view (PR #130)
 - [x] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2) (PR #129)
 - [x] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks (PR #131)
-- [ ] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals
+- [x] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals (PR #175)
 - [x] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception (PR #153)
-- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar (Live, Agents and Timeline are still entries of their own) and hiding Live while the runner is off, depends on MP3 Spot checks
+- [x] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Agents and Timeline then moved under Advanced in the sidebar, and Live shows only while the runner is on (PR #176), depends on MP3 Spot checks
 
 ## Always-on graph (docs/specs/always-on.md)
 
@@ -247,7 +247,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] A warning when a project's folder is behind its default branch or has items that are not merged, on its page, in Hand to agent and over MCP (PR #160)
 - [x] A plan's list line that starts with "Done (#26):" counts as done, and a session that finished stays on Home and its project's card while it is open (PR #161)
 - [x] Hand to agent no longer takes a run log such as `build-log/DEVLEAD_RUN.md` for the lead prompt (PR #162)
-- [ ] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1); needs a source for the date
+- [x] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1), taken from `git blame` of the row's line (PR #177)
 - [ ] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list
 - [ ] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4)
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
