@@ -16,7 +16,7 @@ There are cheaper ways to get part of the same answer:
 | `/vibe-next` reads `ROADMAP.md` (works today) | One repository, and an order that can differ from the app's | Nothing |
 | The thread builds and runs `project-cli queue .` | The app's own order for one repository. Item text may be withheld in the cloud, but the file and line are there | A Rust build in each environment, and only for repositories that can be built or given the program there |
 | A thread on the owner's computer (works today) | Everything the app knows | The computer has to be awake |
-| A hosted server | The app's order for every repository it may read, with links between them, from any Claude surface | A service to run, secure and pay for |
+| A hosted server | The next item of every repository it may read, and which rows wait for another repository, from any Claude surface | A service to run, secure and pay for |
 
 **Recommendation:** decide on CP7 after the owner has worked with [the setup guide](../claude-project-guide.md) for a while. If the threads
 work in one repository, the first two rows are enough. The server earns its cost when threads need an order across several repositories.
@@ -38,20 +38,26 @@ The goal is one question answered well from a cloud thread: what is next, and wh
 | **GitHub, read by the server (recommended)** | Always the default branch as it is now. Nothing leaves the owner's computer | Sees nothing that is not pushed. Needs a GitHub App |
 | A snapshot the app uploads | Has local facts too | The app would make network requests and send private text to a server, and the answer is as old as the last upload |
 
-For each repository it may read, the server asks GitHub for five things and nothing else: who can see it, its manifest
-(`.agentic/project.toml`), its tracker files, the numbers of its open pull requests and whether each comes from a fork, and the names of its
-branches. The last two tell whether someone is already on a row. It reads files from the default branch only, and takes tracker files from the same fixed list as `crates/project-core/src/remote.rs`, plus the `.md` files the manifest names
-after the same path checks and size limits.
+For each repository it may read, the server asks GitHub for these things and nothing else: who can see it, its default branch and the commit
+it is at, its manifest (`.agentic/project.toml`), its tracker files, the numbers of its open pull requests and whether each comes from a
+fork, and the names of its branches with whether each is merged. The last two tell whether someone is already on a row. It reads files from
+the default branch only, and takes tracker files from the same fixed list as `crates/project-core/src/remote.rs`, plus the `.md` files the
+manifest names after the same path checks and size limits.
 
 It signs in to GitHub as the GitHub App itself, with a token for one installation that lasts an hour. In CP8 it also uses the signed-in
 person's own GitHub token, to ask what that person may see.
 
-It runs the same parser and the same queue rules as the app (`parse.rs`, `queue.rs`), so the same rows and the same branches give the same
-order. Each answer carries `scannedAt` and the commit it was read from. It can still differ from the app's answer, and that is expected:
+It runs the same parser and the same queue rules as the app (`parse.rs`, `queue.rs`, and the rule in `scan.rs` that a row with an open pull
+request is in progress), and reads the tracker files in the app's order: found by name first, then those the manifest names. So the same
+rows and the same claims give the same order. An unmerged branch on GitHub claims a row as a local one does in the app. A merged branch
+claims nothing. A row that waits for another repository is held as in the desktop app, while the local MCP server does not hold it yet. Each
+answer carries `scannedAt` and the commit it was read from. It can still differ from the app's answer, and that is expected:
 
 - The owner's folder has changes or branches that are not on GitHub, or is behind.
+- GitHub has a branch of someone else that the folder does not have. The server holds its row, and the app shows it as ready.
 - The runner has a job on a row and has not pushed its branch yet.
-- The app finds tracker files by name in the whole folder. The server knows only the fixed list and what the manifest names.
+- The app finds tracker files by name in the whole folder. The server knows only the fixed list and what the manifest names,
+  and reads smaller files and fewer of them. It names a file that it left out.
 
 Parsed rows are kept in memory for at most 60 seconds. Who may see them is not kept: it is checked on every call (section 6). Nothing read
 from a repository is written to disk.
@@ -69,8 +75,8 @@ from a repository is written to disk.
 They have the names and the main arguments of the local server's tools, and a row has the same fields, so `/vibe-next` can use either. Three
 things differ:
 
-- What exists only on the owner's computer is left out: in `list_projects` the folder, the branch it is on and its changed files, and in
-  `get_queue` how far the folder is behind.
+- What exists only on the owner's computer is left out: in `list_projects` the folder, the branch it is on, its changed files and the signs
+  of AI use, and in `get_queue` how far the folder is behind.
 - `get_queue` takes `limit` and `cursor` like the other lists. The local one returns everything at once.
 - What a private repository gives is less (section 6).
 
@@ -79,7 +85,7 @@ all.
 
 Everything else on the local server stays local: it needs the owner's computer (`get_jobs`, `get_cleanup_candidates`, `get_project_needs`), it
 writes (`draft_project`, `suggest_answer`, `suggest_items`), or nobody has needed it from the cloud yet (`search_items`, `get_dependencies` and
-the rest). Another read-only tool can be added later with its own two privacy tests.
+the rest; what a row waits for is already in `get_queue`). Another read-only tool can be added later with its own two privacy tests.
 
 Pull request titles are never returned. Anyone on the internet can open one on a public repository, and a title is a good place for an
 instruction to an agent.
@@ -105,7 +111,7 @@ CP8 adds sign-in, as [the MCP rules for authorization](https://modelcontextproto
 | What may the GitHub App read? | Metadata, contents and pull requests, read-only, and only on the repositories chosen |
 | How does Claude identify itself? | With its published client document (CIMD). Clients cannot register themselves, and only Claude's own return addresses are accepted |
 | How long does access last? | Claude's token: one hour. It is renewed while in use, with a new renewal token each time. After 30 days without use, or 90 days in all, the owner signs in again |
-| How is it taken away? | On the server's page ("Sign out everywhere"), by revoking or uninstalling the GitHub App, or by taking the account off the list. Each works on the next call |
+| How is it taken away? | On the server's page ("Sign out everywhere"), by revoking or uninstalling the GitHub App, or by taking the account off the list. Each works on the next call: every call of a signed-in person asks GitHub first whether the approval still stands, also about a public repository |
 | What does a token look like inside? | A random value with no meaning. The server stores only its hash, so ending it takes effect at once |
 
 Accounts and repositories are known by GitHub's number everywhere: on the list, in the sharing settings and in memory. A name can be given up and
@@ -193,14 +199,15 @@ it. What oratio-cloud offers today was not checked for this spec.
 - A renamed account, and a repository name that someone else took over: neither gets the old one's access or sharing.
 - Sign-in: a client document at another address, a return from GitHub in another browser, and a change on the page without its one-time value.
 - Tokens: expired, ended, for another server, a renewal token used twice, and a GitHub App that was removed.
-- A clean clone with the same branches gives the same order as `project-cli queue`.
+- The same rows with the same claims give the same order as the app's own queue: one set of example repositories runs through both. It has a
+  merged branch, an unmerged one, an open pull request and a row that waits for another repository.
 - A row with an instruction in it comes back as text in its own field.
 
 ## 11. Steps
 
 | Step | What | Done when |
 |---|---|---|
-| CP7 | The five tools for a fixed list of public repositories, no sign-in | A cloud thread gets the next item, it is the one `project-cli queue` gives for a clean clone, and no text of a private repository appears in the tests |
+| CP7 | The five tools for a fixed list of public repositories, no sign-in | A cloud thread gets the next item, the example repositories give the same order as in the app, and no text of a private repository appears in the tests |
 | CP8 | Sign-in, private repositories, the page with sharing and "Sign out everywhere", and a security review by someone who did not build it | A private item is seen only by its owner, only with sharing on, and not after access is taken away in any of the ways in section 5 |
 | CP9 | Connect it to Claude projects | The guide's steps work from an empty project, and `/vibe-next` uses the server when the local one is not there |
 
