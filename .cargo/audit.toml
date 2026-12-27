@@ -1,0 +1,8 @@
+# Advisories the dependency audit skips. Each needs a reason and the condition for removing it.
+[advisories]
+ignore = [
+    # zbus 5: a D-Bus message with an unknown header field can cut the app off from D-Bus. Denial of service,
+    # Linux only, from a local sender. The fix is zbus 6.9, and tauri-plugin-single-instance 2.5.5 needs zbus 5.
+    # Remove once `cargo tree -i zbus --target x86_64-unknown-linux-gnu` shows only 6.9 or later.
+    "RUSTSEC-2026-0724",
+]
