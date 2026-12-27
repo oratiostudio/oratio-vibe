@@ -123,6 +123,12 @@ mod tests {
         let owner = at.join("OWNER_TODOS.md");
         git(at, "", &["init", "-q"]);
         std::fs::write(&owner, "# Owner\n\n- [ ] Get a key\n- [ ] Sign\n").unwrap();
+        std::fs::create_dir(at.join(".agentic")).unwrap();
+        std::fs::write(
+            at.join(crate::manifest::MANIFEST_PATH),
+            "schema = 1\norg = \"acme\"\n[[trackers]]\npath = \"OWNER_TODOS.md\"\nkind = \"owner\"\n",
+        )
+        .unwrap();
         git(at, "", &["add", "."]);
         git(at, "@1000000 +0000", &["commit", "-qm", "a"]);
         std::fs::write(&owner, "# Owner\n\n- [ ] Get a key\n- [ ] Sign it\n").unwrap();
