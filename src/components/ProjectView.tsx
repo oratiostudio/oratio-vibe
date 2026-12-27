@@ -32,6 +32,8 @@ import { DecisionLog } from "./DecisionLog";
 import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
+import { MilestonesView } from "./MilestonesView";
+import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
 import { GuardrailsView } from "./GuardrailsView";
 import { SessionGuard } from "./SessionGuard";
@@ -144,7 +146,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         </UnderlineNav>
         {group.views.length > 1 && (
           <div className="subnav" role="group" aria-label={`${group.label} views`}>
-            {viewsOf(group, hasGoals(p)).map((v) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => open(v)}>{label(v)}</button>)}
+            {viewsOf(group, hasGoals(p), hasPlanned(p)).map((v) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => open(v)}>{label(v)}</button>)}
           </div>
         )}
 
@@ -158,6 +160,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
+          {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}

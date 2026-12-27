@@ -173,6 +173,9 @@ pub struct Project {
     /// What the work is for, and which items say so. Empty without a goals file.
     #[serde(default)]
     pub goals: crate::goals::Goals,
+    /// Owner, due date and milestone of the items whose rows say any, by `Item::id` (see `planning`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub planned: std::collections::BTreeMap<String, crate::planning::Planned>,
     /// What it should have before new work starts, as far as its files say (see `readiness`). Empty when it is not checked out.
     #[serde(default)]
     pub readiness: Vec<crate::readiness::Need>,

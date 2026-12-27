@@ -586,6 +586,7 @@ pub(crate) mod tests {
             tracked: vec![],
             log: vec![],
             goals: Default::default(),
+            planned: Default::default(),
             readiness: vec![],
             no_tracker: false,
             remote_only: false,

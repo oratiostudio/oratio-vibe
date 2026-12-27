@@ -124,6 +124,7 @@ pub fn redact(p: &Project) -> Project {
         g.text = WITHHELD.to_string();
         g.check = g.check.as_ref().map(|_| WITHHELD.to_string());
     }
+    q.planned.clear();
     crate::readiness::hide_answers(&mut q.readiness);
     q.worktree_detail.clear();
     if let manifest::ManifestState::Valid(m) = &mut q.manifest {

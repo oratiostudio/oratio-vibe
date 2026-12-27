@@ -47,14 +47,15 @@ const KINDS: Record<keyof HomeNeeds, Kind> = {
   jobs: { label: "Job", tone: "attention", action: "Open", one: "runner job that needs a decision", many: "runner jobs that need a decision", glyph: "!" },
   decisions: { label: "Decide", tone: "attention", action: "Open", one: "decision", many: "decisions", glyph: "?" },
   approvals: { label: "Approve", tone: "attention", action: "Open", one: "approval or owner action", many: "approvals and owner actions", glyph: "✋" },
+  dates: { label: "Due", tone: "attention", action: "Open", one: "item overdue or due soon", many: "items overdue or due soon", glyph: "◷" },
   reviews: { label: "Review", tone: "accent", action: "Open", one: "pull request to review", many: "pull requests to review", glyph: "⑂" },
   blocked: { label: "Blocked", tone: "danger", action: "Details", one: "blocked", many: "blocked", glyph: "⛔" },
 };
 const countText = (k: keyof HomeNeeds, n: number) => `${n} ${n === 1 ? KINDS[k].one : KINDS[k].many}`;
 
-/** Three colours for six kinds: it waits for an answer, it waits for a review, or something else holds it up. */
+/** Three colours for seven kinds: it waits for an answer, it waits for a review, or something else holds it up. */
 const PARTS: { tone: BarTone; kinds: (keyof HomeNeeds)[]; word: string }[] = [
-  { tone: "wait", kinds: ["sessions", "jobs", "decisions", "approvals"], word: "waiting for an answer" },
+  { tone: "wait", kinds: ["sessions", "jobs", "decisions", "approvals", "dates"], word: "waiting for an answer" },
   { tone: "review", kinds: ["reviews"], word: "to review" },
   { tone: "stop", kinds: ["blocked"], word: "blocked" },
 ];

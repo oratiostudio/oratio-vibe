@@ -1,6 +1,7 @@
 import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, shown, visibilityOf, type OrgRow } from "./org";
 import type { Project } from "./types";
 import { wtName } from "./format";
+import { dueRows, todayOf } from "./planning";
 import { jobsOf, jobText, unknownSessions, waitsForDecision, workRead, type Work } from "./work";
 
 /** One row of the Home screen's "Needs you": an org row, with what the screen may say about it. */
@@ -11,13 +12,13 @@ export interface NeedRow extends OrgRow {
   hidden?: string;
 }
 
-export interface HomeNeeds { sessions: NeedRow[]; jobs: NeedRow[]; decisions: NeedRow[]; approvals: NeedRow[]; reviews: NeedRow[]; blocked: NeedRow[] }
+export interface HomeNeeds { sessions: NeedRow[]; jobs: NeedRow[]; decisions: NeedRow[]; approvals: NeedRow[]; /** Overdue, or due within a week. */ dates: NeedRow[]; reviews: NeedRow[]; blocked: NeedRow[] }
 
 /** How many things wait for the owner: the number in the Home heading and the sidebar. */
-export const needCount = (n: HomeNeeds) => n.sessions.length + n.jobs.length + n.decisions.length + n.approvals.length + n.reviews.length + n.blocked.length;
+export const needCount = (n: HomeNeeds) => n.sessions.length + n.jobs.length + n.decisions.length + n.approvals.length + n.dates.length + n.reviews.length + n.blocked.length;
 
 /** Every kind, in the order they are listed. */
-export const NEED_KINDS: (keyof HomeNeeds)[] = ["sessions", "jobs", "decisions", "approvals", "reviews", "blocked"];
+export const NEED_KINDS: (keyof HomeNeeds)[] = ["sessions", "jobs", "decisions", "approvals", "dates", "reviews", "blocked"];
 
 /** Only the rows that `keep` keeps, of each kind. */
 export const narrowed = (n: HomeNeeds, keep: (r: NeedRow, kind: keyof HomeNeeds) => boolean): HomeNeeds =>
@@ -41,8 +42,8 @@ const byUrgency = (a: OrgRow, b: OrgRow) => prio(a) - prio(b) || b.blocks.length
  * What waits for the owner across every project, from what the scan and the list of sessions already read. Org by org, as in the org view,
  * so a row id is only matched inside its own org.
  */
-export function homeNeeds(projects: Project[], work: Work | null = null): HomeNeeds {
-  const out: HomeNeeds = { sessions: [], jobs: [], decisions: [], approvals: [], reviews: [], blocked: [] };
+export function homeNeeds(projects: Project[], work: Work | null = null, today: string = todayOf(new Date())): HomeNeeds {
+  const out: HomeNeeds = { sessions: [], jobs: [], decisions: [], approvals: [], dates: [], reviews: [], blocked: [] };
   for (const [, group] of groupByOrg(projects)) {
     const decisionRows = new Set(group.flatMap((p) => (p.tracked ?? []).filter((t) => t.kind === "decisions").map((t) => `${p.path}\n${t.item.id}`)));
     for (const r of needsYou(group)) {
@@ -51,6 +52,13 @@ export function homeNeeds(projects: Project[], work: Work | null = null): HomeNe
       (decision ? out.decisions : out.approvals).push({ ...r, note: r.why });
     }
     for (const g of blocked(group)) out.blocked.push(...g.rows.map((r) => ({ ...r, note: blockerOf(r.text) ? `blocked by: ${g.by}` : g.by })));
+  }
+  const when = new Map<string, string>();
+  for (const p of projects) {
+    for (const { item, planned, note } of dueRows(p, today)) {
+      when.set(`${p.path}\n${item.id}`, planned.due!);
+      out.dates.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: item.text, rowId: item.rowId, id: item.id, file: item.file, line: item.line, blocks: [], note: planned.owner ? `${note}, owner ${planned.owner}` : note });
+    }
   }
   for (const p of projects) {
     for (const pr of p.prs) {
@@ -72,6 +80,8 @@ export function homeNeeds(projects: Project[], work: Work | null = null): HomeNe
   for (const j of jobsOf(work)) if (waitsForDecision(j)) out.jobs.push({ ...bare, ...where(j.path, j.repository), text: jobText(j), hidden: jobText(j) });
   out.decisions.sort(byUrgency);
   out.approvals.sort(byUrgency);
+  const dueOf = (r: NeedRow) => when.get(`${r.path}\n${r.id}`) ?? "";
+  out.dates.sort((a, b) => dueOf(a).localeCompare(dueOf(b)));
   out.blocked.sort(byUrgency);
   return out;
 }

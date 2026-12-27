@@ -37,6 +37,7 @@ pub mod memo;
 pub mod model;
 pub mod org;
 pub mod parse;
+pub mod planning;
 pub mod prices;
 pub mod program_lead;
 pub mod programme;

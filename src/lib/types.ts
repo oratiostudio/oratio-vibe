@@ -38,7 +38,7 @@ export interface Project {
   /** Changes when one of the run logs does. */
   ledgerStamp?: string;
   worktreeDetail?: WorktreeInfo[];
-  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; /** What it should have before new work starts, as far as its files say. */ readiness?: Need[]; noTracker?: boolean;
+  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; /** Item id to what its row says of owner, date and milestone. */ planned?: Record<string, Planned>; /** What it should have before new work starts, as far as its files say. */ readiness?: Need[]; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
   remoteOnly?: boolean; remoteVisibility?: Visibility;
   /** What GitHub said about a checked-out repository; "unknown" when it was not asked or could not confirm. */
@@ -46,6 +46,7 @@ export interface Project {
 }
 /** What the work is for. Texts are as private as an item's. */
 export interface Goal { id: string; text: string; /** null: not written down. */ check: string | null; file: string; line: number }
+export interface Planned { owner?: string; /** YYYY-MM-DD */ due?: string; milestone?: string; badDue?: string }
 export interface Goals { list: Goal[]; /** Item id to the goals its text names. */ cited: Record<string, string[]>; unknown: { item: string; goal: string }[] }
 /** A row of the project's own decision or risk log. Its texts are as private as an item's. */
 export interface DecisionEntry {
