@@ -118,7 +118,7 @@ export function WriteAsk({ files, pr, busy, onYes, onNo }: { files: number; pr: 
   const n = `${files} ${files === 1 ? "file" : "files"}`;
   const head = useRef<HTMLParagraphElement>(null);
   // the button that was pressed is gone
-  useEffect(() => { head.current?.focus(); }, []);
+  useEffect(() => { head.current?.focus(); head.current?.parentElement?.scrollIntoView({ block: "nearest" }); }, []);
   return (
     <div className="newp-git" role="group" aria-label="Write the files?">
       <p ref={head} tabIndex={-1}><b>Write {n} into the project&apos;s folder?</b></p>
