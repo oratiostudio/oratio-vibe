@@ -41,6 +41,7 @@ export const api = {
   setRunnerLimits: (seen: JobLimits, limits: JobLimits) => invoke<LimitsView>("set_runner_limits_cmd", { seen, limits }),
   sessionGuard: (project: string) => invoke<{ on: boolean; preview: string }>("session_guard_cmd", { project }),
   setSessionGuard: (project: string, on: boolean) => invoke<void>("set_session_guard_cmd", { project, on }),
+  runnerOn: () => invoke<boolean>("runner_on_cmd"),
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
   discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),

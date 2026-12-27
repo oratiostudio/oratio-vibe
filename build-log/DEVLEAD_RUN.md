@@ -121,7 +121,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | [i93] MP1 follow-up: approval of an earlier commit | in review | #173 | branch queue/earlier-commit-approval, on top of #172 |
 | [i99] MP6 session guard settings | in review | #174 | branch queue/session-guard, on top of #173 |
 | [i103] MP10 owners, dates and milestones | in review | #175 | branch queue/owners-dates, on top of #174 |
-| [i105] MP12 simpler navigation, the rest | queued | | |
+| [i105] MP12 simpler navigation, the rest | in review | #176 | branch queue/simpler-nav, on top of #175 |
 | [i145] CP4 setup guide check | queued | | |
 | [i174] Age of Needs you rows | queued | | |
 | [i175] Sessions follow-ups | queued | | |

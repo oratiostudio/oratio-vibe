@@ -29,6 +29,7 @@ import { allRead, homeNeeds, needCount } from "./lib/needs";
 import { Paused, setShown } from "./lib/useCached";
 import { groupByOrg } from "./lib/org";
 import { useHidePrivate } from "./lib/hidePrivate";
+import { useRunnerOn } from "./lib/useRunnerOn";
 import { useLinks, warningsFor } from "./lib/useLinks";
 import { useRemote, withRemote } from "./lib/useRemote";
 
@@ -58,6 +59,8 @@ export default function App() {
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  // asked again on each move between pages, so turning the runner on or off shows without a restart
+  const runnerOn = useRunnerOn(`${view} ${settings}`);
   const [creating, setCreating] = useState(false);
   /** What AI tools drafted, the list of it, and the draft that New project starts from. */
   const drafts = useAiDrafts();
@@ -101,7 +104,7 @@ export default function App() {
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
       <BaseStyles>
         <div className="app">
-          <Sidebar view={view} current={!settings && !(open && slot?.data)} counts={counts} onSelect={(v) => { setSettings(false); setOpen(null); setGroup(null); setView(v); }} />
+          <Sidebar view={view} current={!settings && !(open && slot?.data)} counts={counts} runnerOn={runnerOn} onSelect={(v) => { setSettings(false); setOpen(null); setGroup(null); setView(v); }} />
           <div className="content">
           <header className="header">
             <div className="rootbox">

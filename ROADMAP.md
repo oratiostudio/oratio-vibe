@@ -157,7 +157,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks (PR #131)
 - [x] MP10 Owners, dates and milestones on items (spec 6.4), depends on MP7 Goals (PR #175)
 - [x] MP11 Add and edit items in the app (spec 6.5), after MP2, depends on Decide the AGENTS.md write exception (PR #153)
-- [~] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Remaining: the rest of the sidebar (Live, Agents and Timeline are still entries of their own) and hiding Live while the runner is off, depends on MP3 Spot checks
+- [x] MP12 Simpler navigation: five default views, the rest under Advanced, Live only when the runner is on (spec 7). Done: the project page tabs (Plan, Activity, Cost, Advanced; brought forward by the owner on 2026-12-23), and Program (project groups) and Projects (every project) in the sidebar, which leaves Home with what needs you; and Organization as the top level, with totals and repositories only. The Safety tab came with MP3. Agents and Timeline then moved under Advanced in the sidebar, and Live shows only while the runner is on (PR #176), depends on MP3 Spot checks
 
 ## Always-on graph (docs/specs/always-on.md)
 
