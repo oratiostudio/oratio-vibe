@@ -1,6 +1,7 @@
 //! What every button that starts a coding session goes through: the session is asked to name itself in its pull request,
 //! the tool is opened, and what happened is one line in the project's permanent record, also when it failed.
 
+use crate::guard;
 use crate::launch::{self, clean_prompt, Launched, SessionId, Tool};
 use project_core::launches::{self, Launch};
 use std::path::Path;
@@ -30,7 +31,15 @@ pub fn start(
     now: i64,
     open: Open,
 ) -> Result<Launched, String> {
-    let session = (tool == Tool::Claude).then(SessionId::new);
+    let mut session = (tool == Tool::Claude).then(SessionId::new);
+    if let Some(id) = session.take() {
+        session = Some(
+            match guard::prepare(data_dir.as_ref().ok().copied(), dir)? {
+                Some(file) => id.with_settings(&file),
+                None => id,
+            },
+        );
+    }
     let opened = open(dir, tool, program, session.as_ref(), &prompt);
     launch.tool = Some(tool.id().into());
     launch.result = match &opened {

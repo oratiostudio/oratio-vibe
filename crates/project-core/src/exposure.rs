@@ -61,6 +61,21 @@ pub fn edit_items_file(data_dir: &Path) -> PathBuf {
     data_dir.join("edit-items.json")
 }
 
+/// Project folders whose Claude sessions started by the app get the session guard rules.
+pub fn session_guard_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("session-guard.json")
+}
+
+/// Turn the session guard on or off for one project folder.
+pub fn set_session_guard(data_dir: &Path, project: &str, on: bool) -> Result<(), String> {
+    set_file(data_dir, &session_guard_file(data_dir), project, on)
+}
+
+/// True only when the session guard is on for `project`. Any doubt is false.
+pub fn session_guard_enabled(data_dir: Option<&Path>, project: &Path) -> bool {
+    data_dir.is_some_and(|d| listed(&load_file(&session_guard_file(d)), project))
+}
+
 fn load_file(file: &Path) -> Vec<String> {
     fs::read_to_string(file)
         .ok()

@@ -348,6 +348,11 @@ before the option ships.
 
 **Size** S. **Depends on** step 5.
 
+**As built.** `src-tauri/src/guard.rs`, shown under Safety, Guardrails. The rules name `main`, `master` and origin's default branch. A push that names
+no branch is asked about, not denied. A trial with Claude Code 2.1.352 refused the push forms the rules name, `gh pr merge` and writes to
+listed files, and let other branches through. A command written another way (for example with `git -c`, an alias, a script or the GitHub API) is
+not matched. The Claude desktop app and Codex are not covered. If the guard is on and its file cannot be written, nothing is started.
+
 ## 6. Steps 7 to 11: the program layer
 
 ### 6.1 Step 7: goals
@@ -493,7 +498,7 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 ## 10. Choices made in this spec
 
 - The unit of record is what landed, not what a tracker says.
-- Steps 1 to 5, 7 to 9 and 11 are built, and part of step 12 (its project page tabs were brought forward by the owner on 2026-12-23). Steps 6 and 10 are a plan.
+- Steps 1 to 9 and 11 are built, and part of step 12 (its project page tabs were brought forward by the owner on 2026-12-23). Step 10 is a plan.
 - The record is written whenever the Landed view loads, and since AO9 of [always-on.md](always-on.md) by itself when the default
   branch moves, with no separate switch, and the view says so.
 - The first record holds the newest page; what is older is added only by "Load older changes". What landed after a longer absence is

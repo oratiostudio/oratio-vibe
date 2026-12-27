@@ -24,7 +24,7 @@ pub struct Launched {
 
 /// The id a Claude Code session is started with: only ever one the app made, in the one form that is taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SessionId(String);
+pub struct SessionId(String, Option<String>);
 
 impl SessionId {
     #[allow(clippy::new_without_default)] // each one is different
@@ -38,7 +38,13 @@ impl SessionId {
                 8 | 13 | 18 | 23 => b == b'-',
                 _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
             });
-        form.then(|| SessionId(id.to_string()))
+        form.then(|| SessionId(id.to_string(), None))
+    }
+
+    /// Start the session with this settings file as well (the session guard). Claude Code only.
+    pub fn with_settings(mut self, file: &Path) -> SessionId {
+        self.1 = Some(file.to_string_lossy().into_owned());
+        self
     }
 
     pub fn as_str(&self) -> &str {
@@ -101,7 +107,13 @@ impl Tool {
     /// Claude Code takes a session id.
     pub fn args(self, session: Option<&SessionId>) -> Vec<&str> {
         match (self, session) {
-            (Tool::Claude, Some(s)) => vec!["--session-id", s.as_str()],
+            (Tool::Claude, Some(s)) => {
+                let mut args = vec!["--session-id", s.as_str()];
+                if let Some(file) = &s.1 {
+                    args.extend(["--settings", file]);
+                }
+                args
+            }
             _ => vec![],
         }
     }
@@ -397,6 +409,20 @@ mod tests {
         assert_eq!(
             c,
             r#"cd '/a b/it'\''s' && 'claude' 'do '\''x'\'' && rm -rf / now'"#
+        );
+    }
+
+    #[test]
+    fn the_guard_file_is_quoted_and_only_claude_gets_it() {
+        let plain = SessionId::new();
+        let guarded = plain.clone().with_settings(Path::new("/d a/it's.json"));
+        let posix = |t, s| posix_command(Path::new("/p"), t, "x", Some(s), "go");
+        assert!(posix(Tool::Claude, &guarded).contains(r#"'--settings' '/d a/it'\''s.json' 'go'"#));
+        assert!(!posix(Tool::Claude, &plain).contains("--settings"));
+        assert!(!posix(Tool::Codex, &guarded).contains("--settings"));
+        assert!(
+            powershell_command(Path::new("/p"), Tool::Claude, "x", Some(&guarded), "go")
+                .contains("'--settings' '/d a/it''s.json' 'go'")
         );
     }
 
