@@ -4,4 +4,7 @@ target
 src-tauri/gen
 .DS_Store
 public/mock
-.claude/
+# Only the agents and skills at the top of the repository are shared. Settings, worktrees and the rest stay on each computer.
+**/.claude/*
+!/.claude/agents/
+!/.claude/skills/
