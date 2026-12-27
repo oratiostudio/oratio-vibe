@@ -119,7 +119,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | [i84] C8 follow-up: confirm the Codex adapter | queued | | |
 | [i86] C9 follow-up: confirm the ACP adapter | queued | | |
 | [i93] MP1 follow-up: approval of an earlier commit | in review | #173 | branch queue/earlier-commit-approval, on top of #172 |
-| [i99] MP6 session guard settings | queued | | |
+| [i99] MP6 session guard settings | in review | #174 | branch queue/session-guard, on top of #173 |
 | [i103] MP10 owners, dates and milestones | queued | | |
 | [i105] MP12 simpler navigation, the rest | queued | | |
 | [i145] CP4 setup guide check | queued | | |

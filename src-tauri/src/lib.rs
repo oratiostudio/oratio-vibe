@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
+mod guard;
 mod project_files;
 mod runner_limits;
 mod start;
@@ -105,6 +106,39 @@ struct CleanupView {
     enabled: bool,
     plan: project_core::cleanup::Plan,
     live_error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionGuard {
+    on: bool,
+    /// The settings file passed to Claude while the guard is on.
+    preview: String,
+}
+
+/// The session guard of one project.
+#[tauri::command]
+async fn session_guard_cmd(app: tauri::AppHandle, project: String) -> Result<SessionGuard, String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        Ok(SessionGuard {
+            on: exposure::session_guard_enabled(&data, &dir)?,
+            preview: guard::settings(&dir),
+        })
+    })
+    .await?
+}
+
+/// Turn the session guard on or off for one project. Off for every project until the owner does this.
+#[tauri::command]
+fn set_session_guard_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    exposure::set_session_guard(
+        &data_dir(&app)?,
+        &launch::strip_verbatim(&dir.to_string_lossy()),
+        on,
+    )
 }
 
 /// The runner's job limits, from `runner.json`.
@@ -1993,6 +2027,8 @@ pub fn run() {
             open_worktree_in_claude,
             cleanup_enabled_cmd,
             runner_limits_cmd,
+            session_guard_cmd,
+            set_session_guard_cmd,
             set_runner_limits_cmd,
             set_cleanup_enabled_cmd,
             edit_items_cmd,

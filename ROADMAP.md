@@ -151,7 +151,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate (PR #111)
 - [x] MP4 Guardrails card: branch protection, who can bypass, secret and dependency scanning, read-only (spec 5.3) (PR #122)
 - [x] MP5 Launch record for every launch button, with a run line asked for in the pull request (spec 5.4), depends on MP2 Permanent record (PR #128)
-- [ ] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record
+- [x] MP6 Optional session guard settings for app-launched Claude sessions (spec 5.5), depends on MP5 Launch record (PR #174)
 - [x] MP7 Goals tracker kind with progress per goal (spec 6.1), depends on MP1 Landed view (PR #130)
 - [x] MP8 Dated decisions and risks log extending the decisions tracker kind (spec 6.2) (PR #129)
 - [x] MP9 Status report export for a project or group (spec 6.3), depends on MP3 Spot checks (PR #131)
