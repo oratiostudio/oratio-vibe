@@ -124,7 +124,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | [i105] MP12 simpler navigation, the rest | in review | #176 | branch queue/simpler-nav, on top of #175 |
 | [i145] CP4 setup guide check | needs decision | | the guide is written (#168); only the owner knows whether a project was set up from it |
 | [i174] Age of Needs you rows | in review | #177 | branch queue/row-age, on top of #176; age is since the row's line was last committed |
-| [i175] Sessions follow-ups | in review | #178 | branch queue/sessions-followups; process-alive part needs a decision |
+| [i175] Sessions follow-ups | in review | #178 | branch queue/sessions-followups; process-alive part in #180 |
 | [i176] MP1 check: Landed against a real repository | in review | #179 | branch queue/landed-check; merge and squash checked, no rebase merge of several commits found |
 
 ## Decisions asked
@@ -132,7 +132,7 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 Run oratio-vibe-1798354706 (2026-12-27), asked at the end, not answered yet:
 
 - [i145]: was a Claude project set up from docs/claude-project-guide.md, and did one item reach a pull request?
-- [i175]: may the app read the computer's process list to tell whether another tool's session is alive?
+- [i175]: may the app read the computer's process list to tell whether another tool's session is alive? Yes (2026-12-27), built in #180.
 
 ## Operational checklist
 

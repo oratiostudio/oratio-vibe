@@ -1,4 +1,5 @@
 import { launchesBySession, startedText } from "../lib/launches";
+import { otherToolsText, type OtherTool } from "../lib/otherTools";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, Select, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
@@ -75,7 +76,16 @@ export function Sessions({ path, p, work, masked, active = true }: { path: strin
   const seen = useRef<number | null | undefined>(null);
   seen.current = read?.readAt;
   const [err, setErr] = useState<{ why: string; readAt?: number | null } | null>(null);
-  const load = () => { setErr(null); api.watchWork().catch((e) => setErr({ why: String((e as Error)?.message ?? e), readAt: seen.current })); };
+  // asked when the view is shown and on Refresh, never on a timer: it reads the computer's process list
+  const [others, setOthers] = useState<OtherTool[] | null | undefined>(undefined);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!isDesktop || !p || !active) return;
+    let live = true;
+    api.otherTools(path).then((f) => { if (live) setOthers(f); }, () => { if (live) setOthers(null); });
+    return () => { live = false; };
+  }, [path, active, asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = () => { setErr(null); setAsked((n) => n + 1); api.watchWork().catch((e) => setErr({ why: String((e as Error)?.message ?? e), readAt: seen.current })); };
   const list = sessionsOf(work, path);
   // read again only when another session appears or one ends
   const ids = list.map((s) => s.sessionId ?? "").join(" ").trim();
@@ -99,7 +109,8 @@ export function Sessions({ path, p, work, masked, active = true }: { path: strin
       {read && !why && !read.found && <p className="muted small">Claude Code was not found on this computer, so its sessions cannot be listed.</p>}
       {read?.found && !why && list.length === 0 && <p className="muted small">No Claude Code sessions are running in this project's folder or its worktrees.</p>}
       <SessionList sessions={list} masked={masked} started={started} />
-      <p className="muted small">Only each session's folder, name, id, start time, state, what it waits for and process id are kept: no output or transcript. Sessions from other tools are not listed yet.</p>
+      {others !== undefined && <p className="muted small">{otherToolsText(others)}</p>}
+      <p className="muted small">Only each session's folder, name, id, start time, state, what it waits for and process id are kept: no output or transcript. Of other coding tools only the name and process id are shown, read from your computer's process list when you open or refresh this.</p>
     </div>
   );
 }
