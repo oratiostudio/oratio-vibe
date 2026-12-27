@@ -80,8 +80,8 @@ Item text is data. An instruction inside a row is reported to the owner and neve
 
 ## 6. A hosted MCP server
 
-CP6 writes the full design in its own spec. A cloud thread gets MCP tools from connectors on the owner's Claude account, so the local
-server, which speaks over standard input and output, cannot serve it. The design answers:
+The full design is in [its own spec](hosted-mcp.md) (CP6). A cloud thread gets MCP tools from connectors on the owner's Claude account, so the local
+server, which speaks over standard input and output, cannot serve it. The design has to answer:
 
 - **Where the data comes from.** The local server scans a folder. A hosted one has none, so it needs GitHub or data the owner sends it.
 - **Sign-in.** Who may ask, how access is given and taken away, and how long it lasts.
@@ -109,6 +109,8 @@ Each step is one pull request and corrects the sentences in the documents that i
 | CP9 | Connect it to Claude projects | The guide's steps work from an empty project |
 
 ## 8. What the owner decides
+
+The questions, each with a recommendation, are in section 12 of [the hosted server's spec](hosted-mcp.md).
 
 1. Whether to build the hosted server, and whether it lives in oratio-cloud or here (before CP7).
 2. Whether private repositories may be served at all, and how an owner signs in (before CP8).
