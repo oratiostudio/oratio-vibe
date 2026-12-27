@@ -124,6 +124,31 @@ fn the_shared_skill_cannot_edit_and_runs_nothing_by_itself() {
     );
     // Claude Code runs a command written as !`…` or in a ```! block before the model sees the text
     assert!(!text.contains("!`") && !text.contains("```!"));
+    // these use GraphQL, which Claude Code's cloud refuses: the check for a clash would be skipped there
+    assert!(!text.contains("gh pr ") && !text.contains("gh issue "));
+}
+
+#[test]
+fn the_guide_installs_what_ci_installs_and_its_instructions_fit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let packages = |text: &str| -> Vec<String> {
+        let list = text.split_once("apt-get install -y ").unwrap().1;
+        let list = list.replace("\\\n", " ");
+        let line = list.lines().next().unwrap();
+        line.split_whitespace().map(str::to_string).collect()
+    };
+    let guide = read("docs/claude-project-guide.md");
+    let ci = packages(&read(".github/workflows/ci.yml"));
+    assert!(ci.len() > 5, "{ci:?}");
+    assert_eq!(packages(&guide), ci);
+    let paste = guide.split_once("```text\nThis project").unwrap().1;
+    let paste = paste.split_once("\n```").unwrap().0;
+    assert!(paste.chars().count() < 16_000, "Claude's limit");
 }
 
 #[test]
