@@ -249,7 +249,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] Hand to agent no longer takes a run log such as `build-log/DEVLEAD_RUN.md` for the lead prompt (PR #162)
 - [x] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1), taken from `git blame` of the row's line (PR #177)
 - [x] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list. Done: running sessions say which approved run or button started them, and desktop app sessions do appear (macOS, Claude Code 2.1.352) (PR #178), and the view says which other coding agents are running in the project, read from the process list, which the owner approved on 2026-12-27 (PR #180)
-- [x] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4). Merge and squash matched GitHub on this repository and worktree-explorer (PR #179). A rebase merge of two commits matched on neovim/neovim
+- [x] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4). Merge and squash matched GitHub on this repository and worktree-explorer (PR #179). A rebase merge of two commits matched on neovim/neovim (PR #190)
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 
 ## On hold: decisions needed
