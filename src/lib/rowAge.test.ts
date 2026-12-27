@@ -4,10 +4,10 @@ import type { Project } from "./types";
 
 describe("row age", () => {
   it("says how long ago the line changed", () => {
-    expect(changedText(0, 3_600_000)).toBe("changed today");
+    expect(changedText(0, 3_600_000)).toBe("changed less than a day ago");
     expect(changedText(0, 86_400_000)).toBe("changed 1 day ago");
     expect(changedText(0, 3 * 86_400_000)).toBe("changed 3 days ago");
-    expect(changedText(10, 0)).toBe("changed today");
+    expect(changedText(10, 0)).toBe("changed less than a day ago");
   });
 
   it("carries the date of a row's line", () => {

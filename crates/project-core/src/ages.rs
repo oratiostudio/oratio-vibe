@@ -27,6 +27,8 @@ pub fn read(root: &Path, p: &Project) -> BTreeMap<String, i64> {
         .queue
         .on_hold
         .iter()
+        // the holds `needs_you` leaves out would use up the file's lines
+        .filter(|h| !crate::org::waits_for_others(&h.reason))
         .filter_map(|h| p.items.iter().find(|i| i.id == h.id));
     for it in tracked.map(|t| &t.item).chain(held) {
         if it.line > 0 {
@@ -34,8 +36,12 @@ pub fn read(root: &Path, p: &Project) -> BTreeMap<String, i64> {
         }
     }
     let mut out = BTreeMap::new();
-    // a shallow clone dates every older line to the commit it was cut at
+    // a shallow clone dates every older line to the commit it was cut at, and an old git would fetch into a partial one
     if wanted.is_empty()
+        || crate::timeline::would_fetch(
+            root,
+            &crate::git::run(root, &["--version"]).unwrap_or_default(),
+        )
         || crate::git::run(root, &["rev-parse", "--is-shallow-repository"])
             .map_or(true, |s| s.trim() != "false")
     {
@@ -47,7 +53,13 @@ pub fn read(root: &Path, p: &Project) -> BTreeMap<String, i64> {
             .take(MAX_LINES)
             .map(|n| format!("-L{n},{n}"))
             .collect();
-        let mut args = vec!["blame", "--line-porcelain", "--no-textconv"];
+        let mut args = vec![
+            "blame",
+            "--line-porcelain",
+            "--no-textconv",
+            // a list of commits to skip that this repository does not have would fail the whole blame
+            "--ignore-revs-file=",
+        ];
         args.extend(ranges.iter().map(String::as_str));
         args.extend(["--", file]);
         let Ok(got) = crate::git::run_limited(root, &args, SECS, MAX_BYTES) else {
@@ -146,6 +158,35 @@ mod tests {
         assert_eq!(p.changed.get("OWNER_TODOS.md:5"), None);
         let rows = crate::org::needs_you(&[&p]);
         assert_eq!(rows.iter().filter(|r| r.age_days.is_some()).count(), 2);
+    }
+
+    #[test]
+    fn held_rows_have_an_age_and_a_shallow_clone_has_none() {
+        let d = tempfile::tempdir().unwrap();
+        let at = d.path().join("full");
+        std::fs::create_dir(&at).unwrap();
+        git(&at, "", &["init", "-q"]);
+        std::fs::write(
+            at.join("ROADMAP.md"),
+            "# Plan\n\n- [ ] Obtain the signing certificate (needs owner)\n",
+        )
+        .unwrap();
+        git(&at, "", &["add", "."]);
+        git(&at, "@1000000 +0000", &["commit", "-qm", "a"]);
+        git(
+            &at,
+            "@2000000 +0000",
+            &["commit", "-qm", "b", "--allow-empty"],
+        );
+        let scan =
+            |p: &Path| crate::scan::scan_project(p.to_str().unwrap(), &Default::default()).unwrap();
+        let p = scan(&at);
+        assert!(!p.queue.on_hold.is_empty(), "{:?}", p.queue);
+        assert_eq!(p.changed.get("ROADMAP.md:3"), Some(&1_000_000));
+
+        let from = format!("file://{}", at.display());
+        git(d.path(), "", &["clone", "-q", "--depth=1", &from, "cut"]);
+        assert!(scan(&d.path().join("cut")).changed.is_empty());
     }
 
     #[test]

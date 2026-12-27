@@ -53,7 +53,7 @@ export interface OrgRow {
 /** A row's age, from when its line was last committed. */
 export function changedText(changed: number, nowMs: number): string {
   const days = Math.floor(Math.max(0, nowMs / 1000 - changed) / 86_400);
-  return days === 0 ? "changed today" : `changed ${days} ${days === 1 ? "day" : "days"} ago`;
+  return days === 0 ? "changed less than a day ago" : `changed ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
 const PRIORITY = /\bP([0-3])\b/;

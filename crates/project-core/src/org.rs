@@ -38,6 +38,7 @@ pub struct Row {
     /// Why a queue item is held, when it is.
     pub why: Option<String>,
     /// Days since the row's line was last changed, on "Needs you" rows whose history can be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub age_days: Option<u64>,
 }
 
@@ -110,6 +111,13 @@ fn prio(r: &Row) -> u32 {
         .unwrap_or(9)
 }
 
+/// A hold that is not the owner's to clear.
+pub(crate) fn waits_for_others(reason: &str) -> bool {
+    ["claimed by", "stale claim", "depends on"]
+        .iter()
+        .any(|s| reason.starts_with(s))
+}
+
 /// Band 1: open owner and decision rows, and queue items held because a person must act. Highest priority first,
 /// then the rows that hold up the most work.
 pub fn needs_you(all: &[&Project]) -> Vec<Row> {
@@ -138,10 +146,7 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
         }
         for h in &p.queue.on_hold {
             let reason = h.reason.as_str();
-            if ["claimed by", "stale claim", "depends on"]
-                .iter()
-                .any(|s| reason.starts_with(s))
-            {
+            if waits_for_others(reason) {
                 continue;
             }
             let Some(it) = p.items.iter().find(|i| i.id == h.id) else {
