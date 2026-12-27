@@ -114,6 +114,18 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | CP5 /vibe-next skill | merged | #167 | branch queue/vibe-next, on top of CP3; CP1 to CP6 approved by the owner on 2026-12-26 |
 | CP4 Claude project setup guide | merged | #168 | branch queue/claude-guide; the owner tries the guide after the merge; CP1 to CP6 approved by the owner on 2026-12-26 |
 | CP6 Hosted MCP server spec | in review | #169 | branch queue/hosted-spec, on top of CP4; design only; CP1 to CP6 approved by the owner on 2026-12-26 |
+| [i64] Run oratio-vibe-1798354706, item 1: shared discovery code | blocked | | needs a worktree-explorer change first: v0.4.0 exports no shared folder walk (its `walk` is private and skips `.github`-only folders) |
+| [i78] C5 follow-up: job limits settings screen | in review | #172 | branch queue/job-limits-settings |
+| [i84] C8 follow-up: confirm the Codex adapter | queued | | |
+| [i86] C9 follow-up: confirm the ACP adapter | queued | | |
+| [i93] MP1 follow-up: approval of an earlier commit | queued | | |
+| [i99] MP6 session guard settings | queued | | |
+| [i103] MP10 owners, dates and milestones | queued | | |
+| [i105] MP12 simpler navigation, the rest | queued | | |
+| [i145] CP4 setup guide check | queued | | |
+| [i174] Age of Needs you rows | queued | | |
+| [i175] Sessions follow-ups | queued | | |
+| [i176] MP1 check: Landed against a real repository | queued | | |
 
 ## Decisions asked
 
