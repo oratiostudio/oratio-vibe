@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GapList } from "../components/FillGaps";
+import { GapList, keepEditing } from "../components/FillGaps";
 import { addedSteps, gapsOf, hasGaps, needsAnswers, rowsText } from "./gaps";
 import type { Need, NeedState } from "./readiness";
 
@@ -14,6 +14,14 @@ describe("filling the gaps", () => {
     expect(g.owner.map((o) => [o.id, o.github])).toEqual([["protected", true], ["tools", false]]);
     expect(g.rows).toHaveLength(2);
     expect(g.rows.join()).toMatch(/success check.*runs the tests/);
+  });
+  it("takes \"Keep editing\" to where the text is", () => {
+    expect(keepEditing("gaps", 5, false)).toBe("about");
+    // files picked since may need answers first
+    expect(keepEditing("gaps", 5, true)).toBe("questions");
+    expect(keepEditing("gaps", 0, false)).toBeNull();
+    expect(keepEditing("about", 5, false)).toBeNull();
+    expect(keepEditing("preview", 5, false)).toBeNull();
   });
   it("offers a roadmap where there is none", () => {
     expect(gapsOf([], ["ROADMAP.md"]).files.map((f) => f.path)).toEqual(["ROADMAP.md"]);
