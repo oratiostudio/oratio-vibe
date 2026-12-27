@@ -39,6 +39,8 @@ fn row(n: u32, when: i64) -> Row {
         review: Reviews {
             people: "none",
             bots: "none",
+            people_earlier: false,
+            bots_earlier: false,
         },
         items: vec![],
         files: Files {

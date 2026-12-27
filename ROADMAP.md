@@ -145,7 +145,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 ## Managed program (docs/specs/managed-program.md)
 
 - [x] MP1 Landed view: what reached the default branch, with checks, reviews, linked items and attention flags (spec 4) (PR #106)
-- [ ] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view
+- [x] MP1 follow-up: say on the Landed view when an approval was of an earlier commit (spec 4), depends on MP1 Landed view (PR #173)
 - [x] MP2 Permanent record: append-only log in the app data folder and audit export by date range (spec 5.1), depends on MP1 Landed view (PR #108)
 - [x] Keep what the pages read (Timeline, Toolchain, Agents, Landed, Worktrees), show its age, refresh in the background, and save the GitHub answers that cannot change (asked for by the owner) (PR #110)
 - [x] MP3 Spot checks: every flagged change plus a fixed-rate sample, checklist and saved verdict (spec 5.2), after MP2, depends on Decide the spot check sampling rate (PR #111)

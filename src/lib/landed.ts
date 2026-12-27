@@ -29,6 +29,11 @@ export const ATTENTION: Record<LandedAttention, string> = {
   straight: "No pull request into the default branch", checksFailed: "Checks failed", checksCancelled: "Checks were cancelled", failedAfterMerge: "A check failed on the merged commit",
   noChecks: "No checks ran", riskyFiles: "Risky files or weakened tests",
 };
+/** The line for people's reviews; an approval of an earlier commit is not one of what was merged. */
+export const peopleMark = (r: LandedRow["review"]): Mark =>
+  r.people === "approved" && r.peopleEarlier ? { glyph: "⚠", word: "Approved by someone else, at an earlier commit", tone: "warn" } : PEOPLE[r.people];
+export const botsText = (r: LandedRow["review"]) => (r.bots === "approved" && r.botsEarlier ? "A bot approved an earlier commit" : BOTS[r.bots]);
+
 export const BOT_NAMES = { dependabot: "Dependabot", renovate: "Renovate", other: "a bot" };
 export const MERGED = { same: "Merged by the same account that opened it", another: "Merged by another account", unknown: "Who merged it was not checked", notApplicable: "" };
 

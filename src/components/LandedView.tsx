@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { AGENT_NAMES, CONFIDENCE } from "../lib/agents";
 import { UNLOCK } from "../lib/board";
 import { ago, STATE_META } from "../lib/format";
-import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, BOTS, branchName, checksOf, howText, MERGED, PEOPLE, type LandedFilter } from "../lib/landed";
+import { addPage, boundText, filesNote, filesNumber, headline, inFilter, itemsUnread, landedCounts, landedMasked, unreadFor, withFiles, AFTER, ATTENTION, BOT_NAMES, botsText, branchName, checksOf, howText, MERGED, peopleMark, type LandedFilter } from "../lib/landed";
 import { FLAGS, type Mark } from "../lib/live";
 import { itemsText, withApprovals } from "../lib/record";
 import { ExportRecord, HIDDEN_WARNING, onGithub, RecordLine, SavedFirst, SavedRecord } from "./LandedRecord";
@@ -205,7 +205,7 @@ function Row({ r, landed, masked, open, checking, onToggle, onItem, itemIds }: {
           <span>{r.when === null ? "date unknown" : ago(r.when)}</span>
           <span>{howText(r.how, landed.defaultBranch, masked)}</span>
           <Said m={checksOf(r.how.kind, r.checks)} />
-          <Said m={PEOPLE[r.review.people]} />
+          <Said m={peopleMark(r.review)} />
           {agents && <span><span aria-hidden="true">🤖</span> {agents}</span>}
           {r.bot && <span>Opened by {BOT_NAMES[r.bot]}</span>}
           {ids ? <span>{ids}</span> : landed.itemsChecked && <span>{itemsUnread(r) ? "Linked items not checked" : "No linked item"}</span>}
@@ -228,7 +228,7 @@ function Details({ id, checking, r, landed, masked, onItem, itemIds }: { id: str
         <dt>Checks</dt>
         <dd><Said m={checksOf(r.how.kind, r.checks)} />{r.failedAfterMerge && <> · <Said m={AFTER} /></>}{r.cancelledAfterMerge && " · Checks on the merged commit were cancelled"}</dd>
         <dt>Review</dt>
-        <dd><Said m={PEOPLE[r.review.people]} /> · {BOTS[r.review.bots]}</dd>
+        <dd><Said m={peopleMark(r.review)} /> · {botsText(r.review)}</dd>
         <dt>Agent signs</dt>
         <dd>{r.agents.length ? r.agents.map((a) => `${AGENT_NAMES[a.agent]} (${a.role}, ${CONFIDENCE[a.confidence].word.toLowerCase()})`).join("; ") : "None seen. This does not show that a person wrote it."}</dd>
         <dt>Work items</dt>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refreshPage, addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles, landedProblem } from "./landed";
+import { refreshPage, addPage, boundText, filesNote, filesNumber, headline, inFilter, landedCounts, landedMasked, unreadFor, withFiles, landedProblem, botsText, peopleMark } from "./landed";
 import type { Landed, LandedRow } from "./types";
 
 const row = (o: Partial<LandedRow> = {}): LandedRow => ({
@@ -124,4 +124,13 @@ describe("refreshPage", () => {
 it("does not treat a computer without gh as a failed read", () => {
   expect((["ok", "off", "noRemote", "noGh"] as const).map(landedProblem)).toEqual([undefined, undefined, undefined, undefined]);
   expect((["partial", "notSignedIn", "rateLimited", "unreadable"] as const).map(landedProblem)).toEqual(["partial", "failed", "failed", "failed"]);
+});
+
+describe("approval of an earlier commit", () => {
+  it("is not shown as an approval of what was merged", () => {
+    const review = { people: "approved", bots: "approved", peopleEarlier: true, botsEarlier: false } as const;
+    expect(peopleMark(review)).toMatchObject({ tone: "warn", word: "Approved by someone else, at an earlier commit" });
+    expect(botsText(review)).toBe("A bot approved");
+    expect(peopleMark({ people: "approved", bots: "none" }).tone).toBe("ok");
+  });
 });

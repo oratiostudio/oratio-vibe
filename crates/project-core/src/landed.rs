@@ -94,7 +94,7 @@ const QUERY: &str = "query($owner: String!, $name: String!, $at: String!, $first
                 mergedBy { login }
                 tip: commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
                 recent: commits(last: 10) { totalCount nodes { commit { message author { email } committer { email } } } }
-                reviews(last: 30) { totalCount nodes { state submittedAt author { __typename login } } }
+                reviews(last: 30) { totalCount nodes { state submittedAt commit { oid } author { __typename login } } }
               }
             }
           }
@@ -140,6 +140,10 @@ pub struct Review {
     pub people: &'static str,
     /// The same for bot and agent accounts. A bot's approval is not a person's.
     pub bots: &'static str,
+    /// `people` is `approved`, and every approval that stands was given to a commit before the one that was merged.
+    pub people_earlier: bool,
+    /// The same for `bots`.
+    pub bots_earlier: bool,
 }
 
 /// A scanned work item the change cites.
@@ -655,6 +659,8 @@ fn check_state(commit: &Value, whole: bool) -> &'static str {
 const UNKNOWN_REVIEW: Review = Review {
     people: "unknown",
     bots: "unknown",
+    people_earlier: false,
+    bots_earlier: false,
 };
 
 /// The reviews by people and by bots, not counting whoever opened the pull request.
@@ -668,6 +674,8 @@ fn reviews(pull: &Value, whole: bool) -> Review {
     let mut untimed = false;
     // each reviewer's standing answer: a later comment does not take back an approval or a request for changes
     let mut latest: HashMap<(bool, &str), &'static str> = HashMap::new();
+    // the commit each standing approval was given to
+    let mut approved_at: HashMap<(bool, &str), &str> = HashMap::new();
     for r in all {
         let login = str_of(&r["author"]["login"]);
         if !login.is_empty() && login.eq_ignore_ascii_case(author) {
@@ -697,6 +705,9 @@ fn reviews(pull: &Value, whole: bool) -> Review {
         if state != "COMMENTED" {
             *held = answer;
         }
+        if state == "APPROVED" {
+            approved_at.insert((bot, login), str_of(&r["commit"]["oid"]));
+        }
     }
     let cut = untimed || !whole || list["totalCount"].as_u64().unwrap_or(0) > all.len() as u64;
     let of = |bot: bool| {
@@ -713,9 +724,27 @@ fn reviews(pull: &Value, whole: bool) -> Review {
             "none"
         }
     };
+    let head = str_of(&pull["headRefOid"]);
+    // Only when every approval's commit is known: otherwise one of them may be of what was merged. With reviews cut
+    // off, a later one could be too.
+    let earlier = |bot: bool| {
+        of(bot) == "approved"
+            && !cut
+            && !head.is_empty()
+            && latest
+                .iter()
+                .filter(|((b, _), v)| *b == bot && **v == "approved")
+                .all(|(who, _)| {
+                    approved_at
+                        .get(who)
+                        .is_some_and(|oid| !oid.is_empty() && *oid != head)
+                })
+    };
     Review {
         people: of(false),
         bots: of(true),
+        people_earlier: earlier(false),
+        bots_earlier: earlier(true),
     }
 }
 
@@ -877,6 +906,8 @@ fn row(g: &Group, names: [&str; 2], items: &[&Item], whole: bool) -> Row {
         ("direct", None) => Review {
             people: "none",
             bots: "none",
+            people_earlier: false,
+            bots_earlier: false,
         },
         _ => UNKNOWN_REVIEW,
     };

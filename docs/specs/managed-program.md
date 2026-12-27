@@ -134,8 +134,9 @@ narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm r
 **Cannot promise.**
 
 - "Straight to main" rests on GitHub's link between a commit and its pull request, which can lag just after a merge.
-- Version 1 does not say which commit an approval was for. An approval given before later changes still reads as
-  approved.
+- When every approval that stands was given to a commit before the one merged, the row says "at an earlier commit".
+  When a commit is not known or not all reviews were read, it says only "approved". The saved record and audit export
+  do not keep this.
 - Checks ran on the pull request head, which may not equal the merged result, and may have been re-run since.
 - Flags are hints from file names and diff lines. No flag does not mean safe, and they do not cover every file that
   steers a build or an agent (for example lock files and instruction files).
