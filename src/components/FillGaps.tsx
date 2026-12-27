@@ -14,6 +14,14 @@ import { useCopy } from "./ui";
 type Stage = "gaps" | "questions" | "about" | "preview" | "done";
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
+/** The files not picked, without those that ask for text already typed: the form hides the fields of a file that is not picked. */
+export const keptLeft = (a: About, left: string[]): string[] => left.filter((f) => !(
+  (f === "docs/DESIGN.md" && [a.purpose, a.users, a.notFor].some((t) => t.trim())) || (f === "GOALS.md" && a.goals.some((g) => g.text.trim() || g.check.trim()))
+));
+
+/** Where "Keep editing" goes, so that the text is in view. The list of gaps has none of it: it goes where its button does. Null: stay. */
+export const keepEditing = (stage: Stage, picked: number, asks: boolean): Stage | null => (stage === "gaps" && picked > 0 ? (asks ? "questions" : "about") : null);
+
 /** What a project under way lacks, and what to do about it. Nothing is written into the project before "Create", after a preview. */
 export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAdd, onClose }: {
   p: Project; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; onClose: () => void;
@@ -56,6 +64,13 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
     to();
   };
   const close = () => leave(onClose);
+  const stay = () => {
+    const back = stage === "gaps" ? keptLeft(about, left) : left;
+    const picked = (gaps?.files ?? []).map((f) => f.path).filter((f) => !back.includes(f));
+    const to = keepEditing(stage, picked.length, needsAnswers(picked) && (!survey.accepted || openCount(survey) > 0));
+    setLeft(back);
+    if (to) go(to); else setLeaving(null);
+  };
 
   if (stage === "questions") {
     return <SurveyDialog p={p} survey={survey} onSaved={(s) => { latest.current = s; onSaved(s); }} onClose={() => { const s = latest.current; go(openCount(s) || !s.accepted ? "gaps" : "about"); }} />;
@@ -68,7 +83,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
         {leaving && (
           <div className="newp-git" role="alert">
             <p><b>What you wrote about the project is not saved.</b></p>
-            <div className="survey-acts"><Button variant="primary" onClick={() => setLeaving(null)}>Keep editing</Button><Button onClick={leaving}>Leave and lose it</Button></div>
+            <div className="survey-acts"><Button variant="primary" onClick={stay}>Keep editing</Button><Button onClick={leaving}>Leave and lose it</Button></div>
           </div>
         )}
         {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} onAdd={onAdd && ((items) => leave(() => onAdd(items)))} /> : <p role="status">Looking at the files…</p>)
