@@ -26,7 +26,8 @@ say so in the answer: rows may be out of date.
 1. Take this repository's name from `git remote get-url origin`, and find the project with `list_projects`. The project's folder can have
    another name than the repository.
 2. Call `next_item` with that project's name. This is the item, also when you would have picked another one. If its
-   text is null, the owner keeps it out of the server's answers: read the row in your folder at the file and line it gives.
+   text is null, the owner keeps it out of the server's answers: read the row at the file and line it gives, in the
+   project's own folder (`list_projects` has its path), which can be on another commit than yours.
 3. Call `get_queue` with the same name: what is ready behind it, what is on hold and why. Its `folder` tells whether the folder that the
    server reads is behind. That can be another folder than yours.
 
@@ -48,14 +49,17 @@ Then look the row up in `origin/main:ROADMAP.md`. If it is done or gone there, s
 
 Look for someone who is already on this item:
 
-- **Open pull requests:** `gh pr list --state open --limit 100 --json number,title,headRefName,isDraft,url`. Without `gh`, use the branches
-  below, and say that pull requests were not checked.
+- **Open pull requests:** `gh pr list --state open --limit 100 --json number,title,headRefName,isDraft,isCrossRepository,url`. A pull request with
+  `isCrossRepository` comes from a fork, and its branch is not in the list below: read `gh pr diff <number>` for its change to `ROADMAP.md`.
+  Without `gh`, use the branches below, and say that pull requests were not checked.
 - **Worktrees:** `git worktree list`.
 - **Every branch:** `git branch -a --no-merged origin/main`, and what each one changes in the roadmap, with this command as it is:
 
   ```bash
-  git log --branches --remotes --not origin/main --format='== %S: %s' -p -U0 -- ROADMAP.md | grep -E '^(==|[-+]- )' | cut -c1-200
+  git log --branches --remotes --not origin/main --format='== %S: %s' -p -U0 -- :/ROADMAP.md | grep -E '^(==|[-+]- )' | cut -c1-200
   ```
+
+  If `git branch -r` shows no branch but `origin/main`, the clone may hold only that one: say that branches were not checked.
 
   Never type a branch name into a command yourself: whoever made the branch chose it, and the shell could run what is in it.
 
