@@ -22,7 +22,7 @@ worktree-core = { git = "https://github.com/oratiostudio/worktree-explorer", tag
 # The OS keychain, one store per platform; nothing is kept in a file of ours.
 keyring-core = "1"
 # Reads workflow files for the exposure check. Pure Rust; anchors and aliases are refused before loading.
-yaml-rust2 = "0.11"
+yaml-rust2 = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
