@@ -55,7 +55,7 @@ const countText = (k: keyof HomeNeeds, n: number) => `${n} ${n === 1 ? KINDS[k].
 
 /** Three colours for seven kinds: it waits for an answer, it waits for a review, or something else holds it up. */
 const PARTS: { tone: BarTone; kinds: (keyof HomeNeeds)[]; word: string }[] = [
-  { tone: "wait", kinds: ["sessions", "jobs", "decisions", "approvals", "dates"], word: "waiting for an answer" },
+  { tone: "wait", kinds: ["sessions", "jobs", "decisions", "approvals", "dates"], word: "waiting for you" },
   { tone: "review", kinds: ["reviews"], word: "to review" },
   { tone: "stop", kinds: ["blocked"], word: "blocked" },
 ];

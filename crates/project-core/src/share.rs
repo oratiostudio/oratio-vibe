@@ -419,4 +419,20 @@ mod tests {
         apply(&mut ps, None);
         assert!(!ps[0].share_private_items && !ps[1].share_private_items);
     }
+
+    #[test]
+    fn redaction_drops_owners_and_milestones() {
+        let mut p = private_project();
+        p.planned.insert(
+            "i0".into(),
+            crate::planning::Planned {
+                owner: Some("LLAMA".into()),
+                milestone: Some("LLAMA".into()),
+                ..Default::default()
+            },
+        );
+        assert!(!serde_json::to_string(&redact(&p))
+            .unwrap()
+            .contains("LLAMA"));
+    }
 }

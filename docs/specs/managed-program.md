@@ -436,7 +436,8 @@ read, not as they were in the period, and the report says so. Spend and budget a
 
 **As built.** `planning.rs` reads "Owner", "Due" (or "Due date") and "Milestone" columns, and `(owner: …)`, `(due: YYYY-MM-DD)` and
 `(milestone: …)` in a row, beside the tracker rows. Unfinished items that are overdue or due within 7 days are listed in the app's "Needs you";
-the MCP server's `whats_needed_from_owner` does not list them. Plan has a "Milestones" view where a project has any of the fields. The
+the MCP server's `whats_needed_from_owner` does not list them, and "Start with" does not suggest them. Issues, owner and decision
+rows and repositories that are not checked out are not read for these fields. Plan has a "Milestones" view where a project has any of the fields. The
 fields are left out of output for a project whose text is withheld.
 
 ### 6.5 Step 11: add and edit items in the app

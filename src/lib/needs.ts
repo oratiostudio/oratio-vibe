@@ -54,8 +54,10 @@ export function homeNeeds(projects: Project[], work: Work | null = null, today: 
     for (const g of blocked(group)) out.blocked.push(...g.rows.map((r) => ({ ...r, note: blockerOf(r.text) ? `blocked by: ${g.by}` : g.by })));
   }
   const when = new Map<string, string>();
+  // A row that already waits for an answer or is blocked is not listed, and counted, a second time.
+  const there = new Set([...out.decisions, ...out.approvals, ...out.blocked].map((r) => `${r.path}\n${r.id}`));
   for (const p of projects) {
-    for (const { item, planned, note } of dueRows(p, today)) {
+    for (const { item, planned, note } of dueRows(p, today).filter((r) => !there.has(`${p.path}\n${r.item.id}`))) {
       when.set(`${p.path}\n${item.id}`, planned.due!);
       out.dates.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: item.text, rowId: item.rowId, id: item.id, file: item.file, line: item.line, blocks: [], note: planned.owner ? `${note}, owner ${planned.owner}` : note });
     }

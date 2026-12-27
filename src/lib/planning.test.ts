@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { dueNote, dueRows, milestones } from "./planning";
 import { homeNeeds } from "./needs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MilestonesView } from "../components/MilestonesView";
 import type { Project } from "./types";
 
 const item = (id: string, state: string) => ({ id, text: id, state, file: "ROADMAP.md", line: 1, rowId: null, refs: [], section: "" });
@@ -23,5 +26,12 @@ describe("due dates", () => {
 
   it("groups by milestone, the earliest first and rows without one last", () => {
     expect(milestones(project).map((m) => [m.name, m.done, m.rows.length])).toEqual([["v1", 1, 1], ["v2", 0, 1], [null, 0, 2]]);
+  });
+
+  it("hides texts, owners and milestone names under Hide private", () => {
+    const html = renderToStaticMarkup(createElement(MilestonesView, { p: project, masked: true, onItem: () => {} }));
+    expect(html).not.toContain("Ann");
+    expect(html).not.toContain("v2");
+    expect(html).toContain("Milestone 1");
   });
 });

@@ -2,8 +2,8 @@
 //! (docs/specs/managed-program.md, 6.4): an "Owner", "Due" or "Milestone" table column, or `(owner: …)`,
 //! `(due: 2027-01-15)` or `(milestone: …)` in a row. A date is what was typed; nothing is forecast or guessed.
 
-use crate::parse::{clean, is_separator, norm, split_row};
-use crate::Item;
+use crate::parse::{clean, norm, split_row};
+use crate::{Item, Kind};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -81,12 +81,30 @@ fn field_of(header: &str) -> Option<&'static str> {
     }
 }
 
+/// The line under a table's header: `|---|`, `| - |` and `| :-: |` alike, as the row parser reads them.
+fn divider(cells: &[String]) -> bool {
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let c = c.trim();
+            c.contains('-') && c.chars().all(|c| c == '-' || c == ':')
+        })
+}
+
+/// A table row's cells. A pipe written `\|` is part of a cell.
+fn cells_of(line: &str) -> Vec<String> {
+    split_row(&line.replace("\\|", "\u{1}"))
+        .into_iter()
+        .map(|c| c.replace('\u{1}', "|"))
+        .collect()
+}
+
 /// The cells of those columns, by line number (from 1).
 type Cells = BTreeMap<u32, Vec<(&'static str, String)>>;
 
 fn columns(text: &str) -> Cells {
     let mut out = BTreeMap::new();
     let mut at: Vec<(usize, &'static str)> = Vec::new();
+    let mut width = 0;
     let mut in_code = false;
     let lines: Vec<&str> = text.lines().collect();
     for (n, line) in lines.iter().enumerate() {
@@ -98,19 +116,24 @@ fn columns(text: &str) -> Cells {
             at.clear();
             continue;
         }
-        let cells = split_row(line);
-        if is_separator(&cells) {
+        let cells = cells_of(line);
+        if divider(&cells) {
             continue;
         }
         if lines
             .get(n + 1)
-            .is_some_and(|next| is_separator(&split_row(next)))
+            .is_some_and(|next| divider(&cells_of(next)))
         {
+            width = cells.len();
             at = cells
                 .iter()
                 .enumerate()
                 .filter_map(|(c, h)| Some((c, field_of(h)?)))
                 .collect();
+            continue;
+        }
+        // A row of another width cannot be read by the header's places.
+        if cells.len() != width {
             continue;
         }
         let found: Vec<_> = at
@@ -124,31 +147,47 @@ fn columns(text: &str) -> Cells {
     out
 }
 
-fn tokens(planned: &mut Planned, text: &str) {
+/// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
+fn tokens(planned: &mut Planned, text: &str, line: &str) {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| Regex::new(r"(?i)\((owner|due|milestone):\s*([^()]+)\)").unwrap());
+    let quoted: String = line
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .collect::<Vec<_>>()
+        .join(" ");
     for c in r.captures_iter(text) {
-        planned.put(&c[1].to_lowercase(), c[2].trim());
+        if !quoted.contains(&c[0]) {
+            planned.put(&c[1].to_lowercase(), c[2].trim());
+        }
     }
 }
 
-/// What the rows of `items` say, by `Item::id`. A row that says nothing is left out.
+/// What the rows of `items` say, by `Item::id`. A row that says nothing is left out. Only trackers are read: anyone can
+/// word the title of an issue.
 pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
-    let mut tables: HashMap<&str, Cells> = HashMap::new();
+    let mut files: HashMap<&str, (String, Cells)> = HashMap::new();
     let mut out = BTreeMap::new();
-    for it in items {
-        let table = tables.entry(&it.file).or_insert_with(|| {
-            crate::manifest::resolve_inside(root, &it.file)
+    for it in items.iter().filter(|i| i.kind != Kind::Issue) {
+        let (text, table) = files.entry(&it.file).or_insert_with(|| {
+            let text = crate::manifest::resolve_inside(root, &it.file)
                 .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
                 .and_then(|f| std::fs::read_to_string(f).ok())
-                .map(|text| columns(&text))
-                .unwrap_or_default()
+                .unwrap_or_default();
+            let table = columns(&text);
+            (text, table)
         });
         let mut planned = Planned::default();
         for (field, value) in table.get(&it.line).into_iter().flatten() {
             planned.put(field, value);
         }
-        tokens(&mut planned, it.full_text.as_deref().unwrap_or(&it.text));
+        let line = text.lines().nth((it.line as usize).saturating_sub(1));
+        tokens(
+            &mut planned,
+            it.full_text.as_deref().unwrap_or(&it.text),
+            line.unwrap_or_default(),
+        );
         if planned != Planned::default() {
             out.insert(it.id.clone(), planned);
         }
@@ -204,6 +243,15 @@ mod tests {
             (Some("Bo"), Some("2028-02-29"), Some("v2"))
         );
         assert_eq!(got[3], Planned::default());
+    }
+
+    #[test]
+    fn short_dividers_pipes_and_quoted_tokens() {
+        let got = read_text(
+            "# Roadmap\n\n| Task | Status | Owner |\n|-|-|-|\n| Add a \\| b | todo | Ann |\n\n- [ ] Parse `(due: 2027-01-01)` in rows\n",
+        );
+        assert_eq!(got[0].owner.as_deref(), Some("Ann"));
+        assert_eq!(got[1], Planned::default());
     }
 
     #[test]

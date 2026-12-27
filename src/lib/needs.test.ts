@@ -79,7 +79,7 @@ describe("Needs you on Home", () => {
     expect(html).toContain("See all 8");
     expect(html).not.toContain("t3");
     const [bar] = needBars(homeNeeds([secret()]), false);
-    expect(bar.parts.map((p) => p.words)).toEqual(["4 waiting for an answer", "1 to review", "1 blocked"]);
+    expect(bar.parts.map((p) => p.words)).toEqual(["4 waiting for you", "1 to review", "1 blocked"]);
   });
   it("keeps repositories that are no project here apart, and joins them only while names are hidden", () => {
     const job = (project: string) => ({ ...homeNeeds([secret()]).decisions[0], path: "", project, private: true });

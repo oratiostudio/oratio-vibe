@@ -38,7 +38,7 @@ describe("Home in the desktop app", () => {
   it("shows a waiting session also when the folder holds no project", () => {
     const html = home(work({ found: { list: [], elsewhere: { ...none, waiting: 1 } } }), {});
     expect(html).toContain("1 thing needs you");
-    expect(html).toContain('aria-label="Outside these projects: 1 waiting for an answer. Show the list"');
+    expect(html).toContain('aria-label="Outside these projects: 1 waiting for you. Show the list"');
     expect(home(work(), {})).not.toContain("needs you");
   });
 });
