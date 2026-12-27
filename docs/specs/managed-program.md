@@ -152,7 +152,8 @@ narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm r
 - UI tests cover the counts and their filters, masking under Hide private, and a word beside every glyph.
 - One manual check against a real repository that has all three merge styles. Done for merge and squash on
   2026-12-27: every listed change on this repository and on `worktree-explorer` named the pull request GitHub gives for
-  it. No rebase merge of several commits was found, so that case is still covered by tests only.
+  it. Done for a rebase merge of several commits the same day on `neovim/neovim`, which allows all three styles: the two
+  commits of its pull request 43416 showed as one row, and the pull request of every listed row matched GitHub.
 - A project scan and Home make no new calls.
 
 **Size** M. **Depends on** nothing.

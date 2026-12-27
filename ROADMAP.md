@@ -215,7 +215,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] CP1 Claude projects spec and roadmap rows (PR #163)
 - [x] CP2 Share Claude Code agents and skills in the repository: stop ignoring `.claude/agents/` and `.claude/skills/`, keep the rest of `.claude/` ignored (spec 4), depends on CP1 Claude projects spec (PR #165)
 - [x] CP3 Rust reviewer and test runner agents (spec 4), depends on CP2 Share Claude Code agents (PR #166)
-- [~] CP4 Setup guide for running this repository from a Claude project, with the instructions to paste (spec 3); written (PR #168), done when the owner has set up a project from it and one item reached a pull request, depends on CP1 Claude projects spec
+- [x] CP4 Setup guide for running this repository from a Claude project, with the instructions to paste (spec 3); written (PR #168). Done: the owner counts the project set up with instructions adapted from it, where a cloud thread took PR #182 to merge (CI work the owner asked for, not a roadmap item), depends on CP1 Claude projects spec
 - [x] CP5 `/vibe-next` skill: show the next ready item, check for clashes, and wait for the owner's go-ahead (spec 5), depends on CP2 Share Claude Code agents (PR #167)
 - [x] CP6 Hosted MCP server spec, design only (spec 6; docs/specs/hosted-mcp.md), depends on CP1 Claude projects spec (PR #169)
 - [ ] CP7 Hosted MCP server: read-only tools for public repositories (spec 6), depends on Decide on CP7, and after CP6
@@ -249,7 +249,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] Hand to agent no longer takes a run log such as `build-log/DEVLEAD_RUN.md` for the lead prompt (PR #162)
 - [x] Org view follow-up: the age of "Needs you" rows in the app and in `whats_needed_from_owner` (org view spec 5 and 8.1), taken from `git blame` of the row's line (PR #177)
 - [x] Sessions follow-ups: match sessions to run records, tell whether another tool's process is alive, and check that desktop app sessions appear in the list. Done: running sessions say which approved run or button started them, and desktop app sessions do appear (macOS, Claude Code 2.1.352) (PR #178), and the view says which other coding agents are running in the project, read from the process list, which the owner approved on 2026-12-27 (PR #180)
-- [~] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4). Merge and squash matched GitHub on this repository and worktree-explorer (PR #179). Remaining: a rebase merge of several commits
+- [x] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4). Merge and squash matched GitHub on this repository and worktree-explorer (PR #179). A rebase merge of two commits matched on neovim/neovim (PR #190)
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 
 ## On hold: decisions needed
