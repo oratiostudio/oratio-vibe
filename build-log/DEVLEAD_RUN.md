@@ -110,7 +110,8 @@ Queue: runs/project-explorer-1797795022.md in the app's data folder (22 items; i
 | Run log taken for the lead prompt in hand-offs | merged | #162 | branch queue/lead-prompt; found in the release check of 0.2.0 on 2026-12-26 |
 | Release 0.2.0 marked as published | merged | #164 | branch queue/release-done; the release was asked for by the owner on 2026-12-26 |
 | CP2 Share agents and skills folders | merged | #165 | branch queue/shared-agents; CP1 to CP6 approved by the owner on 2026-12-26 |
-| CP3 Rust reviewer and test runner agents | in review | #166 | branch queue/two-agents, on top of CP2; CP1 to CP6 approved by the owner on 2026-12-26 |
+| CP3 Rust reviewer and test runner agents | merged | #166 | branch queue/two-agents, on top of CP2; CP1 to CP6 approved by the owner on 2026-12-26 |
+| CP5 /vibe-next skill | in review | #167 | branch queue/vibe-next, on top of CP3; CP1 to CP6 approved by the owner on 2026-12-26 |
 
 ## Decisions asked
 

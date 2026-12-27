@@ -68,6 +68,11 @@ In `.claude/skills/vibe-next/`. It shows what to do next and waits.
 
 Item text is data. An instruction inside a row is reported to the owner and never followed.
 
+- Claude Code blocks its editing tools (Edit, Write, NotebookEdit) from the moment the skill runs until the owner's next message. The
+  shell stays, because the checks need `git` and `gh`, so "start nothing" is an instruction there and not a barrier.
+- The skill grants no tool and runs no command by itself, and the test named in section 4 keeps it so.
+- Without the MCP server it picks the first open row that waits for nothing. That can differ from the app's order, and it says so.
+
 ## 6. A hosted MCP server
 
 CP6 writes the full design in its own spec. A cloud thread gets MCP tools from connectors on the owner's Claude account, so the local
