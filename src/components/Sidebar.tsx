@@ -22,9 +22,9 @@ interface Props {
 }
 
 export function Sidebar({ view, current, counts, runnerOn, onSelect }: Props) {
-  const [opened, setOpened] = useState(false);
-  // The page that is open always has its entry.
-  const advanced = opened || (current && ADVANCED.some(([key]) => key === view));
+  const [opened, setOpened] = useState<boolean | null>(null);
+  // Open by itself while one of its pages is, until the toggle says otherwise.
+  const advanced = opened ?? (current && ADVANCED.some(([key]) => key === view));
   const entry = ([key, label]: readonly [View, string]) => {
     const n = counts[key] ?? 0;
     const words = COUNTED[key];

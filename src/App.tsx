@@ -60,7 +60,7 @@ export default function App() {
   const [group, setGroup] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   // asked again on each move between pages, so turning the runner on or off shows without a restart
-  const runnerOn = useRunnerOn(`${view} ${settings}`);
+  const runnerOn = useRunnerOn(`${view} ${settings} ${open?.path ?? ""}`);
   const [creating, setCreating] = useState(false);
   /** What AI tools drafted, the list of it, and the draft that New project starts from. */
   const drafts = useAiDrafts();

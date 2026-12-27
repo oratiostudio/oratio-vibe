@@ -6,7 +6,8 @@ export const readRunnerOn = (read: () => Promise<boolean>): Promise<boolean> => 
 
 /** Whether the background runner is on, asked again whenever `again` changes. */
 export function useRunnerOn(again: unknown): boolean {
-  const [on, setOn] = useState(false);
+  // a browser has sample data only, so Live stays reachable there
+  const [on, setOn] = useState(!isDesktop);
   useEffect(() => {
     if (!isDesktop) return;
     let live = true;
