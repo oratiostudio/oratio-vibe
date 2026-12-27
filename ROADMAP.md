@@ -215,7 +215,7 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 - [x] CP1 Claude projects spec and roadmap rows (PR #163)
 - [x] CP2 Share Claude Code agents and skills in the repository: stop ignoring `.claude/agents/` and `.claude/skills/`, keep the rest of `.claude/` ignored (spec 4), depends on CP1 Claude projects spec (PR #165)
 - [x] CP3 Rust reviewer and test runner agents (spec 4), depends on CP2 Share Claude Code agents (PR #166)
-- [~] CP4 Setup guide for running this repository from a Claude project, with the instructions to paste (spec 3); written (PR #168), done when the owner has set up a project from it and one item reached a pull request, depends on CP1 Claude projects spec
+- [x] CP4 Setup guide for running this repository from a Claude project, with the instructions to paste (spec 3); written (PR #168). Done: the owner counts the project set up with instructions adapted from it, where a cloud thread took PR #182 to merge (CI work the owner asked for, not a roadmap item), depends on CP1 Claude projects spec
 - [x] CP5 `/vibe-next` skill: show the next ready item, check for clashes, and wait for the owner's go-ahead (spec 5), depends on CP2 Share Claude Code agents (PR #167)
 - [x] CP6 Hosted MCP server spec, design only (spec 6; docs/specs/hosted-mcp.md), depends on CP1 Claude projects spec (PR #169)
 - [ ] CP7 Hosted MCP server: read-only tools for public repositories (spec 6), depends on Decide on CP7, and after CP6

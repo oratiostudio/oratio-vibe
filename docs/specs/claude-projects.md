@@ -18,8 +18,9 @@ starts and follows several threads) does the work. GitHub connects the two: thre
 ## 3. Setting up the project
 
 The steps are in [the setup guide](../claude-project-guide.md). How Claude projects behave was read in
-[their documentation](https://code.claude.com/docs/en/claude-projects) on 2026-12-26. The guide has not been tried yet: the owner's first item
-from it does that, and corrects this section.
+[their documentation](https://code.claude.com/docs/en/claude-projects) on 2026-12-26. It was tried on 2026-12-27: in a project whose instructions were adapted
+from the guide, with a draft pull request rule added, a cloud thread took PR #181 and PR #182 to merge. That was CI work the owner asked
+for, not a roadmap item, and the owner counts it for CP4.
 
 | Where a thread runs | What it can use |
 |---|---|
