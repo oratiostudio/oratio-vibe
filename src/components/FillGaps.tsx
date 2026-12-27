@@ -22,7 +22,7 @@ export const keptLeft = (a: About, left: string[]): string[] => left.filter((f) 
 /** Where "Keep editing" goes, so that the text is in view. The list of gaps has none of it: it goes where its button does. Null: stay. */
 export const keepEditing = (stage: Stage, picked: number, asks: boolean): Stage | null => (stage === "gaps" && picked > 0 ? (asks ? "questions" : "about") : null);
 
-/** What a project under way lacks, and what to do about it. Nothing is written into the project before "Create", after a preview. */
+/** What a project under way lacks, and what to do about it. Nothing is written into the project before the owner says yes, after a preview. */
 export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAdd, onClose }: {
   p: Project; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; onClose: () => void;
 }) {
@@ -37,6 +37,10 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
   const [made, setMade] = useState<Created | null>(null);
   /** The question whether to write is open. */
   const [asking, setAsking] = useState(false);
+  const write = useRef<HTMLButtonElement>(null);
+  const declined = useRef(false);
+  // "Not now": back to the button that asked
+  useEffect(() => { if (!asking && declined.current) { declined.current = false; write.current?.focus(); } }, [asking]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
@@ -57,7 +61,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
     try { await f(); } catch (e) { setError(said(e)); } finally { setBusy(false); }
   };
   const preview = () => run(async () => { setDraft(await api.previewProjectFiles(p, about, only)); setStage("preview"); });
-  const create = () => run(async () => { const m = await api.createProjectFiles(p, about, only, draft!.digest); if (m.created.length) onMade(); setMade(m); setStage("done"); });
+  const create = () => run(async () => { const m = await api.createProjectFiles(p, about, only, draft!.digest); if (m.created.length) onMade(); setMade(m); setStage("done"); }).finally(() => setAsking(false));
   /** Where the owner goes when the text on the form may be lost. */
   const leave = (to: () => void) => {
     // only its own button loses the text, not a second Escape or click
@@ -71,6 +75,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
     const picked = (gaps?.files ?? []).map((f) => f.path).filter((f) => !back.includes(f));
     const to = keepEditing(stage, picked.length, needsAnswers(picked) && (!survey.accepted || openCount(survey) > 0));
     setLeft(back);
+    setAsking(false);
     if (to) go(to); else setLeaving(null);
   };
 
@@ -93,12 +98,12 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
           : made ? <Done made={made} steps={addedSteps(made.created, p, !!draft?.envOpen)} head={head} /> : null}
         {error && <Flash variant="danger"><span role="alert">{error}</span></Flash>}
-        {!leaving && stage === "preview" && asking && fresh > 0 && <WriteAsk files={fresh} pr={!!(p.remote && p.head)} busy={busy} onYes={create} onNo={() => setAsking(false)} />}
+        {!leaving && stage === "preview" && asking && fresh > 0 && <WriteAsk files={fresh} pr={!!(p.remote && p.head)} busy={busy} onYes={create} onNo={() => { declined.current = true; setAsking(false); }} />}
         {!leaving && stage !== "gaps" && !(stage === "preview" && asking) && (
           <div className="survey-acts">
             {stage === "about" && <Button variant="primary" disabled={busy || missing(about, only).length > 0} onClick={preview}>{busy ? "Preparing…" : "Show the files"}</Button>}
             {stage === "about" && <Button disabled={busy} onClick={() => go("gaps")}>Back</Button>}
-            {stage === "preview" && fresh > 0 && <Button variant="primary" onClick={() => { setError(null); setAsking(true); }}>{`Write ${fresh} ${fresh === 1 ? "file" : "files"}…`}</Button>}
+            {stage === "preview" && fresh > 0 && <Button ref={write} variant="primary" onClick={() => { setError(null); setAsking(true); }}>{`Write ${fresh} ${fresh === 1 ? "file" : "files"}…`}</Button>}
             {stage === "preview" && <Button disabled={busy} onClick={() => go("about")}>Back</Button>}
             {stage === "done" && <Button variant="primary" onClick={close}>Back to the list</Button>}
           </div>
@@ -108,7 +113,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
   );
 }
 
-/** Asked before anything is written. `pr`: the project is on GitHub and has a commit, so a pull request can follow. */
+/** Asked before anything is written. `pr`: the project has a remote and a commit, so a pull request can follow. */
 export function WriteAsk({ files, pr, busy, onYes, onNo }: { files: number; pr: boolean; busy: boolean; onYes: () => void; onNo: () => void }) {
   const n = `${files} ${files === 1 ? "file" : "files"}`;
   const head = useRef<HTMLParagraphElement>(null);
@@ -117,7 +122,7 @@ export function WriteAsk({ files, pr, busy, onYes, onNo }: { files: number; pr: 
   return (
     <div className="newp-git" role="group" aria-label="Write the files?">
       <p ref={head} tabIndex={-1}><b>Write {n} into the project&apos;s folder?</b></p>
-      <p>{pr ? "Most repositories take changes only through a pull request. The app does not commit, push or open one: after writing, it shows the commands for a new branch, and you open the pull request on GitHub." : "The app does not commit them. After writing, it shows the commands to save them in Git."}</p>
+      <p>{pr ? "Most repositories take changes only through a pull request. The app does not commit, push or open one: after writing, it shows the commands for a new branch, and you open the pull request." : "The app does not commit or push them. After writing, it shows the commands to save them in Git."}</p>
       <div className="survey-acts"><Button variant="primary" disabled={busy} onClick={onYes}>{busy ? "Writing…" : `Yes, write ${n}`}</Button><Button disabled={busy} onClick={onNo}>Not now</Button></div>
     </div>
   );
