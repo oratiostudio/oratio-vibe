@@ -484,7 +484,7 @@ fn read_version(root: &Path, p: &Project, sha: &str, path: &str) -> Option<Vec<I
 }
 
 /// A partial clone read with a git that cannot be told not to fetch: reading its history would write to it.
-fn would_fetch(root: &Path, git_version: &str) -> bool {
+pub(crate) fn would_fetch(root: &Path, git_version: &str) -> bool {
     let promisor = git::run(
         root,
         &[

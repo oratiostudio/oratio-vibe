@@ -141,6 +141,12 @@ fn set_session_guard_cmd(app: tauri::AppHandle, project: String, on: bool) -> Re
     )
 }
 
+/// Whether `runner.json` turns the background runner on. A missing or rejected file is "off".
+#[tauri::command]
+fn runner_on_cmd(app: tauri::AppHandle) -> Result<bool, String> {
+    Ok(project_runner::settings::load(&data_dir(&app)?).is_ok())
+}
+
 /// The runner's job limits, from `runner.json`.
 #[tauri::command]
 fn runner_limits_cmd(app: tauri::AppHandle) -> Result<runner_limits::LimitsView, String> {
@@ -2026,6 +2032,7 @@ pub fn run() {
             open_worktree_in_vscode,
             open_worktree_in_claude,
             cleanup_enabled_cmd,
+            runner_on_cmd,
             runner_limits_cmd,
             session_guard_cmd,
             set_session_guard_cmd,
