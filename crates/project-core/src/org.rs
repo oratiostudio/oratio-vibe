@@ -37,6 +37,8 @@ pub struct Row {
     pub blocks: Vec<Blocks>,
     /// Why a queue item is held, when it is.
     pub why: Option<String>,
+    /// Days since the row's line was last changed, on "Needs you" rows whose history can be read.
+    pub age_days: Option<u64>,
 }
 
 pub fn is_public(p: &Project) -> bool {
@@ -68,6 +70,7 @@ pub fn row(p: &Project, it: &Item) -> Row {
         priority: priority_of(&it.text),
         blocks: vec![],
         why: None,
+        age_days: None,
     }
 }
 
@@ -110,6 +113,14 @@ fn prio(r: &Row) -> u32 {
 /// Band 1: open owner and decision rows, and queue items held because a person must act. Highest priority first,
 /// then the rows that hold up the most work.
 pub fn needs_you(all: &[&Project]) -> Vec<Row> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let age = |p: &Project, it: &Item| {
+        p.changed
+            .get(&crate::ages::key(&it.file, it.line))
+            .map(|t| crate::ages::days(*t, now))
+    };
     let mut rows = vec![];
     for p in all {
         for t in &p.tracked {
@@ -119,6 +130,7 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
                 continue;
             }
             let mut r = row(p, &t.item);
+            r.age_days = age(p, &t.item);
             if let Some(id) = &t.item.row_id {
                 r.blocks = citing(all, id, &t.item.hash, &p.name);
             }
@@ -136,6 +148,7 @@ pub fn needs_you(all: &[&Project]) -> Vec<Row> {
                 continue;
             };
             let mut r = row(p, it);
+            r.age_days = age(p, it);
             r.why = Some(if open(p) {
                 h.reason.clone()
             } else {
