@@ -75,7 +75,7 @@ export interface WorktreeList { worktrees: WorktreeInfo[]; liveError: string | n
 export interface Found { path: string; name: string; git: boolean; githubDir: boolean; viaWorktree: boolean }
 export interface Launched { launched: boolean; command: string; terminal: string | null; pastePrompt: boolean; /** As given to the tool, to paste. */ prompt: string; /** Why this start was not added to the permanent record. */ recordWarning?: string | null }
 /** A Claude Code session, with the project and branch of the innermost worktree it is in. */
-export interface Session { path: string; branch: string | null; pid: number; name: string; startedAtMs: number; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
+export interface Session { path: string; branch: string | null; pid: number; name: string; startedAtMs: number; sessionId?: string; status: "busy" | "idle" | "waiting" | "unknown"; waitingFor: string | null }
 
 export interface QueueEntry { id: string; hash: string }
 /** `stale`: a claim by an agent-named branch that looks abandoned. Still held until the owner takes the item back. */

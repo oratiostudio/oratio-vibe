@@ -1,3 +1,4 @@
+import { itemsText } from "./record";
 // Sessions started from the app, as the permanent record keeps them.
 import { toolName } from "./tool";
 import type { Item, LaunchedSession, LaunchPage, TiedChange } from "./types";
@@ -49,3 +50,13 @@ export async function readSessions(page: (offset: number) => Promise<LaunchPage>
 
 /** How the record names a row: its id, or `#` and the hash of its text. */
 export const recordId = (it: Pick<Item, "rowId" | "hash">): string => it.rowId ?? `#${it.hash}`;
+
+/** What the record says of a running session the app started, by session id. Other tools take no id, so they never match. */
+export function launchesBySession(launches: LaunchedSession[]): Map<string, LaunchedSession> {
+  return new Map(launches.flatMap((l) => (l.sessionId ? [[l.sessionId, l] as const] : [])));
+}
+
+export function startedText(l: LaunchedSession): string {
+  const items = itemsText(l.items);
+  return `${l.runId ? "Approved run" : FROM_WORD[l.from] ?? "Started here"}${items && `: ${items}`}`;
+}

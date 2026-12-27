@@ -1,3 +1,4 @@
+import { launchesBySession, startedText } from "../lib/launches";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Flash, FormControl, IconButton, Label, Select, TextInput } from "@primer/react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
@@ -6,7 +7,7 @@ import { useAmounts } from "../lib/amounts";
 import { itemView, UNLOCK } from "../lib/board";
 import { HIDDEN_TEXT, visibilityOf } from "../lib/org";
 import { sessionState, buildApproval, changedSince, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, queueKey, resumePrompt, topN } from "../lib/run";
-import type { Item, Limits, OnHold, Project, Queue as QueueData, Session, LedgerRow, PriceTable } from "../lib/types";
+import type { Item, Limits, OnHold, Project, Queue as QueueData, Session, LedgerRow, PriceTable, LaunchedSession } from "../lib/types";
 import { ago } from "../lib/format";
 import { agoText } from "../lib/cache";
 import { useNow } from "../lib/useNow";
@@ -59,7 +60,7 @@ export function RunView({ p, work, data, onRefresh, masked, active = true, onCos
         <button className="linkbtn small" onClick={() => toggle(false)}>Turn off</button>
       </div>
       <ToolPicker path={p.path} />
-      <Sessions path={p.path} work={work} masked={masked} />
+      <Sessions path={p.path} p={p} work={work} masked={masked} />
       <Queue p={p} onRefresh={onRefresh} masked={masked} active={active} />
       <Progress p={p} data={data} onRefresh={onRefresh} masked={masked} active={active} onCost={onCost} />
     </div>
@@ -67,7 +68,8 @@ export function RunView({ p, work, data, onRefresh, masked, active = true, onCos
 }
 
 /** This project's Claude Code sessions, from the watcher's list. */
-export function Sessions({ path, work, masked }: { path: string; work: Work | null; masked: boolean }) {
+export function Sessions({ path, p, work, masked }: { path: string; p?: Project; work: Work | null; masked: boolean }) {
+  const [started, setStarted] = useState<Map<string, LaunchedSession>>(new Map());
   const now = useNow();
   const read = work?.sessions;
   const seen = useRef<number | null | undefined>(null);
@@ -75,6 +77,14 @@ export function Sessions({ path, work, masked }: { path: string; work: Work | nu
   const [err, setErr] = useState<{ why: string; readAt?: number | null } | null>(null);
   const load = () => { setErr(null); api.watchWork().catch((e) => setErr({ why: String((e as Error)?.message ?? e), readAt: seen.current })); };
   const list = sessionsOf(work, path);
+  // read again only when another session appears or one ends
+  const ids = list.map((s) => s.sessionId ?? "").join(" ").trim();
+  useEffect(() => {
+    if (!ids || !p) return;
+    let live = true;
+    api.launches(p).then((page) => { if (live) setStarted(launchesBySession(page.sessions)); }, () => {});
+    return () => { live = false; };
+  }, [path, ids]); // eslint-disable-line react-hooks/exhaustive-deps
   // a click that failed is forgotten once a later read arrives
   const why = read?.error ?? (err && err.readAt === read?.readAt ? err.why : null);
   return (
@@ -87,14 +97,14 @@ export function Sessions({ path, work, masked }: { path: string; work: Work | nu
       {!read && !why && <p className="muted small">{isDesktop ? "Reading the sessions…" : "Sessions are listed only in the desktop app."}</p>}
       {read && !why && !read.found && <p className="muted small">Claude Code was not found on this computer, so its sessions cannot be listed.</p>}
       {read?.found && !why && list.length === 0 && <p className="muted small">No Claude Code sessions are running in this project's folder or its worktrees.</p>}
-      <SessionList sessions={list} masked={masked} />
+      <SessionList sessions={list} masked={masked} started={started} />
       <p className="muted small">Only each session's folder, name, id, start time, state, what it waits for and process id are kept: no output or transcript. Sessions from other tools are not listed yet.</p>
     </div>
   );
 }
 
 /** A session is often named after its task, and what it waits for can quote one, so neither is shown when masked. */
-export function SessionList({ sessions, masked }: { sessions: Session[]; masked: boolean }) {
+export function SessionList({ sessions, masked, started }: { sessions: Session[]; masked: boolean; started?: Map<string, LaunchedSession> }) {
   return (
     <>
       {sessions.map((s) => {
@@ -105,6 +115,7 @@ export function SessionList({ sessions, masked }: { sessions: Session[]; masked:
             <span className="sname">{masked ? "Private session" : s.name || "(unnamed session)"}</span>
             <span className="sstate">{st.label}</span>
             {!masked && s.branch && <span className="muted small">⑂ {s.branch}</span>}
+            {started?.get(s.sessionId ?? "") && <span className="muted small">{startedText(started.get(s.sessionId ?? "")!)}</span>}
             <span className="muted small">started {ago(s.startedAtMs / 1000)} · pid {s.pid}</span>
           </div>
         );
