@@ -751,8 +751,6 @@ fn build_record(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut items = items;
-    project_core::handoff::from_tracker(dir, &mut items);
     let goals = project_core::goals::of_items(dir, &items);
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
@@ -874,6 +872,8 @@ fn preview_run(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    let mut items = items;
+    project_core::handoff::from_tracker(&project_core::scan::task_rows(dir), &mut items);
     let mut record = build_record(
         dir,
         || brief::for_agent(dir, data, use_gh),
@@ -922,12 +922,17 @@ fn newest_run(runs: &Path, want: &str) -> Option<RunRecord> {
 }
 
 /// The task files are read again here, not taken from what the window showed: a row that was edited, finished, put on hold or
-/// removed since then was not what the owner approved.
-fn refuse_changed(dir: &Path, items: &[ApprovedItem]) -> Result<(), String> {
+/// removed since then was not what the owner approved. Gives the items with the check and the title of the rows it compared, which is
+/// what the session gets: the files are not read for them once more.
+fn refuse_changed(dir: &Path, items: &[ApprovedItem]) -> Result<Vec<ApprovedItem>, String> {
     let now = project_core::scan::task_rows(dir);
     let changed = project_core::queue::changed_rows(&now, items).len();
     match changed {
-        0 => Ok(()),
+        0 => {
+            let mut items = items.to_vec();
+            project_core::handoff::from_tracker(&now, &mut items);
+            Ok(items)
+        }
         1 => Err("Nothing was approved: 1 of these rows changed in its file since it was shown. Look at the list again, then approve.".into()),
         n => Err(format!("Nothing was approved: {n} of these rows changed in their files since they were shown. Look at the list again, then approve.")),
     }
@@ -952,7 +957,7 @@ async fn approve_run(
 ) -> Result<Approved, String> {
     blocking(move || {
         let dir = project_dir(&project)?;
-        refuse_changed(&dir, &items)?;
+        let items = refuse_changed(&dir, &items)?;
         let (t, program) = tool_bin(tool.as_deref())?;
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2801,13 +2806,22 @@ mod tests {
             )
             .unwrap()
             .handoff;
+            assert!(refuse_changed(&proj, &sent()).is_err(), "forged");
+            let mut seen = sent();
+            seen[0].done_when = Some("llamas arrive".into());
+            seen[0].bare = Some("forged by the window".into());
+            let approved = refuse_changed(&proj, &seen).unwrap();
+            // a change after the comparison is not what was approved
+            let shown_file = std::fs::read_to_string(proj.join("ROADMAP.md")).unwrap();
+            let changed = shown_file.replace("llamas", "alpacas");
+            std::fs::write(proj.join("ROADMAP.md"), changed).unwrap();
             let brief = || brief::for_agent(&proj, Some(&data), false);
             let record = prepare_run(
                 &proj,
                 brief,
                 Default::default,
                 &runs,
-                sent(),
+                approved,
                 vec![],
                 limits(),
                 None,
@@ -2815,9 +2829,10 @@ mod tests {
                 false,
             )
             .unwrap();
+            std::fs::write(proj.join("ROADMAP.md"), shown_file).unwrap();
             let written = std::fs::read_to_string(&record.handoff_file).unwrap();
             for md in [&shown, &written] {
-                assert!(!md.contains("forged"), "{md}");
+                assert!(!md.contains("forged") && !md.contains("alpacas"), "{md}");
             }
             let line = |md: &str| {
                 md.lines()

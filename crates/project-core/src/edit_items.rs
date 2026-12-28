@@ -257,14 +257,9 @@ impl<'a> File<'a> {
 
     /// Whether the text of a list row goes on in the next line.
     fn goes_on(&self, ix: usize) -> bool {
-        static NEW: OnceLock<Regex> = OnceLock::new();
-        let new = re(
-            &NEW,
-            r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||```|~~~|<!--|>)",
-        );
-        self.lines.get(ix + 1).is_some_and(|l| {
-            !l.trim().is_empty() && !new.is_match(l) && crate::done_when::line_below(l).is_none()
-        })
+        self.lines
+            .get(ix + 1)
+            .is_some_and(|l| crate::parse::is_more_text(l))
     }
 
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.

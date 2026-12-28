@@ -27,10 +27,9 @@ impl ApprovedItem {
     }
 }
 
-/// Take the check and the title of each approved item from the row as the project's files hold it now. What is not there any more, in
+/// Take the check and the title of each approved item from `rows`, the project's rows as its files hold them now. What is not there any more, in
 /// a preview of an older list, stays as the window showed it.
-pub fn from_tracker(root: &std::path::Path, items: &mut [ApprovedItem]) {
-    let rows = crate::scan::task_rows(root);
+pub fn from_tracker(rows: &[crate::Item], items: &mut [ApprovedItem]) {
     for a in items {
         let same = |r: &&crate::Item| {
             r.file == a.file && r.hash == a.hash && r.section == a.section && r.text == a.text
@@ -589,7 +588,7 @@ mod tests {
             .collect();
         // now the first is where the second was
         write("one\n\n");
-        from_tracker(t.path(), &mut items);
+        from_tracker(&crate::scan::task_rows(t.path()), &mut items);
         let checks: Vec<_> = items.iter().map(|i| i.done_when.as_deref()).collect();
         assert_eq!(checks, [Some("A"), Some("B")]);
     }

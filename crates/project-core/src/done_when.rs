@@ -26,14 +26,18 @@ pub(crate) fn is_header(header: &str) -> bool {
     )
 }
 
-/// What an indented "Done when:" line says, with or without a bullet or a checkbox.
+/// What an indented "Done when:" line says, with or without a bullet or a checkbox. A withdrawn one, `[-]`, says nothing.
 pub(crate) fn line_below(line: &str) -> Option<&str> {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| {
-        Regex::new(r"(?i)^\s+(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX~/\-]\]\s+)?[*_]*done when[*_]*\s*:[*_]*\s*(.*)$")
+        Regex::new(r"(?i)^\s+(?:(?:[-*+]|\d+[.)])\s+)?(?:\[([ xX~/\-])\]\s+)?[*_]*done when[*_]*\s*:[*_]*\s*(.*)$")
             .unwrap()
     });
-    Some(r.captures(line)?.get(1)?.as_str())
+    let c = r.captures(line)?;
+    match c.get(1).is_some_and(|mark| mark.as_str() == "-") {
+        true => Some(""),
+        false => Some(c.get(2)?.as_str()),
+    }
 }
 
 /// A check as it is shown, or `None` when nothing is said.
@@ -269,6 +273,47 @@ mod tests {
             read("# Roadmap\n- a note\n  - [ ] Done when: it runs\n- [-] Withdrawn\n  - [ ] Done when: gone\n"),
             [("Done when: it runs".into(), None)]
         );
+    }
+
+    #[test]
+    fn a_withdrawn_check_is_none() {
+        let md = "# Roadmap\n- [ ] Ship\n  - [-] Done when: the old one opens\n  - [ ] Done when: the new one opens\n- [ ] Shed\n  - [-] Done when: gone\n";
+        assert_eq!(checks(md), [Some("the new one opens".into()), None]);
+    }
+
+    #[test]
+    fn a_check_belongs_to_a_row_whose_text_goes_on_in_the_next_lines() {
+        for check in ["Done when: both open", "- [ ] Done when: both open"] {
+            let md =
+                format!("# Roadmap\n- [ ] Export as CSV and\nPDF for\nevery client\n  {check}\n");
+            let want = [("Export as CSV and".into(), Some("both open".into()))];
+            assert_eq!(read(&md), want, "{check}");
+        }
+        // after an empty line it is a paragraph of its own, and a heading ends the row
+        for between in ["\nMore words.\n", "## Later\n"] {
+            let md = format!("# Roadmap\n- [ ] Ship\n{between}  Done when: it runs\n");
+            assert_eq!(checks(&md), [None], "{between}");
+        }
+    }
+
+    #[test]
+    fn a_tab_is_as_wide_as_in_markdown() {
+        let md = "# Roadmap\n- [ ] Parent\n  - [ ] Child\n\tDone when: the child works\n";
+        assert_eq!(checks(md), [None, Some("the child works".into())]);
+        let md = "# Roadmap\n- [ ] Parent\n\t- [ ] Child\n  Done when: the parent works\n";
+        assert_eq!(checks(md), [Some("the parent works".into()), None]);
+    }
+
+    #[test]
+    fn a_check_column_before_the_task_does_not_take_its_place() {
+        let md = "# Roadmap\n| ID | Done when | Task | Cost | Status |\n|---|---|---|---|---|\n| A1 | LLAMA | Export the report (done when: LLAMA) | $90 | todo |\n| A2 | LLAMA | | $90 | todo |\n| A3 | - | Lamp | $90 | todo |\n\n| Done when | Acceptance | Feature | Status |\n|---|---|---|---|\n| LLAMA | LLAMA | Hedge | todo |\n";
+        let got = rows(md);
+        let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
+        assert_eq!(
+            titles,
+            ["A1 — Export the report", "A2", "A3 — Lamp", "Hedge"]
+        );
+        assert_eq!(got[0].text, "A1 — LLAMA", "the hash stays what it was");
     }
 
     #[test]

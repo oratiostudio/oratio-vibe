@@ -536,6 +536,22 @@ pub(crate) fn is_list_row(t: &str) -> bool {
     rest.starts_with(char::is_whitespace)
 }
 
+/// Whether a line below a list row or its text can be more of that text, as Markdown has it whatever its indentation is.
+pub(crate) fn is_more_text(line: &str) -> bool {
+    static NEW: OnceLock<Regex> = OnceLock::new();
+    let new = re(
+        &NEW,
+        r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||```|~~~|<!--|>)",
+    );
+    !line.trim().is_empty() && !new.is_match(line) && done_when::line_below(line).is_none()
+}
+
+/// How far a line is indented, in columns: a tab goes to the next multiple of four.
+fn indentation(line: &str) -> usize {
+    let space = line.chars().take_while(|c| c.is_whitespace());
+    space.fold(0, |at, c| if c == '\t' { at + 4 - at % 4 } else { at + 1 })
+}
+
 /// A stable id at the start of a row: `Q54`, `HD-131`, `OQ-3`. Priorities (`P0` to `P3`) are not ids.
 pub fn row_id(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -600,10 +616,11 @@ pub(crate) fn status_cell(cells: &[String], ix: usize, width: usize) -> usize {
     }
 }
 
-/// The columns of a table that hold an acceptance check, and how many it has.
+/// The columns of a table that hold an acceptance check, the one that names the task, and how many it has.
 #[derive(Default)]
 struct Checks {
     cols: Vec<usize>,
+    task: Option<usize>,
     width: usize,
 }
 
@@ -613,6 +630,22 @@ impl Checks {
         let is = |c: &usize| done_when::is_header(&cells[*c].0);
         Checks {
             cols: (0..cells.len()).filter(is).collect(),
+            task: cells.iter().position(|(c, _)| {
+                matches!(
+                    norm(c).trim(),
+                    "task"
+                        | "tasks"
+                        | "item"
+                        | "feature"
+                        | "story"
+                        | "ticket"
+                        | "work"
+                        | "title"
+                        | "name"
+                        | "description"
+                        | "what"
+                )
+            }),
             width: cells.len(),
         }
     }
@@ -664,6 +697,11 @@ impl Body {
             |at: usize| table.cols.iter().any(|c| near(*c, at)) || (0..at).any(|c| goes_on(c, at));
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
         let whole = join(text.iter().map(|(_, c)| *c));
+        // a check among the first cells does not take the place of the task
+        if at.iter().any(|c| is_check(*c)) {
+            let task = table.task.filter(|c| extra == 0 && !at.contains(c));
+            at.extend(task.filter(|c| *c < cells.len()));
+        }
         let own = match at
             .iter()
             .any(|c| is_check(*c) || split[*c].0 != cells[*c].0)
@@ -759,14 +797,19 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut checks = Checks::default();
     // the list rows that the line is nested in: their indentation and line
     let mut above: Vec<(usize, usize)> = Vec::new();
+    // whether the line before is the text of a list row
+    let mut in_text = false;
     let mut legend = false;
 
     let lines: Vec<&str> = text.lines().collect();
     for (i, raw) in lines.iter().enumerate() {
         let line = *raw;
         let ln = i + 1;
-        let indent = line.len() - line.trim_start().len();
-        while indent < line.len() && above.last().is_some_and(|(at, _)| *at >= indent) {
+        let indent = indentation(line);
+        let more = in_text && is_more_text(line);
+        in_text = more || is_list_row(line.trim_start());
+        let stays = more || line.trim().is_empty();
+        while !stays && above.last().is_some_and(|(at, _)| *at >= indent) {
             above.pop();
         }
         if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
