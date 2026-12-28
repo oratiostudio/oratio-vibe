@@ -278,11 +278,24 @@ the command line as `project-runner approve`; `project-cli` and the MCP server s
 `candidates`, lists a tracker file's unfinished rows. Both read the default branch with the runner's stored token, only with
 the runner on and for a listed repository. The owner is shown a row and confirms; the message carries a digest of the
 repository, file, row and prompt, and the runner reads again and refuses if it differs. The record is the one of C1: a SHA-256
-of the file with the row, and of `prompts/dev-lead.md`. The row is as the tracker parser gives it (formatting and link
-targets removed; of a table row, the first two filled cells besides the status), so a row the parser cuts at 240 characters
-cannot be approved, and nor can one with hidden or invisible characters. The command line also asks for a typed
+of the file with the row and its check, and of `prompts/dev-lead.md`. The command line also asks for a typed
 confirmation at a terminal. Neither can approve an existing job again after its row changed (`Store::reapprove`); the changed
 row can be approved as a new job. Approving starts nothing.
+
+**As built (C10, the whole row).** What the owner is shown, what the approval is a hash of and what the job's prompt holds are
+one text (`approve::approved_text`), as the file has it, with formatting and link targets; only white space is collapsed:
+
+- the whole row on one line: every cell of a table row, the Status cell too, however many there are; or a list row with the
+  lines its text goes on in. The mark of a checkbox is not part of it;
+- its acceptance check, on a second line that starts with "Done when:", wherever the parser finds it: a column, the row, or a
+  line below the row with the lines its text goes on in. One that stands in the row is so shown twice.
+
+A row longer than 240 characters, a check longer than 300, or either with hidden or invisible characters cannot be approved.
+Other lines under the row, the headings and the names of a table's columns are not shown and not covered. A change to any of the
+text makes approving refuse, and stops an approved job for the owner at its launch or next further turn. A changed Status cell
+does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned
+line by line. The stored hash has a scheme of its own, so an approval from before this change matches nothing: its job
+waits for the owner, who approves the item again. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or

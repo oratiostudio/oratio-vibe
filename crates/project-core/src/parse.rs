@@ -2,7 +2,7 @@
 //! No project-specific rules: anything unusual is skipped, never guessed.
 
 use crate::done_when;
-use crate::model::{Item, Kind, State};
+use crate::model::{Item, Kind, Source, State};
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -463,20 +463,24 @@ fn labels(s: &str) -> std::borrow::Cow<'_, str> {
     re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1")
 }
 
+/// One line, with its white space collapsed.
+fn squash(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// One line without Markdown's marks, however long it is.
 pub(crate) fn plain(s: &str) -> String {
     let bare = labels(s)
         .replace("**", "")
         .replace("__", "")
         .replace('`', "");
-    bare.split_whitespace().collect::<Vec<_>>().join(" ")
+    squash(&bare)
 }
 
 /// `clean`, and the whole text when the short one had to be shortened. The long form keeps `**` and backticks so the app can
 /// show them as bold and code; links are reduced to their label and white space is collapsed, as in the short form.
 pub(crate) fn clean_with_full(s: &str) -> (String, Option<String>) {
     let linked = labels(s);
-    let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = |t: String, keep: usize| {
         let mut head: String = t.chars().take(keep).collect();
         head.push('…');
@@ -719,8 +723,8 @@ struct Body {
     /// Without its acceptance check: the row's own words, and all that says what state it is in.
     own: String,
     check: Option<String>,
-    /// See [`Item::task_elsewhere`].
-    task_elsewhere: bool,
+    /// See [`crate::model::Source::row`].
+    source: String,
 }
 
 impl Body {
@@ -730,7 +734,7 @@ impl Body {
             whole: whole.to_string(),
             own,
             check,
-            task_elsewhere: false,
+            source: squash(whole),
         }
     }
 
@@ -788,13 +792,6 @@ impl Body {
             // a check in the cell says nothing of the row
             .map(|n| (n, split[n].0.trim()));
         let (shown, others): (Vec<_>, Vec<_>) = filled.partition(|(n, _)| at.contains(n));
-        let task = |n: usize| extra == 0 && table.names.get(n).is_some_and(|h| is_task(h));
-        // of one cell with a `\|` both parts were taken, and so not the cell after it
-        let short = at.len() < text.len();
-        let task_elsewhere = !shown.iter().any(|(n, c)| task(*n) && !is_only_an_id(c))
-            && (instead && !tails.is_empty()
-                || (instead || short) && others.iter().any(|(n, _)| extra > 0 || task(*n))
-                || !others.is_empty() && shown.iter().all(|(_, c)| is_only_an_id(c)));
         if instead && extra == 0 {
             // where a cell is missing, nothing says in which column those after the cut are
             let sure = |n: &usize| tails.iter().all(|t| n < t.start());
@@ -833,7 +830,7 @@ impl Body {
             whole,
             own,
             check: column.or_else(|| split.into_iter().find_map(|(_, check)| check)),
-            task_elsewhere,
+            source: squash(line),
         }
     }
 
@@ -882,7 +879,10 @@ fn make(
         full_text,
         depends: None,
         done_when: body.check,
-        task_elsewhere: body.task_elsewhere,
+        source: Source {
+            row: body.source,
+            check: None,
+        },
     })
 }
 
@@ -901,7 +901,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     );
     let mut spec_done = false;
     let mut spec_status_seen = false;
-    let mut items = Vec::new();
+    let mut items: Vec<Item> = Vec::new();
     let mut heads: Vec<(usize, String)> = Vec::new();
     let mut in_code = false;
     // (status column, header line, header cell count, header names a task column)
@@ -912,6 +912,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut above: Vec<(usize, usize)> = Vec::new();
     // whether the line before is the text of a list row
     let mut in_text = false;
+    // the list item whose row, or else whose check below it, the next line can go on with
+    let mut goes_on: Option<(usize, bool)> = None;
     let mut legend = false;
 
     let lines: Vec<&str> = text.lines().collect();
@@ -919,6 +921,16 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         let line = *raw;
         let ln = i + 1;
         let indent = indentation(line);
+        goes_on = goes_on.filter(|_| is_more_text(line));
+        if let Some((item, of_check)) = goes_on {
+            let source = &mut items[item].source;
+            let to = match &mut source.check {
+                Some(check) if of_check => check,
+                _ => &mut source.row,
+            };
+            to.push(' ');
+            to.push_str(&squash(line));
+        }
         let more = in_text && is_more_text(line);
         in_text = more || is_list_row(line.trim_start());
         let stays = more || line.trim().is_empty();
@@ -1085,8 +1097,13 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         // the acceptance check of the row it is nested in, and no item of its own; one that is under no item is read as any line
         if let (Some(said), Some((_, row))) = (done_when::line_below(line), above.last()) {
             let withdrawn = |l: &str| cb.captures(l).is_some_and(|c| &c[2] == "-");
-            if let Some(it) = items.iter_mut().rev().find(|i| i.line == *row as u32) {
-                it.done_when = it.done_when.take().or_else(|| done_when::said(said));
+            if let Some(at) = items.iter().rposition(|i| i.line == *row as u32) {
+                let it = &mut items[at];
+                if it.done_when.is_none() {
+                    it.done_when = done_when::said(said);
+                    it.source.check = it.done_when.is_some().then(|| squash(said));
+                    goes_on = it.source.check.is_some().then_some((at, true));
+                }
                 continue;
             } else if withdrawn(lines[row - 1]) {
                 continue;
@@ -1111,6 +1128,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 st = State::Blocked;
             }
             if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
+                goes_on = Some((items.len(), false));
                 items.push(it);
             }
             continue;
@@ -1136,6 +1154,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     st = State::Blocked;
                 }
                 if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
+                    goes_on = Some((items.len(), false));
                     items.push(it);
                 }
             }
@@ -1683,5 +1702,55 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(rows(&plain), rows(&more));
+    }
+
+    #[test]
+    fn an_item_keeps_its_row_and_the_check_below_it_as_the_file_has_them() {
+        let role = role_for("ROADMAP.md").unwrap();
+        let read = |md: &str| -> Vec<(String, Option<String>)> {
+            let items = parse_markdown("ROADMAP.md", md, &role);
+            let all = items.into_iter().map(|i| (i.source.row, i.source.check));
+            all.collect()
+        };
+        let row = |r: &str| (r.to_string(), None);
+        let with = |r: &str, c: &str| (r.to_string(), Some(c.to_string()));
+        let md = "# Roadmap\n| ID | Area | Task | Status | Done when |\n|---|---|---|---|---|\n|  A1 | Web | `a \\| b` **x** | todo | it runs | more |\n";
+        assert_eq!(
+            read(md),
+            [row(
+                "| A1 | Web | `a \\| b` **x** | todo | it runs | more |"
+            )]
+        );
+        for (md, want) in [
+            // the text of a row goes on, however it is indented, up to what starts something else
+            (
+                "- [ ] One\ntwo\n    [x](y)\n\n  not this\n",
+                vec![row("One two [x](y)")],
+            ),
+            ("- [ ] One\n  - a note\n    of its own\n", vec![row("One")]),
+            ("- [ ] One\n```\ncode\n```\nafter\n", vec![row("One")]),
+            ("- [-] Gone\n  more\n- [ ] One\n", vec![row("One")]),
+            // and so does the text of the check
+            (
+                "- [ ] One\n  two\n  Done when: `a`\n  and b\n\n  not this\n- [ ] Two\n",
+                vec![with("One two", "`a` and b"), row("Two")],
+            ),
+            (
+                "- [ ] One\n  - Done when: a\n    b\n",
+                vec![with("One", "a b")],
+            ),
+            // one that is not read is neither
+            (
+                "- [ ] One\n  Done when: a\n  Done when: b\n  c\n",
+                vec![with("One", "a")],
+            ),
+            (
+                "- [ ] One (done when: a)\n  Done when: b\n  c\n",
+                vec![row("One (done when: a)")],
+            ),
+            ("- [ ] One\n  Done when: TBD\n  c\n", vec![row("One")]),
+        ] {
+            assert_eq!(read(&format!("# Roadmap\n{md}")), want, "{md}");
+        }
     }
 }

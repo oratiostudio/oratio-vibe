@@ -350,6 +350,31 @@ fn a_heartbeat_keeps_an_attempt() {
 }
 
 #[test]
+fn an_approval_from_before_the_whole_row_was_shown_starts_nothing() {
+    let (d, mut s) = setup();
+    let id = s.approve(&approval("o/a", "one"), 1).unwrap();
+    // The latest approval counts. This is the hash that was stored for the file and the text alone.
+    let old = "133bc9b03360474779a233a8fe4ba52f61084837c3b0d858ab60a43b6de120c8";
+    raw(d.path())
+        .execute(
+            "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at)
+             SELECT job_id, tracker_file, ?1, prompt_sha256, 2 FROM approvals",
+            [old],
+        )
+        .unwrap();
+    assert!(!s
+        .approval_matches(id, "ROADMAP.md", "one", b"prompt")
+        .unwrap());
+    assert!(matches!(
+        s.launch(id, "ROADMAP.md", "one", b"prompt", 2),
+        Err(Error::ApprovalChanged)
+    ));
+    // It can be approved again.
+    s.reapprove(id, &approval("o/a", "one"), 3).unwrap();
+    s.launch(id, "ROADMAP.md", "one", b"prompt", 4).unwrap();
+}
+
+#[test]
 fn approval_stores_hashes_not_text() {
     let (d, mut s) = setup();
     let id = s

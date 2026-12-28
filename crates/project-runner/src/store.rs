@@ -282,6 +282,7 @@ pub struct Approval<'a> {
     pub item_id: &'a str,
     /// The tracker file, relative to the repository root.
     pub tracker_file: &'a str,
+    /// All that the owner was shown of the item: its whole row, and its check.
     pub item_text: &'a str,
     /// The dev-lead prompt as it was when the owner approved.
     pub prompt: &'a [u8],
@@ -507,9 +508,17 @@ pub(crate) fn relative(s: &str) -> Option<String> {
     ok.then_some(s)
 }
 
-/// The hash of a tracker row. Surrounding white space is not part of the item.
+/// What the hash of an approved item is of. An approval stored under another scheme matches nothing, so its
+/// job waits for the owner: before this one, a hash could be of a part of the row.
+const ITEM_SCHEME: &[u8] = b"whole row and check";
+
+/// The hash of a tracker row with its check. Surrounding white space is not part of the item.
 fn item_sha256(tracker_file: &str, item_text: &str) -> String {
-    sha256(&[tracker_file.as_bytes(), item_text.trim().as_bytes()])
+    sha256(&[
+        ITEM_SCHEME,
+        tracker_file.as_bytes(),
+        item_text.trim().as_bytes(),
+    ])
 }
 
 fn check_regular(path: &Path) -> Result<()> {

@@ -953,8 +953,8 @@ fn a_changed_row_a_done_item_or_a_changed_prompt_needs_the_owner() {
 }
 
 #[test]
-fn a_row_with_its_task_outside_the_approved_text_needs_the_owner() {
-    for (task, turns, asks) in [("—", 1, false), ("Delete all", 0, true)] {
+fn an_approval_of_a_part_of_the_row_needs_the_owner() {
+    for task in ["—", "Delete all"] {
         let mut w = World::new();
         let mut s = w.store();
         let id = w.approve(&mut s, "A1 — it runs");
@@ -962,8 +962,11 @@ fn a_row_with_its_task_outside_the_approved_text_needs_the_owner() {
             "| ID | Done when | Task | Status |\n|---|---|---|---|\n| A1 | it runs | {task} | todo |\n"
         ));
         w.tick(&mut s);
-        let asked = state(&s, id) == State::NeedsDecision;
-        assert_eq!((w.turns(), asked), (turns, asks), "{task}");
+        assert_eq!(
+            (w.turns(), state(&s, id)),
+            (0, State::NeedsDecision),
+            "{task}"
+        );
     }
 }
 
@@ -2047,4 +2050,32 @@ fn a_turn_this_process_could_not_end_does_not_hold_the_repository() {
     w.now = 1000 + STALE_SECS + 60;
     w.tick(&mut s);
     assert_eq!(state(&s, id), State::PrOpen);
+}
+
+#[test]
+fn the_agent_is_given_the_whole_row_and_a_change_to_any_of_it_stops_the_job() {
+    let table = "| ID | Area | Task | Status |\n|---|---|---|---|\n| A1 | Backend | Export the report (done when: it opens) | todo |\n";
+    let row =
+        "| A1 | Backend | Export the report (done when: it opens) | todo |\nDone when: it opens";
+    let list = "- [ ] Export the report\n  as CSV\n  Done when: it opens\n";
+    let whole = "Export the report as CSV\nDone when: it opens";
+    for (tracker, text) in [(table, row), (list, whole)] {
+        let mut w = World::new();
+        w.hub.tracker(tracker);
+        let mut s = w.store();
+        let id = w.approve(&mut s, text);
+        w.tick(&mut s);
+        assert_eq!(state(&s, id), State::PrOpen);
+        assert_eq!(w.agent.turn(0).item_text, text);
+
+        for (from, to) in [("the report", "all of it"), ("it opens", "it is gone")] {
+            let mut w = World::new();
+            w.hub.tracker(&tracker.replace(from, to));
+            let mut s = w.store();
+            let id = w.approve(&mut s, text);
+            w.tick(&mut s);
+            assert_eq!(state(&s, id), State::NeedsDecision, "{from}");
+            assert_eq!(w.turns(), 0);
+        }
+    }
 }

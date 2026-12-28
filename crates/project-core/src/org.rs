@@ -369,7 +369,7 @@ mod tests {
             full_text: None,
             depends: None,
             bare: None,
-            task_elsewhere: false,
+            source: Default::default(),
             done_when: None,
         }
     }

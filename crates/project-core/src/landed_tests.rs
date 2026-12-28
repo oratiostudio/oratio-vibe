@@ -418,7 +418,7 @@ fn item(id: &str, row_id: Option<&str>, refs: Vec<u32>) -> Item {
         full_text: None,
         depends: None,
         bare: None,
-        task_elsewhere: false,
+        source: Default::default(),
         done_when: None,
     }
 }

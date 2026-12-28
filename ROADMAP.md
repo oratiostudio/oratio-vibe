@@ -141,7 +141,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] D4 Runner usage in the cost, forecast and programme views, ledger export and job read tools, depends on C2 (PR #92)
 - [x] E1 Docs and an example workflow for the GitHub Actions mode on private repositories (docs/github-actions-mode.md; not run on GitHub) (PR #96)
 - [x] E2 README, SECURITY.md and CONTRIBUTING.md for the project runner (PR #99)
-- [ ] C10 Show, approve and pass on the whole row and its "Done when" check: in some table layouts the runner approves a task that was never shown (asked for by the owner on 2026-12-27, before the first real run)
+- [x] C10 Show, approve and pass on the whole row and its "Done when" check: in some table layouts the runner approves a task that was never shown (asked for by the owner on 2026-12-27, before the first real run)
 
 ## Managed program (docs/specs/managed-program.md)
 

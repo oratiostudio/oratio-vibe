@@ -60,10 +60,19 @@ pub struct Item {
     /// The acceptance check of the row (see `done_when`). As private as `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
-    /// Of a table row: the cells that make up `text` do not name the task, and a later one does or may. Who is shown only `text` has not
-    /// seen what the row is.
+    /// The row as the file has it, for an approval. As private as `text`, and in no answer.
     #[serde(skip)]
-    pub task_elsewhere: bool,
+    pub source: Source,
+}
+
+/// What an approval of an item covers, as the file has it: Markdown's marks, link targets and all. Each is one line, however long, with
+/// its white space collapsed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    /// Every cell of a table row, or a list row with the lines its text goes on in. Without the mark of a checkbox.
+    pub row: String,
+    /// The acceptance check, where it stands in a line below the row. One in the row is in `row`, and in [`Item::done_when`].
+    pub check: Option<String>,
 }
 
 impl Item {

@@ -27,6 +27,7 @@ use crate::adapter::{
     Adapter, AgentEvent, Capabilities, Containment, Error as AgentFailed, JobSpec, Outcome, Report,
     StopFlag, Timeouts,
 };
+use crate::approve::approved_text;
 use crate::auto_merge;
 use crate::check_log::{explain, Failed};
 use crate::credentials::{CredentialStore, Token};
@@ -1473,13 +1474,10 @@ impl Runner<'_> {
         let items = crate::approve::items(&file, &tracker);
         let mut found = Vec::new();
         for (n, item) in items.iter().enumerate() {
-            // the owner has not seen the task of such a row (`approve::candidate`)
-            if item.task_elsewhere {
-                continue;
-            }
+            let text = approved_text(item);
             if pass
                 .store
-                .approval_matches(job.id, &file, &item.text, prompt.as_bytes())?
+                .approval_matches(job.id, &file, &text, prompt.as_bytes())?
             {
                 found.push(n);
             }
@@ -1669,7 +1667,8 @@ impl Runner<'_> {
                 pass.note(&repo.name, Some(job.id), EARLIER_TURN);
                 return Ok(None);
             };
-            let text = found.items[found.at].text.clone();
+            let item = &found.items[found.at];
+            let text = approved_text(item);
             let launched = pass.store.launch(
                 job.id,
                 &found.file,
@@ -1687,7 +1686,7 @@ impl Runner<'_> {
             pass.note(&repo.name, Some(job.id), "launched");
             let worktree = match self
                 .workspace
-                .create(&pass.enabled, &job, &text, &pass.token)
+                .create(&pass.enabled, &job, &item.text, &pass.token)
             {
                 Ok(w) => w,
                 Err(why) => {
@@ -1740,7 +1739,8 @@ impl Runner<'_> {
                 return Ok(());
             }
         }
-        let text = found.items[found.at].text.clone();
+        let item = &found.items[found.at];
+        let text = approved_text(item);
         let started = pass.store.request_fix(
             job.id,
             &found.file,
@@ -1761,7 +1761,7 @@ impl Runner<'_> {
         }
         match self
             .workspace
-            .resume(&pass.enabled, &job, &text, &pass.token)
+            .resume(&pass.enabled, &job, &item.text, &pass.token)
         {
             Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(further)),
             Err(refused) => {
@@ -1811,7 +1811,7 @@ impl Runner<'_> {
             worktree: worktree.path.clone(),
             scratch,
             item_id: job.item_id.clone(),
-            item_text: found.items[found.at].text.clone(),
+            item_text: approved_text(&found.items[found.at]),
             tracker_file: found.file.clone(),
             lead_prompt: found.prompt.clone(),
             step: further.map_or(TurnStep::Build, |f| f.step),
