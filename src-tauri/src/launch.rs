@@ -268,6 +268,42 @@ pub fn desktop_display(dir: &Path, program: &str) -> String {
     }
 }
 
+/// The longest line that Terminal on macOS surely takes: `do script` types it, and until the shell reads for itself the system drops
+/// what goes past 1024 bytes, with the closing quote.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAX_TYPED: usize = 1000;
+
+/// What to type into a new terminal for `command`: itself, or, where it is too long, a line that runs it from a new file in `temp` that
+/// only the owner can read and that deletes itself first. Also the file, for a caller that could not open the terminal.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn typed_command(
+    command: &str,
+    temp: &Path,
+) -> Result<(String, Option<std::path::PathBuf>), String> {
+    use std::io::Write;
+    if command.len() <= MAX_TYPED {
+        return Ok((command.to_string(), None));
+    }
+    let id = project_core::launches::new_session_id();
+    let file = temp.join(format!("oratio-start-{id}.sh"));
+    let name = sh_quote(&file.to_string_lossy());
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(&file)
+        .and_then(|mut f| f.write_all(format!("rm -f {name}\n{command}\n").as_bytes()))
+        .map_err(|e| {
+            std::fs::remove_file(&file).ok();
+            format!("The start could not be prepared: {e}")
+        })?;
+    // read by the shell of the window, so that it stays in the project's folder afterwards
+    Ok((format!("source {name}"), Some(file)))
+}
+
 fn spawn_quiet(c: &mut Command) -> Result<(), String> {
     c.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -326,15 +362,21 @@ pub fn launch(
     }
     if cfg!(target_os = "macos") {
         let command = posix_command(dir, tool, program, session, prompt);
+        let (typed, file) = typed_command(&command, &std::env::temp_dir())?;
         let script = format!(
             "tell application \"Terminal\"\nactivate\ndo script {}\nend tell",
-            applescript_str(&command)
+            applescript_str(&typed)
         );
         run_helper(
             Command::new("osascript").arg("-e").arg(script),
             Duration::from_secs(15),
             "Terminal could not be opened. Allow Oratio Vibe to control Terminal in System Settings, Privacy & Security, Automation.",
-        )?;
+        )
+        .inspect_err(|_| {
+            if let Some(f) = &file {
+                std::fs::remove_file(f).ok();
+            }
+        })?;
         return Ok(Launched {
             launched: true,
             command,
@@ -396,6 +438,34 @@ pub fn launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_too_long_to_type_runs_from_a_file_of_the_owner_that_deletes_itself() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let temp = t.path().join("it's a \"dir\"");
+        std::fs::create_dir(&temp).unwrap();
+        let line = |p: &str| posix_command(&temp, Tool::Codex, "echo", None, p);
+        let short = line("go");
+        assert_eq!(typed_command(&short, &temp), Ok((short, None)));
+        let nasty = format!("it's $(touch pwned) `id` \"x\" {}end", "é ".repeat(600));
+        let (typed, file) = typed_command(&line(&nasty), &temp).unwrap();
+        let file = file.unwrap();
+        assert!(typed.len() < 300 && typed.starts_with("source '"));
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(format!("{typed}; pwd"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            format!("{}\n{}\n", clean_prompt(&nasty), temp.display())
+        );
+        assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+    }
 
     #[test]
     fn quotes_prompts_for_the_posix_shell() {

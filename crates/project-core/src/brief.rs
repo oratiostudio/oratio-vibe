@@ -6,7 +6,7 @@
 //! repository that is not public and not shared. Read-only like the rest of the crate.
 
 use crate::decisions::{LogEntry, LogKind, LogState};
-use crate::design_doc::{self, uncovered};
+use crate::design_doc::{self, has_entries, uncovered};
 use crate::goals::{self, Goal};
 use crate::handoff::{sanitize, CLOSE, OPEN};
 use crate::manifest::{self, resolve_inside, Visibility};
@@ -187,10 +187,12 @@ pub fn read(root: &Path) -> Brief {
     let (mut sources, mut unread) = (vec![], vec![]);
 
     let (designs, whole) = readiness::design_files(root);
-    let mut docs = vec![];
+    let (mut docs, mut loose) = (vec![], vec![]);
     for file in designs {
         match readiness::text(root, &file) {
             Some(md) => {
+                // a heading that can be about it, or about something else
+                loose.extend(design_doc::unclear(&md));
                 docs.push((
                     uncovered(&md).len(),
                     file.clone(),
@@ -222,7 +224,7 @@ pub fn read(root: &Path) -> Brief {
                         line: s.line,
                     })
                 }
-                None if unsure => {
+                None if unsure || loose.contains(&design_doc::Part::ALL[n]) => {
                     b.not_checked.push(part);
                     None
                 }
@@ -245,7 +247,8 @@ pub fn read(root: &Path) -> Brief {
     b.left_out.unnamed = seen.unnamed as u32;
     b.left_out.at_least = seen.goals.len() >= goals::MAX_GOALS;
     if b.goals.is_empty() {
-        if seen.unread.is_empty() && seen.unnamed == 0 {
+        let other = |f: &String| readiness::text(root, f).is_some_and(|t| has_entries(&t));
+        if seen.unread.is_empty() && seen.unnamed == 0 && !seen.files.iter().any(other) {
             b.missing.push(Part::Goals);
         } else {
             b.not_checked.push(Part::Goals);
@@ -267,6 +270,10 @@ pub fn read(root: &Path) -> Brief {
             Some(text) => {
                 let found = decisions::parse(&t.file, &text, kind);
                 b.left_out.at_least |= found.len() >= decisions::MAX_ENTRIES;
+                // written in another way than the logs are read in
+                if found.is_empty() && has_entries(&text) {
+                    unsure.push(kind);
+                }
                 log.extend(found);
                 sources.push(t.file);
             }

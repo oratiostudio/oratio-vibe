@@ -20,12 +20,24 @@ type Open<'a> = &'a dyn Fn(&Path, Tool, &str, Option<&SessionId>, &str) -> Resul
 pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &str) -> String {
     let brief = brief::for_agent(project, data_dir, use_gh);
     let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 1;
-    let task: String = clean_prompt(task).chars().take(room).collect();
+    let task: String = clean_prompt(&no_quotes(task, cfg!(windows)))
+        .chars()
+        .take(room)
+        .collect();
     // a row of a tracker must not pass for the start or the end of the brief
     let task = task.trim_end().replace("BRIEF-DATA", "BRIEF_DATA");
     let left = room.saturating_sub(task.chars().count() + 1);
-    let brief = brief.for_prompt(left.min(MAX_PROMPT_FORM));
+    let brief = no_quotes(&brief.for_prompt(left.min(MAX_PROMPT_FORM)), cfg!(windows));
     format!("{task} {brief}").trim().to_string()
+}
+
+/// On Windows PowerShell hands a double quote inside an argument on as it is, and a tool installed as a `.cmd` file runs through `cmd.exe`,
+/// where an odd one ends the argument: what follows could run as a command. So the text has none there, and the preview shows it so.
+fn no_quotes(text: &str, windows: bool) -> String {
+    match windows {
+        true => text.replace('"', "'"),
+        false => text.to_string(),
+    }
 }
 
 /// What a session without a hand-off would be given, before it is started.
@@ -319,6 +331,13 @@ mod tests {
         assert!(!shown.copied.contains("Oratio-Run"));
         assert!(given.starts_with("Pick up \"Q1\" (ROADMAP.md:3). Project brief"));
         assert!(given.contains("Purpose: Track llamas") && given.contains("get_brief"));
+    }
+
+    #[test]
+    fn windows_gets_no_double_quote() {
+        let text = "For 27\" screens & calc";
+        assert_eq!(no_quotes(text, true), "For 27' screens & calc");
+        assert_eq!(no_quotes(text, false), text);
     }
 
     #[test]

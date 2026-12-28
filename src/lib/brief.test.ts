@@ -67,4 +67,9 @@ describe("the preview of a prompt", () => {
       expect(out).not.toMatch(/<details[^>]*promptpreview[^>]* open/);
     }
   });
+  it("is not offered for a repository that is not checked out", () => {
+    const remote = { ...p, path: "remote:o/r", remoteOnly: true } as Project;
+    expect(render(Detail, { p: remote, useGh: false, wts: [], sel: { t: "item", id: "i1" }, onSelect: () => {}, onClose: () => {} })).not.toContain(SUMMARY);
+    expect(render(ProjectView, { p: remote, onBack: () => {}, onRefresh: () => {}, loading: false, useGh: false })).not.toContain(SUMMARY);
+  });
 });

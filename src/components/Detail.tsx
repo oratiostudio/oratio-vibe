@@ -80,12 +80,12 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
         return afterLaunch(r, toolInfo(toolFor(p.path)).short);
       })}>Open in {tool.info.short}</Button>
       <Button leadingVisual={CopyIcon} onClick={() => a.run(async () => {
-        // the text a start would send, with the project brief; a browser has only the task
-        await c.copy("prompt", isDesktop ? (await api.previewPrompt(p.path, prompt, useGh)).copied : prompt);
+        // the text a start would send, with the project brief; a browser, or a project that is not checked out, has only the task
+        await c.copy("prompt", isDesktop && !p.remoteOnly ? (await api.previewPrompt(p.path, prompt, useGh)).copied : prompt);
         return "The prompt is copied.";
       })}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
-      <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />
+      {!p.remoteOnly && <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />}
     </div>
   );
 }

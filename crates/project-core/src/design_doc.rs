@@ -58,6 +58,37 @@ fn covers(heading: &str) -> Vec<Part> {
     Part::ALL.into_iter().filter(is).collect()
 }
 
+/// Whether the text below a heading, in lower case, can stand for the part: 0 when the heading names it, 1 when it is a more general one
+/// that stands alone ("Overview"), `None` when it can be about something else ("Architecture overview", "Who reviews a release").
+fn rank(heading: &str, part: Part) -> Option<u8> {
+    static R: OnceLock<[Regex; 6]> = OnceLock::new();
+    let [purpose, general, users, who, not, not_who] = R.get_or_init(|| {
+        let own = r"^(?:(?:the|our|a|an|this|product|project|app|main|target|primary|intended) )*";
+        let more = r"(?: ?(?:and|or|&|/|,) ?.*)?$";
+        [
+            &format!(r"{own}(?:purpose|vision|mission|what (?:it is|it['’]s|it does|this is)\b.*){more}"),
+            &format!(r"{own}(?:overview|summary|introduction|goals?|problem(?: statement)?|why(?: (?:it|this|we)\b.*)?|about(?: (?:it|this|the (?:app|project|product)))?){more}"),
+            &format!(r"{own}(?:users?|audience|customers?|personas?){more}"),
+            r"^who (?:it is|it['’]s|is it|this is|is this|it serves|uses|will use|(?:\w+ ){1,3}is) ?\b.*",
+            r"\bnon[- ]?goals?\b|\bscope\b|\b(?:will not|won['’]t)\b",
+            r"\bnot\b|n['’]t\b",
+        ]
+        .map(|r| Regex::new(r).unwrap())
+    });
+    let h = heading
+        .trim_start_matches(|c: char| !c.is_alphabetic())
+        .trim_end_matches(|c: char| !c.is_alphanumeric());
+    // "App: an overview"
+    let h = h.rsplit_once(": ").map_or(h, |(_, last)| last.trim());
+    match part {
+        Part::Purpose if purpose.is_match(h) => Some(0),
+        Part::Purpose => general.is_match(h).then_some(1),
+        Part::Users if users.is_match(h) => Some(0),
+        Part::Users => (who.is_match(h) && !not_who.is_match(h)).then_some(0),
+        Part::NotFor => Some(u8::from(!not.is_match(h))),
+    }
+}
+
 /// The lines of a Markdown text that a reader sees, with their numbers: without code blocks and comments.
 fn shown(md: &str) -> Vec<(u32, String)> {
     let lines: Vec<&str> = md.lines().collect();
@@ -127,6 +158,28 @@ pub(crate) fn uncovered(md: &str) -> Vec<Part> {
     out
 }
 
+/// The parts whose only headings can be about something else, so that it cannot be told whether they are written down.
+pub(crate) fn unclear(md: &str) -> Vec<Part> {
+    let mut found: [Option<bool>; 3] = [None; 3];
+    for (_, l) in shown(md).iter().filter(|(_, l)| is_heading(l)) {
+        let l = l.to_lowercase();
+        for p in covers(&l) {
+            let clear = &mut found[p as usize];
+            *clear = Some(*clear == Some(true) || rank(&l, p).is_some());
+        }
+    }
+    let mut out = Part::ALL.to_vec();
+    out.retain(|p| found[*p as usize] == Some(false));
+    out
+}
+
+/// Whether the text has entries of its own: a heading below its title, or a list. A table without rows has none.
+pub(crate) fn has_entries(md: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let entry = R.get_or_init(|| Regex::new(r"^(?:##+\s*\w|\s*(?:[-*+]|\d+[.)])\s+\S)").unwrap());
+    shown(md).iter().any(|(_, l)| entry.is_match(l))
+}
+
 /// The text below one heading.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Section {
@@ -137,39 +190,53 @@ pub(crate) struct Section {
     pub cut: bool,
 }
 
-/// The text below the first heading about each part that has any, in the order of [`Part::ALL`]. A section goes on to the next heading
-/// of the same or a higher level, or to one below it that is about another part.
+/// The text below the heading that names each part best and has any, in the order of [`Part::ALL`]. A section goes on to the next heading
+/// of the same or a higher level. A heading below it that names another part is left out with its text, and the section says so. A part
+/// whose only headings can be about something else has no text here (see [`unclear`]).
 pub(crate) fn sections(md: &str) -> [Option<Section>; 3] {
     let lines = shown(md);
     struct Head {
         at: usize,
         level: usize,
-        about: Vec<Part>,
+        about: Vec<(Part, u8)>,
     }
     let heads: Vec<Head> = lines
         .iter()
         .enumerate()
         .filter(|(_, (_, l))| is_heading(l))
-        .map(|(at, (_, l))| Head {
-            at,
-            level: l.chars().take_while(|c| *c == '#').count(),
-            about: covers(&l.to_lowercase()),
+        .map(|(at, (_, l))| {
+            let l = l.to_lowercase();
+            let about = covers(&l).into_iter();
+            Head {
+                at,
+                level: l.chars().take_while(|c| *c == '#').count(),
+                about: about.filter_map(|p| Some((p, rank(&l, p)?))).collect(),
+            }
         })
         .collect();
     // the title of a document says "overview" of everything below it, so a heading of its own comes first
     let title = heads.first().is_some_and(|h| h.level == 1)
         && heads.iter().filter(|h| h.level == 1).count() == 1;
-    let order: Vec<usize> = (usize::from(title)..heads.len())
-        .chain(title.then_some(0))
-        .collect();
     let body = |n: usize, part: Part| -> Option<Section> {
         let h = &heads[n];
-        let end = heads[n + 1..]
-            .iter()
-            .find(|x| x.level <= h.level || (!x.about.is_empty() && !x.about.contains(&part)))
-            .map_or(lines.len(), |x| x.at);
+        let other = |x: &Head| !x.about.is_empty() && x.about.iter().all(|(p, _)| *p != part);
+        // of a title, what stands before the first part of its own: the rest is the document
+        let ends = |x: &&Head| x.level <= h.level || (title && n == 0 && other(x));
+        let end = heads[n + 1..].iter().find(ends);
+        let end = end.map_or(lines.len(), |x| x.at);
         let (mut text, mut left, mut cut) = (String::new(), MAX_SECTION, false);
-        for (_, l) in &lines[h.at + 1..end] {
+        let mut below = heads[n + 1..].iter().peekable();
+        let mut skipped: Option<usize> = None;
+        for (at, (_, l)) in lines.iter().enumerate().take(end).skip(h.at + 1) {
+            if let Some(x) = below.next_if(|x| x.at == at) {
+                if skipped.is_none_or(|level| x.level <= level) {
+                    skipped = other(x).then_some(x.level);
+                }
+            }
+            if skipped.is_some() {
+                cut = true;
+                continue;
+            }
             // rules and the line below a table's header say nothing
             if l.chars().all(|c| c.is_whitespace() || "|-:=*_".contains(c)) {
                 continue;
@@ -199,10 +266,15 @@ pub(crate) fn sections(md: &str) -> [Option<Section>; 3] {
         })
     };
     Part::ALL.map(|part| {
-        order
+        let mut order: Vec<(bool, u8, usize)> = heads
             .iter()
-            .filter(|n| heads[**n].about.contains(&part))
-            .find_map(|n| body(*n, part))
+            .enumerate()
+            .flat_map(|(n, h)| h.about.iter().map(move |(p, r)| (n, *p, *r)))
+            .filter(|(_, p, _)| *p == part)
+            .map(|(n, _, r)| (title && n == 0, r, n))
+            .collect();
+        order.sort();
+        order.iter().find_map(|(_, _, n)| body(*n, part))
     })
 }
 
@@ -241,6 +313,57 @@ mod tests {
         // several of the highest level: the first is no title
         let md = "# Purpose\nOne\n# Search\n## Goals of search\nTwo\n";
         assert_eq!(texts(md)[0], some(1, "One"));
+    }
+
+    #[test]
+    fn a_heading_that_names_the_part_comes_before_a_general_one_and_a_loose_one_is_not_taken() {
+        let md = "# App\n## Architecture overview\nA shell\n## Overview\nParts\n## Purpose\nTrack llamas\n## Who reviews a release\nBob\n## Who it is not for\nCats\n";
+        assert_eq!(texts(md), [some(6, "Track llamas"), None, None]);
+        assert_eq!(uncovered(md), [Part::NotFor]);
+        assert_eq!(unclear(md), [Part::Users]);
+        assert!(unclear("## Users\nTBD\n").is_empty());
+        let first = |h: &str, n: usize| texts(&format!("# App\n{h}\nx\n"))[n].is_some();
+        for h in [
+            "## 1. Goals",
+            "## Why this app?",
+            "## Product vision",
+            "## What it is for, and what it will not do",
+            "## About the project",
+            "## Overview",
+        ] {
+            assert!(first(h, 0), "{h}");
+        }
+        for h in [
+            "## Who it is for",
+            "## Who uses it",
+            "## Who the app is for",
+            "## Target audience",
+            "## Users and roles",
+        ] {
+            assert!(first(h, 1), "{h}");
+        }
+        for h in ["## API overview", "## Goals of search", "## Why Rust"] {
+            assert!(!first(h, 0), "{h}");
+        }
+    }
+
+    #[test]
+    fn a_part_within_another_is_left_out_and_what_follows_it_is_kept() {
+        let md = "## What it will not do\n### Hosting\nNo servers\n### Why\nWe are few\n#### More\nStill\n### Billing\nNo payments\n## Next\nx\n";
+        let [_, _, Some(s)] = sections(md) else {
+            panic!()
+        };
+        assert_eq!(s.text, "Hosting:\nNo servers\nBilling:\nNo payments");
+        assert!(s.cut);
+    }
+
+    #[test]
+    fn entries_are_headings_below_the_title_or_lists() {
+        assert!(has_entries("# Decisions\n## D1: Which?\nText\n"));
+        assert!(has_entries("1. Which?\n") && has_entries("- a\n"));
+        assert!(!has_entries(
+            "# Risks\n\nWhat could go wrong.\n\n| ID | Risk |\n|---|---|\n<!--\n- a\n-->\n"
+        ));
     }
 
     #[test]

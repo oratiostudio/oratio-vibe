@@ -119,6 +119,21 @@ fn what_is_not_written_down_is_named_and_nothing_else_is_said() {
         b.for_prompt(MAX_PROMPT_FORM),
         format!("Project brief: nothing to pass on. {gaps}")
     );
+    // written in a way that is not read: that is not the same as missing
+    f.put(
+        "DECISIONS.md",
+        "# Decisions\n\n## D1: Which one?\n\nOpen.\n",
+    );
+    f.put("GOALS.md", "# Goals\n\n## Be fast\n\nText.\n");
+    f.put(
+        "PRD.md",
+        "# App\n\n## Architecture overview\n\nA shell.\n\n## Users\n\nTBD\n",
+    );
+    let b = f.agent();
+    assert_eq!(b.missing, [Part::Users, Part::NotFor, Part::Risks]);
+    assert!(b.purpose.is_none() && b.not_checked.contains(&Part::Purpose));
+    assert!(b.not_checked.contains(&Part::Goals) && b.not_checked.contains(&Part::Decisions));
+    std::fs::remove_file(f.root().join("DECISIONS.md")).unwrap();
     // a log without an open row is not missing, and a goal without an id is neither
     f.put("RISKS.md", "| Risk | Status |\n|---|---|\n| x | Closed |\n");
     f.put("GOALS.md", "- Be good\n");
