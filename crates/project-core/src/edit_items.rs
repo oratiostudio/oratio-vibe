@@ -576,8 +576,11 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 let cells = cells.iter().filter(|(n, _)| !is_check(n));
                 cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
             };
+            // what stands after a check that was cut is not in the column it seems to be in
             let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
-            if (0..texts.len()).any(|n| is_check(&n) && crate::done_when::cut_into(&texts, n) > 0) {
+            let before = |n: &usize| two.last().is_some_and(|(last, _)| n <= last);
+            let mut checks = (0..texts.len()).filter(is_check).filter(before);
+            if checks.any(|n| crate::done_when::cut_into(&texts, n) > 0) {
                 return Err(CELLS.into());
             }
             let task = two

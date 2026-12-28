@@ -60,8 +60,8 @@ pub struct Item {
     /// The acceptance check of the row (see `done_when`). As private as `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
-    /// Of a table row: its acceptance check stands among the cells that make up `text`, and a column that names the task after them. Who is
-    /// shown only `text` has not seen what the row is.
+    /// Of a table row: the cells that make up `text` do not name the task, and a later one does or may. Who is shown only `text` has not
+    /// seen what the row is.
     #[serde(skip)]
     pub task_elsewhere: bool,
 }

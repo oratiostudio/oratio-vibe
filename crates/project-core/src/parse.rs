@@ -636,37 +636,39 @@ impl Checks {
     }
 }
 
-/// Whether a table column says what a row is. Only these names count: what another column holds is not known.
+/// Whether a table column says what a row is: each word of its name is one of these, as in "Task description". What another column holds is
+/// not known.
 pub(crate) fn is_task(header: &str) -> bool {
-    matches!(
-        norm(header).trim(),
-        "task"
-            | "tasks"
-            | "task name"
-            | "item"
-            | "items"
-            | "feature"
-            | "features"
-            | "story"
-            | "stories"
-            | "user story"
-            | "user stories"
-            | "ticket"
-            | "tickets"
-            | "requirement"
-            | "requirements"
-            | "deliverable"
-            | "deliverables"
-            | "work"
-            | "work item"
-            | "work items"
-            | "action"
-            | "title"
-            | "name"
-            | "description"
-            | "summary"
-            | "what"
-    )
+    const WORDS: &[&str] = &[
+        "task",
+        "tasks",
+        "item",
+        "items",
+        "feature",
+        "features",
+        "story",
+        "stories",
+        "ticket",
+        "tickets",
+        "requirement",
+        "requirements",
+        "deliverable",
+        "deliverables",
+        "work",
+        "action",
+        "title",
+        "name",
+        "description",
+        "summary",
+        "what",
+    ];
+    let name = norm(header);
+    let name = name.trim().trim_start_matches("user ");
+    let story = |w: &str| w.starts_with("stor");
+    let user = name.len() < norm(header).trim().len();
+    let mut words = name.split_whitespace().peekable();
+    // a "User name" is about a person
+    words.peek().is_some_and(|w| !user || story(w)) && words.all(|w| WORDS.contains(&w))
 }
 
 /// Whether a table cell holds only an id, a number or a priority: `US-1.2`, `[A1]`, `T1a (P1)`, `3)`. Not a word with a digit in it, as `2FA`.
@@ -706,6 +708,9 @@ pub(crate) fn is_blank(cell: &str) -> bool {
 
 /// Stands for the title of a row that says nothing but its acceptance check.
 const NO_TITLE: &str = "(a row with only an acceptance check)";
+
+/// The most places in a row where a check is looked at for having been cut.
+const MAX_CUTS: usize = 16;
 
 /// What a row says, as the file has it.
 struct Body {
@@ -748,44 +753,49 @@ impl Body {
         let extra = cells.len().saturating_sub(table.width);
         let near = |c: usize, at: usize| (c..=c + extra).contains(&at);
         // a check with a plain `|` in it goes on in the next cells
-        let goes_on =
-            |c: usize, at: usize| c < at && near(c, at) && done_when::is_open(&cells[c].0);
-        // and so it does in a row that lacks a cell, which has as many as its table
+        let (mut col, mut open) = (None, None);
+        let of_check: Vec<bool> = cells
+            .iter()
+            .enumerate()
+            .map(|(at, (cell, _))| {
+                let after = |c: Option<usize>| c.is_some_and(|c| near(c, at));
+                if table.cols.binary_search(&at).is_ok() {
+                    col = Some(at);
+                }
+                let is = after(col) || after(open);
+                if done_when::is_open(cell) {
+                    open = Some(at);
+                }
+                is
+            })
+            .collect();
+        // and so it does in a row that lacks a cell, however many others it has too many
         let texts: Vec<_> = cells.iter().map(|(c, _)| c.as_str()).collect();
-        let tail = |c: usize| match extra {
-            0 => done_when::cut_into(&texts, c),
-            _ => 0,
-        };
-        let in_tail = |at: usize| {
-            let mut cols = table.cols.iter();
-            cols.any(|c| (c + 1..=c + tail(*c)).contains(&at))
-        };
-        let is_check = |at: usize| {
-            table.cols.iter().any(|c| near(*c, at))
-                || (0..at).any(|c| goes_on(c, at))
-                || in_tail(at)
-        };
+        let starts = table.cols.iter().flat_map(|c| *c..=*c + extra);
+        let tails: Vec<_> = starts
+            .take(MAX_CUTS)
+            .map(|c| c + 1..=c + done_when::cut_into(&texts, c))
+            .filter(|tail| !tail.is_empty())
+            .collect();
+        let is_check = |at: usize| of_check[at] || tails.iter().any(|t| t.contains(&at));
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
         let whole = join(text.iter().map(|(_, c)| *c));
         // a check among the first cells does not take the place of the task
         let instead = at.iter().any(|c| is_check(*c));
         let status = status.and_then(|n| of.get(n));
-        let task_elsewhere = instead
-            && (0..cells.len()).any(|n| {
-                let mut names = table.names.iter().take(n + 1).skip(n.saturating_sub(extra));
-                let says = Some(&n) != status && !at.contains(&n) && !is_blank(&cells[n].0);
-                says && names.any(|h| is_task(h))
-            });
+        let filled = cells.iter().enumerate().map(|(n, c)| (n, c.0.as_str()));
+        let filled = filled.filter(|(n, c)| Some(n) != status && !is_check(*n) && !is_blank(c));
+        let (shown, others): (Vec<_>, Vec<_>) = filled.partition(|(n, _)| at.contains(n));
+        let task = |n: usize| extra == 0 && table.names.get(n).is_some_and(|h| is_task(h));
+        // of one cell with a `\|` both parts were taken, and so not the cell after it
+        let short = at.len() < text.len();
+        let task_elsewhere = !shown.iter().any(|(n, c)| task(*n) && !is_only_an_id(c))
+            && (instead && !tails.is_empty()
+                || (instead || short) && others.iter().any(|(n, _)| extra > 0 || task(*n))
+                || !others.is_empty() && shown.iter().all(|(_, c)| is_only_an_id(c)));
         // where a cell is missing, nothing says which one is the task
-        if instead && extra == 0 && table.cols.iter().all(|c| tail(*c) == 0) {
-            let filled = cells.iter().enumerate().map(|(n, c)| (n, c.0.as_str()));
-            let filled: Vec<_> = filled
-                .filter(|(n, c)| Some(n) != status && !is_check(*n) && !is_blank(c))
-                .collect();
-            let (own, others): (Vec<_>, Vec<_>) =
-                filled.into_iter().partition(|(n, _)| at.contains(n));
-            let task = stand_in(&table.names, &own, &others);
-            at.extend(task);
+        if instead && extra == 0 && tails.is_empty() {
+            at.extend(stand_in(&table.names, &shown, &others));
         }
         let own = match at
             .iter()

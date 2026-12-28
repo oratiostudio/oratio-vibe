@@ -141,33 +141,43 @@ pub(crate) fn is_open(raw: &str) -> bool {
 /// How many of the cells after `at` are the rest of the one there, which was cut at a `|` that was not written `\|`: it ends in a code span
 /// or a bracket, and they close it.
 pub(crate) fn cut_into(cells: &[&str], at: usize) -> usize {
-    if !cells.get(at).is_some_and(|c| ends_inside(c)) {
+    let Some(cells) = cells.get(at..) else {
         return 0;
-    }
-    let closed = |n: &usize| !ends_inside(&cells[at..=at + n].join("|"));
-    (1..cells.len() - at).find(closed).unwrap_or(0)
-}
-
-/// Whether a text ends in a code span or a bracket.
-fn ends_inside(raw: &str) -> bool {
-    let b = raw.as_bytes();
-    let (mut depth, mut at) = (0_usize, 0);
-    while at < b.len() {
-        match b[at] {
-            b'`' => match span_end(b, at) {
-                Some(end) => {
-                    at = end;
+    };
+    let text = cells.join("|");
+    let b = text.as_bytes();
+    let mut ends = cells.iter().scan(0, |end, c| {
+        *end += c.len() + 1;
+        Some(*end - 1)
+    });
+    let (mut cell, mut end) = (0, ends.next().unwrap_or(0));
+    let (mut depth, mut i) = (0_usize, 0);
+    loop {
+        // past the ends that a code span went over
+        while end < i {
+            let Some(next) = ends.next() else {
+                return cell;
+            };
+            (cell, end) = (cell + 1, next);
+        }
+        if i == end && depth == 0 {
+            return cell;
+        }
+        match b.get(i) {
+            None => return 0,
+            Some(b'`') => match span_end(b, i) {
+                Some(after) => {
+                    i = after;
                     continue;
                 }
-                None => return true,
+                None => return 0,
             },
-            b'(' | b'[' => depth += 1,
-            b')' | b']' => depth = depth.saturating_sub(1),
+            Some(b'(' | b'[') => depth += 1,
+            Some(b')' | b']') => depth = depth.saturating_sub(1),
             _ => {}
         }
-        at += 1;
+        i += 1;
     }
-    depth > 0
 }
 
 /// A raw text without its checks, and the first of them that says something.
@@ -442,6 +452,33 @@ mod tests {
     }
 
     #[test]
+    fn a_check_that_was_cut_goes_on_up_to_where_it_closes() {
+        for (cells, more) in [
+            (&["a", "b"][..], 0),
+            (&["a (b", "c)", "d"], 1),
+            (&["`a", "", "b` c", "d"], 2),
+            (&["[a `(`", "b]"], 1),
+            (&["a (", "b", "c"], 0),
+            (&["`a", "b"], 0),
+            (&["a) (b", "(c)", "d) e", "f"], 2),
+            (&["(a", "b) `c", "d` e", "f"], 2),
+            (&["", "a"], 0),
+            (&[], 0),
+        ] {
+            assert_eq!(cut_into(cells, 0), more, "{cells:?}");
+        }
+        assert_eq!(cut_into(&["a (", "b (", "c)"], 1), 1);
+        // a row of very many cells is read once
+        let row = format!("| 1 | ( {}| todo |", "| x ".repeat(100_000));
+        let head = format!("| # | Done when {}| Status |", "| c ".repeat(100_000));
+        let line = "|---".repeat(100_003);
+        assert_eq!(
+            rows(&format!("# Roadmap\n{head}\n{line}|\n{row}\n")).len(),
+            1
+        );
+    }
+
+    #[test]
     fn only_a_column_of_a_known_name_says_what_a_row_is() {
         const NO_TITLE: &str = "(a row with only an acceptance check)";
         let one = |head: &str, row: &str| {
@@ -494,6 +531,21 @@ mod tests {
                 "| Done when | Task | Owner | Status |",
                 "| `ls | LLAMA` shows it | Bo | todo |",
                 NO_TITLE,
+            ),
+            (
+                "| Done when | Task | Owner | Status |",
+                "| `a || LLAMA` shows it | Print | todo |",
+                NO_TITLE,
+            ),
+            (
+                "| ID | Done when | Task description | Status |",
+                "| A1 | LLAMA | Print | todo |",
+                "A1 — Print",
+            ),
+            (
+                "| ID | Done when | User name | Status |",
+                "| A1 | LLAMA | Bo | todo |",
+                "A1",
             ),
             // a bracket that nothing closes cuts nothing
             (

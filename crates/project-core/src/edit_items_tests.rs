@@ -857,6 +857,15 @@ fn a_priority_is_written_beside_the_id_where_the_next_column_is_not_the_task() {
         becomes(&t, &prio(&item(&t, "word"), Some("P1"))),
         format!("| 1 (P1) | {long}| todo |")
     );
+    // a check after the task may be cut
+    let t = row(
+        "| ID | Task | Done when | Owner | Status |",
+        "| A1 | Print | `ls | wc` shows it | todo |",
+    );
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "Print"), Some("P1"))),
+        "| A1 | Print (P1) | `ls | wc` shows it | todo |"
+    );
     // the rest of a check that was cut at its own `|` is not the task
     let t = row(
         "| Done when | Task | Owner | Status |",

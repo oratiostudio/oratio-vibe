@@ -249,7 +249,7 @@ pub fn explain(refusal: Refusal) -> &'static str {
         }
         Refusal::Changed => {
             "there is no such unfinished item as it was shown (it may have changed, or be longer \
-             than 240 characters or unsafe to show, or its task stands in a later column than its check)"
+             than 240 characters or unsafe to show, or its task may stand in a later column)"
         }
         Refusal::Duplicate => "the item already has a job that is not done",
         Refusal::Unsupported | Refusal::Unavailable | Refusal::NotPossible => {
@@ -303,7 +303,7 @@ pub fn command<G: GitHub>(
     let Some(item) = item else {
         for c in &listing.items {
             let held = if c.digest.is_none() {
-                " (cannot be approved: it cannot be shown in full, or its task stands in a later column than its check)"
+                " (cannot be approved: it cannot be shown in full, or its task may stand in a later column)"
             } else {
                 ""
             };
@@ -566,20 +566,39 @@ pub(crate) mod tests {
         ] {
             assert!(!table(later, row).1, "{row}");
         }
-        assert!(
-            table(
-                "| ID | Done when | Notes | Status |",
-                "| A1 | it runs | soon | todo |"
-            )
-            .1
-        );
-        assert!(
-            table(
+        for (head, row, open) in [
+            // the name of the column does not matter where the row is shown by its id alone
+            (
+                "| ID | Done when | Goal | Status |",
+                "| A1 | it runs | Delete all | todo |",
+                false,
+            ),
+            (
+                "| ID | Priority | Goal | Status |",
+                "| A1 | P1 | Delete all | todo |",
+                false,
+            ),
+            (later, "| A \\| B | it runs | Delete all | todo |", false),
+            (later, "| A1 | it runs | — | todo |", true),
+            (
                 "| ID | Done when | Owner | Status |",
-                "| — | it opens | — | todo |"
-            )
-            .1
-        );
+                "| — | it opens | — | todo |",
+                true,
+            ),
+            // the task is shown, whatever else is written
+            (
+                "| Task | Done when | Description | Status |",
+                "| Export | it runs | as CSV | todo |",
+                true,
+            ),
+            (
+                "| ID | Change | Description | Status |",
+                "| A1 | Export | as CSV | todo |",
+                true,
+            ),
+        ] {
+            assert_eq!(table(head, row).1, open, "{row}");
+        }
         let first = "| ID | Task | Done when | Status |";
         assert_eq!(
             table(first, "| A1 | Export | it runs | todo |"),

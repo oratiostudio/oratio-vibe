@@ -954,16 +954,16 @@ fn a_changed_row_a_done_item_or_a_changed_prompt_needs_the_owner() {
 
 #[test]
 fn a_row_with_its_task_outside_the_approved_text_needs_the_owner() {
-    for (column, turns, asks) in [("Notes", 1, false), ("Task", 0, true)] {
+    for (task, turns, asks) in [("—", 1, false), ("Delete all", 0, true)] {
         let mut w = World::new();
         let mut s = w.store();
         let id = w.approve(&mut s, "A1 — it runs");
         w.hub.tracker(&format!(
-            "| ID | Done when | {column} | Status |\n|---|---|---|---|\n| A1 | it runs | Delete all | todo |\n"
+            "| ID | Done when | Task | Status |\n|---|---|---|---|\n| A1 | it runs | {task} | todo |\n"
         ));
         w.tick(&mut s);
         let asked = state(&s, id) == State::NeedsDecision;
-        assert_eq!((w.turns(), asked), (turns, asks), "{column}");
+        assert_eq!((w.turns(), asked), (turns, asks), "{task}");
     }
 }
 
