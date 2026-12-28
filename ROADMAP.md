@@ -240,7 +240,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] CA8 Design review: key user flows, screens of each change and the owner's approval, beside AR12 and AR13. Not tried yet in the desktop app. The project keeps the images itself: taking screenshots (AR12) and the UX reviewer (AR13) are not built. The audit export does not list approvals (PR #208)
 - [ ] CA9 Agent-proposed decisions and risks over MCP, which the owner confirms
 - [x] CA10 Quality bar: security, privacy, accessibility and speed checks for each kind of app. Not tried yet in the desktop app. The app runs none of the checks, a project cannot change the lists, and they are not reviewed by a security or accessibility specialist (PR #209)
-- [ ] CA11 Try it: a walkthrough per item and goal, where a fail becomes a new item, depends on CA2 Done when
+- [x] CA11 Try it: a walkthrough per item and goal, where a fail becomes a new item, depends on CA2 Done when. Not tried yet in the desktop app. What to try is the one check that is written down, not steps; the new item is not linked to the mark, and the audit export does not list marks
 - [ ] CA12 Release page: what a version holds, checks before release, release notes and how to roll back
 - [ ] CA13 Cloud agents and fresh view: show cloud work through early draft pull requests, and fetch on a click, depends on Decide on CA13
 

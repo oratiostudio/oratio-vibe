@@ -71,6 +71,7 @@ pub mod staying;
 pub mod survey;
 pub mod timeline;
 pub mod toolchain;
+pub mod try_it;
 pub mod usage;
 pub mod visibility;
 pub mod worktrees;

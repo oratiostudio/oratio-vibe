@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
 Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA8 are built too (sections 8
-to 11), and CA10 (section 12). This spec covers CA1 to CA8 and CA10.
+to 11), CA10 (section 12) and CA11 (section 13). This spec covers CA1 to CA8, CA10 and CA11.
 
 ## 1. Goal
 
@@ -216,7 +216,29 @@ speed checks for the kind of app, and which of them the project says are done. T
 - **Known limits.** One kind for each repository. The lists cannot be changed or added to by a project. A tick has no date and does not expire.
   A repository that is not checked out is not read. The page is read when it opens and with each update of the project.
 
-## 13. Not in this spec
+## 13. CA11: Try it
+
+`crates/project-core/src/try_it.rs`. Plan, Try it lists every goal and every item of the trackers with what to try, and the owner marks each pass or fail.
+
+- **What to try** is what is written down already: the success check of a goal and the "done when" of an item (section 5). Without one the
+  page says that there is nothing to try. Goals come first, then done items, those in progress and the others; in each group what has a check comes first, 30 at a time.
+- **A mark is for the words of the check.** It holds the SHA-256 digest of the check as shown. A check with other words has to be tried again. One that the
+  app has cut off (it ends in "…") cannot be marked, so that no mark covers words that were not seen.
+- **Kept in the permanent record**, in the app's data folder, and nowhere else: a `tried` line with goal or item, its id (of an item without one,
+  the hash of its text), the digest and pass, fail or taken back. No text. The last line for a check counts. Worktrees of a repository share it.
+- **A fail offers a new item**, such as `Fix CA2: it failed its check on 2026-12-28 (done when: …)`. It opens [Add items](managed-program.md#65-step-11-add-and-edit-items-in-the-app)
+  with the text filled in: the same preview, switch and guards, and no other write. While "Edit items" is off, the text is shown to copy.
+- **It decides nothing.** No item is finished, started or blocked by a mark.
+- **Not given to agents.** Marks are in no hand-off, prompt, MCP answer or export. Under Hide private titles and checks are masked and nothing can be marked; ids and states stay.
+- **Known limits.**
+  - An item without an id whose text changes, a check in its row included, is shown as not tried.
+  - Two items with one id and the same check share a mark. A check that gets its old words back has its old mark back.
+  - Of a check below its row only the first line is shown and marked. White space and Markdown marks are not part of the words.
+  - The new item carries the check only when both fit in 300 characters. Of an item without an id it quotes the title, in which words such as "depends on" are read as in any item. A second one for the same item on the same day is refused as a duplicate.
+  - The mark does not know the item that was added for it. The audit export does not list marks.
+  - A repository that is not checked out has no marks.
+
+## 14. Not in this spec
 
 - Fetching on a click (CA13).
 - Ordering the queue by value and effort, more than one release (CA12), and setting the cut line in the app.

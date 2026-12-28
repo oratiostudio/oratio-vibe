@@ -15,6 +15,7 @@ import type { BriefPage } from "./brief";
 import type { Discovery } from "./discovery";
 import type { Quality } from "./quality";
 import type { Review, Screens } from "./designReview";
+import type { Marks, On, Verdict } from "./tryIt";
 import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
@@ -100,6 +101,10 @@ export const api = {
   /** `digest`: of the screens as they were shown. Refused when they are others by now. */
   approveScreens: (project: Project, item: string, digest: string): Promise<void> => (isDesktop ? invoke<void>("approve_screens_cmd", { project, item, digest }) : needsDesktop("Approving screens")),
   withdrawScreens: (project: Project, item: string): Promise<void> => (isDesktop ? invoke<void>("withdraw_screens_cmd", { project, item }) : needsDesktop("Withdrawing an approval")),
+  /** What the owner said after trying the checks of this project. */
+  tried: (project: Project): Promise<Marks> => (isDesktop ? invoke<Marks>("tried_cmd", { project }) : needsDesktop("Your marks")),
+  /** `project`: as it was shown, so that the mark is for the words on the page. `result`: null takes the mark back. */
+  markTried: (project: Project, on: On, id: string, result: Verdict | null): Promise<void> => (isDesktop ? invoke<void>("mark_tried_cmd", { project, on, id, result }) : needsDesktop("Marking a check")),
   /** What `openInClaude` and `openWorktreeInClaude` would give the tool for this prompt, and what to copy instead. Starts nothing. */
   previewPrompt: (project: string, prompt: string, useGh: boolean, check?: string): Promise<{ prompt: string; copied: string }> =>
     isDesktop ? invoke<{ prompt: string; copied: string }>("preview_prompt_cmd", { project, prompt, check: check ?? null, useGh }) : needsDesktop("The preview"),
