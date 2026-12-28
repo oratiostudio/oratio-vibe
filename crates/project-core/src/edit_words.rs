@@ -76,7 +76,7 @@ fn seen(new: &str, was: &str) -> String {
 
 /// Whether every mark, link and bracket that opens in these words also closes in them, so that others can take their place.
 fn is_whole(words: &str) -> bool {
-    let even = |mark: &str| words.matches(mark).count() % 2 == 0;
+    let even = |mark: &str| words.matches(mark).count().is_multiple_of(2);
     let closed = |open: char, close: char| {
         let depth = words.chars().try_fold(0_usize, |n, c| match c {
             c if c == open => Some(n + 1),
