@@ -572,12 +572,14 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
                 .collect();
             let (two, others) = filled.split_at(filled.len().min(2));
+            let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
+            // as `Body::of_cells` judges them: a check in a cell says nothing of the row
+            let own: Vec<_> = texts.iter().map(|c| crate::done_when::split(c).0).collect();
             let said = |cells: &[(usize, Range<usize>)]| -> Vec<(usize, &str)> {
                 let cells = cells.iter().filter(|(n, _)| !is_check(n));
-                cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
+                cells.map(|(n, _)| (*n, own[*n].trim())).collect()
             };
             // what stands after a check that was cut is not in the column it seems to be in
-            let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
             let before = |n: &usize| two.last().is_some_and(|(last, _)| n <= last);
             let mut checks = (0..texts.len()).filter(is_check).filter(before);
             if checks.any(|n| crate::done_when::cut_into(&texts, n) > 0) {

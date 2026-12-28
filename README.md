@@ -521,7 +521,7 @@ is open" in a check gives no priority, and "blocked" there blocks nothing. It sh
 approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval in the
 app is refused when the check changed since you saw it. The lead runner compares only the text of the row, so for it a check in a line below
 the row, or in a later column, is not part of what was approved. It does not take a row that it would show by its id and check alone while
-a later column says more. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
+a later column says more, or one whose task stands after the check. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
 none, and how it was tried. For a repository that is not public and not shared, the check is left out: a session is told the file and line to
 read it at. So is a prompt copied for a repository that is not checked out. **Add items** can write one for a new item.
 

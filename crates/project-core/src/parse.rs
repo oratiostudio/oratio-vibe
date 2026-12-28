@@ -798,7 +798,8 @@ impl Body {
         if instead && extra == 0 {
             // where a cell is missing, nothing says in which column those after the cut are
             let sure = |n: &usize| tails.iter().all(|t| n < t.start());
-            at.extend(stand_in(&table.names, &shown, &others).filter(sure));
+            let others: Vec<_> = others.into_iter().filter(|(n, _)| sure(n)).collect();
+            at.extend(stand_in(&table.names, &shown, &others));
         }
         let own = match at
             .iter()

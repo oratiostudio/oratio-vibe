@@ -564,6 +564,11 @@ mod tests {
                 "| 1 | LLAMA | Print | (a | LLAMA) | todo |",
                 "1 — Print",
             ),
+            (
+                "| # | Done when | Ticket | Acceptance | Owner | Summary | Status |",
+                "| 1 | LLAMA | AB-1 | (a | LLAMA) | Print | todo |",
+                "1 — AB-1",
+            ),
             // a bracket that nothing closes cuts nothing
             (
                 "| ID | Done when | Task | Status |",
