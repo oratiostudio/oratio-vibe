@@ -5,7 +5,7 @@
 //! for a repository that is not public and not shared. A note is as private as an item's text.
 
 use crate::brief::{self, no_marks};
-use crate::manifest::{self, ManifestState, Visibility};
+use crate::manifest::{self, Visibility};
 use crate::model::Project;
 use crate::{ai_drafts, exposure, git, record, settings, share, visibility};
 use serde::{Deserialize, Serialize};
@@ -325,20 +325,20 @@ fn told(mut n: Note) -> Note {
     n
 }
 
-/// Whether the main checkout of `folder`'s repository says that it is not public, or says something that cannot be read. The notes are
-/// the repository's, so a worktree on an older branch does not overrule it.
-fn main_forbids(folder: &Path, data_dir: &Path) -> bool {
+/// Whether the repository of `folder` lets the text of its notes out, whatever this worktree of it says: the notes are the repository's,
+/// so a worktree on an older or a contributor's branch cannot open them. `github` is what GitHub says of it now or at the scan.
+fn repository_open(folder: &Path, data_dir: &Path, github: impl FnOnce() -> Visibility) -> bool {
+    let own = record::plain(&std::fs::canonicalize(folder).unwrap_or_else(|_| folder.into()));
     let key = key(folder);
-    let main = Path::new(&key);
-    if !main.join(".git").exists() || exposure::share_enabled(Some(data_dir), main) {
-        return false;
+    // the checkout itself: the caller asks it
+    if key == own || separate(&key, &own) {
+        return true;
     }
-    let said = manifest::read(main);
-    matches!(said, ManifestState::Invalid(_))
-        || matches!(
-            visibility::combined(&said, Visibility::Unknown),
-            Visibility::Private | Visibility::Internal
-        )
+    let main = Path::new(&key);
+    // a bare repository has no checkout to share, so the owner shares its worktrees one by one
+    let shared = exposure::share_enabled(Some(data_dir), main)
+        || (!main.join(".git").exists() && exposure::share_enabled(Some(data_dir), folder));
+    shared || visibility::combined(&manifest::read(main), github()) == Visibility::Public
 }
 
 fn gated(found: Result<Vec<Note>, String>, open: impl FnOnce() -> bool) -> ForAgent {
@@ -365,7 +365,11 @@ pub fn for_agent(root: &Path, data_dir: Option<&Path>, use_gh: bool) -> ForAgent
         return ForAgent::default();
     };
     gated(open_of(data, root), || {
-        share::root_text_open(root, Some(data), use_gh) && !main_forbids(root, data)
+        share::root_text_open(root, Some(data), use_gh)
+            && repository_open(root, data, || match use_gh {
+                true => visibility::origin_visibility(root),
+                false => Visibility::Unknown,
+            })
     })
 }
 
@@ -376,7 +380,7 @@ pub fn for_output(p: &Project, data_dir: Option<&Path>) -> ForAgent {
         Some(data) if !p.remote_only => {
             let root = Path::new(&p.path);
             gated(open_of(data, root), || {
-                brief::open_now(p) && !main_forbids(root, data)
+                brief::open_now(p) && repository_open(root, data, || p.github_visibility)
             })
         }
         _ => ForAgent::default(),
@@ -391,13 +395,15 @@ fn counted(kinds: &[Kind]) -> String {
 }
 
 fn about(n: &Note) -> String {
+    // names the project chose: they must not close the bracket and go on as the owner's words
+    let name = |s: &str| s.replace(['(', ')', '[', ']'], "_");
     // the row may have moved since, so its place is said as what it was; a GitHub issue has no line
-    n.item.as_ref().map_or(String::new(), |i| match i.line {
-        0 => format!(" (about [{}], {})", i.id, i.file),
-        line => format!(
-            " (about [{}], at {}:{line} when the note was written)",
-            i.id, i.file
-        ),
+    n.item.as_ref().map_or(String::new(), |i| {
+        let (id, file) = (name(&i.id), name(&i.file));
+        match i.line {
+            0 => format!(" (about [{id}], {file})"),
+            line => format!(" (about [{id}], at {file}:{line} when the note was written)"),
+        }
     })
 }
 

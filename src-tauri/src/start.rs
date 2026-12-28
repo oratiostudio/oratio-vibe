@@ -3,7 +3,7 @@
 
 use crate::guard;
 use crate::launch::{self, clean_prompt, Launched, SessionId, Tool};
-use project_core::brief::{self, MAX_PROMPT_FORM};
+use project_core::brief::{self, MAX_PROMPT_FORM, MIN_PROMPT_FORM};
 use project_core::guidance;
 use project_core::launches::{self, Launch};
 use serde::Serialize;
@@ -28,7 +28,10 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
         .collect();
     let task = task.trim_end();
     let left = room.saturating_sub(task.chars().count() + 1);
-    let notes = guidance::for_agent(project, data_dir, use_gh).for_prompt(left);
+    // the notes leave room for the line that says where to ask for the brief
+    let least = brief.for_prompt(MIN_PROMPT_FORM).chars().count() + 1;
+    let notes =
+        guidance::for_agent(project, data_dir, use_gh).for_prompt(left.saturating_sub(least));
     let left = match notes.is_empty() {
         true => left,
         false => left.saturating_sub(notes.chars().count() + 1),
@@ -422,7 +425,7 @@ mod tests {
             note(&data, dir, &format!("{}NOTE{n}", "stay ".repeat(150)), n);
         }
         let id = launches::new_id();
-        for words in [0, 1500, 2600, 3500, 3790] {
+        for words in [0, 1500, 2400, 2600, 3500, 3790] {
             let task = format!("{}END", "é".repeat(words));
             let full = with_run_line(&prompt_for(dir, Some(&data), false, &task), &id);
             assert!(full.starts_with(&task), "{words}");
@@ -430,8 +433,13 @@ mod tests {
             assert!(full.chars().count() <= MAX_PROMPT);
             let given = full.matches("stay NOTE").count();
             assert_eq!(given == 4, words == 0, "{words}: {given}");
-            // the brief is there only when every note is
-            assert!(!full.contains("llama") || given == 4, "{words}");
+            // the brief is there when every note is, or where no whole note fits
+            assert!(
+                !full.contains("llama") || given == 4 || given == 0,
+                "{words}"
+            );
+            // and where to ask for it is said whenever a note is
+            assert!(given == 0 || full.contains("get_brief"), "{words}");
             if (1..4).contains(&given) {
                 assert!(full.contains("left out: ") && full.contains("get_guidance"));
             }

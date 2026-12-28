@@ -537,11 +537,11 @@ approves no item, lifts no rule of the project and gives no permission, and the 
   and counted. A running agent reads them over MCP with `get_guidance`, and the tools it works from say how many are open. The app cannot
   tell whether an agent has read a note.
 - **Private repositories.** For a repository that is private, internal or of unknown visibility and not shared, an agent gets only the number
-  and kinds of the open notes, never their text or item. A worktree does not get the text either while the main checkout's project file says
-  that the repository is not public, or cannot be read, and the main checkout is not shared.
+  and kinds of the open notes, never their text or item. A worktree gets the text only where the
+  main checkout's project file or GitHub says that the repository is public, or the main checkout is shared: a branch cannot open the notes
+  by itself. Of a bare repository, which has no main checkout, you share each worktree.
 - **Where they are kept.** In `guidance.json` in the app's data folder, readable by you alone on Unix. Nothing is written into a project.
-  Every worktree of a repository has the same notes,
-  except where its git folder stands elsewhere (`git init --separate-git-dir`): there the checkout and its worktrees have their own. A
+  Every worktree of a repository has the same notes, except where its git folder stands elsewhere (`git init --separate-git-dir`): there the checkout and its worktrees have their own. A
   repository that is not checked out has none.
 - **How long.** An open note stays until you mark it done or delete it; a project has at most 20. Of the finished ones the newest 50 per
   project are kept and older ones are dropped. **Delete** removes a note at once; to delete all of them, quit the app and delete the file.

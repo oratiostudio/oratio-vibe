@@ -28,6 +28,8 @@ const MAX_LOG: usize = 15;
 const MAX_FILES: usize = 12;
 /// The longest form for a prompt.
 pub const MAX_PROMPT_FORM: usize = 1800;
+/// Room for the shortest one, which only says where to ask.
+pub const MIN_PROMPT_FORM: usize = 130;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
