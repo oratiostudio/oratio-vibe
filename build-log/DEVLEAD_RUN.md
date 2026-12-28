@@ -10,9 +10,9 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 | Item | Status | PR | Note |
 | --- | --- | --- | --- |
 | CA1 Project brief | merged | #194 | 2 fix rounds, both for tests: a file name Windows does not allow, and an older timing-dependent watcher test |
-| CA2 Done when | building | | |
-| CA3 Every agent connected | in review | #195 | gate and reviews clean, waiting for the checks |
-| CA4 Guidance notes | building | | |
+| CA2 Done when | building | | failed the gate once: checks were cut out of finished texts. Being rebuilt with the check kept apart from the start, on the next model up |
+| CA3 Every agent connected | merged | #195 | 1 fix round: two tests failed on Windows only |
+| CA4 Guidance notes | in review | #196 | gate and reviews clean, waiting for the checks |
 
 ## Ready for the next queue
 
@@ -29,10 +29,12 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 - CA1: security review without a high or medium finding. Final code review: 4 defects fixed, then 8 of 9 findings on the fixes; declined: `%NAME%` in the name of a lead-prompt file on Windows, because replacing it breaks the path.
 
 - CA3: security review without a high or medium finding. Final code review: 2 defects fixed. Declined: branch prefixes for Grok and Antigravity, none is documented.
+- CA4: an independent security review found one medium issue (a worktree of a bare repository could open private notes), fixed. The code reviews' findings are fixed. Declined: the notes page waits for the GitHub visibility lookup; a half-typed note is lost on a change of tab; a note on a row without an id leaves the item's page when the row's text changes; where git does not say where the main checkout is, GitHub's answer counts.
 
 ## Cleanup
 
 - CA1: branch and worktree removed. The tree of main equalled the branch's last commit.
+- CA3: branch and worktree removed. The tree of main equalled the branch's last commit.
 
 ## Decisions asked
 
@@ -43,6 +45,7 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 - On a Mac: start one item of a project with a full brief (CA1).
 - On Windows: start one item with a tool installed as a `.cmd` file (CA1).
 - Start one item with Copilot, Grok Build and Antigravity, signed in, and run the MCP setup command of each tool in use (CA3).
+- In the desktop app: write a note on a project and one on an item, and check that both are in the previews (CA4).
 
 ## Notes
 
