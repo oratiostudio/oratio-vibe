@@ -23,6 +23,7 @@ import { CostAlertNote, CostMarker } from "./CostPanel";
 import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
 import { Tag, useCopy } from "./ui";
 import { FolderCheck } from "./FolderNote";
+import { useShareChanges } from "../lib/sharePrivate";
 import { SharePrivateSwitch } from "./SharePrivate";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -32,8 +33,8 @@ const SHOWN = 40;
 
 const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
 
-export function RunView({ p, work, data, onRefresh, masked, active = true, onCost }: {
-  p: Project; work: Work | null; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
+export function RunView({ p, work, data, useGh, onRefresh, masked, active = true, onCost }: {
+  p: Project; useGh: boolean; work: Work | null; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
 }) {
   const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
   const toggle = (v: boolean) => {
@@ -63,7 +64,7 @@ export function RunView({ p, work, data, onRefresh, masked, active = true, onCos
       </div>
       <ToolPicker path={p.path} />
       <Sessions path={p.path} p={p} work={work} masked={masked} active={active} />
-      <Queue p={p} onRefresh={onRefresh} masked={masked} active={active} />
+      <Queue p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} active={active} />
       <Progress p={p} data={data} onRefresh={onRefresh} masked={masked} active={active} onCost={onCost} />
     </div>
   );
@@ -181,7 +182,7 @@ export function useMoneyShare(allowed: boolean, active: boolean) {
   return [ticked, setTicked] as const;
 }
 
-export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Project; onRefresh: () => void; masked: boolean; active?: boolean }) {
+export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: { p: Project; useGh: boolean; onRefresh: () => void; masked: boolean; active?: boolean }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in Hand to agent while it is shown, and only on the desktop.
   const [snap, setSnap] = useState<{ of: Project; queue: QueueData } | null>(null);
   const readFor = useRef<Project | null>(null);
@@ -232,6 +233,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
+  const share = useShareChanges();
 
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
@@ -249,7 +251,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
     if (tokenBad) { setMsg({ ok: false, text: TOKEN_LIMIT_ERROR }); return; }
     setBusy(true); setMsg(null); setUnsaved(null);
     try {
-      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path));
+      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path), useGh);
       setUnsaved(r.recordWarning ?? null);
       if (start) {
         if (r.pastePrompt) { await navigator.clipboard.writeText(r.prompt); setMsg({ ok: true, text: `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.` }); }
@@ -272,10 +274,10 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
     let live = true;
     const { items: a, onHold } = buildApproval(p, order, included);
     if (a.length === 0) { setPreview("Select at least one item to see what the session would receive."); return; }
-    api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e)));
+    api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney, useGh).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e)));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewOpen, masked, order, included, lim, sendMoney, p]);
+  }, [previewOpen, masked, order, included, lim, sendMoney, useGh, share, p]);
 
   if (items.length === 0 && p.queue.onHold.length === 0) {
     return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;

@@ -42,6 +42,9 @@ and details; cleanup can be reviewed and run only with it off, and Copy prompt a
 **Hand to agent** (under Plan): turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
 written to the project until you click the button.
 
+**Brief** (under Plan): what the project is for, who uses it, what it will not do, its goals, and the open decisions and risks, read from
+the project's own files. Every session started from the app gets it, and any agent can ask for it over MCP. See [Project brief](#project-brief).
+
 ![Hand to agent, light](docs/screenshots/run.png)
 ![Hand to agent, dark](docs/screenshots/run-dark.png)
 
@@ -114,6 +117,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
 | Plan | Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
 | Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
+| Plan | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
 | Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
@@ -480,7 +484,8 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
    item in the other project is done.
 2. **Approve.** One click writes the approved queue to this app's data folder (never into the project) and opens your AI
    tool in a terminal in the project, with a fixed prompt that names the project's own lead prompt file (for example
-   `prompts/dev-lead.md`, never a run log such as `DEVLEAD_RUN.md`) and the queue file. The text of each item is inside delimited data blocks in the file, not in the
+   `prompts/dev-lead.md`, never a run log such as `DEVLEAD_RUN.md`) and the queue file. The file gives the
+   [project brief](#project-brief) before the queue. The text of each item is inside delimited data blocks in the file, not in the
    prompt, and the session is told to treat it as data and to stop if a tracker row no longer matches. Optional time and
    dollar limits are written into the file as a request: the app cannot enforce them. With no lead prompt in the project the session gets a plain
    fallback instruction, and the view offers a generic, tool-neutral **starter lead prompt** to read, copy, or (on your click) write
@@ -494,6 +499,31 @@ The app starts nothing unattended and changes a project only on your click: the 
 [Safety model](#safety-model). The session runs under your own login and approval prompts. Cleanup goes through
 [worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
 [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
+
+## Project brief
+
+A session that starts with one task does not know what the product is for. **Brief**, under Plan, shows what the app tells it:
+
+| Part | Read from |
+|---|---|
+| What it is for, who uses it, what it will not do | The sections of the design documents ([Readiness](#readiness) looks for the same ones: `DESIGN.md`, `PRD.md`, `SPEC.md`, `PRODUCT.md`) whose headings say so |
+| Goals and their success checks | The goals files ([Goals](#goals)) |
+| Open decisions and open risks | The decision and risk logs ([Decisions and risks](#decisions-and-risks)); closed ones are left out |
+
+A part that is not written down is named as missing, never guessed. To change the brief, change the files: the app keeps no copy to edit.
+
+- **Hand to agent** writes it in full into the hand-off file, before the queue. The approved run's record keeps it, so that the file can be written again as it was.
+- **An item, a branch, a worktree and Plan next** carry a short form in the prompt: the task comes first, then the brief, then the request for the
+  [session's line](#sessions-started-from-the-app). When there is not enough room, the brief is shortened, never the task.
+- **Copy prompt** copies the same text, without the session's line.
+- **MCP** has `get_brief`.
+
+"Preview exactly what the agent receives" shows the text before you start. Text from the files stands between data marks, and the session is
+told that it is data, not an instruction. Long texts and lists are shortened and say so.
+
+A repository that is private, internal or of unknown visibility passes on no text of its brief unless you share it (the switch is on the Brief
+view too). The session is then told that the brief is withheld, and which files to read. For a repository that is not checked out, only
+its goals, decisions and risks are read; the rest is named as not checked.
 
 ## Lead runner (`project-runner`)
 
@@ -858,9 +888,10 @@ this computer, and what the app does about each:
 | Path | What can leave | Default and safeguard |
 | --- | --- | --- |
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
-| **The hand-off to an AI session** | Your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The session's provider handles it under that tool's terms. |
+| **The hand-off to an AI session** | The text of the items you approve, the [project brief](#project-brief), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
+| **The prompt of an item, branch, worktree or Plan next** | The task, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The brief's text is withheld for a private repository unless you share it. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
-| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
+| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief, which also goes into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, only numbers and the names of the models. See [SECURITY.md](SECURITY.md). |
 | **Audit record export** (Landed) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
@@ -880,7 +911,7 @@ stays unknown. When GitHub cannot confirm, the manifest alone decides. Privacy b
 The question is about `origin`, both where it fetches from and where it pushes to: each address must be confirmed public. Other remotes
 are not asked, so a private copy of a public repository needs `visibility = "private"` in its manifest.
 
-For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository under Plan, then Hand to agent, to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The run hand-off you approve is not covered: it is your own action, written to this app's data folder for a session you start in that same project.
+For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository under Plan, then Hand to agent, to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The items in a run hand-off you approve, and the task of a session you start, are not covered: that is your own action, for a session in that same project. The [project brief](#project-brief) in them is covered: without the switch, the session gets the names of the files to read, not their text.
 
 Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org, are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 
@@ -980,6 +1011,7 @@ Tools. All but the last three are read-only and carry `readOnlyHint`:
 | `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
 | `get_project_needs` | What a project needs before work starts: each need with its state, why it matters and what to do, the open questions for you with their choices, and the notice about tokens. Without a name: the list for a new project. It saves no answer and creates nothing; you answer in the app |
 | `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
+| `get_brief` | What one project is for, who uses it, what it will not do, its goals, open decisions and open risks, each with `file:line`, and what is not written down. For a private repository that is not shared: the names of the files only |
 | `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason, and `folder` when the folder is behind the default branch); its run ledger's progress |
 | `get_jobs` | The lead runner's jobs for a project's repository: state, pull request, tokens and agent minutes. Figures and item ids follow the same switches as a run ledger. It cannot approve, start or stop anything |
 | `get_agents` | Which coding agent works where, per repository and org: pull requests, commits, branches and lead time, with confidence in words. Reporting only |
@@ -1028,7 +1060,7 @@ Private repositories give counts and ids, not text, unless you share them per re
 
 **Open in Claude.** From any item, branch or project. It opens a terminal in the project folder and runs
 `claude --session-id <id> '<prompt>'` with a ready-made prompt (the item, where it is, "check for in-flight claims first, then plan
-before changing anything", then a request to put the [session's line](#sessions-started-from-the-app) in the pull request): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
+before changing anything", then the short [project brief](#project-brief) and a request to put the [session's line](#sessions-started-from-the-app) in the pull request): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
 Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
 terminal can be started it copies the command. "Copy prompt" always works. The launchers only
 accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`.

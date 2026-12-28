@@ -67,8 +67,9 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   for well-behaved callers, not a barrier against a program that can write the owner's files itself.
 - Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
-  text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter
-  neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
+  text that carries no tracker text; item text and the project brief sit in delimited data blocks, one line each, with the closing delimiter
+  neutralised. The prompt of an item, a branch, a worktree or Plan next carries a short form of the brief between marks of its own, made and cleaned by
+  `crates/project-core/src/brief.rs`; the preview and the start use the same function. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
   no unattended session, and no tool of its MCP server can start one or approve a run.
 - Every start from the app goes through `src-tauri/src/start.rs` and adds one line to the project's permanent record in the app's data
@@ -146,10 +147,10 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Leaks through a manifest, MCP, the command line and exports.** A committed manifest is as public as its repository, so a manifest that
   names a private repository, or a `docs` path outside its repository, is flagged on the project card (a warning: the app cannot stop a
   commit). For MCP, the command line and exports, `crates/project-core/src/share.rs` withholds item text, headings, pull request titles,
-  ledger item names and notes, and the free-text label of a declared link for every repository whose manifest does not say `public`
+  ledger item names and notes, the project brief, and the free-text label of a declared link for every repository whose manifest does not say `public`
   (unknown counts as private), unless the owner turned on the per-repository "share private items" switch in the app. The switch list is
   read fail-closed (a missing, unreadable or malformed file means off) and applied on every answer, so turning it off takes effect on the
-  next call. Counts, row ids, hashes, priority and `file:line` still go out. `get_dependencies` never names a private repository in an answer
+  next call. The same rule withholds the brief's text from hand-offs and prompts, which then name only the files to read. Counts, row ids, hashes, priority and `file:line` still go out. `get_dependencies` never names a private repository in an answer
   about a public one unless it is shared. Tests in `crates/project-cli/src/mcp.rs` use a private and a public fixture repository and
   check that no tool returns a private row's text. As with cost data, this is a default for well-behaved callers, not a barrier: a program
   that can read your files can read the trackers itself. The app's own screens show private repositories in full; "Hide private" only masks them on screen.
@@ -160,7 +161,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Mermaid injection.** Repository names, link labels and item text are escaped before they reach a diagram, and diagrams use the `strict` level
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
-  never an instruction, the run hand-off puts item text in delimited data blocks, and the server can write nothing but project drafts, which decide nothing, so an injected row can at
+  never an instruction, the run hand-off and the prompts put item text and the project brief in delimited data blocks, and the server can write nothing but project drafts, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency

@@ -32,6 +32,8 @@ import { DecisionLog } from "./DecisionLog";
 import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
+import { BriefView } from "./BriefView";
+import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
@@ -128,10 +130,11 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path)).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>
+        {!p.remoteOnly && <PromptPreview path={p.path} task={projectPrompt(p)} useGh={useGh} masked={masked} label="Plan next: preview exactly what the agent receives" />}
         {msg && <Flash className="topflash">{msg}</Flash>}
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
@@ -156,9 +159,10 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           )}
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
-          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
+          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} useGh={useGh} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} />}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
@@ -172,7 +176,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
         </div>
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} useGh={useGh} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
       {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>
   );

@@ -96,7 +96,7 @@ describe("item details", () => {
   const items = [item("a", "PX-03 — Feed the llama: use…", { rowId: "PX-03", refs: [9], fullText: full }), item("b", "HD-043 — Water", { rowId: "HD-043" })];
   const open = (masked = false, list = items) => renderToStaticMarkup(createElement(Detail, {
     p: { path: "/r/vault", name: "vault", items: list, codeTodos: [], prs: [], branches: [], sources: [], queue: { ready: [], onHold: [] } } as unknown as Project,
-    wts: [], sel: { t: "item", id: "a" }, onSelect: () => {}, onClose: () => {}, masked,
+    wts: [], sel: { t: "item", id: "a" }, onSelect: () => {}, onClose: () => {}, masked, useGh: false,
   }));
 
   it("shows the whole text with code and bold as elements, and nothing as HTML", () => {

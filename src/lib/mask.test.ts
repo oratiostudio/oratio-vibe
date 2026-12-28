@@ -59,7 +59,7 @@ describe("Code TODOs tab", () => {
   it("masks comment text and file, and the details opened from it", () => {
     masks((masked) => render(CodeTodos, { p: project(), masked, ...sel }));
     expect(render(CodeTodos, { p: project(), masked: true, ...sel })).toContain("Private item");
-    masks((masked) => render(Detail, { p: project(), wts: [], sel: { t: "item", id: "c1" }, onSelect: () => {}, onClose: () => {}, masked }));
+    masks((masked) => render(Detail, { p: project(), useGh: false, wts: [], sel: { t: "item", id: "c1" }, onSelect: () => {}, onClose: () => {}, masked }));
   });
 });
 
@@ -68,13 +68,13 @@ describe("Hand to agent view", () => {
   const rows: LedgerRow[] = [{ item: "Feed the llama", status: "unknown", rawStatus: "llama stuck", pr: 7, prState: "merged", note: "llama note" }];
 
   it("masks the queue and its checkbox names", () => {
-    masks((masked) => render(Queue, { p: project(), onRefresh: () => {}, masked }));
-    const html = render(Queue, { p: project(), onRefresh: () => {}, masked: true });
+    masks((masked) => render(Queue, { p: project(), useGh: false, onRefresh: () => {}, masked }));
+    const html = render(Queue, { p: project(), useGh: false, onRefresh: () => {}, masked: true });
     expect(html).toContain('aria-label="Include: item 1, PX-03 — Private item"');
     expect(html).toContain("Approving still sends the real item text");
   });
   it("cannot approve before the pull requests were read", () => {
-    const approve = (gh: string) => /<button[^>]*>(?:(?!<\/button>).)*Approve and copy prompt/.exec(render(Queue, { p: project({ gh }), onRefresh: () => {}, masked: false }))![0];
+    const approve = (gh: string) => /<button[^>]*>(?:(?!<\/button>).)*Approve and copy prompt/.exec(render(Queue, { p: project({ gh }), useGh: false, onRefresh: () => {}, masked: false }))![0];
     const last = (html: string) => html.slice(html.lastIndexOf("<button"));
     expect(last(approve("unread"))).toContain("disabled");
     expect(last(approve("ok"))).not.toContain("disabled");

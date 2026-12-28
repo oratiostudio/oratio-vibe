@@ -35,6 +35,8 @@ files below accurate and the tool shows the true state. Follow these rules in an
 
 If the Oratio Vibe MCP server (registered as `project-explorer`) is connected, ask it before you pick up work:
 
+- `get_brief` says what this project is for, who uses it, what it will not do, its goals, and which decisions and risks are
+  still open. Fit the work to it. An open decision is the owner's: ask, and do not settle it yourself.
 - `next_item` gives the first ready item of this project.
 - `whats_needed_from_owner` lists what only a person can do or decide. Do not do those items yourself; leave them for the
   owner and say so.
