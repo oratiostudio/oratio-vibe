@@ -1,4 +1,5 @@
 import type { Compared } from "./compare";
+import type { McpSetup } from "./mcpSetup";
 import type { OtherTool } from "./otherTools";
 import type { JobLimits, LimitsView } from "./runnerLimits";
 import type { Guardrails } from "./guardrails";
@@ -10,6 +11,8 @@ import type { AddItemsInfo, Change, Edit, ItemRow, SavedEdit } from "./editItems
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
+import type { BriefPage } from "./brief";
+import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Item, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
@@ -45,6 +48,8 @@ export const api = {
   runnerOn: () => invoke<boolean>("runner_on_cmd"),
   /** Desktop only: coding agents other than Claude Code running in the project's folders. */
   otherTools: (project: string) => invoke<OtherTool[]>("other_tools_cmd", { project }),
+  /** The command that adds the MCP server to a tool, to copy. Runs and writes nothing. */
+  mcpSetup: (project: string, tool: string, useGh: boolean): Promise<McpSetup> => (isDesktop ? invoke<McpSetup>("mcp_setup_cmd", { project, tool, useGh }) : needsDesktop("The command to connect a tool")),
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
   discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),
@@ -74,9 +79,19 @@ export const api = {
   },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
-  /** `item`: the row the prompt is about, as `recordId` names it. */
-  openInClaude: (project: string, prompt: string, tool: string, item: string | null = null): Promise<Launched> =>
-    isDesktop ? started(invoke<Launched>("open_in_claude", { project, prompt, item, tool })) : needsDesktop("Open in the AI tool"),
+  /** The owner's guidance notes for a project, and whether agents get their text. */
+  notes: (project: string, useGh: boolean): Promise<NotesPage> => (isDesktop ? invoke<NotesPage>("notes_cmd", { project, useGh }) : needsDesktop("Notes")),
+  addNote: (project: string, kind: NoteKind, text: string, item: NoteItem | null): Promise<void> => (isDesktop ? invoke<void>("add_note_cmd", { project, kind, text, item }) : needsDesktop("Writing a note")),
+  doneNote: (project: string, id: string): Promise<void> => (isDesktop ? invoke<void>("done_note_cmd", { project, id }) : needsDesktop("Finishing a note")),
+  deleteNote: (project: string, id: string): Promise<void> => (isDesktop ? invoke<void>("delete_note_cmd", { project, id }) : needsDesktop("Deleting a note")),
+  /** The project brief with its text, and whether agents get it. */
+  brief: (project: Project, useGh: boolean): Promise<BriefPage> => (isDesktop ? invoke<BriefPage>("brief_cmd", { project, useGh }) : needsDesktop("The project brief")),
+  /** What `openInClaude` and `openWorktreeInClaude` would give the tool for this prompt, and what to copy instead. Starts nothing. */
+  previewPrompt: (project: string, prompt: string, useGh: boolean, check?: string): Promise<{ prompt: string; copied: string }> =>
+    isDesktop ? invoke<{ prompt: string; copied: string }>("preview_prompt_cmd", { project, prompt, check: check ?? null, useGh }) : needsDesktop("The preview"),
+  /** The app adds the project brief to `prompt`, and `check`, the acceptance check of the item, where that may leave. `item`: the row the prompt is about, as `recordId` names it. */
+  openInClaude: (project: string, prompt: string, tool: string, useGh: boolean, item: string | null = null, check?: string): Promise<Launched> =>
+    isDesktop ? started(invoke<Launched>("open_in_claude", { project, prompt, check: check ?? null, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
   /** Worktrees of an opened project, linked to its PRs and items. The live check runs only when asked for. */
   worktrees: (project: Project, checkLive: boolean): Promise<WorktreeList> =>
     isDesktop ? invoke<WorktreeList>("worktrees_cmd", { project, checkLive }) : Promise.resolve({ worktrees: project.worktreeDetail ?? [], liveError: "needs the desktop app", queue: project.queue }),
@@ -85,8 +100,8 @@ export const api = {
     isDesktop ? invoke<WorktreeEvidenceRow[]>("worktree_evidence_cmd", { project }) : Promise.resolve([]),
   openWorktreeInVscode: (project: string, worktree: string): Promise<string> =>
     isDesktop ? invoke<string>("open_worktree_in_vscode", { project, worktree }) : needsDesktop("Open in VS Code"),
-  openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string, item: string | null = null): Promise<Launched> =>
-    isDesktop ? started(invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, item, tool })) : needsDesktop("Open in the AI tool"),
+  openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string, useGh: boolean, item: string | null = null, check?: string): Promise<Launched> =>
+    isDesktop ? started(invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, check: check ?? null, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
   /** Cleanup candidates for an opened project, and whether the owner turned cleanup on for it. Read-only. */
   cleanupPlan: (project: string, useGh: boolean): Promise<CleanupView> =>
     isDesktop ? invoke<CleanupView>("cleanup_plan_cmd", { project, useGh }) : needsDesktop("Cleanup"),
@@ -97,11 +112,11 @@ export const api = {
     isDesktop ? invoke<CleanupOutcome[]>("cleanup_run_cmd", { project, useGh, actions }) : needsDesktop("Cleanup"),
   /** List the sessions and the runner's jobs again, and resolve when that has been sent. */
   watchWork: (): Promise<void> => (isDesktop ? invoke<void>("watch_work_cmd") : needsDesktop("The sessions list")),
-  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean, tool: string): Promise<Approved> =>
-    isDesktop ? started(invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool })) : needsDesktop("Approving a run"),
+  approveRun: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, start: boolean, shareMoney: boolean, tool: string, useGh: boolean): Promise<Approved> =>
+    isDesktop ? started(invoke<Approved>("approve_run", { project, items, onHold, limits, leadPrompt, start, shareMoney, tool, useGh })) : needsDesktop("Approving a run"),
   /** Exactly what a session would be given for this approval. Writes and starts nothing. */
-  previewHandoff: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, shareMoney: boolean): Promise<{ handoff: string; prompt: string }> =>
-    isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney }) : needsDesktop("The instructions preview"),
+  previewHandoff: (project: string, items: ApprovedItem[], onHold: HeldItem[], limits: Limits, leadPrompt: string | null, shareMoney: boolean, useGh: boolean): Promise<{ handoff: string; prompt: string }> =>
+    isDesktop ? invoke<{ handoff: string; prompt: string }>("preview_handoff_cmd", { project, items, onHold, limits, leadPrompt, shareMoney, useGh }) : needsDesktop("The instructions preview"),
   /** Projects whose cost figures may appear in MCP and CLI output. */
   costExposure: (): Promise<string[]> => (isDesktop ? invoke<string[]>("cost_exposure_cmd") : Promise.resolve([])),
   setCostExposure: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_cost_exposure_cmd", { project, on }) : needsDesktop("This setting")),

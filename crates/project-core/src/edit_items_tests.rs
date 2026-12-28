@@ -671,3 +671,142 @@ fn the_record_says_what_was_done_without_the_text() {
         &json!({ "by": "x", "what": "delete", "file": "", "line": 1, "row": null, "items": ["a"], "from": null, "to": null })
     ));
 }
+
+#[test]
+fn a_new_item_keeps_its_check_whatever_is_in_it() {
+    let t = with(&[("ROADMAP.md", "# Roadmap\n## Next\n- [ ] One\n")]);
+    // as the window writes it (`checkedLines`)
+    let check = "a [b] | c ] is not blocked, depends on One, [x](y) P0";
+    let item = format!("Two (done when: {check})");
+    let e = add_under("ROADMAP.md", 3, Some("Next"), &[&item]);
+    let made = preview(t.path(), &e, NOW).unwrap().new;
+    fs::write(t.path().join("ROADMAP.md"), made).unwrap();
+    let rows = crate::scan::task_rows(t.path());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].state, State::Todo);
+    assert_eq!(
+        rows[1].done_when.as_deref(),
+        Some("a [b] | c ] is not blocked, depends on One, x P0")
+    );
+    assert_eq!(crate::org::priority_of(rows[1].title()), None);
+    // the same item is not added again with another check, or without one
+    for again in [
+        "Two (done when: it flies)",
+        "Two",
+        "One (done when: it runs)",
+    ] {
+        let e = add_under("ROADMAP.md", 3, Some("Next"), &[again]);
+        let e = match e {
+            Edit::Add {
+                file,
+                section,
+                items,
+                ..
+            } => Edit::Add {
+                file,
+                after: 4,
+                section,
+                items,
+            },
+            e => e,
+        };
+        let why = preview(t.path(), &e, NOW).unwrap_err();
+        assert!(why.contains("in the list already"), "{why}");
+    }
+}
+
+#[test]
+fn a_priority_is_never_written_into_or_read_from_a_check() {
+    let table =
+        "# Roadmap\n| ID | Done when | Status |\n|---|---|---|\n| A1 | no P0 is open | todo |\n";
+    let list = "# Roadmap\n- [ ] P2 Ship (done when: no P0 or P1 is open)\n- [ ] Fix (done when: no P0 is open)\n";
+    let t = with(&[("ROADMAP.md", table), ("BACKLOG.md", list)]);
+    let set = |file: &str, line: u32, to: Option<&str>| {
+        let rows = crate::scan::task_rows(t.path());
+        let it = rows.iter().find(|i| i.file == file && i.line == line);
+        let edit = Edit::Priority {
+            file: file.into(),
+            line,
+            hash: it.unwrap().hash.clone(),
+            to: to.map(String::from),
+        };
+        let new = preview(t.path(), &edit, NOW).unwrap().new;
+        let new = String::from_utf8(new).unwrap();
+        new.lines().nth(line as usize - 1).unwrap().to_string()
+    };
+    assert_eq!(
+        set("ROADMAP.md", 4, Some("P1")),
+        "| A1 (P1) | no P0 is open | todo |"
+    );
+    let checked = "Ship (done when: no P0 or P1 is open)";
+    assert_eq!(
+        set("BACKLOG.md", 2, Some("P3")),
+        format!("- [ ] P3 {checked}")
+    );
+    assert_eq!(set("BACKLOG.md", 2, None), format!("- [ ] {checked}"));
+    assert_eq!(
+        set("BACKLOG.md", 3, Some("P1")),
+        "- [ ] Fix (done when: no P0 is open) (P1)"
+    );
+}
+
+#[test]
+fn a_priority_goes_to_the_task_that_stands_after_a_check() {
+    let head = "# Roadmap\n| ID | Done when | Task | Status |\n|---|---|---|---|\n";
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("{head}| A1 | it opens | P1 Export | todo |\n"),
+    )]);
+    let a = item(&t, "A1");
+    assert_eq!(
+        becomes(&t, &prio(&a, Some("P2"))),
+        "| A1 | it opens | P2 Export | todo |"
+    );
+    assert_eq!(
+        becomes(&t, &prio(&a, None)),
+        "| A1 | it opens | Export | todo |"
+    );
+    let head = "# Roadmap\n| Done when | Acceptance | Feature | Status |\n|---|---|---|---|\n";
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("{head}| P0 is gone | it opens | Hedge | todo |\n"),
+    )]);
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "opens"), Some("P2"))),
+        "| P0 is gone | it opens | Hedge (P2) | todo |"
+    );
+    // a number is not the task, and neither is what the row waits for
+    let head =
+        "# Roadmap\n| # | Done when | Depends on | User story | Status |\n|---|---|---|---|---|\n";
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("{head}| 2 | it prints | the export | Print | todo |\n"),
+    )]);
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "it prints"), Some("P1"))),
+        "| 2 | it prints | the export | Print (P1) | todo |"
+    );
+    for (head, row, after) in [
+        (
+            "| # | Task | Done when | Status |\n|---|---|---|---|",
+            "| 1 | Print it | it prints | todo |",
+            "| 1 | Print it (P1) | it prints | todo |",
+        ),
+        (
+            "| ID | Done when | Milestone | Status |\n|---|---|---|---|",
+            "| A1 | Print it | Foundation | todo |",
+            "| A1 (P1) | Print it | Foundation | todo |",
+        ),
+    ] {
+        let t = with(&[("ROADMAP.md", &format!("# Roadmap\n{head}\n{row}\n"))]);
+        let it = item(&t, "Print it");
+        assert_eq!(becomes(&t, &prio(&it, Some("P1"))), after);
+    }
+    // without a check, the first cell is what the row is
+    let head = "# Roadmap\n| Feature | Owner | Status |\n|---|---|---|\n";
+    let t = with(&[("ROADMAP.md", &format!("{head}| 2FA | Bo | todo |\n"))]);
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "2FA"), Some("P1"))),
+        "| 2FA (P1) | Bo | todo |"
+    );
+}

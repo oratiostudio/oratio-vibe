@@ -183,11 +183,7 @@ pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
             planned.put(field, value);
         }
         let line = text.lines().nth((it.line as usize).saturating_sub(1));
-        tokens(
-            &mut planned,
-            it.full_text.as_deref().unwrap_or(&it.text),
-            line.unwrap_or_default(),
-        );
+        tokens(&mut planned, it.whole(), line.unwrap_or_default());
         if planned != Planned::default() {
             out.insert(it.id.clone(), planned);
         }

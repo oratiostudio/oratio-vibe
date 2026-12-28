@@ -2,12 +2,15 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CleanupHidden } from "../components/Cleanup";
+import { McpSteps } from "../components/ConnectMcp";
 import { BudgetLine } from "../components/CostPanel";
 import { Detail } from "../components/Detail";
 import { CodeTodos, Git, ManifestDraft, ProjectView, Worktrees } from "../components/ProjectView";
 import { ChangedNote, HoldList, LedgerRows, Queue, RunnerJobs, SessionList } from "../components/RunView";
 import { manifestNote } from "./adopter";
 import { actionText } from "./board";
+import { MCP_TOOLS, mcpToolFor } from "./mcpSetup";
+import { TOOLS } from "./tool";
 import type { Item, LedgerRow, Project, Session, WorktreeInfo } from "./types";
 
 // Every piece of item text in these made-up fixtures says "llama", so one match is one leak.
@@ -59,7 +62,7 @@ describe("Code TODOs tab", () => {
   it("masks comment text and file, and the details opened from it", () => {
     masks((masked) => render(CodeTodos, { p: project(), masked, ...sel }));
     expect(render(CodeTodos, { p: project(), masked: true, ...sel })).toContain("Private item");
-    masks((masked) => render(Detail, { p: project(), wts: [], sel: { t: "item", id: "c1" }, onSelect: () => {}, onClose: () => {}, masked }));
+    masks((masked) => render(Detail, { p: project(), useGh: false, wts: [], sel: { t: "item", id: "c1" }, onSelect: () => {}, onClose: () => {}, masked }));
   });
 });
 
@@ -68,13 +71,13 @@ describe("Hand to agent view", () => {
   const rows: LedgerRow[] = [{ item: "Feed the llama", status: "unknown", rawStatus: "llama stuck", pr: 7, prState: "merged", note: "llama note" }];
 
   it("masks the queue and its checkbox names", () => {
-    masks((masked) => render(Queue, { p: project(), onRefresh: () => {}, masked }));
-    const html = render(Queue, { p: project(), onRefresh: () => {}, masked: true });
+    masks((masked) => render(Queue, { p: project(), useGh: false, onRefresh: () => {}, masked }));
+    const html = render(Queue, { p: project(), useGh: false, onRefresh: () => {}, masked: true });
     expect(html).toContain('aria-label="Include: item 1, PX-03 — Private item"');
     expect(html).toContain("Approving still sends the real item text");
   });
   it("cannot approve before the pull requests were read", () => {
-    const approve = (gh: string) => /<button[^>]*>(?:(?!<\/button>).)*Approve and copy prompt/.exec(render(Queue, { p: project({ gh }), onRefresh: () => {}, masked: false }))![0];
+    const approve = (gh: string) => /<button[^>]*>(?:(?!<\/button>).)*Approve and copy prompt/.exec(render(Queue, { p: project({ gh }), useGh: false, onRefresh: () => {}, masked: false }))![0];
     const last = (html: string) => html.slice(html.lastIndexOf("<button"));
     expect(last(approve("unread"))).toContain("disabled");
     expect(last(approve("ok"))).not.toContain("disabled");
@@ -110,6 +113,34 @@ describe("details actions and the draft project file", () => {
   });
   it("does not draw the draft, which lists tracker file names", () => {
     masks((masked) => render(ManifestDraft, { draft: 'path = "docs/specs/llama.md"', masked }));
+  });
+});
+
+describe("the command that connects a tool", () => {
+  const steps = (o: Partial<Parameters<typeof McpSteps>[0]>) => render(McpSteps, { tool: "copilot", onTool: () => {}, setup: { command: "'copilot' 'mcp' 'add' '/r/llama'", cliFound: true }, error: null, masked: false, ...o });
+  it("does not draw folder names, also not from a failure", () => {
+    masks((masked) => steps({ masked }));
+    masks((masked) => steps({ masked, setup: null, error: "/r/llama: not found" }));
+    expect(steps({ masked: true })).toContain("Copy command");
+    expect(steps({})).toContain("claude mcp remove project-explorer");
+  });
+  it("offers the five tools and says how each reads AGENTS.md", () => {
+    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["Claude Code", "Codex", "GitHub Copilot", "Grok Build", "Antigravity"]);
+    for (const t of MCP_TOOLS) {
+      const html = steps({ tool: t.id });
+      expect(html).toContain(t.reads);
+      expect(html.match(/<option/g)).toHaveLength(5);
+      expect(t.reads).toContain("AGENTS.md");
+    }
+    expect(TOOLS.map((t) => mcpToolFor(t.id))).toEqual(["claude", "codex", "claude", "copilot", "grok", "antigravity"]);
+  });
+  it("marks a made-up path, and draws no command before there is one", () => {
+    expect(steps({})).not.toContain("was not found");
+    expect(steps({ setup: { command: "x", cliFound: false } })).toContain("was not found");
+    expect(steps({ setup: null })).not.toContain("Copy command");
+  });
+  it("is part of the panel that sets a project up", () => {
+    expect(render(ProjectView, { p: project(), onBack: () => {}, onRefresh: () => {}, loading: false, useGh: false })).toContain("Connect the MCP server");
   });
 });
 

@@ -137,6 +137,8 @@ fn a_hand_off_has_the_same_goals_as_the_page() {
         file: i.file.clone(),
         line: i.line,
         section: String::new(),
+        done_when: None,
+        bare: None,
     };
     let ids = |items: &[crate::handoff::ApprovedItem]| {
         of_items(root, items)

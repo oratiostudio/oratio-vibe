@@ -42,7 +42,7 @@ fn queue_lines(p: &Project) -> Vec<String> {
             .find(|i| i.id == id)
             .map(|i| {
                 if open {
-                    i.text.clone()
+                    i.title().to_string()
                 } else {
                     format!(
                         "{}:{} {}",

@@ -24,6 +24,8 @@ fn a_job_branch_holds_the_item_it_was_named_after() {
         row_id: None,
         full_text: None,
         depends: None,
+        bare: None,
+        done_when: None,
     };
     assert!(project_core::queue::branch_names_item(&branch, &item));
 }

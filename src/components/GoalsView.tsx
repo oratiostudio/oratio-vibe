@@ -1,3 +1,4 @@
+import { titleOf } from "../lib/format";
 import { HIDDEN_TEXT } from "../lib/org";
 import { goalRows, progressText, withoutGoal } from "../lib/goals";
 import type { Item, Project } from "../lib/types";
@@ -7,7 +8,7 @@ const STATE: Record<Item["state"], string> = { done: "Done", partial: "In progre
 function Items({ items, masked, onItem }: { items: Item[]; masked: boolean; onItem: (id: string) => void }) {
   return (
     <ul className="goalitems">
-      {items.map((i) => <li key={i.id}><button type="button" className="linkbtn" onClick={() => onItem(i.id)}>{masked ? `${i.rowId ? `${i.rowId}: ` : ""}${HIDDEN_TEXT}` : i.text}</button> <span className="muted small">{STATE[i.state]}</span></li>)}
+      {items.map((i) => <li key={i.id}><button type="button" className="linkbtn" onClick={() => onItem(i.id)}>{masked ? `${i.rowId ? `${i.rowId}: ` : ""}${HIDDEN_TEXT}` : titleOf(i)}</button> <span className="muted small">{STATE[i.state]}</span></li>)}
     </ul>
   );
 }
@@ -17,7 +18,7 @@ export function GoalsView({ p, masked, onItem }: { p: Project; masked: boolean; 
   const rows = goalRows(p);
   const loose = withoutGoal(p);
   const unknown = p.goals?.unknown ?? [];
-  const nameOf = (id: string) => { const i = p.items.find((x) => x.id === id); return i?.rowId ?? (masked || !i ? "An item" : i.text); };
+  const nameOf = (id: string) => { const i = p.items.find((x) => x.id === id); return i?.rowId ?? (masked || !i ? "An item" : titleOf(i)); };
   return (
     <section className="panel" aria-label="Goals">
       <div className="ph"><h2>Goals</h2></div>

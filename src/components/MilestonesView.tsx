@@ -1,3 +1,4 @@
+import { titleOf } from "../lib/format";
 import { HIDDEN_TEXT } from "../lib/org";
 import { milestones } from "../lib/planning";
 import type { Item, Planned, Project } from "../lib/types";
@@ -26,7 +27,7 @@ export function MilestonesView({ p, masked, onItem }: { p: Project; masked: bool
               <summary>{m.done} of {m.rows.length} {m.rows.length === 1 ? "item" : "items"} done</summary>
               <ul className="goalitems">
                 {m.rows.map(({ item, planned }) => (
-                  <li key={item.id}><button type="button" className="linkbtn" onClick={() => onItem(item.id)}>{masked ? `${item.rowId ? `${item.rowId}: ` : ""}${HIDDEN_TEXT}` : item.text}</button> <span className="muted small">{facts(item.state, planned, masked)}</span></li>
+                  <li key={item.id}><button type="button" className="linkbtn" onClick={() => onItem(item.id)}>{masked ? `${item.rowId ? `${item.rowId}: ` : ""}${HIDDEN_TEXT}` : titleOf(item)}</button> <span className="muted small">{facts(item.state, planned, masked)}</span></li>
                 ))}
               </ul>
             </details>

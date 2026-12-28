@@ -30,6 +30,9 @@ describe("a session started from the app", () => {
     expect(html({ result: "failed", changes: [] }, false)).toContain("could not be started");
     expect(html({ result: "failed", changes: [] }, false)).not.toContain("Nothing landed that names it</span>");
     expect(resultText({ result: "copied", tool: null })).toContain("not opened by the app");
+    expect(resultText({ result: "started", tool: "copilot" })).toBe("Opened Copilot");
+    expect(resultText({ result: "started", tool: "grok" })).toBe("Opened Grok Build");
+    expect(resultText({ result: "failed", tool: "antigravity" })).toBe("Antigravity could not be started");
     expect(resultText({ result: "notStarted", tool: "codex" })).toContain("no terminal opened");
     expect(resultText({ result: "started", tool: "later-tool" })).toBe("Opened later-tool");
   });

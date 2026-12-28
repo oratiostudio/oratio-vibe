@@ -177,14 +177,18 @@ fn name_of(path: &str) -> String {
 }
 
 /// A reason from intent that the work is finished, or `None`. Items come from a PR citation or an agent-named branch.
-fn intent_reason(items: &[&crate::model::Item], ledger: &[LedgerRow]) -> Option<String> {
+fn intent_reason(
+    items: &[&crate::model::Item],
+    p: &Project,
+    ledger: &[LedgerRow],
+) -> Option<String> {
     if items.is_empty() {
         return None;
     }
     if items.iter().any(|i| {
         ledger
             .iter()
-            .any(|r| r.status == "merged" && r.item == i.text)
+            .any(|r| r.status == "merged" && i.is_named(&r.item, &p.items))
     }) {
         return Some("its run ledger row says merged".into());
     }
@@ -275,7 +279,7 @@ pub fn plan_with(
             continue;
         }
         let items: Vec<&crate::model::Item> = w.items.iter().filter_map(item_by_id).collect();
-        let Some(reason) = intent_reason(&items, ledger) else {
+        let Some(reason) = intent_reason(&items, p, ledger) else {
             continue;
         };
         if let Some(u) = &unknown {
@@ -328,7 +332,7 @@ pub fn plan_with(
         // it replaces the "remote branch is gone" warning because the commits are provably in the default branch.
         if let (Some(pr), None) = (proofs.found.get(&b.name), &unknown) {
             if open_pr_for(&b.name).is_none() {
-                let extra = intent_reason(&items, ledger)
+                let extra = intent_reason(&items, p, ledger)
                     .map(|r| format!("; {r}"))
                     .unwrap_or_default();
                 out.candidates.push(Candidate {
@@ -345,7 +349,7 @@ pub fn plan_with(
                 continue;
             }
         }
-        let Some(reason) = intent_reason(&items, ledger) else {
+        let Some(reason) = intent_reason(&items, p, ledger) else {
             continue;
         };
         let gone = b.status == "gone" && !(b.action == "Delete" && b.deletable);
@@ -466,6 +470,8 @@ mod tests {
             row_id: None,
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 

@@ -44,8 +44,12 @@ export function itemsIn(p: Project, s: State): Item[] {
   return p.items.filter((i) => i.state === s);
 }
 
+/** What an item says, without its acceptance check, which is shown on its own. */
+export const titleOf = (i: Pick<Item, "text" | "bare">): string => i.bare ?? i.text;
+
+/** The prompt of an item. Its acceptance check is not in it: the app adds that where it may leave (`start.rs`). */
 export function taskPrompt(p: Project, it: Item): string {
-  return `Pick up this task in ${p.name}: "${it.text}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything.`;
+  return `Pick up this task in ${p.name}: "${titleOf(it)}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything. In the pull request, add a part named "Done when": the item's acceptance check, or the check you used where it has none, and how you tried it.`;
 }
 
 export function projectPrompt(p: Project): string {
@@ -82,7 +86,7 @@ export const WT_STATUS: Record<string, { glyph: string; tone: "ok" | "warn" | "b
 export function worktreeLine(w: WorktreeInfo, now = Date.now() / 1000): string {
   const name = wtName(w.path);
   if (w.missing) return `in worktree ${name}, folder missing`;
-  const agent = w.live?.some((c) => /claude|codex|copilot|cursor|agent/i.test(c));
+  const agent = w.live?.some((c) => /claude|codex|copilot|cursor|agent|^(grok|grok-native|grok-\d[\w-]*\.[\w.-]+|agy)(\.exe)?$/i.test(c));
   if (agent) return `in worktree ${name}, agent live`;
   const days = w.lastCommitTs ? Math.floor((now - w.lastCommitTs) / 86400) : 0;
   const bits = [days >= 1 ? `idle ${days} day${days === 1 ? "" : "s"}` : "active today"];

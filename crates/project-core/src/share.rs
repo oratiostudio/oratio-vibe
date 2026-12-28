@@ -86,13 +86,15 @@ pub fn safe_reason(reason: &str) -> String {
 }
 
 fn blank(it: &mut Item) {
-    it.text = match crate::org::priority_of(&it.text) {
+    it.text = match crate::org::priority_of(it.title()) {
         Some(p) => format!("{WITHHELD} {p}"),
         None => WITHHELD.to_string(),
     };
     it.section = String::new();
     it.full_text = None;
     it.depends = None;
+    it.bare = None;
+    it.done_when = None;
 }
 
 fn all_items(p: &mut Project) -> impl Iterator<Item = &mut Item> {
@@ -133,7 +135,8 @@ pub fn redact(p: &Project) -> Project {
     q
 }
 
-/// `p` as it may leave: itself when its text is open, else the redacted copy. Either way without `full_text` and `depends`.
+/// `p` as it may leave: itself when its text is open, else the redacted copy. Either way without `full_text` and `depends`,
+/// and with the acceptance check beside the text and not in it.
 pub fn for_output(p: &Project) -> Project {
     if !text_open(p) {
         return redact(p);
@@ -142,6 +145,10 @@ pub fn for_output(p: &Project) -> Project {
     all_items(&mut q).for_each(|i| {
         i.full_text = None;
         i.depends = None;
+        // the check has a field of its own
+        if let Some(title) = i.bare.take() {
+            i.text = title;
+        }
     });
     q
 }
@@ -214,6 +221,8 @@ mod tests {
             row_id: Some("Q7".into()),
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         };
         let mut p = Project {
             name: "priv".into(),
@@ -225,7 +234,11 @@ mod tests {
                 trackers: vec![],
                 links: vec![],
             }),
-            items: vec![it("Q7 P1 launch the secret thing")],
+            items: vec![Item {
+                bare: Some("Q7 P1 launch the secret thing".into()),
+                done_when: Some("secret P0 is gone".into()),
+                ..it("Q7 P1 launch the secret thing (done when: secret P0 is gone)")
+            }],
             ..Default::default()
         };
         p.prs.push(crate::model::Pr {

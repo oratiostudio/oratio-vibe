@@ -7,6 +7,7 @@
 //! what could not be read is "not checked", which never counts as met. The questions are in `readiness.json`, which the window reads too.
 
 use crate::decisions::LogKind;
+use crate::design_doc::uncovered;
 use crate::guardrails::Guardrails;
 use crate::links::visibility_of;
 use crate::manifest::{resolve_inside, ManifestState, Visibility};
@@ -262,7 +263,7 @@ fn names(root: &Path, dir: &str) -> (Vec<String>, bool) {
 }
 
 /// The text of a file inside the project. `None` when it is absent, too long or not text.
-fn text(root: &Path, rel: &str) -> Option<String> {
+pub(crate) fn text(root: &Path, rel: &str) -> Option<String> {
     let full = resolve_inside(root, rel)?;
     if std::fs::metadata(&full).ok()?.len() > MAX_BYTES {
         return None;
@@ -288,60 +289,6 @@ pub(crate) fn design_files(root: &Path) -> (Vec<String>, bool) {
     (out, whole)
 }
 
-/// The headings of a Markdown text in lower case, without those inside code blocks.
-fn headings(md: &str) -> Vec<String> {
-    let mut fence: Option<&str> = None;
-    let mut out = vec![];
-    for line in md.lines() {
-        let t = line.trim_start();
-        let mark = ["```", "~~~"].into_iter().find(|m| t.starts_with(m));
-        match (fence, mark) {
-            (Some(open), Some(m)) if open == m => fence = None,
-            (None, Some(m)) => fence = Some(m),
-            (None, None) if line.starts_with('#') => out.push(t.to_lowercase()),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// What the headings of a design document do not cover, in fixed words.
-fn uncovered(md: &str) -> Vec<&'static str> {
-    static R: OnceLock<[Regex; 4]> = OnceLock::new();
-    let [not, case, purpose, who] = R.get_or_init(|| {
-        let no = r"(?:will not|won['’]t|does not|doesn['’]t|do not|don['’]t|is not|isn['’]t)";
-        let start = r"^#+[\s\d.):-]*";
-        [
-            &format!(
-                r"\bnon[- ]?goals?\b|\b(?:out of|not in) scope\b|{start}(?:known )?limit(?:s|ations)\W*$|\bwhat (?:the )?(?:[\w-]+ ){{1,2}}{no}\b|{start}(?:it|this|we) {no}\b|{start}(?:will not|won['’]t|not) do(?:ing)?\b"
-            ),
-            // "When sync does not start" is about a fault
-            r"\b(?:when|if)\b",
-            r"\bgoals?\b|\bpurpose\b|\bwhat (it is|it's|it does|this is)\b|\bwhy\b|\boverview\b|\bproblem\b|\bvision\b|\bsummary\b|\babout\b|\bintroduction\b",
-            // not "User interface" or "Users table"
-            r"\bwho\b|\busers?\W*$|\busers? (?:and|or)\b|\baudience\b|\bcustomers?\W*$|\bpersonas?\b",
-        ]
-        .map(|r| Regex::new(r).unwrap())
-    });
-    let all = headings(md);
-    // "Non-goals" alone does not say what the goals are
-    let rest: Vec<String> = all
-        .iter()
-        .map(|h| not.replace_all(h, " ").into_owned())
-        .collect();
-    let mut out = vec![];
-    if !rest.iter().any(|h| purpose.is_match(h)) {
-        out.push("what it is for");
-    }
-    if !rest.iter().any(|h| who.is_match(h)) {
-        out.push("who uses it");
-    }
-    if !all.iter().any(|h| not.is_match(h) && !case.is_match(h)) {
-        out.push("what it will not do");
-    }
-    out
-}
-
 fn purpose(root: &Path) -> Said {
     let (files, whole) = design_files(root);
     let best = files
@@ -365,7 +312,10 @@ fn purpose(root: &Path) -> Said {
             if whole { Missing } else { NotChecked },
             format!(
                 "The design document has no heading on {}",
-                gaps.join(", or on ")
+                gaps.iter()
+                    .map(|g| g.words())
+                    .collect::<Vec<_>>()
+                    .join(", or on ")
             ),
             vec![f.clone()],
         ),
@@ -384,7 +334,7 @@ fn success(root: &Path) -> Said {
         );
         return (Missing, detail, vec![]);
     }
-    if seen.unread {
+    if !seen.unread.is_empty() {
         return said(NotChecked, "A goals file could not be read");
     }
     if seen.unnamed > 0 {

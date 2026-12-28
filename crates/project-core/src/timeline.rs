@@ -565,7 +565,7 @@ fn done_item(
         (Source::Pulls, roll_up(&each))
     };
     DoneItem {
-        text: row.item.text.clone(),
+        text: row.item.title().to_string(),
         row_id: row.item.row_id.clone(),
         file: row.item.file.clone(),
         line: row.item.line,

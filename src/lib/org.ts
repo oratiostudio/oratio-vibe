@@ -1,3 +1,4 @@
+import { titleOf } from "./format";
 import type { Counts, Item, Project, RepoLink, Visibility } from "./types";
 
 /** A repository read through gh, not checked out. Its `path` is not a folder. */
@@ -60,8 +61,8 @@ const PRIORITY = /\bP([0-3])\b/;
 export const priorityOf = (text: string): string | undefined => PRIORITY.exec(text)?.[0];
 
 const row = (p: Project, it: Item, extra: Partial<OrgRow> = {}): OrgRow => ({
-  project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: it.text, file: it.file, line: it.line,
-  id: it.id, rowId: it.rowId, priority: priorityOf(it.text), blocks: [], changed: p.changed?.[`${it.file}:${it.line}`], ...extra,
+  project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: titleOf(it), file: it.file, line: it.line,
+  id: it.id, rowId: it.rowId, priority: priorityOf(titleOf(it)), blocks: [], changed: p.changed?.[`${it.file}:${it.line}`], ...extra,
 });
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -72,7 +73,7 @@ function citing(all: Project[], rowId: string, self: Item): { project: string; t
   const out: { project: string; text: string }[] = [];
   for (const p of all) {
     for (const it of [...p.items, ...(p.tracked ?? []).map((t) => t.item)]) {
-      if (it !== self && it.state !== "done" && re.test(it.text)) out.push({ project: p.name, text: it.text });
+      if (it !== self && it.state !== "done" && re.test(titleOf(it))) out.push({ project: p.name, text: titleOf(it) });
     }
   }
   return out;
@@ -113,7 +114,7 @@ export function blocked(all: Project[]): BlockedGroup[] {
   for (const p of all) {
     for (const it of p.items) {
       if (it.state !== "blocked") continue;
-      const by = blockerOf(it.text) ?? "No reason given";
+      const by = blockerOf(titleOf(it)) ?? "No reason given";
       groups.set(by, [...(groups.get(by) ?? []), row(p, it)]);
     }
   }
@@ -132,7 +133,7 @@ export interface Clash { surface: string; projects: string[]; private: boolean }
 export function clashes(all: Project[]): Clash[] {
   const by = new Map<string, Project[]>();
   for (const p of all) for (const t of p.tracked ?? []) {
-    const s = t.kind === "in-flight" ? surfaceOf(t.item.text) : undefined;
+    const s = t.kind === "in-flight" ? surfaceOf(titleOf(t.item)) : undefined;
     if (s && !by.get(s)?.includes(p)) by.set(s, [...(by.get(s) ?? []), p]);
   }
   return [...by].filter(([, ps]) => ps.length > 1).map(([surface, ps]) => ({ surface, projects: ps.map((p) => p.name), private: ps.some(isPrivate) }));

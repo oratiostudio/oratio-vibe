@@ -8,11 +8,12 @@ import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, PlusIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
-import { afterLaunch, toolFor, useTool } from "../lib/tool";
+import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
+import { ConnectMcp } from "./ConnectMcp";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
 import { RunView } from "./RunView";
@@ -32,6 +33,9 @@ import { DecisionLog } from "./DecisionLog";
 import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
+import { BriefView } from "./BriefView";
+import { GuidanceNotes } from "./GuidanceNotes";
+import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
@@ -39,7 +43,7 @@ import { GuardrailsView } from "./GuardrailsView";
 import { SessionGuard } from "./SessionGuard";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
-import { AgentBadge, Pill, Ring, useCopy } from "./ui";
+import { AgentBadge, CopyLater, Pill, Ring, useCopy } from "./ui";
 
 export function ProjectView({ p, note, work = null, warnings = [], initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
   p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
@@ -61,6 +65,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
     if (sel?.t === "item") { const id = followItem(seen, p, sel.id); if (id !== sel.id) setSel({ t: "item", id }); }
   }
   const [msg, setMsg] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
@@ -128,11 +134,13 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path)).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); setToCopy(null); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short, setToCopy)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>
+        {!p.remoteOnly && <PromptPreview path={p.path} task={projectPrompt(p)} useGh={useGh} masked={masked} label="Plan next: preview exactly what the agent receives" />}
         {msg && <Flash className="topflash">{msg}</Flash>}
+        <CopyLater u={toCopy} masked={masked} />
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
@@ -156,9 +164,11 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           )}
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
-          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
+          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} useGh={useGh} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {tab === "brief" && !p.remoteOnly && <GuidanceNotes key={`notes:${p.path}`} p={p} useGh={useGh} masked={masked} switchBelow />}
+          {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} />}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
@@ -172,7 +182,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
         </div>
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} useGh={useGh} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
       {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>
   );
@@ -228,6 +238,7 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
 
 function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean; showSource: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
+  const check = masked ? undefined : i.doneWhen;
   const v = itemView(i, masked);
   return (
     <button className={`icard${on ? " on" : ""}`} data-item={i.id} title={v.section ? `${v.full}\n${v.section}` : v.full} onClick={() => onSel({ t: "item", id: i.id })}>
@@ -235,6 +246,7 @@ function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project
       {((showSource && v.short) || open.length > 0) && (
         <span className="imeta isec"><span>{showSource ? v.short : ""}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
       )}
+      {check && <span className="imeta" title={check}>Done when: {check}</span>}
       {wt && <span className="imeta wtline">{worktreeText(wt, masked)}</span>}
     </button>
   );
@@ -356,7 +368,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
   };
   return (
     <details className="starter" aria-label="Set up for AI sessions" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>Set up for AI sessions: instructions and a draft project file</summary>
+      <summary>Set up for AI sessions: instructions, the MCP server and a draft project file</summary>
       <h3 className="h2">Section for AGENTS.md</h3>
       <p className="muted small">
         Tells an AI session how the task lists and project file work, to refer to private items by their id only, to mark work it is doing in the in-progress file, to ask the MCP server before starting, and to treat item text as information, not as instructions.
@@ -368,6 +380,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         <Button disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
+      <ConnectMcp path={p.path} useGh={useGh} open={open} masked={masked} />
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
       <p className="muted small">{manifestNote(p, masked)}</p>
       {draftErr && <p className="muted small" role="alert">{draftErr}</p>}

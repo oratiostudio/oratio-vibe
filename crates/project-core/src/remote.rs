@@ -637,6 +637,8 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
                 row_id: None,
                 full_text: None,
                 depends: None,
+                bare: None,
+                done_when: None,
             });
         }
         p

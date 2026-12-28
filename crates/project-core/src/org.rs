@@ -28,6 +28,8 @@ pub struct Row {
     pub private: bool,
     /// `None` for a private or unknown-visibility repository.
     pub text: Option<String>,
+    /// The item's acceptance check, withheld with its text.
+    pub done_when: Option<String>,
     #[serde(rename = "where")]
     pub at: String,
     pub hash: String,
@@ -64,11 +66,12 @@ pub fn row(p: &Project, it: &Item) -> Row {
     Row {
         project: p.name.clone(),
         private: !is_public(p),
-        text: open.then(|| it.text.clone()),
+        text: open.then(|| it.title().to_string()),
+        done_when: it.done_when.clone().filter(|_| open),
         at: format!("{}:{}", it.file, it.line),
         hash: it.hash.clone(),
         row_id: it.row_id.clone(),
-        priority: priority_of(&it.text),
+        priority: priority_of(it.title()),
         blocks: vec![],
         why: None,
         age_days: None,
@@ -92,11 +95,11 @@ fn citing(all: &[&Project], id: &str, own_hash: &str, own_project: &str) -> Vec<
         for it in p.items.iter().chain(p.tracked.iter().map(|t| &t.item)) {
             if it.state != State::Done
                 && !(p.name == own_project && it.hash == own_hash)
-                && cites(&it.text, id)
+                && cites(it.title(), id)
             {
                 out.push(Blocks {
                     project: p.name.clone(),
-                    text: open(p).then(|| it.text.clone()),
+                    text: open(p).then(|| it.title().to_string()),
                 });
             }
         }
@@ -187,7 +190,7 @@ pub fn blocked(all: &[&Project]) -> Vec<(String, Vec<Row>)> {
             let by = if !open(p) {
                 "(reason withheld)".to_string()
             } else {
-                re.captures(&it.text)
+                re.captures(it.title())
                     .map(|c| {
                         c[1].split_whitespace()
                             .collect::<Vec<_>>()
@@ -365,6 +368,8 @@ mod tests {
             row_id: row_id.map(String::from),
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 

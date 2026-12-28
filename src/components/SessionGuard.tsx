@@ -21,7 +21,7 @@ export function SessionGuard({ path }: { path: string }) {
         Claude Code sessions that this app starts in a terminal are refused a push to the default branch and a pull request merge, and ask before changing common CI, dependency and test files. The rules below are the whole list.
       </p>
       <p className="pnote" role="note">
-        ⚠ These rules can be bypassed: they match how a command is written. They cover only Claude sessions started by this app, not the Claude desktop app, Codex or sessions you start yourself. They are not protection on GitHub.
+        ⚠ These rules can be bypassed: they match how a command is written. They cover only Claude sessions started by this app, not the Claude desktop app, the other coding tools or sessions you start yourself. They are not protection on GitHub.
       </p>
       {view && (
         <>

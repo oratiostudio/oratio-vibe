@@ -309,7 +309,7 @@ is no hand-off, asks for a branch and `Oratio-Run: <id>` in the pull request bod
 Prompt text is not stored, only its hash.
 
 **Cannot promise.** The agent may leave the line out, and anyone can type it. A link made without it is marked
-"inferred". Codex and the Claude desktop app take no session id from the app. Sessions started elsewhere are not
+"inferred". Only Claude Code in a terminal takes a session id from the app. Sessions started elsewhere are not
 recorded.
 
 **Acceptance.** Each launch button writes one line; a failed launch is recorded as failed; a pull request with the line
@@ -355,7 +355,7 @@ before the option ships.
 no branch (plain, `HEAD`, forced, `--all` or `--mirror`) is asked about, not denied; `git push -u origin` with nothing after it is not matched.
 The same rules are given for PowerShell, which has not been tried on Windows. The guard of a project also covers its worktrees. A trial with Claude Code 2.1.352 refused the push forms the rules name, `gh pr merge` and writes to
 listed files, and let other branches through. A command written another way (for example with `git -c`, an alias, a script or the GitHub API) is
-not matched. The Claude desktop app and Codex are not covered. If the guard is on and its file cannot be written, nothing is started.
+not matched. The Claude desktop app and the other coding tools are not covered. If the guard is on and its file cannot be written, nothing is started.
 
 ## 6. Steps 7 to 11: the program layer
 
@@ -442,6 +442,9 @@ read, not as they were in the period, and the report says so. Spend and budget a
 the MCP server's `whats_needed_from_owner` does not list them, and "Start with" does not suggest them. Issues, owner and decision
 rows and repositories that are not checked out are not read for these fields. Plan has a "Milestones" view where a project has any of the fields. The
 fields are left out of output for a project whose text is withheld.
+
+An item's acceptance check is read the same way, and is shown on the item, not in the Milestones view:
+[companion.md, section 5](companion.md#5-ca2-done-when).
 
 ### 6.5 Step 11: add and edit items in the app
 

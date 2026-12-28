@@ -1,5 +1,5 @@
 import { shown } from "./org";
-import { worktreeLine } from "./format";
+import { titleOf, worktreeLine } from "./format";
 import type { Item, WorktreeInfo } from "./types";
 
 // An id like the core's `row_id` (`PX-03`, `Q54`), followed by a separator: a dash, colon, dot or bar.
@@ -15,13 +15,13 @@ export function splitId(text: string): { tag: string | null; rest: string } {
 export const shortSection = (section: string): string => section.split(" › ").pop() ?? section;
 
 /** What the board and the details may show of an item. `masked`: a private repository while Hide private is on. */
-export function itemView(i: Pick<Item, "text" | "section" | "file" | "rowId">, masked: boolean) {
+export function itemView(i: Pick<Item, "text" | "bare" | "section" | "file" | "rowId">, masked: boolean) {
   if (masked) {
     const full = shown({ text: i.text, private: true, rowId: i.rowId }, true);
     return { ...splitId(full), full, section: "", short: "" };
   }
   const section = i.section || i.file;
-  return { ...splitId(i.text), full: i.text, section, short: i.section ? shortSection(i.section) : i.file };
+  return { ...splitId(titleOf(i)), full: titleOf(i), section, short: i.section ? shortSection(i.section) : i.file };
 }
 
 /** Search by id, title and section, over what is on screen only, so a masked item cannot be found by its hidden words. */
@@ -29,7 +29,7 @@ export function matchesQuery(i: Item, query: string, masked: boolean): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const v = itemView(i, masked);
-  return [masked ? "" : i.rowId ?? "", v.full, v.section].some((s) => s.toLowerCase().includes(q));
+  return [masked ? "" : i.rowId ?? "", masked ? "" : i.doneWhen ?? "", v.full, v.section].some((s) => s.toLowerCase().includes(q));
 }
 
 /** Stand-ins for names that carry item words: branches are slugs of item text, and worktrees are named after tasks. */

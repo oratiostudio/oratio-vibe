@@ -45,7 +45,7 @@ pub struct Item {
     /// A stable id at the start of the row (`Q54`, `HD-131`), kept as the item's reference.
     #[serde(default)]
     pub row_id: Option<String>,
-    /// The whole row, set only when `text` was shortened, with its `**` and backtick markers kept. For the app's details view
+    /// The whole row without its acceptance check, set only when that was shortened, with its `**` and backtick markers kept. For the app's details view
     /// alone: it is left out of every MCP, command-line and export answer (see `share`). At most `parse::MAX_FULL_TEXT`
     /// characters; one more, an ellipsis, says it was cut there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,6 +53,32 @@ pub struct Item {
     /// What the "Depends on" column of its table says, as written (see `depends`). Left out of every answer, as `full_text` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depends: Option<String>,
+    /// `text` without its acceptance check, set only when it holds one. `text` stays whole: the hash and an approval go by it.
+    /// Read it through [`Item::title`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bare: Option<String>,
+    /// The acceptance check of the row (see `done_when`). As private as `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_when: Option<String>,
+}
+
+impl Item {
+    /// What the row says, without its acceptance check: what is shown, passed on and judged.
+    pub fn title(&self) -> &str {
+        self.bare.as_deref().unwrap_or(&self.text)
+    }
+
+    /// The same, as long as the row is.
+    pub fn whole(&self) -> &str {
+        self.full_text.as_deref().unwrap_or(self.title())
+    }
+
+    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. A title that several have
+    /// names none of them.
+    pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
+        let one = || all.iter().filter(|i| i.title() == row).count() == 1;
+        row == self.text || (row == self.title() && one())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

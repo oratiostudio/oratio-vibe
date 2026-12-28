@@ -202,8 +202,10 @@ pub(crate) struct Look {
     pub goals: Vec<Goal>,
     /// Rows without an id.
     pub unnamed: usize,
-    /// A file is there and could not be read.
-    pub unread: bool,
+    /// The files that were looked at.
+    pub files: Vec<String>,
+    /// Those that are there and could not be read.
+    pub unread: Vec<String>,
 }
 
 pub(crate) fn look(root: &Path) -> Look {
@@ -215,7 +217,10 @@ pub(crate) fn look(root: &Path) -> Look {
         let text = Some(file)
             .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
             .and_then(|f| std::fs::read_to_string(f).ok());
-        out.unread |= text.is_none();
+        out.files.push(rel.clone());
+        if text.is_none() {
+            out.unread.push(rel.clone());
+        }
         let (goals, unnamed) = parse_all(&rel, &text.unwrap_or_default());
         add(&mut out.goals, goals);
         out.unnamed += unnamed;
@@ -304,11 +309,8 @@ pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal
             .find(|r| same(r) && r.line == i.line)
             .or_else(|| rows.iter().find(same));
         ids.extend(match row {
-            Some(r) => named_by(
-                r.full_text.as_deref().unwrap_or(&r.text),
-                r.row_id.as_deref(),
-            ),
-            None => named_by(&i.text, row_id(&i.text).as_deref()),
+            Some(r) => named_by(r.whole(), r.row_id.as_deref()),
+            None => named_by(i.title(), row_id(i.title()).as_deref()),
         });
     }
     all.retain(|g| ids.contains(&g.id));
@@ -343,7 +345,7 @@ pub fn tie(list: Vec<Goal>, items: &[Item]) -> Goals {
         .filter(|k| !row_kinds.contains(k))
         .collect();
     for it in items {
-        let text = it.full_text.as_deref().unwrap_or(&it.text);
+        let text = it.whole();
         let ids = named_by(text, it.row_id.as_deref());
         let cited: Vec<String> = g
             .list

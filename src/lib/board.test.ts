@@ -71,7 +71,7 @@ describe("details dialog", () => {
     branches: [{ name: "llama-branch", isDefault: false, current: false, ahead: 1, behind: 0, lastCommitTs: 0, lastSubject: "llama commit", status: "active", pr: 7, worktree: "/w/llama" }],
   });
   const wt = { path: "/w/llama", branch: "llama-branch", isMain: false, status: "SAFE", reasons: ["llama reason"], owner: "me", dirty: 0, ahead: 0, behind: 0, lastCommitTs: 0, missing: false, ignoredFiles: [], live: null, pr: 7, prState: "open", items: ["a"], ledgerRow: "llama row" } as WorktreeInfo;
-  const open = (sel: Sel, masked = false, column?: string[]) => renderToStaticMarkup(createElement(Detail, { p, wts: [wt], sel, onSelect: () => {}, onClose: () => {}, masked, column }));
+  const open = (sel: Sel, masked = false, column?: string[]) => renderToStaticMarkup(createElement(Detail, { p, useGh: false, wts: [wt], sel, onSelect: () => {}, onClose: () => {}, masked, column }));
 
   it("is a labelled dialog with a close button, the full text and the actions", () => {
     const html = open({ t: "item", id: "a" });

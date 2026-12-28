@@ -9,7 +9,7 @@ the impact you expect. You'll get an acknowledgement, and we'll coordinate a fix
 ## Scope
 
 Oratio Vibe runs on your machine, reads local folders and git repositories by calling the `git` CLI, optionally asks
-`gh` for open pull requests, and can start VS Code, a Terminal running `claude`, or your browser. The repository also holds a
+`gh` for open pull requests, and can start VS Code, a Terminal running the coding tool you chose, or your browser. The repository also holds a
 separate binary, the [lead runner](#the-lead-runner-project-runner), which is off by default. Issues of particular interest:
 
 - a way to make the app write to a repository, or run a command other than the fixed ones it uses;
@@ -31,9 +31,13 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 
 - The points below are about the app, the command line and the MCP server unless they name the runner, which has
   [its own section](#the-lead-runner-project-runner).
-- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is running and not paused it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. Separately, opening or refreshing the Hand to agent view reads your own process list and working folders (`lsof` and `ps`, as cleanup does before it removes anything), to say whether another coding agent is running in that project: only its name and process id reach the window, and nothing is saved. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
+- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is running and not paused it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. Separately, opening or refreshing the Hand to agent view reads your own process list and working folders (`lsof` and `ps`, as cleanup does before it removes anything), to say whether another coding agent is running in that project (`src-tauri/src/other_tools.rs` adds `grok`, also as `grok-native` or `grok-<version>`, and `agy` by program name): only its name and process id reach the window, and nothing is saved. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
-  AppleScript, and never let a prompt start with `-`. They have unit tests.
+  AppleScript, and never let a prompt start with `-`. They have unit tests. The tool is one of a fixed list (Claude Code, its desktop app, Codex,
+  Copilot, Grok Build, Antigravity), looked up by id, and is never given a flag that approves its actions. PowerShell passes a double quote inside an argument on
+  unescaped, so a prompt gets single ones there; for a tool that is a `.cmd` file two or more `%` are written as `％` too, so that `cmd.exe` does not put the value of a variable there, and a path that it would misread stops the start. Grok Build would run a prompt of one word such as `update` as its command, so it always gets more than one.
+- "Connect the MCP server" shows a command that adds `project-cli mcp <folder>` to a coding tool, quoted by the same rules (`src-tauri/src/mcp_setup.rs`,
+  tested in a real shell). The app only shows it: it does not run it, and writes nothing into the settings of another program.
 - Besides cleanup and changes to items (below), three buttons write into a project, each only on your click. *Add to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests. *Create* in New project and in Fill the gaps (`src-tauri/src/project_files.rs`) creates up to nine files at fixed paths in a Git checkout you chose, with exactly the text shown before; it never overwrites, follows no link, writes nothing when anything changed since the preview, never commits or pushes, and has unit tests.
 - **Changes to items** (*Edit items* on a project's board, desktop app only) are off for every project until the owner turns them on for it (`edit-items.json` in the app's
@@ -65,10 +69,20 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   window does. Text is cleaned (characters that show nothing are taken out), capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
   are kept. Tests cover the switch, the limits and that nothing is written into a project. As with the allow lists, the switch is a default
   for well-behaved callers, not a barrier against a program that can write the owner's files itself.
+- Guidance notes (`crates/project-core/src/guidance.rs`) are one file in the app's data folder, `guidance.json`, written only by commands of
+  the app's window: at most 20 open and 50 finished notes per project, 1000 characters each. The MCP server only reads it: `get_guidance`
+  returns a project's open notes, and `get_project`, `get_queue`, `next_item`, `get_item` and `get_brief` say how many there are. For a
+  repository that is private or of unknown visibility and not shared, the answer, the hand-off and the prompt carry the number and kinds
+  only. A note's text goes out as one cleaned line. It is the owner's instruction to the agent, so a program that can write the owner's
+  files could plant one; the agent is told that a note approves nothing, lifts no rule and gives no permission.
 - Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
-  text that carries no tracker text; item text sits in delimited data blocks, one line each, with the closing delimiter
-  neutralised. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
+  text that carries no tracker text; item text and the project brief sit in delimited data blocks, one line each, with the closing delimiter
+  neutralised. The prompt of an item, a branch, a worktree or Plan next carries a short form of the brief between marks of its own, made and cleaned by
+  `crates/project-core/src/brief.rs`; the preview and the start use the same function. On macOS a command
+  longer than 1000 bytes is not typed into Terminal but run from a new file in the user's temporary folder that only the user can read, and
+  that deletes itself before it starts the tool; one that was never run is
+  removed at a later start of that kind. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
   no unattended session, and no tool of its MCP server can start one or approve a run.
 - Every start from the app goes through `src-tauri/src/start.rs` and adds one line to the project's permanent record in the app's data
@@ -146,10 +160,10 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Leaks through a manifest, MCP, the command line and exports.** A committed manifest is as public as its repository, so a manifest that
   names a private repository, or a `docs` path outside its repository, is flagged on the project card (a warning: the app cannot stop a
   commit). For MCP, the command line and exports, `crates/project-core/src/share.rs` withholds item text, headings, pull request titles,
-  ledger item names and notes, and the free-text label of a declared link for every repository whose manifest does not say `public`
+  ledger item names and notes, the project brief, and the free-text label of a declared link for every repository whose manifest does not say `public`
   (unknown counts as private), unless the owner turned on the per-repository "share private items" switch in the app. The switch list is
   read fail-closed (a missing, unreadable or malformed file means off) and applied on every answer, so turning it off takes effect on the
-  next call. Counts, row ids, hashes, priority and `file:line` still go out. `get_dependencies` never names a private repository in an answer
+  next call. The same rule withholds the brief's text from hand-offs and prompts, which then name only the files to read. Counts, row ids, hashes, priority and `file:line` still go out. `get_dependencies` never names a private repository in an answer
   about a public one unless it is shared. Tests in `crates/project-cli/src/mcp.rs` use a private and a public fixture repository and
   check that no tool returns a private row's text. As with cost data, this is a default for well-behaved callers, not a barrier: a program
   that can read your files can read the trackers itself. The app's own screens show private repositories in full; "Hide private" only masks them on screen.
@@ -160,7 +174,8 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Mermaid injection.** Repository names, link labels and item text are escaped before they reach a diagram, and diagrams use the `strict` level
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
-  never an instruction, the run hand-off puts item text in delimited data blocks, and the server can write nothing but project drafts, which decide nothing, so an injected row can at
+  never an instruction, the run hand-off puts item text and the project brief in delimited data blocks (the prompt of a single item does so with the brief; the item's own text
+  is its task and stands outside them), and the server can write nothing but project drafts, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency

@@ -485,6 +485,7 @@ fn links_are_refused_and_the_files_are_for_the_owner_alone() {
 
 fn run_record(project: &str, id: &str) -> RunRecord {
     RunRecord {
+        brief: None,
         goals: vec![],
         id: id.into(),
         project: project.into(),
@@ -497,6 +498,8 @@ fn run_record(project: &str, id: &str) -> RunRecord {
             file: "ROADMAP.md".into(),
             line: 3,
             section: String::new(),
+            done_when: None,
+            bare: None,
         }],
         on_hold: vec![HeldItem {
             id: "i1".into(),
@@ -515,6 +518,7 @@ fn run_record(project: &str, id: &str) -> RunRecord {
         oratio_run: None,
         planned: None,
         actual: None,
+        notes: None,
         price_table: None,
     }
 }
@@ -1032,4 +1036,61 @@ fn a_session_line_found_later_is_a_correction_and_one_removed_later_stays() {
     let c = &entries(&f.log()).0[0];
     assert_eq!(c.facts.runs, ["0123456789abcdef"]);
     assert_eq!(c.corrections.len(), 1);
+}
+
+#[test]
+fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() {
+    let sign = |s: &str| {
+        let w: Vec<&str> = s.split(' ').collect();
+        Sign {
+            agent: w[0].into(),
+            role: w[1].into(),
+            confidence: w[2].into(),
+        }
+    };
+    let of = |kind: &str, signs: &[&str]| Facts {
+        how: HowFact {
+            kind: kind.into(),
+            ..HowFact::default()
+        },
+        agents: signs.iter().map(|s| sign(s)).collect(),
+        ..Facts::default()
+    };
+    let check = |old: (&str, &[&str]), new: (&str, &[&str]), want: &[&str]| {
+        let got = corrected(&of(old.0, old.1), &of(new.0, new.1), false, true);
+        let want: Vec<Sign> = want.iter().map(|s| sign(s)).collect();
+        assert_eq!(got.agents, want, "{old:?} {new:?}");
+    };
+    let (cursor, helped) = ("cursor authored high", "cursor involved high");
+    let (branch, grok) = ("cursor authored medium", "grok authored low");
+    for kind in ["pull", "unknown"] {
+        check((kind, &[cursor, helped]), (kind, &[grok]), &[helped, grok]);
+    }
+    // weaker signs of Cursor's own do not keep the wrong one
+    for kind in ["pull", "unknown"] {
+        let (old, new) = ((kind, &[cursor][..]), (kind, &[branch, grok][..]));
+        check(old, new, &[branch, grok]);
+    }
+    check(("unknown", &[cursor]), ("pull", &[grok]), &[grok]);
+    let fewer = Facts {
+        commits: 2,
+        ..of("pull", &[cursor])
+    };
+    for (old, whole) in [(fewer, true), (of("pull", &[cursor]), false)] {
+        let kept = corrected(&old, &of("pull", &[grok]), false, whole).agents;
+        assert_eq!(kept, [sign(cursor), sign(grok)]);
+    }
+    // git alone does not take back what GitHub said
+    check(("pull", &[cursor]), ("unknown", &[grok]), &[cursor]);
+    check(("pull", &[cursor]), ("direct", &[grok]), &[cursor, grok]);
+    // nor a read that saw less, and the next whole one still does
+    check(("pull", &[cursor, grok]), ("pull", &[grok]), &[grok]);
+    // both signed it, or it was told by something else
+    check(
+        ("pull", &[cursor]),
+        ("pull", &[cursor, grok]),
+        &[cursor, grok],
+    );
+    check(("pull", &[branch]), ("pull", &[grok]), &[branch, grok]);
+    check(("pull", &[cursor]), ("pull", &[]), &[cursor]);
 }
