@@ -659,22 +659,23 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
         (Some(m), Kind::Checkbox) => m.end()..line.trim_end().len(),
         (_, Kind::Table) => {
             let (header, of_text) = title_cells(f, ix)?;
-            let mut of_text = of_text.into_iter();
-            let ((_, first), second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
             };
+            // a new one does not go to a goal, a value or an effort
+            let columns = planning::mark_columns(&header);
+            let mut own = of_text
+                .iter()
+                .filter(|(n, _)| !planning::is_aside(&columns, *n));
+            let (_, first) = own.next().or(of_text.first()).ok_or(ELSEWHERE)?;
             let named = &line[first.clone()];
             let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
-            let cell = match second {
-                // only where that column names the task: the mark says nothing about an owner or a milestone
-                Some((n, s))
-                    if !holds(&first) && (holds(&s) || (id && parse::is_task(&header[n]))) =>
-                {
-                    s
-                }
-                _ => first,
-            };
+            // only where that column names the task: the mark says nothing about an owner or a milestone
+            let task = own
+                .next()
+                .filter(|(n, _)| id && parse::is_task(&header[*n]));
+            let held = of_text.iter().find(|(_, c)| holds(c));
+            let cell = held.or(task).map_or(first, |(_, c)| c).clone();
             let old = &line[cell.clone()];
             let start = cell.start + (old.len() - old.trim_start().len());
             start..start + old.trim().len()

@@ -1142,6 +1142,19 @@ pub(crate) mod tests {
             "Sell bread (done when: it runs)",
             std::slice::from_ref(&checked)
         ));
+        // marks end no list of what a row waits for
+        for row in [
+            "- [x] Hut\n- [ ] Roof tiles\n- [ ] Door, depends on Hut (goal: G1) (value: high), and after Roof tiles\n",
+            "| Task | Notes | Status |\n|---|---|---|\n| Hut | x | done |\n| Roof tiles | x | todo |\n| Door, depends on Hut (goal: G1) | and after Roof tiles | todo |\n",
+        ] {
+            let role = crate::parse::role_for("ROADMAP.md").unwrap();
+            let mut rows = crate::parse::parse_markdown("ROADMAP.md", &format!("# Roadmap\n{row}"), &role);
+            for (n, i) in rows.iter_mut().enumerate() {
+                i.id = format!("i{n}");
+            }
+            let first = unfinished_dependency(&rows, &rows[2]);
+            assert_eq!(first.map(|i| i.id.as_str()), Some("i1"), "{row}");
+        }
         // a check tells two rows apart
         assert!(!branch_names_item(
             "queue/sell-bread-j3a1",

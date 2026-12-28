@@ -785,3 +785,24 @@ fn a_priority_before_the_marks_can_be_changed() {
         .unwrap()
         .contains("- [ ] Shed P2 (value: high)"));
 }
+
+#[test]
+fn a_priority_behind_a_value_that_cannot_be_read_is_the_one_that_changes() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "# Roadmap\n| ID | Value | Task | Status |\n|---|---|---|---|\n| A1 | 5 | Shed P1 | todo |\n| A2 | 5 | Gate | todo |\n",
+    )]);
+    let to = |of: &str, to: Option<&str>| {
+        let i = item(&t, of);
+        let edit = Edit::Priority {
+            file: i.file,
+            line: i.line,
+            hash: i.hash,
+            to: to.map(String::from),
+        };
+        new_text(&t, &edit).unwrap()
+    };
+    assert!(to("Shed", Some("P2")).contains("| A1 | 5 | Shed P2 | todo |"));
+    assert!(to("Shed", None).contains("| A1 | 5 | Shed | todo |"));
+    assert!(to("Gate", Some("P2")).contains("| A2 | 5 | Gate (P2) | todo |"));
+}

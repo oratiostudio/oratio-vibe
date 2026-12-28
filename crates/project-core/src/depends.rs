@@ -151,7 +151,9 @@ fn names_of(it: &Item) -> Vec<Name> {
     // the long form, without its marks: the short one may end before the name does
     let long = it.full_text.as_ref();
     let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
-    let mut out = in_text(long.as_deref().unwrap_or(it.title()));
+    // nor its goal, value and effort: a list goes on after them
+    let text = crate::planning::without_marks(long.as_deref().unwrap_or(it.title()));
+    let mut out = in_text(&text);
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
 }
