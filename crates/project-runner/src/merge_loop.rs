@@ -42,7 +42,7 @@ use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
 use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
-use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
+use project_core::model::{Branch, Item, Kind, Pr, Project, State as ItemState};
 use project_core::queue::{
     branch_names_item, branch_text, build_queue_with, unfinished_dependency,
 };
@@ -1510,7 +1510,18 @@ impl Runner<'_> {
     ) -> Option<&'static str> {
         let items: Vec<Item> = found.items.iter().map(Item::by_all_cells).collect();
         let item = &items[found.at];
-        if unfinished_dependency(&items, item).is_some() {
+        // Such a row can name another by its task, which may stand in a later cell there too.
+        let mut named = Vec::new();
+        if item.source.task_elsewhere {
+            named = found.items.clone();
+            for it in named.iter_mut().filter(|i| i.kind == Kind::Table) {
+                it.bare = Some(it.source.name.clone());
+            }
+        }
+        if [&items, &named]
+            .iter()
+            .any(|all| unfinished_dependency(all, item).is_some())
+        {
             return Some("it depends on an item that is not done");
         }
         let gh = pass.gh.as_ref();

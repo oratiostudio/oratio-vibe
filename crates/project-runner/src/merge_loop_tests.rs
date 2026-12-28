@@ -1096,6 +1096,40 @@ fn a_row_that_names_its_task_later_is_held_by_what_any_cell_says() {
 }
 
 #[test]
+fn a_hold_is_seen_in_a_row_with_cells_too_many_and_by_the_task_of_another_row() {
+    let check = "| ID | Done when | Task | Notes | Status |\n|---|---|---|---|---|";
+    let plain = "| ID | Priority | Task | Status |\n|---|---|---|---|";
+    for (head, row, other) in [
+        (
+            check,
+            "| A1 | it runs | Export, depends on A2 | x | y | todo |",
+            "| A2 | it runs | Import the data | x |",
+        ),
+        (
+            check,
+            "| A1 | it runs (a | b) Export, depends on A2 | x | todo |",
+            "| A2 | it runs | Import the data | x |",
+        ),
+        (
+            plain,
+            "| A1 | P1 | Export, depends on Import the data | todo |",
+            "| A2 | High | Import the data |",
+        ),
+    ] {
+        for (status, turns) in [("todo", 0), ("done", 1)] {
+            let mut w = World::new();
+            w.hub
+                .tracker(&format!("{head}\n{row}\n{other} {status} |\n"));
+            let item = crate::approve::items("ROADMAP.md", &format!("{head}\n{row}\n")).remove(0);
+            let mut s = w.store();
+            w.approve(&mut s, &approved_text(&item));
+            w.tick(&mut s);
+            assert_eq!(w.turns(), turns, "{row} {status}");
+        }
+    }
+}
+
+#[test]
 fn what_a_stopped_job_left_does_not_hold_its_item_when_it_is_approved_again() {
     let mut w = World::new();
     let (mut s, id) = w.opened();

@@ -841,7 +841,9 @@ impl Body {
         let column = cols
             .filter_map(|c| cells.get(*c))
             .find_map(|(c, _)| done_when::said(c));
-        let named = (0..cells.len()).filter(|n| Some(n) != status && !is_check(*n));
+        // where cells are too many or a check was cut, the task can be in one that is taken for the check
+        let unsure = extra > 0 || !tails.is_empty();
+        let named = (0..cells.len()).filter(|n| Some(n) != status && (unsure || !is_check(*n)));
         let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
         let source = Source {
             row: squash(line),
@@ -948,18 +950,27 @@ struct Below {
     boxes: bool,
     /// Whether the line before was text that can go on.
     open: bool,
-    /// Whether a code block of it is open. Its lines are more of it, however they are indented.
-    fence: bool,
+    /// The mark that a code block of it was opened with, while it is open. Its lines are more of it, however they are indented.
+    fence: Option<String>,
 }
 
 impl Below {
     fn takes(&mut self, line: &str, indent: usize) -> bool {
-        let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
-        if self.fence {
-            self.fence = !fence;
+        if let Some(mark) = &self.fence {
+            // only as long a mark of the same kind ends it, with nothing after it
+            let end = line.trim();
+            if end.starts_with(mark.as_str()) && end.chars().all(|c| mark.starts_with(c)) {
+                self.fence = None;
+            }
             self.open = false;
             return true;
         }
+        let text = line.trim_start();
+        let mark: String = match text.chars().next() {
+            Some(c @ ('`' | '~')) => text.chars().take_while(|x| *x == c).collect(),
+            _ => String::new(),
+        };
+        let fence = mark.len() >= 3;
         if line.trim().is_empty() {
             self.open = false;
             self.list &= self.begun;
@@ -977,7 +988,7 @@ impl Below {
         let block = fence || line.trim_start().starts_with(['|', '>']);
         let takes = indent > self.indent || listed || self.open && (more || block);
         self.open = row || more || block;
-        self.fence = takes && fence;
+        self.fence = (takes && fence).then_some(mark);
         takes
     }
 }
@@ -1212,7 +1223,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             begun: boxes,
                             boxes,
                             open: true,
-                            fence: false,
+                            fence: None,
                         });
                     }
                 }
@@ -1898,6 +1909,10 @@ mod tests {
             (
                 "- [ ] One\n  - Done when: run\n    ```sh\na\n\nb\n    ```\nno\n",
                 vec![with("One", "run ```sh a b ```")],
+            ),
+            (
+                "- [ ] One\n  Done when: a\n  ````sh\n  x\n  ~~~\n  ```\n  y\n  ````\n  no\n",
+                vec![with("One", "a ````sh x ~~~ ``` y ````")],
             ),
             // so do a block right below, and a check in the row
             (

@@ -72,6 +72,7 @@ pub struct Source {
     /// Every cell of a table row, or a list row with the lines its text goes on in. Without the mark of a checkbox.
     pub row: String,
     /// The words of `row` without its Status cell, its acceptance check and Markdown's marks. A ";" ends each cell.
+    /// Where the row has cells too many, nothing says which is the check, and none is left out.
     pub name: String,
     /// Of a table row: the cells that make up [`Item::text`] do not name the task, and a later one does or may.
     pub task_elsewhere: bool,
