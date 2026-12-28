@@ -44,54 +44,12 @@ export function itemsIn(p: Project, s: State): Item[] {
   return p.items.filter((i) => i.state === s);
 }
 
-const TOKEN = "(done when:";
+/** What an item says, without its acceptance check, which is shown on its own. */
+export const titleOf = (i: Pick<Item, "text" | "bare">): string => i.bare ?? i.text;
 
-/** `text` without its `(done when: …)`, for where the check is shown on its own or may not be shown. Brackets inside are counted, as in
- * `planning.rs`. One that is cut off goes to the end. */
-export function withoutCheck(text: string): string {
-  const low = text.toLowerCase();
-  let out = "", from = 0;
-  for (let at = low.indexOf(TOKEN); at >= 0; at = low.indexOf(TOKEN, from)) {
-    let depth = 1, end = at + TOKEN.length;
-    for (; end < text.length && depth > 0; end++) {
-      if (text[end] === "`" && text.indexOf("`", end + 1) > 0) end = text.indexOf("`", end + 1);
-      else if (text[end] === "(") depth++;
-      else if (text[end] === ")") depth--;
-    }
-    out += text.slice(from, at);
-    from = depth > 0 ? text.length : end;
-    if (depth > 0 && text.endsWith("…")) out = `${out.trimEnd()}…`;
-  }
-  return from === 0 && out === "" ? text : (out + text.slice(from)).replace(/\s+/g, " ").trim();
-}
-
-/** `text` without the table cell that is its `check`, where a table put that cell into the text. As `without_cell`. */
-export function withoutCell(text: string, check: string): string {
-  if (text.startsWith(`${check} — `)) return text.slice(check.length + 3);
-  for (let at = text.indexOf(" — "); at >= 0; at = text.indexOf(" — ", at + 1)) {
-    const tail = text.slice(at + 3);
-    if (tail === check || (tail.endsWith("…") && check.startsWith(tail.slice(0, -1).trimEnd()))) return text.slice(0, at);
-  }
-  return text;
-}
-
-/** A title for where the check is shown on its own. */
-export const titleOf = (text: string, check: string): string => withoutCell(withoutCheck(text), check);
-
-/** The prompt of an item without its check, for when the app could not say whether it may leave. As `withhold_from_prompt`. */
-export const withoutChecks = (prompt: string): string =>
-  prompt.replace(/Its check, copied from the tracker: «[^»]*»\.?/g, "Its check is withheld: read it in the tracker, at the file and line above.")
-    .replace(/\(done when:(?:.*(?=" \([^"]*:\d+[,)])|.*$)/gi, "");
-
+/** The prompt of an item. Its acceptance check is not in it: the app adds that where it may leave (`start.rs`). */
 export function taskPrompt(p: Project, it: Item): string {
-  const check = p.planned?.[it.id]?.doneWhen;
-  // the two marks are what the app takes the check out by, so the check itself has neither
-  const done = check
-    ? `Its check, copied from the tracker: «${check.replace(/[«»]/g, "'")}». In the pull request, add a part named "Done when": the check, and how you tried it.`
-    // a repository that is not checked out has no checks read
-    : p.remoteOnly ? `In the pull request, add a part named "Done when": the row's acceptance check, or the one you used where it has none, and how you tried it.`
-    : `No acceptance check is written down for it: in the pull request, add a part named "Done when" with the check you used and how you tried it.`;
-  return `Pick up this task in ${p.name}: "${check ? withoutCell(it.text, check) : it.text}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything. ${done}`;
+  return `Pick up this task in ${p.name}: "${titleOf(it)}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything. In the pull request, add a part named "Done when": the item's acceptance check, or the check you used where it has none, and how you tried it.`;
 }
 
 export function projectPrompt(p: Project): string {

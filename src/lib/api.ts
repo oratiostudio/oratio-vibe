@@ -87,11 +87,11 @@ export const api = {
   /** The project brief with its text, and whether agents get it. */
   brief: (project: Project, useGh: boolean): Promise<BriefPage> => (isDesktop ? invoke<BriefPage>("brief_cmd", { project, useGh }) : needsDesktop("The project brief")),
   /** What `openInClaude` and `openWorktreeInClaude` would give the tool for this prompt, and what to copy instead. Starts nothing. */
-  previewPrompt: (project: string, prompt: string, useGh: boolean): Promise<{ prompt: string; copied: string }> =>
-    isDesktop ? invoke<{ prompt: string; copied: string }>("preview_prompt_cmd", { project, prompt, useGh }) : needsDesktop("The preview"),
-  /** The app adds the project brief to `prompt`. `item`: the row the prompt is about, as `recordId` names it. */
-  openInClaude: (project: string, prompt: string, tool: string, useGh: boolean, item: string | null = null): Promise<Launched> =>
-    isDesktop ? started(invoke<Launched>("open_in_claude", { project, prompt, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
+  previewPrompt: (project: string, prompt: string, useGh: boolean, check?: string): Promise<{ prompt: string; copied: string }> =>
+    isDesktop ? invoke<{ prompt: string; copied: string }>("preview_prompt_cmd", { project, prompt, check: check ?? null, useGh }) : needsDesktop("The preview"),
+  /** The app adds the project brief to `prompt`, and `check`, the acceptance check of the item, where that may leave. `item`: the row the prompt is about, as `recordId` names it. */
+  openInClaude: (project: string, prompt: string, tool: string, useGh: boolean, item: string | null = null, check?: string): Promise<Launched> =>
+    isDesktop ? started(invoke<Launched>("open_in_claude", { project, prompt, check: check ?? null, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
   /** Worktrees of an opened project, linked to its PRs and items. The live check runs only when asked for. */
   worktrees: (project: Project, checkLive: boolean): Promise<WorktreeList> =>
     isDesktop ? invoke<WorktreeList>("worktrees_cmd", { project, checkLive }) : Promise.resolve({ worktrees: project.worktreeDetail ?? [], liveError: "needs the desktop app", queue: project.queue }),
@@ -100,8 +100,8 @@ export const api = {
     isDesktop ? invoke<WorktreeEvidenceRow[]>("worktree_evidence_cmd", { project }) : Promise.resolve([]),
   openWorktreeInVscode: (project: string, worktree: string): Promise<string> =>
     isDesktop ? invoke<string>("open_worktree_in_vscode", { project, worktree }) : needsDesktop("Open in VS Code"),
-  openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string, useGh: boolean, item: string | null = null): Promise<Launched> =>
-    isDesktop ? started(invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
+  openWorktreeInClaude: (project: string, worktree: string, prompt: string, tool: string, useGh: boolean, item: string | null = null, check?: string): Promise<Launched> =>
+    isDesktop ? started(invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, check: check ?? null, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
   /** Cleanup candidates for an opened project, and whether the owner turned cleanup on for it. Read-only. */
   cleanupPlan: (project: string, useGh: boolean): Promise<CleanupView> =>
     isDesktop ? invoke<CleanupView>("cleanup_plan_cmd", { project, useGh }) : needsDesktop("Cleanup"),

@@ -139,9 +139,7 @@ fn names_of(it: &Item) -> Vec<Name> {
     // the long form, without its marks: the short one may end before the name does
     let long = it.full_text.as_ref();
     let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
-    let text = long.as_deref().unwrap_or(&it.text);
-    // what an acceptance check names is not waited for
-    let mut out = in_text(&crate::planning::blank_check(text));
+    let mut out = in_text(long.as_deref().unwrap_or(it.title()));
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
 }
@@ -180,12 +178,11 @@ fn pattern(want: &str, at_start: bool) -> String {
 /// count: rows that wait for the same item would name each other. A title may itself hold the words "depends on".
 pub(crate) fn is_called(it: &Item, want: &str) -> bool {
     let want = pattern(want, false);
-    let text = crate::planning::blank_check(&it.text);
-    if !norm(&text).contains(&want) {
+    if !norm(it.title()).contains(&want) {
         return false;
     }
-    let own = in_text(&text);
-    let (rest, _) = own_and_named(&text);
+    let own = in_text(it.title());
+    let (rest, _) = own_and_named(it.title());
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))
 }
@@ -212,7 +209,7 @@ impl<'a> Named<'a> {
         Named {
             items: own
                 .map(|i| {
-                    let text = norm(&crate::planning::blank_check(&i.text));
+                    let text = norm(i.title());
                     let title = title(i, &text);
                     (i, text, title)
                 })
@@ -316,10 +313,13 @@ impl<'a> Named<'a> {
     pub fn name_for(&self, it: &Item, taken: &BTreeSet<String>) -> Option<String> {
         static P: OnceLock<Regex> = OnceLock::new();
         let p = P.get_or_init(|| Regex::new(r"^[\s:.—–-]*\(?P[0-3]\b\)?[:,.]?\s*").unwrap());
-        let title = it.row_id.as_deref().and_then(|id| it.text.strip_prefix(id));
-        let title = title.unwrap_or(&it.text);
+        let title = it
+            .row_id
+            .as_deref()
+            .and_then(|id| it.title().strip_prefix(id));
+        let title = title.unwrap_or(it.title());
         // without its own priority in front, and then without its id too: that is how a title starts
-        let text = p.find(title).map_or(&it.text[..], |m| &title[m.end()..]);
+        let text = p.find(title).map_or(it.title(), |m| &title[m.end()..]);
         let head = text.split(['.', ';', ',', '(', ')', ':', '…']).next();
         let head = head.unwrap_or("").trim();
         let mut short = String::new();
@@ -354,6 +354,7 @@ impl<'a> Named<'a> {
             text: row,
             full_text: None,
             depends: None,
+            bare: None,
             ..it.clone()
         };
         let p = pattern(want, true);

@@ -55,9 +55,8 @@ fn open(p: &Project) -> bool {
 
 pub fn priority_of(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let text = crate::planning::blank_check(text);
     R.get_or_init(|| Regex::new(r"\bP[0-3]\b").unwrap())
-        .find(&text)
+        .find(text)
         .map(|m| m.as_str().to_string())
 }
 
@@ -67,14 +66,12 @@ pub fn row(p: &Project, it: &Item) -> Row {
     Row {
         project: p.name.clone(),
         private: !is_public(p),
-        text: open.then(|| it.text.clone()),
-        done_when: crate::planning::check_of(p, it)
-            .filter(|_| open)
-            .map(str::to_string),
+        text: open.then(|| it.title().to_string()),
+        done_when: it.done_when.clone().filter(|_| open),
         at: format!("{}:{}", it.file, it.line),
         hash: it.hash.clone(),
         row_id: it.row_id.clone(),
-        priority: priority_of(&it.text),
+        priority: priority_of(it.title()),
         blocks: vec![],
         why: None,
         age_days: None,
@@ -98,11 +95,11 @@ fn citing(all: &[&Project], id: &str, own_hash: &str, own_project: &str) -> Vec<
         for it in p.items.iter().chain(p.tracked.iter().map(|t| &t.item)) {
             if it.state != State::Done
                 && !(p.name == own_project && it.hash == own_hash)
-                && cites(&crate::planning::blank_check(&it.text), id)
+                && cites(it.title(), id)
             {
                 out.push(Blocks {
                     project: p.name.clone(),
-                    text: open(p).then(|| it.text.clone()),
+                    text: open(p).then(|| it.title().to_string()),
                 });
             }
         }
@@ -193,7 +190,7 @@ pub fn blocked(all: &[&Project]) -> Vec<(String, Vec<Row>)> {
             let by = if !open(p) {
                 "(reason withheld)".to_string()
             } else {
-                re.captures(&crate::planning::blank_check(&it.text))
+                re.captures(it.title())
                     .map(|c| {
                         c[1].split_whitespace()
                             .collect::<Vec<_>>()
@@ -371,6 +368,8 @@ mod tests {
             row_id: row_id.map(String::from),
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 

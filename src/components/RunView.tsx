@@ -10,7 +10,7 @@ import { itemView, UNLOCK } from "../lib/board";
 import { HIDDEN_TEXT, visibilityOf } from "../lib/org";
 import { sessionState, buildApproval, changedSince, hasCostFigures, visibleUsage, ledgerBehind, LEDGER_META, ledgerTotals, mergeQueue, moveId, queueItems, queueKey, resumePrompt, topN } from "../lib/run";
 import type { Item, Limits, OnHold, Project, Queue as QueueData, Session, LedgerRow, PriceTable, LaunchedSession } from "../lib/types";
-import { ago } from "../lib/format";
+import { ago, titleOf } from "../lib/format";
 import { agoText } from "../lib/cache";
 import { useNow } from "../lib/useNow";
 import { sessionsOf, type Work } from "../lib/work";
@@ -354,6 +354,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
             <span className="qtext">
               <span className="itext">{itemView(i, masked).full}</span>
               <span className="imeta">{!masked && <>{i.section || i.file} · <code>{i.file}:{i.line}</code></>}{i.state === "partial" && <>{!masked && " · "}{LEDGER_META.building.glyph} part-built</>}</span>
+              {!masked && i.doneWhen && <span className="imeta">Done when: {i.doneWhen}</span>}
             </span>
             <IconButton variant="invisible" icon={ArrowUpIcon} aria-label="Move up" disabled={order[0] === i.id} onClick={() => setOrder(moveId(order, i.id, -1))} />
             <IconButton variant="invisible" icon={ArrowDownIcon} aria-label="Move down" disabled={order[order.length - 1] === i.id} onClick={() => setOrder(moveId(order, i.id, 1))} />
@@ -541,11 +542,11 @@ function Progress({ p, data, onRefresh, masked, active, onCost }: { p: Project; 
 }
 
 /** Approved rows that have since changed. Their text is left out when masked; the count stays. */
-export function ChangedNote({ changed, masked }: { changed: { text: string }[]; masked: boolean }) {
+export function ChangedNote({ changed, masked }: { changed: { text: string; bare?: string }[]; masked: boolean }) {
   if (changed.length === 0) return null;
   return (
     <Flash variant="warning" className="topflash">
-      {changed.length} approved {changed.length === 1 ? "row has" : "rows have"} changed or finished since approval{!masked && <>: {changed.slice(0, 3).map((i) => `"${i.text.slice(0, 50)}"`).join(", ")}{changed.length > 3 ? "…" : ""}</>}.
+      {changed.length} approved {changed.length === 1 ? "row has" : "rows have"} changed or finished since approval{!masked && <>: {changed.slice(0, 3).map((i) => `"${titleOf(i).slice(0, 50)}"`).join(", ")}{changed.length > 3 ? "…" : ""}</>}.
     </Flash>
   );
 }

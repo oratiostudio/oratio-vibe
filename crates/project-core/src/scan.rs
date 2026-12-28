@@ -679,6 +679,8 @@ fn read_code_todos(root: &Path, p: &mut Project) {
             row_id: None,
             full_text,
             depends: None,
+            bare: None,
+            done_when: None,
         });
     }
 }
@@ -934,6 +936,8 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
             row_id: None,
             full_text,
             depends: None,
+            bare: None,
+            done_when: None,
         });
     }
     out

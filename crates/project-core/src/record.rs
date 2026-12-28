@@ -1047,7 +1047,7 @@ fn read_line(
 
 /// The approved rows as the record names them.
 pub fn item_ids(run: &RunRecord) -> Vec<String> {
-    let id = |i: &ApprovedItem| row_id(&i.text).unwrap_or_else(|| format!("#{}", i.hash));
+    let id = |i: &ApprovedItem| row_id(i.title()).unwrap_or_else(|| format!("#{}", i.hash));
     run.items.iter().map(id).collect()
 }
 

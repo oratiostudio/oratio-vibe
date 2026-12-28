@@ -4,8 +4,8 @@ import { errorText, UNLOCK } from "../lib/board";
 import { useShareChanges } from "../lib/sharePrivate";
 import { useNoteChanges } from "../lib/guidance";
 
-/** Exactly what a session gets that is started without a hand-off: the app adds the owner's open notes and the project brief to `task`. Read only once it is opened. */
-export function PromptPreview({ path, task, useGh, masked, label = "Preview exactly what the agent receives" }: { path: string; task: string; useGh: boolean; masked: boolean; label?: string }) {
+/** Exactly what a session gets that is started without a hand-off: the app adds the owner's open notes and the project brief to `task`, and `check`, the acceptance check of its item, where that may leave. Read only once it is opened. */
+export function PromptPreview({ path, task, check, useGh, masked, label = "Preview exactly what the agent receives" }: { path: string; task: string; check?: string; useGh: boolean; masked: boolean; label?: string }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<{ prompt: string } | string | null>(null);
   const share = useShareChanges();
@@ -14,9 +14,9 @@ export function PromptPreview({ path, task, useGh, masked, label = "Preview exac
     setShown(null);
     if (!open || masked) return;
     let live = true;
-    api.previewPrompt(path, task, useGh).then((r) => live && setShown(r), (e) => live && setShown(String((e as Error)?.message ?? e)));
+    api.previewPrompt(path, task, useGh, check).then((r) => live && setShown(r), (e) => live && setShown(String((e as Error)?.message ?? e)));
     return () => { live = false; };
-  }, [open, masked, path, task, useGh, share, notes]);
+  }, [open, masked, path, task, check, useGh, share, notes]);
   return (
     <details className="starter promptpreview" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>{label}</summary>

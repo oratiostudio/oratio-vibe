@@ -684,12 +684,44 @@ fn a_new_item_keeps_its_check_whatever_is_in_it() {
     let rows = crate::scan::task_rows(t.path());
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1].state, State::Todo);
-    let mut rows = rows;
-    rows[1].id = "two".into();
-    let got = crate::planning::read(t.path(), &rows);
     assert_eq!(
-        got["two"].done_when.as_deref(),
+        rows[1].done_when.as_deref(),
         Some("a [b] | c ] is not blocked, depends on One, x P0")
     );
-    assert_eq!(crate::org::priority_of(&rows[1].text), None);
+    assert_eq!(crate::org::priority_of(rows[1].title()), None);
+}
+
+#[test]
+fn a_priority_is_never_written_into_or_read_from_a_check() {
+    let table =
+        "# Roadmap\n| ID | Done when | Status |\n|---|---|---|\n| A1 | no P0 is open | todo |\n";
+    let list = "# Roadmap\n- [ ] P2 Ship (done when: no P0 or P1 is open)\n- [ ] Fix (done when: no P0 is open)\n";
+    let t = with(&[("ROADMAP.md", table), ("BACKLOG.md", list)]);
+    let set = |file: &str, line: u32, to: Option<&str>| {
+        let rows = crate::scan::task_rows(t.path());
+        let it = rows.iter().find(|i| i.file == file && i.line == line);
+        let edit = Edit::Priority {
+            file: file.into(),
+            line,
+            hash: it.unwrap().hash.clone(),
+            to: to.map(String::from),
+        };
+        let new = preview(t.path(), &edit, NOW).unwrap().new;
+        let new = String::from_utf8(new).unwrap();
+        new.lines().nth(line as usize - 1).unwrap().to_string()
+    };
+    assert_eq!(
+        set("ROADMAP.md", 4, Some("P1")),
+        "| A1 (P1) | no P0 is open | todo |"
+    );
+    let checked = "Ship (done when: no P0 or P1 is open)";
+    assert_eq!(
+        set("BACKLOG.md", 2, Some("P3")),
+        format!("- [ ] P3 {checked}")
+    );
+    assert_eq!(set("BACKLOG.md", 2, None), format!("- [ ] {checked}"));
+    assert_eq!(
+        set("BACKLOG.md", 3, Some("P1")),
+        "- [ ] Fix (done when: no P0 is open) (P1)"
+    );
 }

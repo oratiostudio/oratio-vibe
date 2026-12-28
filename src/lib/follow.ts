@@ -61,7 +61,9 @@ const staleReasons = (q: Queue) => new Map(q.onHold.filter((h) => h.stale).map((
  */
 export function recompose(c: Composed, items: Item[], queue: Queue, shown: boolean): Composed {
   if (!shown && !c.touched) return compose(items, queue);
-  const to = sameRows(c.items, items);
+  // a row with another acceptance check was not looked at either
+  const [was, is] = [c.items, items].map((l) => new Map(l.map((i) => [i.id, i.doneWhen])));
+  const to = new Map([...sameRows(c.items, items)].filter(([old, now]) => was.get(old) === is.get(now)));
   const ready = queue.ready.map((e) => e.id);
   const isReady = new Set(ready);
   const wasReady = new Set(c.queue.ready.map((e) => e.id));

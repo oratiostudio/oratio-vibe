@@ -238,8 +238,8 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
 
 function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean; showSource: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
-  const check = masked ? undefined : p.planned?.[i.id]?.doneWhen;
-  const v = itemView(i, masked, check);
+  const check = masked ? undefined : i.doneWhen;
+  const v = itemView(i, masked);
   return (
     <button className={`icard${on ? " on" : ""}`} data-item={i.id} title={v.section ? `${v.full}\n${v.section}` : v.full} onClick={() => onSel({ t: "item", id: i.id })}>
       <span className="itext">{v.tag && <span className="idtag">{v.tag}</span>} {v.rest}</span>

@@ -1,6 +1,7 @@
 //! Generic markdown tracker parsing: checkboxes, status tables and backlog bullets.
 //! No project-specific rules: anything unusual is skipped, never guessed.
 
+use crate::done_when;
 use crate::model::{Item, Kind, State};
 use regex::Regex;
 use std::sync::OnceLock;
@@ -535,11 +536,6 @@ pub(crate) fn is_list_row(t: &str) -> bool {
     rest.starts_with(char::is_whitespace)
 }
 
-/// Whether a row says that it waits. The words of its acceptance check say nothing about that.
-fn says_blocked(body: &str) -> bool {
-    block_words(&norm(&crate::planning::blank_check(body)))
-}
-
 /// A stable id at the start of a row: `Q54`, `HD-131`, `OQ-3`. Priorities (`P0` to `P3`) are not ids.
 pub fn row_id(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -604,25 +600,120 @@ pub(crate) fn status_cell(cells: &[String], ix: usize, width: usize) -> usize {
     }
 }
 
+/// The columns of a table that hold an acceptance check, and how many it has.
+#[derive(Default)]
+struct Checks {
+    cols: Vec<usize>,
+    width: usize,
+}
+
+impl Checks {
+    fn of(header: &str) -> Checks {
+        let cells = done_when::cells(header);
+        let is = |c: &usize| done_when::is_header(&cells[*c].0);
+        Checks {
+            cols: (0..cells.len()).filter(is).collect(),
+            width: cells.len(),
+        }
+    }
+}
+
+/// Stands for the title of a row that says nothing but its acceptance check.
+const NO_TITLE: &str = "(a row with only an acceptance check)";
+
+/// What a row says, as the file has it.
+struct Body {
+    /// All of it. The item's text and hash come from this.
+    whole: String,
+    /// Without its acceptance check: the row's own words, and all that says what state it is in.
+    own: String,
+    check: Option<String>,
+}
+
+impl Body {
+    fn of(whole: &str) -> Body {
+        let (own, check) = done_when::split(whole);
+        Body {
+            whole: whole.to_string(),
+            own,
+            check,
+        }
+    }
+
+    /// Of a table row. `text` are the cells of [`split_row`] that make up its text, each with its place in `line`.
+    fn of_cells(text: &[(usize, &str)], line: &str, table: &Checks) -> Body {
+        let cells = done_when::cells(line);
+        // `split_row` makes several cells of one that has a `\|`
+        let each = cells.iter().enumerate();
+        let of: Vec<usize> = each
+            .flat_map(|(at, (_, n))| std::iter::repeat_n(at, *n))
+            .collect();
+        let mut at: Vec<usize> = text
+            .iter()
+            .filter_map(|(n, _)| of.get(*n))
+            .copied()
+            .collect();
+        at.dedup();
+        // with cells too many, a cell can be that much further on than its column
+        let extra = cells.len().saturating_sub(table.width);
+        let is_check = |at: usize| table.cols.iter().any(|c| (*c..=c + extra).contains(&at));
+        let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
+        let whole = join(text.iter().map(|(_, c)| *c));
+        let own = match at
+            .iter()
+            .any(|c| is_check(*c) || split[*c].0 != cells[*c].0)
+        {
+            true => join(
+                at.iter()
+                    .filter(|c| !is_check(**c))
+                    .map(|c| split[*c].0.trim())
+                    .filter(|c| !c.is_empty()),
+            ),
+            false => whole.clone(),
+        };
+        let cols = table.cols.iter().filter(|_| extra == 0);
+        let column = cols
+            .filter_map(|c| cells.get(*c))
+            .find_map(|(c, _)| done_when::said(c));
+        Body {
+            whole,
+            own,
+            check: column.or_else(|| split.into_iter().find_map(|(_, check)| check)),
+        }
+    }
+
+    fn says_blocked(&self) -> bool {
+        block_words(&norm(&self.own))
+    }
+}
+
+fn join<'a>(cells: impl IntoIterator<Item = &'a str>) -> String {
+    cells.into_iter().collect::<Vec<_>>().join(" — ")
+}
+
 fn make(
     file: &str,
     line: usize,
     section: &str,
-    text: &str,
+    body: Body,
     state: State,
     kind: Kind,
 ) -> Option<Item> {
-    let (text, full_text) = clean_with_full(text);
+    let (text, _) = clean_with_full(&body.whole);
     // a parenthetical fragment is a wrapped continuation line, not a task
     if text.chars().count() < 3 || text.starts_with('(') {
         return None;
     }
-    // a number that the acceptance check names is not a pull request of the row
-    let refs = pr_refs(&crate::planning::blank_check(&text));
+    let (mut title, full_text) = clean_with_full(&body.own);
+    if !title.chars().any(char::is_alphanumeric) && title != text {
+        title = NO_TITLE.into();
+    }
+    let refs = pr_refs(&title);
     let hash = crate::queue::item_hash(&text);
-    let row_id = row_id(&text);
+    let row_id = row_id(&title);
     Some(Item {
         id: String::new(),
+        bare: (title != text).then_some(title),
         text,
         state,
         kind,
@@ -635,6 +726,7 @@ fn make(
         row_id,
         full_text,
         depends: None,
+        done_when: body.check,
     })
 }
 
@@ -659,12 +751,19 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     // (status column, header line, header cell count, header names a task column)
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
     let mut waits_col = None;
-    let mut under_list = false;
+    let mut checks = Checks::default();
+    // the list rows that the line is nested in: their indentation and line
+    let mut above: Vec<(usize, usize)> = Vec::new();
     let mut legend = false;
 
     let lines: Vec<&str> = text.lines().collect();
     for (i, raw) in lines.iter().enumerate() {
         let line = *raw;
+        let ln = i + 1;
+        let indent = line.len() - line.trim_start().len();
+        while indent < line.len() && above.last().is_some_and(|(at, _)| *at >= indent) {
+            above.pop();
+        }
         if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
             in_code = !in_code;
             continue;
@@ -672,10 +771,6 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         if in_code {
             continue;
         }
-        let ln = i + 1;
-        let below_row = under_list;
-        under_list = is_list_row(line.trim_start())
-            || (under_list && (line.starts_with([' ', '\t']) || line.trim().is_empty()));
         let section = || {
             heads
                 .iter()
@@ -721,7 +816,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         rel_path,
                         ln,
                         &section(),
-                        &format!("{title}: {status}"),
+                        Body::of(&format!("{title}: {status}")),
                         st,
                         Kind::Spec,
                     ) {
@@ -747,6 +842,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
                     legend = is_legend(&cells);
+                    checks = Checks::of(line);
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     // with a "Done when" column and no Status, nothing says whether a row is still to do
                     let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
@@ -797,7 +893,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         state
                     };
                     if let Some(mut st) = state {
-                        let parts: Vec<&str> = cells
+                        let parts: Vec<(usize, &str)> = cells
                             .iter()
                             .enumerate()
                             .filter(|(ix, c)| {
@@ -806,14 +902,14 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                     && c.trim() != "—"
                                     && c.trim() != "-"
                             })
-                            .map(|(_, c)| c.as_str())
+                            .map(|(ix, c)| (ix, c.as_str()))
                             .take(2)
                             .collect();
-                        let body = parts.join(" — ");
-                        if st != State::Done && says_blocked(&body) {
+                        let body = Body::of_cells(&parts, line, &checks);
+                        if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }
-                        if let Some(mut it) = make(rel_path, ln, &section(), &body, st, Kind::Table)
+                        if let Some(mut it) = make(rel_path, ln, &section(), body, st, Kind::Table)
                         {
                             // with cells too many, nothing says which one this is
                             let cell = waits_col.filter(|_| cells.len() == width);
@@ -830,9 +926,18 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
         table = None;
 
-        // the acceptance check of the row above, not an item of its own
-        if below_row && crate::planning::check_line(line).is_some() {
-            continue;
+        // the acceptance check of the row it is nested in, and no item of its own; one that is under no item is read as any line
+        if let (Some(said), Some((_, row))) = (done_when::line_below(line), above.last()) {
+            let withdrawn = |l: &str| cb.captures(l).is_some_and(|c| &c[2] == "-");
+            if let Some(it) = items.iter_mut().rev().find(|i| i.line == *row as u32) {
+                it.done_when = it.done_when.take().or_else(|| done_when::said(said));
+                continue;
+            } else if withdrawn(lines[row - 1]) {
+                continue;
+            }
+        }
+        if is_list_row(line.trim_start()) {
+            above.push((indent, ln));
         }
 
         if let Some(c) = cb.captures(line) {
@@ -843,9 +948,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 "-" => continue, // withdrawn
                 _ => State::Todo,
             };
-            let body = &c[3];
+            let body = Body::of(&c[3]);
             if st != State::Done
-                && (says_blocked(body) || cur_heading_state == Some(State::Blocked))
+                && (body.says_blocked() || cur_heading_state == Some(State::Blocked))
             {
                 st = State::Blocked;
             }
@@ -862,19 +967,16 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             }
             let st = cur_heading_state.or(role.default_state);
             if let Some(mut st) = st {
-                let body = &c[2];
+                let body = Body::of(&c[2]);
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
-                // the acceptance check of a task does not make it prose
-                let blank = crate::planning::blank_check(body);
-                let long = blank.split_whitespace().collect::<Vec<_>>().join(" ");
-                if long.chars().count() > if role.spec { 240 } else { 160 } || is_field_label(body)
-                {
+                let most = if role.spec { 240 } else { 160 };
+                if body.own.chars().count() > most || is_field_label(&body.own) {
                     continue;
                 }
-                let own = leading_done(body).filter(|_| st != State::Done);
+                let own = leading_done(&body.own).filter(|_| st != State::Done);
                 if let Some(own) = own {
                     st = own;
-                } else if st != State::Done && says_blocked(body) {
+                } else if st != State::Done && body.says_blocked() {
                     st = State::Blocked;
                 }
                 if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {

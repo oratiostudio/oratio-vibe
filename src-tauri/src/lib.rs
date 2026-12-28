@@ -366,6 +366,7 @@ async fn open_worktree_in_claude(
     project: String,
     worktree: String,
     prompt: String,
+    check: Option<String>,
     item: Option<String>,
     tool: Option<String>,
     use_gh: bool,
@@ -376,6 +377,7 @@ async fn open_worktree_in_claude(
         let given = Given {
             project: &project_dir(&project)?,
             task: &prompt,
+            check: check.as_deref(),
             use_gh,
         };
         start_session(&app, &dir, "worktree", given, item, tool.as_deref())
@@ -387,6 +389,8 @@ async fn open_worktree_in_claude(
 struct Given<'a> {
     project: &'a Path,
     task: &'a str,
+    /// The acceptance check of the item that the task is about.
+    check: Option<&'a str>,
     use_gh: bool,
 }
 
@@ -413,6 +417,7 @@ fn start_session(
         data.as_deref().ok(),
         given.use_gh,
         given.task,
+        given.check,
     );
     start::start(
         data.as_deref().map_err(Clone::clone),
@@ -495,11 +500,12 @@ async fn preview_prompt_cmd(
     app: tauri::AppHandle,
     project: String,
     prompt: String,
+    check: Option<String>,
     use_gh: bool,
 ) -> Result<start::PromptPreview, String> {
     let dir = project_dir(&project)?;
     let data = data_dir(&app).ok();
-    blocking(move || start::preview(&dir, data.as_deref(), use_gh, &prompt)).await
+    blocking(move || start::preview(&dir, data.as_deref(), use_gh, &prompt, check.as_deref())).await
 }
 
 #[derive(Serialize)]
@@ -598,6 +604,7 @@ async fn open_in_claude(
     app: tauri::AppHandle,
     project: String,
     prompt: String,
+    check: Option<String>,
     item: Option<String>,
     tool: Option<String>,
     use_gh: bool,
@@ -608,6 +615,7 @@ async fn open_in_claude(
         let given = Given {
             project: &dir,
             task: &prompt,
+            check: check.as_deref(),
             use_gh,
         };
         start_session(&app, &dir, from, given, item, tool.as_deref())
@@ -742,14 +750,13 @@ fn build_record(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let mut items = items;
+    project_core::handoff::from_tracker(dir, &mut items);
     let goals = project_core::goals::of_items(dir, &items);
-    let brief = brief();
-    let (mut items, mut on_hold) = (items, on_hold);
-    project_core::planning::fill_checks(dir, &mut items, &mut on_hold, !brief.withheld);
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
         goals,
-        brief: Some(brief),
+        brief: Some(brief()),
         notes: Some(notes()),
         project: launch::strip_verbatim(&dir.to_string_lossy()),
         project_name: name,
@@ -2411,7 +2418,7 @@ mod tests {
                 line: i.line,
                 section: i.section,
                 done_when: None,
-                shown: None,
+                bare: None,
             })
             .collect();
         assert_eq!(shown.len(), 2);
@@ -2449,7 +2456,7 @@ mod tests {
                     line: i.line,
                     section: i.section,
                     done_when: None,
-                    shown: None,
+                    bare: None,
                 })
                 .collect()
         };
@@ -2563,7 +2570,7 @@ mod tests {
             line: 1,
             section: String::new(),
             done_when: None,
-            shown: None,
+            bare: None,
         }
     }
 
@@ -2774,7 +2781,7 @@ mod tests {
                 line: row.line,
                 section: row.section,
                 done_when: Some("forged by the window".into()),
-                shown: None,
+                bare: row.bare,
             }]
         };
         let both = |vis: &str, secs: i64| {
@@ -2827,7 +2834,48 @@ mod tests {
                 "{shut}"
             );
         }
+        // a cell and a token, and a row that changed since the window read it
+        let row = "| Shed (done when: llamas stand) | llamas sleep | $90 | todo |";
+        let table = "# Roadmap\n| Task | Done when | Cost | Status |\n|---|---|---|---|\n";
+        std::fs::write(proj.join("ROADMAP.md"), format!("{table}{row}\n")).unwrap();
+        for now in [row.to_string(), row.replace("sleep", "wake")] {
+            let old = sent();
+            std::fs::write(proj.join("ROADMAP.md"), format!("{table}{now}\n")).unwrap();
+            let shut = preview_run(
+                &proj,
+                Some(&data),
+                old,
+                vec![],
+                Limits::default(),
+                None,
+                false,
+                false,
+            );
+            let shut = shut.unwrap().handoff;
+            assert!(!shut.contains("llamas") && !shut.contains("$90"), "{shut}");
+            assert!(shut.contains("[i0] Shed |"), "{shut}");
+            assert!(
+                shut.contains("withheld, read it at ROADMAP.md:4\n"),
+                "{shut}"
+            );
+        }
+        std::fs::write(
+            proj.join("ROADMAP.md"),
+            "# Roadmap\n- [ ] Ship\n  Done when: llamas arrive\n",
+        )
+        .unwrap();
         assert!(both("public", 2).contains("   Done when: llamas arrive\n"));
+        // what the window showed was not what the tracker says, so nothing is approved
+        let mut items = sent();
+        assert!(refuse_changed(&proj, &items).is_err());
+        items[0].done_when = Some("llamas arrive".into());
+        refuse_changed(&proj, &items).unwrap();
+        std::fs::write(
+            proj.join("ROADMAP.md"),
+            "# Roadmap\n- [ ] Ship\n  Done when: alpacas arrive\n",
+        )
+        .unwrap();
+        assert!(refuse_changed(&proj, &items).is_err());
         std::fs::remove_dir_all(&base).ok();
     }
 

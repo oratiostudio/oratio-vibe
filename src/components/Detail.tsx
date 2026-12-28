@@ -3,7 +3,7 @@ import { Button, Flash } from "@primer/react";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { recordId } from "../lib/launches";
-import { ago, projectPrompt, STATE_META, taskPrompt, titleOf, verdictOf, withoutChecks, wtName } from "../lib/format";
+import { ago, projectPrompt, STATE_META, taskPrompt, titleOf, verdictOf, wtName } from "../lib/format";
 import type { Item, Project, Sel, WorktreeInfo } from "../lib/types";
 import { afterLaunch, copyOrOffer, toolFor, toolInfo, useTool, type ToCopy } from "../lib/tool";
 import { CopyLater, Tag, useCopy } from "./ui";
@@ -16,7 +16,7 @@ import { ItemEdit, type Editing } from "./EditItems";
 import { canEdit, earlyText } from "../lib/editItems";
 import { pullChecks, type GithubLook } from "../lib/checks";
 import { actionText, itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
-import { HIDDEN_TEXT, isPrivate } from "../lib/org";
+import { HIDDEN_TEXT } from "../lib/org";
 import { headline, inline, mentions, paragraphs, wasCut, withoutId, type Inline } from "../lib/prose";
 
 type Common = { p: Project; useGh: boolean; onSelect: (s: Sel) => void; masked: boolean };
@@ -81,21 +81,21 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
     <div className="actions">
       <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openInVscode(p.path, file, line))}>Open in VS Code</Button>
       <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
-        const r = await api.openInClaude(p.path, prompt, toolFor(p.path), useGh, item && recordId(item));
+        const r = await api.openInClaude(p.path, prompt, toolFor(p.path), useGh, item && recordId(item), item?.doneWhen);
         return afterLaunch(r, toolInfo(toolFor(p.path)).short, a.setToCopy);
       }, "start")}>{a.busy === "start" ? "Starting…" : `Open in ${tool.info.short}`}</Button>
       <Button leadingVisual={CopyIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
         // the text a start would send, with the project brief; a browser, or a project that is not checked out, has only the task
         let brief = true;
-        // what did not go through the app keeps no check of a repository that is not public
-        const bare = p.remoteOnly && isPrivate(p) ? withoutChecks(prompt) : prompt;
-        const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return withoutChecks(prompt); }) : bare;
+        // then nothing says whether the check may leave, only where it is
+        const bare = item?.doneWhen ? `${prompt} The item has an acceptance check: read it in the tracker, at the file and line above.` : prompt;
+        const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh, item?.doneWhen).then((r) => r.copied, () => { brief = false; return bare; }) : bare;
         const copied = await copyOrOffer("prompt", text, a.setToCopy, (t) => c.copy("prompt", t));
         return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without your open notes and the project brief, which could not be read"}.`;
       }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       <CopyLater u={a.toCopy} masked={masked} />
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
-      {!p.remoteOnly && <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />}
+      {!p.remoteOnly && <PromptPreview path={p.path} task={prompt} check={item?.doneWhen} useGh={useGh} masked={masked} />}
     </div>
   );
 }
@@ -136,12 +136,12 @@ function WorktreeDetail({ p, useGh, w, onSelect, masked }: Common & { w?: Worktr
         <div className="actions">
           <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openWorktreeInVscode(p.path, w.path))}>Open in VS Code</Button>
           <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
-            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path), useGh, items[0] && recordId(items[0]));
+            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path), useGh, items[0] && recordId(items[0]), items[0]?.doneWhen);
             return afterLaunch(r, toolInfo(toolFor(p.path)).short, a.setToCopy);
           }, "start")}>{a.busy === "start" ? "Starting…" : `Open in ${tool.info.short}`}</Button>
           <CopyLater u={a.toCopy} masked={masked} />
           {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
-          <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />
+          <PromptPreview path={p.path} task={prompt} check={items[0]?.doneWhen} useGh={useGh} masked={masked} />
         </div>
       )}
       <p className="muted small">{worktreeText(w, masked)}</p>
@@ -166,14 +166,14 @@ const FOUND_AS: Record<Item["kind"], string> = {
 
 function ItemDetail({ p, useGh, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
   const c = useCopy();
-  const check = masked ? undefined : p.planned?.[it.id]?.doneWhen;
-  const v = itemView(it, masked, check);
+  const check = masked ? undefined : it.doneWhen;
+  const v = itemView(it, masked);
   // A masked item is drawn from its masked view alone: never from the text, the long form, the section or the file.
-  const long = masked ? null : check && it.fullText ? titleOf(it.fullText, check) : it.fullText;
+  const long = masked ? null : it.fullText;
   const { head, body } = headline(long ? withoutId(long, v.tag) : v.rest);
   const prs = it.refs.map((r) => p.prs.find((x) => x.number === r)).filter(Boolean) as Project["prs"];
   const rows = masked ? [] : p.items.filter((i) => i.id !== it.id && i.rowId);
-  const chips = mentions(masked ? "" : long ?? it.text, it.refs, new Set(rows.map((i) => i.rowId!)), masked ? null : it.rowId ?? v.tag)
+  const chips = mentions(masked ? "" : long ?? titleOf(it), it.refs, new Set(rows.map((i) => i.rowId!)), masked ? null : it.rowId ?? v.tag)
     .filter((x) => !(x.kind === "pr" && prs.some((y) => y.number === x.n)));
   const early = masked ? "" : earlyText(it, p.readiness);
   const where = it.kind === "issue" ? it.file : `${it.file}:${it.line}`;
@@ -185,7 +185,7 @@ function ItemDetail({ p, useGh, it, onSelect, masked, edit }: Common & { it: Ite
         <div className="prose">{paragraphs(body).map((t, n) => <p key={n}>{rich(inline(t))}</p>)}</div>
         {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
         {check && <p className="dnote">Done when: {check}</p>}
-        {!check && !masked && !p.remoteOnly && canEdit(it) && <p className="muted small">No acceptance check is written down.</p>}
+        {!check && !masked && canEdit(it) && <p className="muted small">No acceptance check is written down.</p>}
         {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
         {edit && !masked && canEdit(it) && <ItemEdit key={`${it.file}:${it.line}`} p={p} it={it} edit={edit} />}
         {!p.remoteOnly && <GuidanceNotes p={p} useGh={useGh} masked={masked} item={it} />}

@@ -417,6 +417,8 @@ fn item(id: &str, row_id: Option<&str>, refs: Vec<u32>) -> Item {
         row_id: row_id.map(str::to_string),
         full_text: None,
         depends: None,
+        bare: None,
+        done_when: None,
     }
 }
 

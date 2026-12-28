@@ -263,7 +263,7 @@ impl<'a> File<'a> {
             r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||```|~~~|<!--|>)",
         );
         self.lines.get(ix + 1).is_some_and(|l| {
-            !l.trim().is_empty() && !new.is_match(l) && crate::planning::check_line(l).is_none()
+            !l.trim().is_empty() && !new.is_match(l) && crate::done_when::line_below(l).is_none()
         })
     }
 
@@ -333,10 +333,10 @@ fn tick() -> &'static Regex {
 }
 
 /// One row, wherever it moved in the file.
-type Said<'a> = (&'a str, State, Kind);
+type Said<'a> = (&'a str, Option<&'a str>, State, Kind);
 
 fn said(it: &Item) -> Said<'_> {
-    (&it.text, it.state, it.kind)
+    (&it.text, it.done_when.as_deref(), it.state, it.kind)
 }
 
 /// The items as they would be read, once every row but the one at `line` is seen to be as it was.
@@ -487,7 +487,7 @@ fn priority_cell(f: &File, ix: usize) -> Option<(Range<usize>, Option<String>)> 
 fn priority_now(f: &File, it: &Item) -> Option<String> {
     match priority_cell(f, it.line as usize - 1) {
         Some((_, said)) => said,
-        None => priority_of(&it.text),
+        None => priority_of(it.title()),
     }
 }
 
@@ -563,14 +563,25 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             }
             let status = f.status(ix, &header);
             // the two cells that make up the text of the item, as in `parse_markdown`
+            // but not the one of its acceptance check
+            let is_check = |n: &usize| {
+                header
+                    .get(*n)
+                    .is_some_and(|h| crate::done_when::is_header(h))
+            };
             let mut of_text = all
                 .into_iter()
-                .filter(|c| {
+                .enumerate()
+                .filter(|(_, c)| {
                     Some(c) != status.as_ref() && !matches!(line[c.clone()].trim(), "" | "—" | "-")
                 })
-                .take(2);
+                .take(2)
+                .filter(|(n, _)| !is_check(n))
+                .map(|(_, c)| c);
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
-            let holds = |c: &Range<usize>| priority_of(&line[c.clone()]).is_some();
+            let holds = |c: &Range<usize>| {
+                priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
+            };
             let id = parse::row_id(&clean(&line[first.clone()])).is_some();
             let cell = match second {
                 Some(s) if !holds(&first) && (holds(&s) || id) => s,
@@ -583,17 +594,17 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
         _ => return Err(ELSEWHERE.into()),
     };
     let text = &line[body.clone()];
-    if priority_of(text).is_some() {
+    // a priority that an acceptance check mentions is not the item's
+    let masked = crate::done_when::blank(text);
+    if priority_of(&masked).is_some() {
         let old = re(&OLD, MARK);
-        // a priority that an acceptance check mentions is not the item's
-        let masked = crate::planning::blank_check(text);
         let m = old.find(&masked).unwrap();
         static MANY: OnceLock<Regex> = OnceLock::new();
         let many = re(
             &MANY,
             r"\bP[0-3]\s*(?:[/,&+–—-]|\b(?:or|and|to)\b)\s*P[0-3]\b",
         );
-        if many.is_match(text) || !stands_apart(&text[..m.start()], &text[m.end()..]) {
+        if many.is_match(&masked) || !stands_apart(&masked[..m.start()], &masked[m.end()..]) {
             return Err(IN_TEXT.into());
         }
         let at = body.start + m.start()..body.start + m.end();
@@ -1120,7 +1131,7 @@ pub fn can_wait_for(root: &Path) -> Vec<Before> {
     work.filter(|(i, _)| i.state != State::Done)
         .filter_map(|(i, _)| {
             let name = named.name_for(i, &goals)?;
-            let text = i.text.clone();
+            let text = i.title().to_string();
             Some(Before { text, name })
         })
         .collect()

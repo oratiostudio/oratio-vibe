@@ -14,16 +14,14 @@ export function splitId(text: string): { tag: string | null; rest: string } {
 /** The last heading of a section path such as "Roadmap › Phase 2". */
 export const shortSection = (section: string): string => section.split(" › ").pop() ?? section;
 
-/** What the board and the details may show of an item. `masked`: a private repository while Hide private is on. `check`: its acceptance
- * check, which is shown on its own and so not in the title too. */
-export function itemView(i: Pick<Item, "text" | "section" | "file" | "rowId">, masked: boolean, check?: string) {
+/** What the board and the details may show of an item. `masked`: a private repository while Hide private is on. */
+export function itemView(i: Pick<Item, "text" | "bare" | "section" | "file" | "rowId">, masked: boolean) {
   if (masked) {
     const full = shown({ text: i.text, private: true, rowId: i.rowId }, true);
     return { ...splitId(full), full, section: "", short: "" };
   }
   const section = i.section || i.file;
-  const text = check ? titleOf(i.text, check) : i.text;
-  return { ...splitId(text), full: text, section, short: i.section ? shortSection(i.section) : i.file };
+  return { ...splitId(titleOf(i)), full: titleOf(i), section, short: i.section ? shortSection(i.section) : i.file };
 }
 
 /** Search by id, title and section, over what is on screen only, so a masked item cannot be found by its hidden words. */
@@ -31,7 +29,7 @@ export function matchesQuery(i: Item, query: string, masked: boolean): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const v = itemView(i, masked);
-  return [masked ? "" : i.rowId ?? "", v.full, v.section].some((s) => s.toLowerCase().includes(q));
+  return [masked ? "" : i.rowId ?? "", masked ? "" : i.doneWhen ?? "", v.full, v.section].some((s) => s.toLowerCase().includes(q));
 }
 
 /** Stand-ins for names that carry item words: branches are slugs of item text, and worktrees are named after tasks. */

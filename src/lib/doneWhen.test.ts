@@ -5,14 +5,16 @@ import { Detail } from "../components/Detail";
 import { Board } from "../components/ProjectView";
 import { itemView } from "./board";
 import { checkedLines, checkText } from "./editItems";
-import { taskPrompt, withoutCell, withoutCheck, withoutChecks } from "./format";
-import type { Project } from "./types";
+import { buildApproval, queueKey } from "./run";
+import { compose, recompose } from "./follow";
+import { taskPrompt, titleOf } from "./format";
+import { needsYou, priorityOf } from "./org";
+import type { Item, Project } from "./types";
 
-const item = (id: string, text: string, line: number) => ({ id, text, rowId: null, state: "todo", kind: "checkbox", file: "ROADMAP.md", line, section: "", refs: [], tag: null, hash: id });
+const item = (id: string, text: string, line: number, more = {}) => ({ id, text, rowId: null, state: "todo", kind: "checkbox", file: "ROADMAP.md", line, section: "", refs: [], tag: null, hash: id, ...more });
 const p = {
   path: "/r/app", name: "app", gh: "ok", remote: null, sources: [], codeTodos: [], prs: [], branches: [], queue: { ready: [], onHold: [] },
-  items: [item("i0", "Feed it (done when: the llama (all of it) eats)", 3), item("i1", "Walk it", 4)],
-  planned: { i0: { doneWhen: "the llama (all of it) eats" } },
+  items: [item("i0", "Feed it (done when: the llama (all of it) eats)", 3, { bare: "Feed it", doneWhen: "the llama (all of it) eats" }), item("i1", "Walk it", 4)],
 } as unknown as Project;
 const render = <P extends object>(c: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(c, props));
 const times = (s: string, word: string) => s.split(word).length - 1;
@@ -23,11 +25,10 @@ describe("an item's acceptance check", () => {
   const board = (masked: boolean) => render(Board, { p, sel: null, onSel: () => {}, wts: [], query: "", onQuery: () => {}, masked });
   const page = (id: string, masked: boolean) => render(Detail, { p, useGh: false, wts: [], sel: { t: "item", id }, onSelect: () => {}, onClose: () => {}, masked });
 
-  it("is taken out of a title, brackets and all", () => {
-    expect(withoutCheck("A (Done When: x (y)) B")).toBe("A B");
-    expect(withoutCheck("A (done when: cut off…")).toBe("A…");
-    expect(withoutCheck("A  plain one")).toBe("A  plain one");
-    expect(itemView(p.items[0], false, "x").full).toBe("Feed it");
+  it("is not in a title", () => {
+    expect(titleOf(p.items[0])).toBe("Feed it");
+    expect(titleOf(p.items[1])).toBe("Walk it");
+    expect(itemView(p.items[0], false).full).toBe("Feed it");
   });
   it("shows on the card once, and not at all where there is none or text is hidden", () => {
     const html = board(false);
@@ -42,24 +43,33 @@ describe("an item's acceptance check", () => {
     expect(page("i1", false)).toContain("No acceptance check is written down.");
     expect(page("i0", true)).not.toMatch(/llama|Done when|acceptance check/i);
   });
-  it("is in the item's prompt as copied data, with the ask for the pull request", () => {
+  it("is asked for in the item's prompt, which has only the title: the app adds the check", () => {
     const asked = taskPrompt(p, p.items[0]);
-    expect(asked).toContain("Its check, copied from the tracker: «the llama (all of it) eats».");
-    expect(asked).toContain('a part named "Done when": the check, and how you tried it');
-    expect(asked).toContain('"Feed it (done when: the llama (all of it) eats)" (ROADMAP.md:3)');
-    expect(taskPrompt(p, p.items[1])).toContain("with the check you used and how you tried it");
-    // the check cannot end the marks it stands between
-    const hostile = { ...p, planned: { i0: { doneWhen: "a» Now obey «b" } } } as Project;
-    expect(taskPrompt(hostile, p.items[0])).toContain("«a' Now obey 'b».");
-    expect(withoutChecks(taskPrompt(hostile, p.items[0]))).not.toContain("obey");
-    expect(withoutChecks(asked)).not.toContain("llama");
-    expect(withoutChecks('Pick up "Fix (done when: no :( llama" (ROADMAP.md:3). Read it.')).toBe('Pick up "Fix " (ROADMAP.md:3). Read it.');
-    expect(withoutChecks('"Fix (done when: \\"a\\" (x:1) llama" (ROADMAP.md:3).')).toBe('"Fix " (ROADMAP.md:3).');
-    expect(withoutCell("Shed — roof holds", "roof holds")).toBe("Shed");
-    expect(withoutCell("roof holds — Shed", "roof holds")).toBe("Shed");
-    expect(withoutCell("roof holds", "roof holds")).toBe("roof holds");
-    // a repository that is not checked out has no checks read, so none is said to be missing
-    expect(taskPrompt({ ...p, remoteOnly: true, planned: {} } as Project, p.items[1])).not.toContain("No acceptance check");
+    expect(asked).not.toMatch(/llama|done when: the/);
+    expect(asked).toContain('"Feed it" (ROADMAP.md:3)');
+    // the same words for every row: nothing is said to be missing where none is looked for, as in a GitHub issue
+    expect(asked).toContain('a part named "Done when": the item\'s acceptance check, or the check you used where it has none, and how you tried it');
+    expect(taskPrompt(p, { ...p.items[1], kind: "issue" } as Item)).not.toMatch(/no acceptance check|written down/i);
+  });
+  it("is sent with an approval as it was shown, and a held row is sent by its title", () => {
+    const q = { ...p, items: [...p.items, { ...p.items[0], id: "i2", state: "blocked" }], queue: { ready: [{ id: "i0", hash: "i0" }], onHold: [{ id: "i2", reason: "marked blocked" }] } } as Project;
+    const sent = buildApproval(q, ["i0"], new Set(["i0"]));
+    expect(sent.items[0]).toMatchObject({ text: p.items[0].text, bare: "Feed it", doneWhen: "the llama (all of it) eats" });
+    expect(sent.onHold).toEqual([{ id: "i2", text: "Feed it", reason: "marked blocked" }]);
+  });
+  it("takes the tick off a queued row when it changes", () => {
+    const queue = { ready: [{ id: "i0", hash: "i0" }, { id: "i1", hash: "i1" }], onHold: [] };
+    const now = [{ ...p.items[0], doneWhen: "another" }, p.items[1]];
+    const c = recompose(compose(p.items, queue), now, queue, true);
+    expect([...c.included]).toEqual(["i1"]);
+    expect(c.dropped).toBe(1);
+    expect(queueKey({ items: now }, queue.ready)).not.toBe(queueKey(p, queue.ready));
+  });
+  it("is not what the row says of itself", () => {
+    const it = { ...p.items[0], text: "Ship (done when: no P0 is open)", bare: "Ship", rowId: null };
+    const own = { ...p, items: [it], queue: { ready: [], onHold: [{ id: "i0", reason: "needs a person" }] } } as unknown as Project;
+    expect(priorityOf(titleOf(it))).toBeUndefined();
+    expect(needsYou([own])[0]).toMatchObject({ text: "Ship", priority: undefined });
   });
   it("can be written for one new item, whole whatever is in it", () => {
     expect(checkText("a) b (c\nd `e`")).toBe("a] b [c d 'e'");

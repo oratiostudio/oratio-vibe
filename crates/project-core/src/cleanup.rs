@@ -184,7 +184,7 @@ fn intent_reason(items: &[&crate::model::Item], ledger: &[LedgerRow]) -> Option<
     if items.iter().any(|i| {
         ledger
             .iter()
-            .any(|r| r.status == "merged" && r.item == i.text)
+            .any(|r| r.status == "merged" && i.is_named(&r.item))
     }) {
         return Some("its run ledger row says merged".into());
     }
@@ -466,6 +466,8 @@ mod tests {
             row_id: None,
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 

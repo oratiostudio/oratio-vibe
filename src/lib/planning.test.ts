@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueNote, dueRows, hasPlanned, milestones } from "./planning";
+import { dueNote, dueRows, milestones } from "./planning";
 import { homeNeeds } from "./needs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -26,14 +26,6 @@ describe("due dates", () => {
 
   it("groups by milestone, the earliest first and rows without one last", () => {
     expect(milestones(project).map((m) => [m.name, m.done, m.rows.length])).toEqual([["v1", 1, 1], ["v2", 0, 1], [null, 0, 2]]);
-  });
-
-  it("takes an acceptance check alone for no date, owner or milestone", () => {
-    const only = { ...project, planned: { i0: { doneWhen: "it works" } } } as Project;
-    expect(hasPlanned(only)).toBe(false);
-    expect(milestones(only)).toEqual([]);
-    expect(dueRows(only, "2027-01-10")).toEqual([]);
-    expect(hasPlanned(project)).toBe(true);
   });
 
   it("hides texts, owners and milestone names under Hide private", () => {

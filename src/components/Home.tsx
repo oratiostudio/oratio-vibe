@@ -9,6 +9,7 @@ import { RunningNow, type FlightRow } from "./HomePanels";
 import { pickKey, pickOf, scopeOf, type Pick } from "../lib/homeFilter";
 import { movedGap, stuck } from "../lib/briefing";
 import { leadFacts, startWith } from "../lib/homeLead";
+import { titleOf } from "../lib/format";
 import { homeNeeds, narrowed, needCount } from "../lib/needs";
 import { atWork, workNotes, type Work } from "../lib/work";
 import { isDesktop } from "../lib/api";
@@ -40,7 +41,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
     const rows: FlightRow[] = atWork(work, here, !scope);
     for (const p of here) {
       for (const pr of p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch))) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
-      for (const it of p.items.filter((i) => i.state === "partial")) rows.push({ p, text: it.text, id: it.id, kind: "item" });
+      for (const it of p.items.filter((i) => i.state === "partial")) rows.push({ p, text: titleOf(it), id: it.id, kind: "item" });
     }
     return rows;
   }, [here, work, scope]);

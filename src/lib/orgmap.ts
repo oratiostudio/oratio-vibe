@@ -1,3 +1,4 @@
+import { titleOf } from "./format";
 import type { LinkReport, Project, RepoLink } from "./types";
 import { label, type Palette } from "./mermaid";
 import { blocked, isPrivate, linkText, needsYou, privacyLabel, visibilityOf } from "./org";
@@ -121,7 +122,7 @@ export function drillDown(link: RepoLink, all: Project[]): Drill {
   const cited = new Set(link.evidence.map((e) => /^cites ([A-Z][A-Za-z0-9-]*)$/.exec(e.note)?.[1]).filter((x): x is string => !!x));
   const rows = target
     ? [...target.items, ...(target.tracked ?? []).map((t) => t.item)].filter((i) => i.rowId && cited.has(i.rowId))
-        .map((i) => ({ text: i.text, private: isPrivate(target), rowId: i.rowId ?? null, file: i.file, line: i.line }))
+        .map((i) => ({ text: titleOf(i), private: isPrivate(target), rowId: i.rowId ?? null, file: i.file, line: i.line }))
     : [];
   return {
     sentence: linkText(link),

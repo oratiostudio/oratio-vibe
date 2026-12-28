@@ -1,11 +1,12 @@
+import { titleOf } from "./format";
 import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus, PriceTable, Project, Provenance, Queue, RunRecord, UsageTotals } from "./types";
 
 /**
- * Names the queue's entries by id and text. Ids are places in the scan, so after an edit the same id can be another item:
+ * Names the queue's entries by id, text and acceptance check. Ids are places in the scan, so after an edit the same id can be another item:
  * a changed key means the ticks no longer fit and start again.
  */
 export function queueKey(p: Pick<Project, "items">, entries: { id: string }[]): string {
-  const hash = new Map(p.items.map((i) => [i.id, i.hash]));
+  const hash = new Map(p.items.map((i) => [i.id, i.doneWhen === undefined ? i.hash : `${i.hash}:${i.doneWhen}`]));
   return entries.map((e) => `${e.id}:${hash.get(e.id) ?? ""}`).join("\n");
 }
 
@@ -44,13 +45,13 @@ export function mergeQueue(scan: Queue, snap: Queue): Queue {
 export function buildApproval(p: Project, order: string[], included: Set<string>): { items: ApprovedItem[]; onHold: HeldItem[] } {
   const items = queueItems(p, order)
     .filter((i) => included.has(i.id))
-    .map((i) => ({ id: i.id, text: i.text, hash: i.hash, file: i.file, line: i.line, section: i.section }));
+    .map((i) => ({ id: i.id, text: i.text, hash: i.hash, file: i.file, line: i.line, section: i.section, bare: i.bare, doneWhen: i.doneWhen }));
   const by = new Map(p.items.map((i) => [i.id, i]));
   // a stale claim the owner took back is in `items`, so it is no longer reported as held
   const taken = new Set(items.map((i) => i.id));
   const onHold = p.queue.onHold.flatMap((h) => {
     const i = by.get(h.id);
-    return i && !taken.has(h.id) ? [{ id: h.id, text: i.text, reason: h.reason }] : [];
+    return i && !taken.has(h.id) ? [{ id: h.id, text: titleOf(i), reason: h.reason }] : [];
   });
   return { items, onHold };
 }

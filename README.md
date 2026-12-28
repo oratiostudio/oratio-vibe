@@ -505,17 +505,20 @@ The app starts nothing unattended and changes a project only on your click: the 
 
 An item can say how you will know that it is done. The app reads it from the tracker, and the first of these that says something stands:
 
-- a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). A card does not repeat it in its
-  title;
-- `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, so `(done when: the export (CSV) opens)` is whole.
-  One that is never closed, or that starts between backticks, is not read;
-- an indented line below a list row that starts with `Done when:`, with or without a bullet. Only that line is read, and it is
-  never an item of its own.
+- a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). In a row with more cells than its
+  table, nothing says which one is the check, so none is read;
+- `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, but not those between backticks, so
+  `(done when: the export (CSV) opens)` is whole. One that is never closed goes to the end of its line or cell and ends in "…". One that
+  starts between backticks is only quoted;
+- a line that starts with `Done when:`, with or without a bullet, indented below a list row. Only that line is read. It belongs to the
+  row it is nested in and is no item of its own; a checkbox that is nested in no item is an item like any other.
 
-A check is at most 300 characters. It shows on the item's card and page, goes into the hand-off file and the item's prompt, and is
-`doneWhen` in the MCP tools that return the item. The agent is asked to add a "Done when" part to its pull request: the check and how
-it was tried, or the check it used where none is written. For a repository that is not public and not shared, the check is left out:
-a session is told the file and line to read it at. A repository that is not checked out has no checks read: a row there is as it is written. **Add items** can write one for a new item.
+A check is at most 300 characters. The app shows it beside the item and not in its title, and its words say nothing about the item: "no P0
+is open" in a check gives no priority, and "blocked" there blocks nothing. It shows on the item's card and page and in the queue you
+approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval is refused when
+the check changed since you saw it. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
+none, and how it was tried. For a repository that is not public and not shared, the check is left out: a session is told the file and line to
+read it at. So is a prompt copied for a repository that is not checked out. **Add items** can write one for a new item.
 
 ## Project brief
 

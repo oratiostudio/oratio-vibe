@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { titleOf } from "./format";
 import type { Project } from "./types";
 import type { Slot } from "./useProjects";
 
@@ -23,7 +24,7 @@ export interface Asked { of: string; orgs: string[]; failed: boolean }
 
 /** What decides which repositories are asked about. Anything else in a project changes often, and does not make the answer old. */
 export const askedOf = (local: Project[]): string => JSON.stringify(local.map((p) => {
-  const cited = [...p.items, ...(p.tracked ?? []).map((t) => t.item)].flatMap((i) => i.text.match(/[\w-]+\/[\w.-]+(?=#\d)/g) ?? []);
+  const cited = [...p.items, ...(p.tracked ?? []).map((t) => t.item)].flatMap((i) => titleOf(i).match(/[\w-]+\/[\w.-]+(?=#\d)/g) ?? []);
   return [p.path, p.remote, p.manifest, [...new Set(cited)].sort()];
 }));
 

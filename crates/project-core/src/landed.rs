@@ -776,7 +776,7 @@ pub(crate) fn cites_elsewhere(item: &Item, own: &[&str], number: u32) -> bool {
         Regex::new(r"([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)#(\d{1,6})\b")
             .expect("fixed pattern")
     });
-    let text = item.full_text.as_deref().unwrap_or(&item.text);
+    let text = item.whole();
     let mut elsewhere = false;
     let rest = qualified.replace_all(text, |c: &regex::Captures| {
         if own.iter().any(|o| o.eq_ignore_ascii_case(&c[1])) {
@@ -807,7 +807,7 @@ fn links(items: &[&Item], texts: &[&str], number: Option<u32>, own: &[&str]) -> 
             out.push(Linked {
                 item_id: i.id.clone(),
                 row_id: i.row_id.clone(),
-                text: i.text.clone(),
+                text: i.title().to_string(),
                 state: i.state,
                 by,
                 hash: i.hash.clone(),
