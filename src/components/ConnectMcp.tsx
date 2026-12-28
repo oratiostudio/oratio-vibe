@@ -8,18 +8,18 @@ import { useTool } from "../lib/tool";
 import { useCopy } from "./ui";
 
 /** How to connect a coding tool to this app's MCP server: a command to copy. Nothing is run or written. */
-export function ConnectMcp({ path, open, masked }: { path: string; open: boolean; masked: boolean }) {
+export function ConnectMcp({ path, useGh, open, masked }: { path: string; useGh: boolean; open: boolean; masked: boolean }) {
   const chosen = mcpToolFor(useTool(path).tool);
   const [own, setOwn] = useState<McpToolId | null>(null);
   const tool = own ?? chosen;
   const [got, setGot] = useState<{ key: string; setup?: McpSetup; error?: string } | null>(null);
-  const key = JSON.stringify([path, tool]);
+  const key = JSON.stringify([path, tool, useGh]);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    api.mcpSetup(path, tool).then((setup) => live && setGot({ key, setup }), (e) => live && setGot({ key, error: String(e?.message ?? e) }));
+    api.mcpSetup(path, tool, useGh).then((setup) => live && setGot({ key, setup }), (e) => live && setGot({ key, error: String(e?.message ?? e) }));
     return () => { live = false; };
-  }, [open, path, tool, key]);
+  }, [open, path, tool, useGh, key]);
   // never the command of the tool that was chosen before
   const now = got?.key === key ? got : null;
   return <McpSteps tool={tool} onTool={setOwn} setup={now?.setup ?? null} error={now?.error ?? null} masked={masked} />;

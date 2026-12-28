@@ -472,6 +472,7 @@ async fn mcp_setup_cmd(
     app: tauri::AppHandle,
     project: String,
     tool: String,
+    use_gh: bool,
 ) -> Result<mcp_setup::Setup, String> {
     blocking(move || {
         let dir = project_dir(&project)?;
@@ -485,8 +486,8 @@ async fn mcp_setup_cmd(
         let server = mcp_setup::Server {
             cli: cli.as_deref(),
             folder: &folder,
-            // settings that cannot be read are never "GitHub on"
-            use_gh: saved.is_some_and(|s| s.use_gh),
+            // on only when the window and the saved settings both say so: one that could not be saved, or read, is off
+            use_gh: use_gh && saved.is_some_and(|s| s.use_gh),
         };
         mcp_setup::setup(tool, &program, &dir, server)
     })

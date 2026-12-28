@@ -369,7 +369,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         <Button disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
-      <ConnectMcp path={p.path} open={open} masked={masked} />
+      <ConnectMcp path={p.path} useGh={useGh} open={open} masked={masked} />
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
       <p className="muted small">{manifestNote(p, masked)}</p>
       {draftErr && <p className="muted small" role="alert">{draftErr}</p>}

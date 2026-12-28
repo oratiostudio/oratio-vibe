@@ -257,12 +257,14 @@ fn windows_prompt(program: &str, prompt: String) -> String {
 /// An error when `cmd.exe` would read more in one of these arguments than text: a variable, also inside quotes, or, where
 /// PowerShell leaves out the quotes because there is no space, the end of the command. For paths, which cannot be reworded.
 pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
+    let variables = args.iter().map(|a| a.matches('%').count()).sum::<usize>() > 1;
     let misread = |a: &&&str| {
-        a.contains('%') || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^'])
+        variables && a.contains('%')
+            || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^'])
     };
     match args.iter().find(misread) {
         Some(bad) if is_batch(program) => Err(format!(
-            "Windows would misread a sign in {bad}, so no command can be made with it. Rename that folder."
+            "Windows would misread a sign in {bad}. Use a folder without it."
         )),
         _ => Ok(()),
     }
@@ -429,7 +431,8 @@ pub fn launch(
         });
     }
     if cfg!(windows) {
-        check_windows_args(program, &tool.args(session))?;
+        check_windows_args(program, &tool.args(session))
+            .map_err(|e| format!("The session guard could not be passed on: {e}"))?;
         let command = powershell_command(dir, tool, program, session, prompt);
         let shell = find("pwsh").unwrap_or_else(|| "powershell.exe".into());
         let mut c = Command::new(&shell);
@@ -746,7 +749,8 @@ mod tests {
             check_windows_args(program, &Tool::Claude.args(Some(&session)))
         };
         assert!(check("claude.cmd", r"C:\Users\R&D\guard.json").is_err());
-        assert!(check("claude.cmd", r"C:\Users\100%\guard.json").is_err());
+        assert!(check("claude.cmd", r"C:\Users\%A%\guard.json").is_err());
+        assert!(check("claude.cmd", r"C:\Users\100%\guard.json").is_ok());
         assert!(check("claude.exe", r"C:\Users\R&D\guard.json").is_ok());
         assert!(check("claude.cmd", r"C:\Users\R & D\guard.json").is_ok());
     }

@@ -1036,38 +1036,45 @@ fn a_session_line_found_later_is_a_correction_and_one_removed_later_stays() {
 
 #[test]
 fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() {
-    let of = |signs: &[(&str, &str)]| Facts {
+    let sign = |s: &str| {
+        let w: Vec<&str> = s.split(' ').collect();
+        Sign {
+            agent: w[0].into(),
+            role: w[1].into(),
+            confidence: w[2].into(),
+        }
+    };
+    let of = |kind: &str, signs: &[&str]| Facts {
         how: HowFact {
-            kind: "pull".into(),
+            kind: kind.into(),
             ..HowFact::default()
         },
-        agents: signs
-            .iter()
-            .map(|(agent, role)| Sign {
-                agent: (*agent).into(),
-                role: (*role).into(),
-                confidence: "low".into(),
-            })
-            .collect(),
+        agents: signs.iter().map(|s| sign(s)).collect(),
         ..Facts::default()
     };
-    let names = |old: &[(&str, &str)], new: &[(&str, &str)]| -> Vec<String> {
-        corrected(&of(old), &of(new), false)
-            .agents
-            .iter()
-            .map(|a| format!("{} {}", a.agent, a.role))
-            .collect()
+    let check = |old: (&str, &[&str]), new: (&str, &[&str]), want: &[&str]| {
+        let got = corrected(&of(old.0, old.1), &of(new.0, new.1), false);
+        let want: Vec<Sign> = want.iter().map(|s| sign(s)).collect();
+        assert_eq!(got.agents, want, "{old:?} {new:?}");
     };
-    let (cursor, grok) = (("cursor", "authored"), ("grok", "authored"));
-    let helped = ("cursor", "involved");
-    assert_eq!(
-        names(&[cursor, helped], &[grok]),
-        ["cursor involved", "grok authored"]
+    let (cursor, helped) = ("cursor authored high", "cursor involved high");
+    let (branch, grok) = ("cursor authored medium", "grok authored low");
+    for kind in ["pull", "unknown"] {
+        check((kind, &[cursor, helped]), (kind, &[grok]), &[helped, grok]);
+    }
+    // git alone does not take back what GitHub said
+    check(("pull", &[cursor]), ("unknown", &[grok]), &[cursor]);
+    // both signed it, or this version saved both already, or it was told by something else
+    check(
+        ("pull", &[cursor]),
+        ("pull", &[cursor, grok]),
+        &[cursor, grok],
     );
-    // both signed it, or this look found no sign of Grok Build
-    assert_eq!(
-        names(&[cursor], &[cursor, grok]),
-        ["cursor authored", "grok authored"]
+    check(
+        ("pull", &[cursor, grok]),
+        ("pull", &[grok]),
+        &[cursor, grok],
     );
-    assert_eq!(names(&[cursor], &[]), ["cursor authored"]);
+    check(("pull", &[branch]), ("pull", &[grok]), &[branch, grok]);
+    check(("pull", &[cursor]), ("pull", &[]), &[cursor]);
 }

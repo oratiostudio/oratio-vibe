@@ -653,6 +653,22 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
             next.models.push(m.clone());
         }
     }
+    // Grok Build signs with Cursor's address, which older versions of this app saved as Cursor. What git alone says is
+    // enough to put right only what git alone said.
+    let has = |f: &Facts, name: &str| f.agents.iter().any(|a| a.agent == name);
+    if has(new, "grok")
+        && !has(new, "cursor")
+        && !has(old, "grok")
+        && (new.how.kind != "unknown" || old.how.kind == "unknown")
+    {
+        let wrong =
+            |a: &Sign| a.agent == "cursor" && a.role == "authored" && a.confidence == "high";
+        if next.agents.iter().any(wrong) {
+            next.agents.retain(|a| !wrong(a));
+            next.agents
+                .extend(new.agents.iter().filter(|a| a.agent == "grok").cloned());
+        }
+    }
     // nothing is known of how it landed: what git alone says never replaces anything
     if new.how.kind == "unknown" {
         return next;
@@ -676,12 +692,6 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
         next.commits = new.commits;
     }
     // signs, linked items and commits are only added: a partial read or another branch's tracker can list fewer
-    // but for one: Grok Build signs with Cursor's address, and older versions of this app saved it as Cursor
-    let has = |name: &str| new.agents.iter().any(|a| a.agent == name);
-    if has("grok") && !has("cursor") {
-        next.agents
-            .retain(|a| a.agent != "cursor" || a.role != "authored");
-    }
     for a in &new.agents {
         if !next.agents.contains(a) {
             next.agents.push(a.clone());

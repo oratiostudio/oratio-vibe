@@ -203,7 +203,9 @@ mod tests {
             assert!(c("codex.exe", bad, true), "{bad}");
             assert!(c("codex", bad, false), "{bad}");
         }
-        assert!(c("codex.cmd", "C:/R&D and more/it's", true));
+        for fine in ["C:/R&D and more/it's", "C:/100% done"] {
+            assert!(c("codex.cmd", fine, true), "{fine}");
+        }
     }
 
     #[test]
