@@ -492,7 +492,6 @@ fn the_command_has_fixed_arguments_and_gives_no_tools() {
 #[cfg(unix)]
 #[test]
 fn the_program_gets_the_text_on_standard_input_in_an_empty_folder_and_no_secrets() {
-    use std::os::unix::fs::PermissionsExt;
     let f = fix();
     let bin = f.tmp.path().join("claude");
     let seen = f.tmp.path().join("seen");
@@ -501,8 +500,7 @@ fn the_program_gets_the_text_on_standard_input_in_an_empty_folder_and_no_secrets
         seen.display(),
         r#"{"subtype":"success","is_error":false,"result":"done"}"#
     );
-    fs::write(&bin, script).unwrap();
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::git::write_program(&bin, &script);
     // cargo sets this for a test, and it is not on the list
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
     let text = "a fact; $(touch x) `id`\n".repeat(3_000);

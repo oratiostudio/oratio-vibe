@@ -98,6 +98,22 @@ pub fn run_timeout(bin: &Path, dir: &Path, args: &[&str], secs: u64) -> Result<S
     }
 }
 
+/// Write a program for a test to run. Another process writes it: a file that this one has open for writing is also open, for a moment, in
+/// every program that another test starts meanwhile, and Linux does not run a file that is open for writing ("Text file busy").
+#[cfg(all(test, unix))]
+pub(crate) fn write_program(path: &Path, script: &str) {
+    let mut sh = Command::new("/bin/sh")
+        .args(["-c", r#"cat > "$0" && chmod 755 "$0""#])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = sh.stdin.take().unwrap();
+    to.write_all(script.as_bytes()).unwrap();
+    drop(to);
+    assert!(sh.wait().unwrap().success());
+}
+
 /// As [`run_timeout`], keeping standard output even when the program fails and keeping at most `max_bytes` of it.
 pub(crate) fn run_capture(
     bin: &Path,
