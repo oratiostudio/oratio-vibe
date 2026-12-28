@@ -924,6 +924,12 @@ fn ends_text(line: &str) -> bool {
     re(&R, rule).is_match(line)
 }
 
+/// Whether a line begins with code between three backticks or more, which opens no block: the marks close in the line itself.
+fn is_code_in_text(line: &str) -> bool {
+    let text = line.trim_start();
+    text.starts_with("```") && text.trim_start_matches('`').contains('`')
+}
+
 /// The column where the text of a list row begins, a checkbox included.
 fn text_column(row: &str) -> usize {
     let text = row.trim_start();
@@ -943,6 +949,9 @@ fn is_still_text(line: &str, next: Option<&&str>, row: &str) -> bool {
     let text = line.trim_start();
     if text.starts_with('|') {
         return !next.is_some_and(|n| is_separator(&split_row(n)));
+    }
+    if is_code_in_text(text) {
+        return true;
     }
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     // before the column where the text of the row begins, it is a list beside the row
@@ -983,7 +992,8 @@ impl Below {
             Some(c @ ('`' | '~')) => text.chars().take_while(|x| *x == c).collect(),
             _ => String::new(),
         };
-        let fence = mark.len() >= 3;
+        let code = mark.len() >= 3;
+        let fence = code && !is_code_in_text(line);
         if line.trim().is_empty() {
             self.open = false;
             self.list &= self.begun;
@@ -998,7 +1008,7 @@ impl Below {
             self.list && same && (self.boxes || !boxed) && done_when::line_below(line).is_none();
         self.begun |= listed;
         // a code block, a table or a quote right below is what the text before it speaks of
-        let block = fence || line.trim_start().starts_with(['|', '>']);
+        let block = code || line.trim_start().starts_with(['|', '>']);
         let takes = indent > self.indent || listed || self.open && (more || block);
         self.open = row || more || block;
         self.fence = (takes && fence).then_some(mark);
@@ -1063,7 +1073,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 check.chars().count() <= done_when::MAX_CHECK
             });
         }
-        let more = in_text && is_more_text(line);
+        let more = in_text && is_more_text(line) || goes_on.is_some();
         in_text = more || is_list_row(line.trim_start());
         let stays = more || line.trim().is_empty();
         while !stays && above.last().is_some_and(|(at, _)| *at >= indent) {
@@ -1946,6 +1956,17 @@ mod tests {
             (
                 "- [ ] One\n  Done when: a\n  ````sh\n  x\n  ~~~\n  ```\n  y\n  ````\n  no\n",
                 vec![with("One", "a ````sh x ~~~ ``` y ````")],
+            ),
+            // code in the text opens no block
+            (
+                "- [ ] One\n  Done when: a\n  ```b``` c\n- [ ] Two\n",
+                vec![with("One", "a ```b``` c")],
+            ),
+            ("- [ ] One\n  ```b``` c\n", vec![row("One ```b``` c")]),
+            // a check below text with a "|" is still that of the row
+            (
+                "- [ ] One\n| b\n  Done when: a\n",
+                vec![with("One | b", "a")],
             ),
             // a list beside the row is not in it
             (
