@@ -632,7 +632,7 @@ pub fn is_cut_line(line: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = re(
         &R,
-        r"(?i)^\s*(?:<!--\s*cut line:\s*first release\s*-->|\|[\s|]*[*_]*cut line:\s*first release[*_]*\s*\|[\s|]*)\s*$",
+        r"(?i)^\s*(?:<!--\s*cut line:\s*first release\s*-->|\|[\s|—–-]*[*_]*cut line:\s*first release[*_]*\s*\|[\s|—–-]*)\s*$",
     );
     r.is_match(line)
 }
@@ -2236,6 +2236,7 @@ mod tests {
                 &[
                     "<!-- cut line: first release -->",
                     "| **Cut line: first release** | | |",
+                    "| - | Cut line: first release | — |",
                     "| Cut line: first release |",
                 ],
             ),

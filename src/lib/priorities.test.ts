@@ -27,7 +27,11 @@ describe("priorities", () => {
     expect(missing("i1")).toEqual(["unknown goal G9", 'value not readable: "llama much"']);
     expect(missing("i2")).toEqual(["no value", "no effort"]);
     expect(missing("i4")).toEqual(["no goal", "no value", "no effort"]);
-    expect(missing("i6")).toEqual(['unknown goal: "llama goal"', "no value", 'effort not readable: "llama days"']);
+    // words without an id are no goal that is missing from the list
+    const named = { ...p, planned: { i4: { goal: "llama G7" } } } as unknown as Project;
+    expect(priorityOf(named, p.items[4], false).missing[0]).toBe('unknown goal: "llama G7"');
+    expect(priorityOf(named, p.items[4], true).missing[0]).toBe("unknown goal");
+    expect(missing("i6")).toEqual(["no goal", "no value", 'effort not readable: "llama days"']);
   });
   it("says so when there is no cut line", () => {
     expect(html(false)).not.toContain("No cut line");

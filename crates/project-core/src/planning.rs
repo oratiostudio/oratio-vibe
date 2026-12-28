@@ -216,12 +216,17 @@ pub(crate) fn goal_in(text: &str) -> Option<String> {
     goal.map(|c| c[2].trim().to_string())
 }
 
-/// How often `line` has this between two backticks.
-fn quoted(line: &str, what: &str) -> usize {
+/// How many of these marks in `text` are only quoted, between two backticks, in `line`: the row as the file has it, with its check too.
+fn quoted(text: &str, line: &str, mark: &str) -> usize {
     let parts: Vec<_> = line.split('`').collect();
     // what follows the last backtick is outside
     let inside = parts[..parts.len() - 1].iter().skip(1).step_by(2);
-    inside.map(|p| p.matches(what).count()).sum()
+    let inside: usize = inside.map(|p| p.matches(mark).count()).sum();
+    if inside == 0 {
+        return 0;
+    }
+    let real = line.matches(mark).count() - inside;
+    text.matches(mark).count().saturating_sub(real)
 }
 
 /// The same, but for those that `line`, the row as the file has it, only quotes.
@@ -233,7 +238,7 @@ pub(crate) fn without_marks_but(text: &str, line: &str) -> String {
         let at = seen.entry(c[0].trim().to_string()).or_default();
         *at += 1;
         let mark = field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2]));
-        match mark && *at > quoted(line, c[0].trim()) {
+        match mark && *at > quoted(text, line, c[0].trim()) {
             true => String::new(),
             false => c[0].to_string(),
         }
@@ -320,7 +325,7 @@ fn rough() -> &'static Regex {
 /// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
 fn tokens(planned: &mut Planned, r: &Regex, text: &str, line: &str) {
     for c in r.captures_iter(text) {
-        if text.matches(&c[0]).count() > quoted(line, &c[0]) {
+        if text.matches(&c[0]).count() > quoted(text, line, &c[0]) {
             planned.put(field_of(&c[1]).unwrap_or_default(), c[2].trim());
         }
     }
@@ -472,6 +477,8 @@ mod tests {
             ),
             "Read (value: high) marks"
         );
+        let check = "- [ ] Parse marks (value: high) (done when: `(value: high)` is read)\n";
+        assert_eq!(read_text(check)[0].value.as_deref(), Some("high"));
         // code in a line opens no block, and a cut line under the header hides no table
         let table = "```x``` is code\n\n| Task | Goal | Status |\n<!-- cut line: first release -->\n|---|---|---|\n| Shed | G1 | todo |\n";
         assert_eq!(read_text(table)[0].goal.as_deref(), Some("G1"));
