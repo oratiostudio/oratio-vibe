@@ -4,7 +4,7 @@ import { CopyIcon } from "@primer/octicons-react";
 import template from "../../crates/project-core/src/flows_template.md?raw";
 import { api } from "../lib/api";
 import { errorText, UNLOCK } from "../lib/board";
-import { approvable, flowsNote, isOther, itemTitle, missingOf, screensNote, STATE_TEXT, WHY_SKIPPED, type Flow, type Review, type Screens, type ScreensChange } from "../lib/designReview";
+import { approvable, flowsNote, isOther, itemTitle, missingOf, screensNote, STATE_TEXT, whenDecoded, WHY_SKIPPED, type Flow, type Review, type Screens, type ScreensChange } from "../lib/designReview";
 import { HIDDEN_TEXT } from "../lib/org";
 import type { Project } from "../lib/types";
 import { useCopy } from "./ui";
@@ -143,7 +143,7 @@ export function ScreensBody({ item, set, busy, onApprove, onWithdraw }: { item: 
       {!set.images.length && !set.skipped.length && <p className="muted">The folder is empty.</p>}
       {set.images.map((i) => (
         <figure key={i.name} className="dscreen">
-          <img src={i.src} alt={`Screen ${i.name} of ${item}`} onLoad={(e) => void e.currentTarget.decode().then(() => setDrawn((d) => new Set(d).add(i.name)), () => setBroken(true))} onError={() => setBroken(true)} />
+          <img src={i.src} alt={`Screen ${i.name} of ${item}`} onLoad={(e) => void whenDecoded(e.currentTarget, () => setDrawn((d) => new Set(d).add(i.name)), () => setBroken(true))} onError={() => setBroken(true)} />
           <figcaption className="muted small">{i.name}</figcaption>
         </figure>
       ))}

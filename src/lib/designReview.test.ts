@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DesignReviewBody, DesignReviewView, ScreensBody } from "../components/DesignReviewView";
-import { approvable, isOther, type Review, type Screens } from "./designReview";
+import { approvable, isOther, whenDecoded, type Review, type Screens } from "./designReview";
 import { GROUPS, viewsOf } from "./projectTabs";
 import type { Project } from "./types";
 
@@ -68,5 +68,19 @@ describe("the Design review page", () => {
     expect(viewsOf(GROUPS[0], false)).toContain("design");
     const remote = { ...p, remoteOnly: true } as Project;
     expect(renderToStaticMarkup(createElement(DesignReviewView, { p: remote, masked: false }))).toContain("not checked out here");
+  });
+});
+
+describe("an image counts as seen", () => {
+  const run = async (decode: () => Promise<void>) => {
+    const said: string[] = [];
+    void whenDecoded({ decode }, () => said.push("drawn"), () => said.push("broken"));
+    await new Promise((r) => setTimeout(r, 0));
+    return said;
+  };
+  it("only once it is decoded", async () => {
+    expect(await run(() => Promise.resolve())).toEqual(["drawn"]);
+    expect(await run(() => Promise.reject(new Error("no")))).toEqual(["broken"]);
+    expect(await run(() => new Promise<void>(() => {}))).toEqual([]);
   });
 });

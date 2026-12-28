@@ -49,3 +49,6 @@ export function itemTitle(p: Project, id: string, masked: boolean): string {
   if (!it) return "No item of this project has this id";
   return masked ? HIDDEN_TEXT : titleOf(it);
 }
+
+/** An image counts as seen only once it is wholly decoded: a load event alone does not say that it is. */
+export const whenDecoded = (image: { decode(): Promise<void> }, drawn: () => void, broken: () => void): Promise<void> => image.decode().then(drawn, broken);
