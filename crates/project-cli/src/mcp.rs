@@ -80,12 +80,26 @@ const INSTRUCTIONS: &str = "Oratio Vibe reads the progress trackers (roadmaps, b
 /// items" for it (spec 8.3); otherwise they are null and the row is known by file:line, hash, row id and priority.
 fn item_json(p: &Project, i: &Item) -> Value {
     let open = share::text_open(p);
-    json!({
+    let mut v = json!({
         "project": p.name, "state": i.state, "text": open.then(|| i.title()), "private": !org::is_public(p),
         "doneWhen": i.done_when.as_ref().filter(|_| open),
         "where": format!("{}:{}", i.file, i.line), "hash": i.hash, "rowId": i.row_id, "priority": org::priority_of(i.title()),
         "section": open.then(|| i.section.clone()), "prs": i.refs,
-    })
+    });
+    // its text leaves them out
+    if let Some(said) = p.planned.get(&i.id).filter(|_| open) {
+        let all = [
+            ("goal", &said.goal),
+            ("value", &said.value),
+            ("effort", &said.effort),
+        ];
+        for (key, word) in all {
+            if let Some(word) = word {
+                v[key] = json!(word);
+            }
+        }
+    }
+    v
 }
 
 /// A pull request title is text from the repository: left out when the repository's text is withheld.
@@ -682,7 +696,8 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                 }
                 for i in &p.items {
                     let s = serde_json::to_value(i.state).unwrap();
-                    if [Some(i.title()), i.done_when.as_deref()]
+                    let goal = p.planned.get(&i.id).and_then(|m| m.goal.as_deref());
+                    if [Some(i.title()), i.done_when.as_deref(), goal]
                         .iter()
                         .flatten()
                         .any(|t| t.to_lowercase().contains(&q))
@@ -2137,6 +2152,29 @@ mod tests {
             "the cached scan must not keep the old setting"
         );
         std::env::remove_var("PROJECT_EXPLORER_DATA");
+    }
+
+    #[test]
+    fn a_goal_value_and_effort_go_out_only_where_the_text_does() {
+        let role = project_core::parse::role_for("ROADMAP.md").unwrap();
+        let md = "# Roadmap\n- [ ] Shed (goal: G77) (value: high)\n";
+        let mut ps = fixture().projects;
+        for p in &mut ps {
+            p.items = project_core::parse::parse_markdown("ROADMAP.md", md, &role);
+            p.planned = project_core::planning::marks_of(&p.items);
+            let row = item_json(p, &p.items[0]);
+            let open = share::text_open(p);
+            assert_eq!(row.get("goal").is_some(), open, "{row}");
+            assert_eq!(row.get("value").is_some(), open, "{row}");
+            assert!(row.get("effort").is_none());
+            let row = serde_json::to_value(org::row(p, &p.items[0])).unwrap();
+            assert_eq!(row.get("goal").is_some(), open, "{row}");
+            assert!(row.get("effort").is_none());
+        }
+        let all = ps.len() as u64;
+        project_core::share::apply(&mut ps, None);
+        let total = call("search_items", &json!({"query": "g77"}), &ps).unwrap()["total"].as_u64();
+        assert!(total.is_some_and(|n| 0 < n && n < all), "{total:?}");
     }
 
     #[test]

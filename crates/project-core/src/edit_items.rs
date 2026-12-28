@@ -9,6 +9,7 @@ use crate::decisions::{self, Columns, LogEntry, LogKind, LogState};
 use crate::depends::Named;
 use crate::handoff::iso_utc;
 use crate::landed::slug_of;
+use crate::marks;
 use crate::model::{Item, Kind};
 use crate::org::priority_of;
 use crate::parse::{self, clean, norm, split_row, status_cell, status_col, status_state, FileRole};
@@ -293,7 +294,7 @@ impl<'a> File<'a> {
     fn goes_on(&self, ix: usize) -> bool {
         self.lines
             .get(ix + 1)
-            .is_some_and(|l| crate::parse::is_more_text(l))
+            .is_some_and(|l| crate::parse::is_more_text(l) && !marks::is_cut_comment(l))
     }
 
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.
@@ -566,7 +567,9 @@ fn stands_apart(before: &str, after: &str) -> bool {
 #[allow(clippy::type_complexity)]
 fn title_cells(f: &File, ix: usize) -> Result<(Vec<String>, Vec<(usize, Range<usize>)>), String> {
     let line = f.lines[ix];
-    let (header, _) = f.table(ix).ok_or(ELSEWHERE)?;
+    let (header, rows) = f.table(ix).ok_or(ELSEWHERE)?;
+    let columns = marks::Columns::of(f.lines[rows.start - 1]);
+    let line = &*columns.take(line).0;
     let all = cells(line, true);
     if all.len() > header.len() {
         return Err(CELLS.into());
@@ -636,7 +639,9 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     }
     // where the text of the item is
     let body = match (tick().find(line), it.kind) {
-        (Some(m), Kind::Checkbox) => m.end()..line.trim_end().len(),
+        (Some(m), Kind::Checkbox) => {
+            m.end()..m.end() + marks::split_end(&line[m.end()..]).0.trim_end().len()
+        }
         (_, Kind::Table) => {
             let (header, of_text) = title_cells(f, ix)?;
             let mut of_text = of_text.into_iter();
@@ -919,9 +924,12 @@ fn added(
         .zip(text.lines())
         .take_while(|(a, b)| **a == *b)
         .count() as u32;
-    let start = after
-        .iter()
-        .position(|i| i.line > first && items.first().is_some_and(|t| clean(t) == i.text));
+    let start = after.iter().position(|i| {
+        i.line > first
+            && items
+                .first()
+                .is_some_and(|t| clean(marks::split_end(t).0) == i.text)
+    });
     let bad = "These cannot be added here so that the app reads them back as they are. Shorten or reword them, or add them in the file";
     let start = start
         .filter(|s| s + items.len() <= after.len())
@@ -930,7 +938,7 @@ fn added(
     let as_given = new
         .iter()
         .zip(items)
-        .all(|(i, t)| i.text == clean(t) && i.kind == Kind::Checkbox);
+        .all(|(i, t)| i.text == clean(marks::split_end(t).0) && i.kind == Kind::Checkbox);
     let stay = before.len() == after.len()
         && before
             .iter()
@@ -1036,8 +1044,8 @@ fn plan_add(
         .map(|t| one_line(t, "An item", MAX_TEXT))
         .collect::<Result<Vec<_>, _>>()?;
     let before = parse::parse_markdown(f.name, f.text, role);
-    // the same work with another acceptance check is the same item
-    let title = |t: &str| clean(&crate::done_when::split(t).0);
+    // the same work with another acceptance check, goal, value or effort is the same item
+    let title = |t: &str| clean(&crate::done_when::split(marks::split_end(t).0).0);
     for (n, t) in items.iter().enumerate() {
         let text = title(t);
         if before.iter().any(|i| i.title() == text) || items[..n].iter().any(|o| title(o) == text) {

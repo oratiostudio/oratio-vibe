@@ -452,6 +452,7 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
             },
         };
         let found = parse::parse_markdown(&rel, &text, &role);
+        let cut = crate::marks::cut_line(&text).map(|n| (rel.clone(), n as u32));
         let logged = kind.is_some_and(|k| crate::scan::add_log(&mut p, &rel, &text, k));
         if found.is_empty() && !logged {
             continue;
@@ -467,6 +468,7 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
             }
             _ => {
                 roadmap_found = true;
+                p.cuts.extend(cut);
                 p.items.extend(found);
                 p.items.truncate(MAX_ITEMS);
             }
@@ -488,6 +490,7 @@ fn finish(p: &mut Project, roadmap_found: bool) {
         it.id = format!("i{n}");
     }
     p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items);
+    p.planned = crate::planning::marks_of(&p.items);
     p.counts = Counts::default();
     for it in &p.items {
         match it.state {

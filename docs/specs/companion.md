@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
-Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 and CA6 are built too (sections 8
-and 9). This spec covers CA1 to CA6.
+Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA7 are built too (sections 8
+to 10). This spec covers CA1 to CA7.
 
 ## 1. Goal
 
@@ -132,8 +132,47 @@ switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-a
 - An approval of a run goes by the item's text (of a long one, its first 240 characters). The app tells the owner to approve again after a change.
 - Not in it: adding or taking out a goal, and what the product is for and who uses it.
 
-## 10. Not in this spec
+## 10. CA7: priorities and the first version
+
+Which goal an item is for, its rough value and effort, and what is in the first release, as the project's files say it. Read in one place
+(`crates/project-core/src/marks.rs`) and in one strict form. An item is tied to its goal as before (`goals.rs`).
+
+| What | At the very end of a list row | As a table column | Can be |
+|---|---|---|---|
+| Goal | `(goal: G1)`, `(goal: G1, G2)` | Goal, Goals | Ids as [goals](../../README.md#goals) have |
+| Value | `(value: high)` | Value | high, medium, low |
+| Effort | `(effort: small)` | Effort | small, medium, large |
+| Cut line | `<!-- cut line: first release -->` on a line of its own | A row that says only `Cut line: first release` | The first one in a file. What stands above it is in the first release |
+
+- **One rule.** Marks are taken out before anything else is read. A row with marks is read as the same row without them, and a cell with a mark as an empty
+  one. So its text, hash, name, approval, what it waits for and what blocks it are the same, and writing or changing a mark in a list row or an empty cell changes none of them.
+- **All else is text**, as before CA7: another word (`(value: 5)`), a mark in the middle of a row, in code or in an acceptance check, two of one kind, a mark without
+  which less than three characters would name the row, a link, and an id that can hold a row: an open question, a pull request or P0 to P3. The first column of a table names the row and is never a mark, whatever it is called.
+- **Shown** in Plan, Priorities: the open items above the cut line, below it, and in files without one, each with goal, value, effort and what is missing: no goal,
+  an unknown goal, no value, no effort. An item's page says the same. That no file has a cut line is said too.
+- **Nothing is ordered or decided by it.** The queue, the lead runner and P0 to P3 are as before. An approval does not cover a mark, and a mark starts and allows nothing.
+- **No new write.** The marks go into an item's text with the edit of section 9, or by hand. The app keeps them at the end when it writes a check or a priority. The
+  cut line and the columns are written by hand.
+- **Private as an item's text.** Only ids and levels are read, and they stay under Hide private, as row ids do. In answers for a repository that is not shared all of
+  it is left out but the place of the cut line. An MCP row has `goal`, `value` and `effort` only where the item's text may go out too, and only when they are written down.
+- **Known limits.**
+  - A row that had such a mark or cell before this version gets another text and hash once. An approval of it has to be given again, and a branch or log that
+    was named with the words of the mark may not be found.
+  - A `—` or `-` in a Value, Effort or Goal cell is part of what an approval covers, as before. Writing a mark over it makes the approval out of date.
+  - In Add items, marks with a check or an item to wait for behind them are not at the end, so they are text. Add the marks afterwards.
+  - A mark in a tracker of owner work, decisions or risks is left out of the text and not shown in Priorities, which lists roadmap items.
+  - A `(goal: G12)` is no longer a name by which a row that says "depends on G12" finds the item.
+  - A branch that an agent names with the words of a mark may not be found as the item's.
+  - Rows that differ only in their marks are the same item twice, as two equal rows were before.
+  - A word that cannot be read is not reported as such: the item has "no value". In one of the first two cells of a row it is also part of the text, as any cell.
+  - In a row with more or fewer cells than its header no cell is a mark. Of a list row that goes on in further lines, only the first line can end in marks.
+  - A comment ends a table, as it does on GitHub, so a table has the row.
+  - An approved item that is no longer in the file is handed over without the goal it was marked with.
+  - Of a repository that is not checked out, the goal, value, effort and cut line are read, but not owners and dates, as before.
+
+## 11. Not in this spec
 
 - Fetching on a click (CA13).
+- Ordering the queue by value and effort, more than one release (CA12), and setting the cut line in the app.
 - Agents that write decisions, risks or answers back (CA9).
 - Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).

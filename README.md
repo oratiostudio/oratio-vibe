@@ -121,6 +121,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Discovery | The target user, problem, evidence, riskiest assumption and cheapest way to try it, from the project's `DISCOVERY.md`. See [Discovery page](#discovery-page). |
 | Plan | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
 | Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
+| Plan | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -821,12 +822,28 @@ A `GOALS.md` (at the root, in `docs/`, or a file the manifest lists as `goals`) 
 
 A list row works too: `- G1 Opens fast. Success check: under one second`. A goal needs an id such as `G1` or `GOAL-1`.
 
-- An item belongs to a goal when its text names the id, for example `- [ ] A7 Cache the scan (G1)`.
+- An item belongs to a goal when its text or a Goal column names the id, for example `- [ ] A7 Cache the scan (G1)`.
 - **Plan**, **Goals** then shows each goal with its success check, the items that name it and how many are done, and the unfinished items that name
   none. A goal id that is not in the list is reported. Without goals the view is not there.
 - The bar counts items. It does not say that the work serves the goal, or that the goal is reached.
 - Goals are not work: they stay out of progress, the queue and "Needs you". The hand-off of an approved run includes the goals its items name; where the [project brief](#project-brief) is withheld, only their ids and places.
 - Text is hidden like item text. For a repository read through GitHub without a clone, only a file that the manifest lists is read.
+
+### Priorities and first version
+
+**Plan**, **Priorities** lists the open items with the goal each is for, a rough value and a rough effort, and says what is missing. An item's page shows the same.
+
+```markdown
+- [ ] A7 Cache the scan (goal: G1) (value: high) (effort: small)
+<!-- cut line: first release -->
+- [ ] A8 Dark mode (value: low) (effort: medium)
+```
+
+- Value is `high`, `medium` or `low`; effort is `small`, `medium` or `large`; a goal is an id. Put the marks at the very end of the row. In a table, use columns named Goal, Value and Effort, after the first column. Anything written in another way is read as text.
+- What stands above the cut line is in the first release. The first cut line of a file counts. In a table it is a row that says only `| Cut line: first release | | |`.
+- With [Edit items](#change-and-add-items) on, **Change the text** can write the marks. The cut line and new columns are written in the file.
+- Nothing is ordered by them: the queue and the priorities P0 to P3 are as before. A mark in a list row or an empty cell does not change an item's text or its approval.
+- Text is hidden like item text. Full rules: [docs/specs/companion.md](docs/specs/companion.md), section 10.
 
 ### Decisions and risks
 

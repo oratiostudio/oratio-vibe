@@ -115,6 +115,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         log: vec![],
         goals: Default::default(),
         planned: Default::default(),
+        cuts: Default::default(),
         changed: Default::default(),
         readiness: vec![],
         no_tracker: false,
@@ -221,6 +222,8 @@ fn read_trackers(root: &Path, p: &mut Project) -> bool {
         let found = parse::parse_markdown(&rel, &text, &role);
         if !found.is_empty() {
             roadmap_found = true;
+            p.cuts
+                .extend(crate::marks::cut_line(&text).map(|n| (rel.clone(), n as u32)));
             p.sources.push(rel);
             p.items.extend(found);
         }
@@ -256,6 +259,10 @@ fn read_trackers(root: &Path, p: &mut Project) -> bool {
         let logged = add_log(p, &rel, &text, t.kind);
         if found.is_empty() && !logged {
             continue;
+        }
+        if t.kind == crate::manifest::TrackerKind::Roadmap {
+            p.cuts
+                .extend(crate::marks::cut_line(&text).map(|n| (rel.clone(), n as u32)));
         }
         p.sources.push(rel);
         if t.kind == crate::manifest::TrackerKind::Roadmap {

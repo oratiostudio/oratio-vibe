@@ -437,13 +437,14 @@ mod tests {
     }
 
     #[test]
-    fn redaction_drops_owners_and_milestones() {
+    fn redaction_drops_owners_milestones_and_goals() {
         let mut p = private_project();
         p.planned.insert(
             "i0".into(),
             crate::planning::Planned {
                 owner: Some("LLAMA".into()),
                 milestone: Some("LLAMA".into()),
+                goal: Some("LLAMA".into()),
                 ..Default::default()
             },
         );

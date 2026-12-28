@@ -316,6 +316,13 @@ fn named_by(text: &str, own: Option<&str>) -> BTreeSet<String> {
     ids
 }
 
+/// What a row says, with the goal it is marked with.
+fn said_by(it: &Item) -> String {
+    let goals = it.source.marks.goal.iter().flat_map(|g| g.split(", "));
+    let goals: String = goals.map(|g| format!("; goal {g}")).collect();
+    format!("{}{goals}", it.whole())
+}
+
 /// The goals that approved items name, by the whole rows as the project's files hold them now; the text of an approval is
 /// shortened. A row that is not there any more is judged by what was approved.
 pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal> {
@@ -332,7 +339,7 @@ pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal
             .find(|r| same(r) && r.line == i.line)
             .or_else(|| rows.iter().find(same));
         ids.extend(match row {
-            Some(r) => named_by(r.whole(), r.row_id.as_deref()),
+            Some(r) => named_by(&said_by(r), r.row_id.as_deref()),
             None => named_by(i.title(), row_id(i.title()).as_deref()),
         });
     }
@@ -368,7 +375,7 @@ pub fn tie(list: Vec<Goal>, items: &[Item]) -> Goals {
         .filter(|k| !row_kinds.contains(k))
         .collect();
     for it in items {
-        let text = it.whole();
+        let text = &said_by(it);
         let ids = named_by(text, it.row_id.as_deref());
         let cited: Vec<String> = g
             .list

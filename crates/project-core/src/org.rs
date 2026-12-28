@@ -35,6 +35,9 @@ pub struct Row {
     pub hash: String,
     pub row_id: Option<String>,
     pub priority: Option<String>,
+    /// Its goal, value and effort, withheld with its text, which leaves them out.
+    #[serde(flatten)]
+    pub marks: crate::marks::Marks,
     /// Rows in the org that cite this row's id, so what it holds up.
     pub blocks: Vec<Blocks>,
     /// Why a queue item is held, when it is.
@@ -72,6 +75,10 @@ pub fn row(p: &Project, it: &Item) -> Row {
         hash: it.hash.clone(),
         row_id: it.row_id.clone(),
         priority: priority_of(it.title()),
+        marks: match open {
+            true => it.source.marks.clone(),
+            false => Default::default(),
+        },
         blocks: vec![],
         why: None,
         age_days: None,

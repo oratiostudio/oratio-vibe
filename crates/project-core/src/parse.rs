@@ -2,8 +2,10 @@
 //! No project-specific rules: anything unusual is skipped, never guessed.
 
 use crate::done_when;
+use crate::marks;
 use crate::model::{Item, Kind, Source, State};
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
@@ -925,7 +927,7 @@ fn ends_text(line: &str) -> bool {
 }
 
 /// Whether a line begins with code between three backticks or more, which opens no block: the marks close in the line itself.
-fn is_code_in_text(line: &str) -> bool {
+pub(crate) fn is_code_in_text(line: &str) -> bool {
     let text = line.trim_start();
     text.starts_with("```") && text.trim_start_matches('`').contains('`')
 }
@@ -1057,8 +1059,18 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut goes_on: Option<usize> = None;
     let mut below: Vec<Below> = Vec::new();
     let mut legend = false;
+    let mut columns = marks::Columns::default();
 
-    let lines: Vec<&str> = text.lines().collect();
+    // the cut line of the first release is no part of what stands above it
+    let cut = marks::cut_line(text);
+    let is_cut = |(n, l): (usize, _)| {
+        if cut == Some(n + 1) && marks::is_cut_comment(l) {
+            ""
+        } else {
+            l
+        }
+    };
+    let lines: Vec<&str> = text.lines().enumerate().map(is_cut).collect();
     for (i, raw) in lines.iter().enumerate() {
         let line = *raw;
         let ln = i + 1;
@@ -1171,6 +1183,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     let status_col = status_col(&cells);
                     legend = is_legend(&cells);
                     checks = Checks::of(line);
+                    columns = marks::Columns::of(line);
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     // with a "Done when" column and no Status, nothing says whether a row is still to do
                     let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
@@ -1186,7 +1199,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         });
                     table = Some((status_col, ln, cells.len(), taskish));
                 }
-                Some(_) if legend => {}
+                Some(_) if legend || cut == Some(ln) => {}
                 Some((status_col, hdr, width, taskish)) => {
                     if ln == hdr + 1 && is_separator(&cells) {
                         continue;
@@ -1220,7 +1233,12 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     } else {
                         state
                     };
-                    if let Some(mut st) = state {
+                    // without its marks, unless nothing else names the row
+                    let (own, said) = columns.take(line);
+                    let as_written = (Cow::Borrowed(line), marks::Marks::default());
+                    for (line, said) in [(own, said), as_written] {
+                        let Some(mut st) = state else { break };
+                        let cells = split_row(&line);
                         let parts: Vec<(usize, &str)> = cells
                             .iter()
                             .enumerate()
@@ -1228,7 +1246,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             .map(|(ix, c)| (ix, c.as_str()))
                             .take(2)
                             .collect();
-                        let body = Body::of_cells(&parts, ix_status, line, &checks);
+                        let body = Body::of_cells(&parts, ix_status, &line, &checks);
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }
@@ -1250,7 +1268,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                 .and_then(|c| cells.get(c))
                                 .map(|c| clean(c))
                                 .filter(|c| c.chars().any(char::is_alphanumeric));
+                            it.source.marks = said;
                             items.push(it);
+                            break;
                         }
                     }
                 }
@@ -1300,13 +1320,15 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 "-" => continue, // withdrawn
                 _ => State::Todo,
             };
-            let body = Body::of(&c[3]);
+            let (own, said) = marks::split_end(&c[3]);
+            let body = Body::of(own);
             if st != State::Done
                 && (body.says_blocked() || cur_heading_state == Some(State::Blocked))
             {
                 st = State::Blocked;
             }
-            if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
+            if let Some(mut it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
+                it.source.marks = said;
                 goes_on = Some(items.len());
                 items.push(it);
             }
@@ -1320,7 +1342,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             }
             let st = cur_heading_state.or(role.default_state);
             if let Some(mut st) = st {
-                let body = Body::of(&c[2]);
+                let (own, said) = marks::split_end(&c[2]);
+                let body = Body::of(own);
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
                 let most = if role.spec { 240 } else { 160 };
                 if body.own.chars().count() > most || is_field_label(&body.own) {
@@ -1332,7 +1355,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 } else if st != State::Done && body.says_blocked() {
                     st = State::Blocked;
                 }
-                if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
+                if let Some(mut it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
+                    it.source.marks = said;
                     goes_on = Some(items.len());
                     items.push(it);
                 }
@@ -1361,6 +1385,190 @@ mod tests {
             all_in_flight: false,
             spec: false,
             active_only: false,
+        }
+    }
+
+    /// Everything that was read of each row, and its marks apart.
+    fn read_all(text: &str) -> (Vec<String>, Vec<marks::Marks>) {
+        let role = role_for("ROADMAP.md").unwrap();
+        let rows = parse_markdown("ROADMAP.md", text, &role).into_iter();
+        let apart = |mut i: Item| {
+            let marks = std::mem::take(&mut i.source.marks);
+            (format!("{i:?}"), marks)
+        };
+        rows.map(apart).unzip()
+    }
+
+    fn marks_of(goal: &str, value: &str, effort: &str) -> marks::Marks {
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        marks::Marks {
+            goal: some(goal),
+            value: some(value),
+            effort: some(effort),
+        }
+    }
+
+    #[test]
+    fn a_marked_row_is_read_as_the_same_row_without_marks() {
+        let all = marks_of("G1, G2", "high", "small");
+        let end = " (goal: G1, G2) (Value: High) (effort: small)";
+        let long = "word ".repeat(80);
+        for row in [
+            "- [ ] A1 Shed",
+            "- [x] **Shed** `code` #12  ",
+            "- [ ] Door, depends on A1 and A2",
+            "- [ ] Door, blocked by the paint",
+            "- [~] Door (P1) (owner: Bo) (done when: it (really) shuts)",
+            &format!("- [ ] {long} blocked by A1"),
+            "* Lamp",
+            "3. Lamp, depends on A1",
+        ] {
+            for below in [
+                "",
+                "  and A3, once dry\n",
+                "  - Done when: it is dry\n",
+                "\n  more\n",
+                "- [ ] Next\n",
+            ] {
+                let head = "# Roadmap\n## Todo\n- [ ] A1 Hut\n";
+                let plain = read_all(&format!("{head}{row}\n{below}"));
+                let marked = read_all(&format!("{head}{row}{end}\n{below}"));
+                assert_eq!(marked.0, plain.0);
+                assert_eq!(marked.1[1], all, "{row}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_marked_cell_is_read_as_an_empty_one() {
+        let table = |goal: &str, value: &str, effort: &str| {
+            let head = "# Roadmap\n| ID | Goal | **Value** | Task | Effort | Depends on | Notes | Status |\n|---|---|---|---|---|---|---|---|\n| B1 | | | Hut | | | | done |\n";
+            read_all(&format!("{head}| B2 | {goal} | {value} | Door \\| gate | {effort} | B1 | blocked by Bo | todo |\n"))
+        };
+        let plain = table("", "", "");
+        let marked = table("G1", "`high`", "Large");
+        assert!(plain.0[1].contains("B2 — Door"), "{}", plain.0[1]);
+        assert_eq!(marked.0, plain.0);
+        assert_eq!(marked.1[1], marks_of("G1", "high", "large"));
+        // so a row whose second cell says that it is blocked still says so
+        let text = "# Roadmap\n| Task | Value | Notes | Status |\n|---|---|---|---|\n| Door | high | blocked by Bo | todo |\n";
+        assert!(read_all(text).0[0].contains("state: Blocked"));
+    }
+
+    #[test]
+    fn what_is_no_mark_is_text_as_any_other() {
+        for row in [
+            "Door (value: high) then paint",
+            "The (value: high) Door",
+            "Door (value: 5)",
+            "Door (goal: speed)",
+            "Door (goal: G1 and A2)",
+            "Door (goal: OQ-3)",
+            "Door (goal: PR12)",
+            "Door (goal: P1)",
+            "Door (value: high) (value: low)",
+            "Door (value: high) (risk: low)",
+            "Door(value: high)",
+            "Read `(value: high)`",
+            "Read `the (value: high)",
+            "Go (value: high)",
+            "Door (done when: it says (value: high)",
+        ] {
+            let role = role_for("ROADMAP.md").unwrap();
+            let it = parse_markdown("ROADMAP.md", &format!("- [ ] {row}\n"), &role).remove(0);
+            assert_eq!(it.text, clean(row));
+            assert_eq!(it.source.row, row);
+            assert_eq!(it.source.marks, marks::Marks::default(), "{row}");
+        }
+        let one = |head: &str, row: &str| {
+            let rule = "|---".repeat(head.matches('|').count() - 1);
+            let role = role_for("ROADMAP.md").unwrap();
+            parse_markdown(
+                "ROADMAP.md",
+                &format!("# Roadmap\n{head}\n{rule}|\n{row}\n"),
+                &role,
+            )
+            .remove(0)
+        };
+        for (head, row, text) in [
+            // the first column names the row
+            (
+                "| Goal | Task | Status |",
+                "| G1 | Fast | todo |",
+                "G1 — Fast",
+            ),
+            (
+                "| Task | Value | Status |",
+                "| Door | 5 days | todo |",
+                "Door — 5 days",
+            ),
+            (
+                "| Task | Value for us | Status |",
+                "| Door | high | todo |",
+                "Door — high",
+            ),
+            (
+                "| Task | Value | Value | Status |",
+                "| Door | high | low | todo |",
+                "Door — high",
+            ),
+            (
+                "| Task | Value | Status |",
+                "| Door | [high](https://example.com) | todo |",
+                "Door — high",
+            ),
+            // a cell too many: nothing says which is which
+            (
+                "| Task | Value | Status |",
+                "| Door | high | x | todo |",
+                "Door — high",
+            ),
+            // nothing else names the row
+            ("| ID | Value | Status |", "| 5 | high | todo |", "5 — high"),
+        ] {
+            let it = one(head, row);
+            assert_eq!(
+                (it.text.as_str(), &it.source.marks),
+                (text, &marks::Marks::default())
+            );
+        }
+    }
+
+    #[test]
+    fn the_cut_line_is_no_part_of_the_rows_around_it() {
+        let list = |cut: &str| {
+            read_all(&format!("# Roadmap\n- [ ] Shed\n{cut}\n- [ ] Door, depends on Shed\n  - Done when: it shuts\n"))
+        };
+        let cut = "<!-- cut line: first release -->";
+        assert_eq!(list(cut), list(""));
+        let table = |cut: &str| {
+            format!(
+                "# Roadmap\n| Task | Status |\n|---|---|\n| Shed | todo |\n{cut}| Door | todo |\n"
+            )
+        };
+        let with = table("| Cut line: first release | |\n");
+        let titles = |t: &str| {
+            let role = FileRole {
+                all_in_flight: true,
+                ..role()
+            };
+            let rows = parse_markdown("ROADMAP.md", t, &role).into_iter();
+            rows.map(|i| i.text).collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&with), titles(&table("")));
+        let at = marks::cut_line;
+        assert_eq!(
+            (at(&with), at(&format!("- a\n{cut}\n{cut}\n"))),
+            (Some(5), Some(2))
+        );
+        for none in [
+            format!("```\n{cut}\n```\n"),
+            format!("- a {cut}\n"),
+            "| Cut line: first release |\n|---|\n".into(),
+            table("| Cut line: first release | todo |\n"),
+            "- [ ] Cut line: first release\n".into(),
+        ] {
+            assert_eq!(at(&none), None, "{none}");
         }
     }
 

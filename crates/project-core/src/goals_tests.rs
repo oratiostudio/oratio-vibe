@@ -154,3 +154,30 @@ fn a_hand_off_has_the_same_goals_as_the_page() {
     (gone.hash, gone.text) = ("x".into(), "A7 for G1…".into());
     assert!(ids(&[gone]).is_empty());
 }
+
+#[test]
+fn a_marked_goal_ties_an_item_and_its_hand_off() {
+    let t = tempfile::tempdir().unwrap();
+    let write = |f: &str, s: &str| std::fs::write(t.path().join(f), s).unwrap();
+    write("GOALS.md", "- G1 Fast\n- G2 Private\n");
+    write("ROADMAP.md", "# Roadmap\n| Task | Notes | Goal | Status |\n|---|---|---|---|\n| Shed | dry | G2 | todo |\n| Door | wide | G1, G9 | todo |\n\n- [ ] Lamp (goal: G1)\n");
+    let mut rows = crate::scan::task_rows(t.path());
+    for (n, i) in rows.iter_mut().enumerate() {
+        i.id = format!("i{n}");
+    }
+    let g = tie(read(t.path()), &rows);
+    let cited: Vec<_> = g.cited.values().map(|v| v.join(" ")).collect();
+    assert_eq!(cited, ["G2", "G1", "G1"]);
+    assert_eq!((g.unknown.len(), g.unknown[0].goal.as_str()), (1, "G9"));
+    let approved = crate::handoff::ApprovedItem {
+        id: rows[0].id.clone(),
+        text: rows[0].text.clone(),
+        hash: rows[0].hash.clone(),
+        file: rows[0].file.clone(),
+        line: rows[0].line,
+        section: String::new(),
+        done_when: None,
+        bare: None,
+    };
+    assert_eq!(of_items(t.path(), &[approved])[0].id, "G2");
+}

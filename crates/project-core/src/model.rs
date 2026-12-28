@@ -78,6 +78,8 @@ pub struct Source {
     pub task_elsewhere: bool,
     /// Of such a row, where nothing says which cell is the one of its "Depends on" column: those that can be, with a "," between them.
     pub waits: Option<String>,
+    /// Its goal, value and effort. They are not in `row` or `name`, and no approval covers them: they start and allow nothing.
+    pub marks: crate::marks::Marks,
     /// Of a list row: it ends inside a `(done when: …`, so what is below it can be more of the check.
     pub unclosed: bool,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
@@ -117,7 +119,14 @@ impl Item {
     /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that another row of a
     /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
-        let named = |i: &Item| row == i.text || row == i.title();
+        let is = |row: &str, i: &Item| row == i.text || row == i.title();
+        // where it is no row as it stands, whoever wrote the log can have copied the marks at the end of one
+        let as_written = is(row, self) || all.iter().any(|i| is(row, i));
+        let row = match as_written {
+            true => row,
+            false => crate::marks::split_end(row).0,
+        };
+        let named = |i: &Item| is(row, i);
         let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && named(i);
         named(self) && !all.iter().any(other)
     }
@@ -244,9 +253,12 @@ pub struct Project {
     /// When the line of each row that can wait for the owner was last changed, in seconds, by `file:line` (see `ages`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub changed: std::collections::BTreeMap<String, i64>,
-    /// Owner, due date and milestone of the items whose rows say any, by `Item::id` (see `planning`).
+    /// Owner, due date, milestone, goal, value and effort of the items whose rows say any, by `Item::id` (see `planning`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub planned: std::collections::BTreeMap<String, crate::planning::Planned>,
+    /// The line of the cut line for the first release, by tracker file (see `marks`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cuts: std::collections::BTreeMap<String, u32>,
     /// What it should have before new work starts, as far as its files say (see `readiness`). Empty when it is not checked out.
     #[serde(default)]
     pub readiness: Vec<crate::readiness::Need>,

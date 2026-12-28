@@ -10,6 +10,7 @@ import { CopyLater, Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
 import { PromptPreview } from "./PromptPreview";
+import { ItemPriority } from "./PrioritiesView";
 import { GuidanceNotes } from "./GuidanceNotes";
 import { Waiting } from "./Waiting";
 import { ItemEdit, type Editing } from "./EditItems";
@@ -213,6 +214,7 @@ function ItemDetail({ p, useGh, it, onSelect, masked, edit, opened }: Common & {
           <h3>Found as</h3>
           <p>{FOUND_AS[it.kind]}</p>
         </section>
+        <ItemPriority p={p} it={it} />
         <Waiting p={p} id={it.id} masked={masked} onSelect={onSelect} />
         {prs.length > 0 && (
           <section>

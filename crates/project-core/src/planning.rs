@@ -1,6 +1,7 @@
 //! Who an item is for, when it is due and which milestone it belongs to, where a tracker says so
 //! (docs/specs/managed-program.md, 6.4): an "Owner", "Due" or "Milestone" table column, or `(owner: …)`,
-//! `(due: 2027-01-15)` or `(milestone: …)` in a row. A date is what was typed; nothing is forecast or guessed.
+//! `(due: 2027-01-15)` or `(milestone: …)` in a row. A date is what was typed; nothing is forecast or guessed. Its goal, value and effort
+//! are read in `marks`.
 
 use crate::parse::{clean, norm, split_row};
 use crate::{Item, Kind};
@@ -24,11 +25,28 @@ pub struct Planned {
     /// What was written for the date when it is no date of that form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bad_due: Option<String>,
+    /// Ids; the goals there are among them are in [`crate::goals::Goals`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 const MAX_FIELD: usize = 80;
 
 impl Planned {
+    fn marked(it: &Item) -> Planned {
+        let marks = it.source.marks.clone();
+        Planned {
+            goal: marks.goal,
+            value: marks.value,
+            effort: marks.effort,
+            ..Default::default()
+        }
+    }
+
     /// The first value of a field stands: a column is read before the text of the row.
     fn put(&mut self, field: &str, value: &str) {
         let Some(value) = crate::goals::said(value) else {
@@ -164,6 +182,12 @@ fn tokens(planned: &mut Planned, text: &str, line: &str) {
     }
 }
 
+/// Only the goal, value and effort of `items`, where the files are not here.
+pub fn marks_of(items: &[Item]) -> BTreeMap<String, Planned> {
+    let said = items.iter().map(|i| (i.id.clone(), Planned::marked(i)));
+    said.filter(|(_, p)| *p != Planned::default()).collect()
+}
+
 /// What the rows of `items` say, by `Item::id`. A row that says nothing is left out. Only trackers are read: anyone can
 /// word the title of an issue.
 pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
@@ -178,7 +202,7 @@ pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
             let table = columns(&text);
             (text, table)
         });
-        let mut planned = Planned::default();
+        let mut planned = Planned::marked(it);
         for (field, value) in table.get(&it.line).into_iter().flatten() {
             planned.put(field, value);
         }
