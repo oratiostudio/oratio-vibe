@@ -64,8 +64,8 @@ fn covers(heading: &str) -> Vec<Part> {
 /// that stands alone ("Overview"), `None` when it can be about something else ("Architecture overview", "Who reviews a release",
 /// "Limits").
 fn rank(heading: &str, part: Part) -> Option<u8> {
-    static R: OnceLock<[Regex; 6]> = OnceLock::new();
-    let [purpose, general, users, who, not, not_who] = R.get_or_init(|| {
+    static R: OnceLock<[Regex; 8]> = OnceLock::new();
+    let [purpose, general, users, who, not, not_who, of_a_part, of_all] = R.get_or_init(|| {
         let own = r"(?:(?:the|our|a|an|this|product|project|app|main|target|primary|intended) )*";
         let more = r"(?: ?(?:and|or|&|/|,) ?.*)?$";
         let no = NO;
@@ -74,8 +74,11 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
             &format!(r"^{own}(?:overview|summary|introduction|goals?|problem(?: statement)?|why(?: this(?: (?:app|project|product|tool))?| (?:it|we|this(?: \w+)?) (?:exists?|matters?|built|build|made|make|is needed)\b.*)?|about(?: (?:it|this|the (?:app|project|product)))?){more}"),
             &format!(r"^{own}(?:users?|audience|customers?|personas?){more}"),
             r"^who (?:it is|it['’]s|is it|this is|is this|it serves|uses|will use|(?:\w+ ){1,3}is for)\b.*",
-            &format!(r"(?:^|(?:\band|\bor|&|/|,) ?){own}(?:non[- ]?goals?|(?:out of|not in) scope|(?:(?:it|this|we) )?(?:{no}|not) (?:do|doing|be)|(?:it|this|we) (?:will not|won['’]t)|what {own}(?:it |this |we |[\w-]+ )?{no}(?: (?:do|be|for|cover|include|support))?)(?: (?:for|in) (?:now|v[\d.]+|(?:this|the first|version) \w+))?(?: ?[(].*)?{more}"),
+            &format!(r"\bnon[- ]?goals?\b|\b(?:out of|not in) scope\b|^(?:(?:it|this|we) )?(?:{no}|not) (?:do|doing|be)\b|^(?:it|this|we) (?:will not|won['’]t)\b|^what (?:it|this|we|{own}) ?{no}\b|^what .*\b(?:will not|won['’]t)\b"),
             r"\bnot\b|n['’]t\b",
+            // of a part of the product, not of all of it
+            &format!(r"\b(?:goals?|scope) (?:of|in) |^what (?:the|an?) (?:[^ ]+ )+?{no}\b"),
+            &format!(r"^what {own}{no}\b"),
         ]
         .map(|r| Regex::new(r).unwrap())
     });
@@ -83,13 +86,18 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
         .trim_start_matches(|c: char| !c.is_alphabetic())
         .trim_end_matches(|c: char| !c.is_alphanumeric());
     // "App: an overview"
+    let whole = h;
     let h = h.rsplit_once(": ").map_or(h, |(_, last)| last.trim());
     match part {
         Part::Purpose if purpose.is_match(h) => Some(0),
         Part::Purpose => general.is_match(h).then_some(1),
         Part::Users if users.is_match(h) => Some(0),
         Part::Users => (who.is_match(h) && !not_who.is_match(h)).then_some(0),
-        Part::NotFor => not.is_match(h).then_some(0),
+        // "Out of scope: payments" says it before the colon
+        Part::NotFor => [whole, h]
+            .iter()
+            .any(|h| not.is_match(h) && (of_all.is_match(h) || !of_a_part.is_match(h)))
+            .then_some(0),
     }
 }
 
@@ -189,10 +197,32 @@ pub(crate) struct Section {
 fn is_neutral(heading: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        Regex::new(r"^#+[\s\d.):-]*(?:(?:the|our|this) )?(?:product|project|app|background|context|basics|scope)\W*$")
-            .unwrap()
+        let what = "(?:product|project|app|background|context|basics|scope|requirements|definition|description|brief|spec(?:ification)?|summary|executive)";
+        Regex::new(&format!(r"^#+[\s\d.):-]*(?:(?:the|our|this) )?{what}(?: {what})*\W*$")).unwrap()
     })
     .is_match(heading)
+}
+
+/// Whether a heading, in lower case, is about the document and can stand before its title.
+fn is_front(heading: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"^#+\s*(?:(?:table of )?contents|toc|index|status|metadata|(?:document |revision )?history|change ?log|authors?)\W*$").unwrap()
+    })
+    .is_match(heading)
+}
+
+/// How many lines at the start are fields between two rules, which are no text. A rule alone is none.
+fn front_matter(lines: &[(u32, String)]) -> usize {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let field = R.get_or_init(|| Regex::new(r"^[\w-]+\s*:").unwrap());
+    let rule = |(_, l): &(u32, String)| l.trim() == "---";
+    match lines {
+        [first, second, rest @ ..] if first.0 == 1 && rule(first) && field.is_match(&second.1) => {
+            rest.iter().position(rule).map_or(0, |end| end + 3)
+        }
+        _ => 0,
+    }
 }
 
 /// Whether a line of text is underlined, which makes it a heading that is not read here.
@@ -220,20 +250,12 @@ pub(crate) struct Read {
     pub unclear: Vec<Part>,
 }
 
-/// The text below the heading that names each part best and has any: the highest one, then the one with the clearest words. A section goes
+/// The text below the heading that names each part best and has any: the one with the clearest words, then the highest one. A section goes
 /// on to the next heading of the same or a higher level. A heading below it that names another part is left out with its text, and the
 /// section says so. A heading below one about something else, such as a feature, is about that, not about the product.
 pub(crate) fn read(md: &str) -> Read {
     let mut lines = shown(md);
-    // the fields between two rules at the very start are no text
-    if lines
-        .first()
-        .is_some_and(|(n, l)| *n == 1 && l.trim() == "---")
-    {
-        if let Some(end) = lines.iter().skip(1).position(|(_, l)| l.trim() == "---") {
-            lines.drain(..end + 2);
-        }
-    }
+    lines.drain(..front_matter(&lines));
     struct Head {
         at: usize,
         level: usize,
@@ -247,11 +269,16 @@ pub(crate) fn read(md: &str) -> Read {
             let level = l.chars().take_while(|c| *c == '#').count();
             (at, level, l.to_lowercase())
         })
+        // "#draft #shop" is a line of tags
+        .filter(|(_, level, l)| l[*level..].starts_with([' ', '\t']) || !covers(l).is_empty())
         .collect();
     // what the document is called: its first heading, if that is of the highest level there is or the only one of its own
-    let named = marked.first().is_some_and(|(_, level, _)| {
-        *level == 1 || marked[1..].iter().all(|(_, other, _)| other > level)
+    let first = marked.iter().position(|(_, _, l)| !is_front(l));
+    let named = first.filter(|n| {
+        let level = marked[*n].1;
+        level == 1 || marked[n + 1..].iter().all(|(_, other, _)| *other > level)
     });
+    let name = named.map(|n| marked[n].2.trim_matches(['#', ' ']).to_string());
     let mut heads: Vec<Head> = vec![];
     let mut loose: Vec<Part> = vec![];
     let mut covered = false;
@@ -272,7 +299,10 @@ pub(crate) fn read(md: &str) -> Read {
         }
         above.push((
             *level,
-            (n == 0 && named) || !about.is_empty() || is_neutral(l),
+            Some(n) == named
+                || !about.is_empty()
+                || is_neutral(l)
+                || name.as_deref() == Some(l.trim_matches(['#', ' '])),
         ));
         heads.push(Head {
             at: *at,
@@ -281,16 +311,20 @@ pub(crate) fn read(md: &str) -> Read {
         });
     }
     // the title of a document says "overview" of everything below it, so a heading of its own comes first
-    let title = heads.first().is_some_and(|h| h.level == 1)
-        && heads.iter().filter(|h| h.level == 1).count() == 1;
+    let title = named.filter(|n| {
+        let top = |(k, h): &(usize, &Head)| h.level == 1 && k >= n;
+        heads.iter().enumerate().filter(top).count() == 1 && heads[*n].level == 1
+    });
     let body = |n: usize, part: Part| -> Option<Section> {
         let h = &heads[n];
         let other = |x: &Head| !x.about.is_empty() && x.about.iter().all(|(p, _)| *p != part);
         // of a title, what stands before the first heading: the rest is the document
-        let ends = |x: &&Head| x.level <= h.level || (title && n == 0);
+        let ends = |x: &&Head| x.level <= h.level || (title == Some(n));
         let end = heads[n + 1..].iter().find(ends);
+        // what a title says goes on below the heading that ends it
+        let mut cut = end.is_some_and(|x| x.level > h.level);
         let end = end.map_or(lines.len(), |x| x.at);
-        let (mut text, mut left, mut cut) = (String::new(), MAX_SECTION, false);
+        let (mut text, mut left) = (String::new(), MAX_SECTION);
         let mut below = heads[n + 1..].iter().peekable();
         let mut skipped: Option<usize> = None;
         for (at, (_, l)) in lines.iter().enumerate().take(end).skip(h.at + 1) {
@@ -332,22 +366,29 @@ pub(crate) fn read(md: &str) -> Read {
         })
     };
     let sections = Part::ALL.map(|part| {
-        let mut order: Vec<(bool, usize, u8, usize)> = heads
+        let mut order: Vec<(bool, u8, usize, usize)> = heads
             .iter()
             .enumerate()
             .flat_map(|(n, h)| h.about.iter().map(move |(p, r)| (n, *p, *r)))
             .filter(|(_, p, _)| *p == part)
-            .map(|(n, _, r)| (title && n == 0, heads[n].level, r, n))
+            .map(|(n, _, r)| (title == Some(n), r, heads[n].level, n))
             .collect();
         order.sort();
         order.iter().find_map(|(.., n)| body(*n, part))
     });
-    if title && heads.len() > 1 {
+    if let Some(h) = title.map(|n| &heads[n]).filter(|_| heads.len() > 1) {
         // a title about it with nothing between it and the next heading
-        loose.extend(heads[0].about.iter().map(|(p, _)| *p));
+        loose.extend(h.about.iter().map(|(p, _)| *p));
     }
     let text = |(_, l): &(u32, String)| !is_heading(l) && crate::goals::said(l).is_some();
     let unknown = has_underlined(&lines) || (!covered && lines.iter().any(text));
+    // what stands before the first heading below the title often says what it is for
+    let (from, next) = named.map_or((0, 0), |n| (heads[n].at + 1, n + 1));
+    let to = heads.get(next).map_or(lines.len(), |h| h.at);
+    let other = named.is_some_and(|n| !heads[n].about.is_empty());
+    if !other && lines[from..to].iter().any(text) {
+        loose.push(Part::Purpose);
+    }
     let mut unclear = Part::ALL.to_vec();
     unclear.retain(|p| sections[*p as usize].is_none() && (unknown || loose.contains(p)));
     Read { sections, unclear }
@@ -444,7 +485,7 @@ mod tests {
             (&texts(md)[0], &read(md).unclear[..]),
             (&None, &[Part::Purpose][..])
         );
-        // below the product, or a part of its own, it still counts; the highest one comes first
+        // below the product, or a part of its own, it still counts
         for up in [
             "# Shop",
             "# Shop\n## The product",
@@ -455,12 +496,57 @@ mod tests {
             assert_eq!(texts(&md)[1].as_ref().unwrap().1, "Readers", "{up}");
         }
         let md = "# Shop\n## The product\n### Purpose\nLow\n## Overview\nHigh\n";
+        assert_eq!(texts(md)[0], some(3, "Low"));
+        // of two that are as clear, the highest
+        let md = "# Shop\n## The product\n### Purpose\nLow\n## Vision\nHigh\n";
         assert_eq!(texts(md)[0], some(5, "High"));
         // several of the highest level: what stands below the first is still the product
         assert_eq!(
             texts("# Shop\n## Purpose\nSell\n# Annex\nx\n")[0],
             some(2, "Sell")
         );
+    }
+
+    #[test]
+    fn the_title_is_found_after_other_lines_and_groups_do_not_hide_a_part() {
+        for top in [
+            "# Table of contents\n- a\n# Shop\n",
+            "## Status\nDraft\n# Shop\n",
+            "# Shop\n#product #draft\n",
+            "---\n# Shop\n",
+            "---\ntitle: x\n---\n# Shop\n",
+            "# Shop\n## Product requirements\n#",
+            "# Shop\n## Requirements\n#",
+            "# Annex\nx\n# Annex\n",
+        ] {
+            let deep = if top.ends_with('#') { "###" } else { "##" };
+            let top = top.trim_end_matches('#');
+            let md = format!("{top}{deep} Purpose\nSell\n{deep} Users\nReaders\n");
+            let [purpose, users, _] = texts(&md);
+            assert_eq!(purpose.unwrap().1, "Sell", "{md}");
+            assert_eq!(users.unwrap().1, "Readers", "{md}");
+        }
+    }
+
+    #[test]
+    fn a_title_that_goes_on_below_a_heading_says_so() {
+        let md = "# What it is for\nTwo things:\n## Selling\nUsed books\n";
+        let [Some(s), ..] = read(md).sections else {
+            panic!()
+        };
+        assert!(s.cut && s.text == "Two things:");
+        let [Some(s), ..] = read("# What it is for\nSell\n").sections else {
+            panic!()
+        };
+        assert!(!s.cut);
+    }
+
+    #[test]
+    fn text_below_the_title_may_say_what_it_is_for() {
+        let r = read("# Shop\nSells used books.\n## Users\nReaders\n");
+        assert_eq!(r.unclear, [Part::Purpose]);
+        let r = read("# Shop\n## Users\nReaders\n## Design\nx\n");
+        assert!(r.unclear.is_empty());
     }
 
     #[test]
@@ -472,6 +558,7 @@ mod tests {
             "## It does not start",
             "## What the parser does not handle",
             "## Non-goals of search",
+            "## What the parser will not do",
         ] {
             let md = format!("# App\n{h}\n100 requests per minute\n");
             let r = read(&md);
@@ -491,6 +578,12 @@ mod tests {
             "## We will not",
             "## Will not do",
             "## Not doing",
+            "## What we will not build",
+            "## Explicit non-goals",
+            "## What is out of scope",
+            "## What Acme Shop will not do",
+            "## Non-goals for the MVP",
+            "## Out of scope: payments",
         ] {
             let md = format!("# App\n{h}\nNo ads\n");
             assert!(read(&md).sections[2].is_some(), "{h}");
