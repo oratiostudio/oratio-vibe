@@ -190,8 +190,9 @@ fn shown(s: &str, max: usize) -> String {
 
 fn candidate(read: &Read, item: &Item) -> Candidate {
     let (row, check) = parts(item);
-    let whole =
-        showable(row, ROW_CHARS) && check.is_none_or(|c| showable(c, MAX_CHECK) && !announces(c));
+    let whole = !item.source.unclosed
+        && showable(row, ROW_CHARS)
+        && check.is_none_or(|c| showable(c, MAX_CHECK) && !announces(c));
     let check = check.map(|c| shown(c, MAX_CHECK));
     Candidate {
         item_id: item.id.clone(),
@@ -689,6 +690,13 @@ pub(crate) mod tests {
             ),
             ("- [ ] Export\n\tDone when: these pass:\n  - a\n", false),
             ("- [ ] Export (done when: these pass:)\n  - a\n", false),
+            // the bracket is closed in a line that is not read as part of the row
+            (
+                "- [ ] Export (done when: these pass:\n  - a\n  - b)\n",
+                false,
+            ),
+            ("- [ ] Export (done when:\n  - a\n  - b)\n", false),
+            ("- [ ] Export (done when: a\n  and b)\n", true),
             ("- [ ] Export\n  Done when: these pass:\n  - a\n", true),
         ] {
             *hub.tracker.borrow_mut() = tracker.to_string();

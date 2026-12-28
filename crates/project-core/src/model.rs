@@ -76,9 +76,13 @@ pub struct Source {
     pub name: String,
     /// Of a table row: the cells that make up [`Item::text`] do not name the task, and a later one does or may.
     pub task_elsewhere: bool,
+    /// Of such a row, where nothing says which cell is the one of its "Depends on" column: those that can be, with a "," between them.
+    pub waits: Option<String>,
+    /// Of a list row: it ends inside a `(done when: …`, so what is below it can be more of the check.
+    pub unclosed: bool,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
     /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`, but it is
-    /// here if it goes on in a further line.
+    /// here if it goes on in a further line. One that is longer than [`crate::MAX_CHECK`] may be cut, but not to less than that.
     pub check: Option<String>,
 }
 
@@ -98,6 +102,9 @@ impl Item {
                 it.state = State::Blocked;
             }
             it.bare = Some(self.source.name.clone());
+            // it is of the short text, and would be read in place of the name
+            it.full_text = None;
+            it.depends = it.depends.or_else(|| self.source.waits.clone());
         }
         it
     }

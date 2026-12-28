@@ -1099,6 +1099,8 @@ fn a_row_that_names_its_task_later_is_held_by_what_any_cell_says() {
 fn a_hold_is_seen_in_a_row_with_cells_too_many_and_by_the_task_of_another_row() {
     let check = "| ID | Done when | Task | Notes | Status |\n|---|---|---|---|---|";
     let plain = "| ID | Priority | Task | Status |\n|---|---|---|---|";
+    let waits =
+        "| ID | Done when | Task | Depends on | Notes | Status |\n|---|---|---|---|---|---|";
     for (head, row, other) in [
         (
             check,
@@ -1114,6 +1116,11 @@ fn a_hold_is_seen_in_a_row_with_cells_too_many_and_by_the_task_of_another_row() 
             plain,
             "| A1 | P1 | Export, depends on Import the data | todo |",
             "| A2 | High | Import the data |",
+        ),
+        (
+            waits,
+            "| A1 | it runs | Export | A2 | x | y | todo |",
+            "| A2 | it runs | Import the data | - | x |",
         ),
     ] {
         for (status, turns) in [("todo", 0), ("done", 1)] {

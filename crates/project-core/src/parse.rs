@@ -924,6 +924,19 @@ fn ends_text(line: &str) -> bool {
     re(&R, rule).is_match(line)
 }
 
+/// The column where the text of a list row begins, a checkbox included.
+fn text_column(row: &str) -> usize {
+    let text = row.trim_start();
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let mark = digits + 1;
+    // from five spaces on, all but the first are part of the text
+    let space = match indentation(text.get(mark..).unwrap_or_default()) {
+        n @ 1..=4 => n,
+        _ => 1,
+    };
+    indentation(row) + mark + space
+}
+
 /// Whether a line right below the text of the list row `row` is more of it, though [`is_more_text`] takes it for something else: only a
 /// list from 1 on can begin in it, and a line with a "|" is no table without the line of dashes below it.
 fn is_still_text(line: &str, next: Option<&&str>, row: &str) -> bool {
@@ -932,8 +945,8 @@ fn is_still_text(line: &str, next: Option<&&str>, row: &str) -> bool {
         return !next.is_some_and(|n| is_separator(&split_row(n)));
     }
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
-    // further out it is a list beside the row
-    let inside = indentation(line) > indentation(row);
+    // before the column where the text of the row begins, it is a list beside the row
+    let inside = indentation(line) >= text_column(row);
     inside && digits > 0 && &text[..digits] != "1" && is_list_row(text)
 }
 
@@ -1038,8 +1051,17 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             go_on(&mut items[item].source.row, line);
         }
         below.retain_mut(|b| b.takes(line, indent));
-        for b in &below {
-            go_on(items[b.item].source.check.get_or_insert_default(), line);
+        if !below.is_empty() {
+            // a check that is too long to be approved needs no more: a file can have many that each go on to its end
+            let more: String = squash(line)
+                .chars()
+                .take(done_when::MAX_CHECK + 1)
+                .collect();
+            below.retain(|b| {
+                let check = items[b.item].source.check.get_or_insert_default();
+                go_on(check, &more);
+                check.chars().count() <= done_when::MAX_CHECK
+            });
         }
         let more = in_text && is_more_text(line);
         in_text = more || is_list_row(line.trim_start());
@@ -1191,6 +1213,16 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         {
                             // with cells too many, nothing says which one this is
                             let cell = waits_col.filter(|_| cells.len() == width);
+                            if let Some(c) = waits_col.filter(|_| cell.is_none()) {
+                                let first = c.saturating_sub(width.saturating_sub(cells.len()));
+                                let last = c + cells.len().saturating_sub(width);
+                                let can_be = cells.iter().enumerate().filter(|(n, _)| {
+                                    (first..=last).contains(n) && Some(*n) != ix_status
+                                });
+                                let can_be: Vec<_> = can_be.map(|(_, c)| clean(c)).collect();
+                                it.source.waits =
+                                    it.source.task_elsewhere.then(|| can_be.join(", "));
+                            }
                             it.depends = cell
                                 .and_then(|c| cells.get(c))
                                 .map(|c| clean(c))
@@ -1286,6 +1318,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     for it in items.iter_mut().filter(|i| i.kind != Kind::Table) {
         let (own, check) = done_when::split(&it.source.row);
         it.source.name = plain(&own);
+        it.source.unclosed = done_when::is_open(&it.source.row);
         // one in the row that goes on in a further line of it
         if it.source.check.is_none() && check != it.done_when {
             it.source.check = check;
@@ -1914,6 +1947,11 @@ mod tests {
                 "- [ ] One\n  Done when: a\n  ````sh\n  x\n  ~~~\n  ```\n  y\n  ````\n  no\n",
                 vec![with("One", "a ````sh x ~~~ ``` y ````")],
             ),
+            // a list beside the row is not in it
+            (
+                "## Todo\n1. One\n 2. Two\n    3. of it\n",
+                vec![row("One"), row("Two 3. of it")],
+            ),
             // so do a block right below, and a check in the row
             (
                 "- [ ] One\n  Done when: a\n  ```\n  b\n  ```\n\n  no\n",
@@ -1974,6 +2012,18 @@ mod tests {
             ),
         ] {
             assert_eq!(read(&format!("# Roadmap\n{md}")), want, "{md}");
+        }
+    }
+
+    #[test]
+    fn a_check_that_goes_on_and_on_is_cut_but_stays_too_long() {
+        let one = "- [ ] One\n  Done when: a\n  ````s\n~~~\n";
+        let items = parse_markdown("ROADMAP.md", &one.repeat(500), &role());
+        assert!(items.len() > 200, "{}", items.len());
+        for it in &items[..items.len() / 2] {
+            let long = it.source.check.as_ref().unwrap().chars().count();
+            let max = done_when::MAX_CHECK;
+            assert!((max + 1..=2 * max + 2).contains(&long), "{long}");
         }
     }
 
