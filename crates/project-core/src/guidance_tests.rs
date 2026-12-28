@@ -386,45 +386,59 @@ fn a_worktree_of_a_submodule_asks_the_submodules_checkout() {
     assert_eq!((got(&app), got(&wt)), (1, 1));
 }
 
-#[test]
-fn a_checkout_that_calls_itself_bare_or_is_gone_keeps_its_word() {
-    let private = "schema = 1\nvisibility = \"private\"\n";
-    // GitHub says public, and so does the worktree's branch
-    let given = |wt: &Path, data: &Path| {
-        let p = Project {
-            path: wt.to_string_lossy().into_owned(),
-            manifest: manifest::read(wt),
-            github_visibility: Visibility::Public,
-            ..Project::default()
-        };
-        for_output(&p, Some(data)).notes.len()
+/// What an agent in `wt` is given, where GitHub gives this answer.
+fn given(wt: &Path, data: &Path, github: Visibility) -> usize {
+    let p = Project {
+        path: wt.to_string_lossy().into_owned(),
+        manifest: manifest::read(wt),
+        github_visibility: github,
+        ..Project::default()
     };
+    for_output(&p, Some(data)).notes.len()
+}
+
+const PRIVATE: &str = "schema = 1\nvisibility = \"private\"\n";
+
+#[test]
+fn a_checkout_of_a_repository_that_calls_itself_bare_closes_and_never_opens() {
     let (t, data, app) = fixture("public");
     git(&app, &["init", "-q"]);
     commit_all(&app);
     let wt = t.path().join("wt");
     worktree(&app, &wt);
     write(&data, &app, "llama", 1);
-    assert_eq!(given(&wt, &data), 1);
-    fs::write(app.join(".agentic/project.toml"), private).unwrap();
+    assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
     git(&app, &["config", "core.bare", "true"]);
-    assert_eq!(given(&wt, &data), 0);
+    assert_eq!(given(&wt, &data, Visibility::Unknown), 0);
+    assert_eq!(given(&wt, &data, Visibility::Public), 1);
+    fs::write(app.join(".agentic/project.toml"), PRIVATE).unwrap();
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+}
 
-    // a git folder that stands elsewhere and does not say where the checkout is: only a share opens the notes
+#[test]
+fn a_git_folder_elsewhere_hears_the_checkout_it_names() {
     let (t, data, app) = fixture("public");
     let store = t.path().join("store.git");
-    git(
-        &app,
-        &["init", "-q", "--separate-git-dir", store.to_str().unwrap()],
-    );
+    let there = store.to_str().unwrap();
+    git(&app, &["init", "-q", "--separate-git-dir", there]);
     commit_all(&app);
     let wt = t.path().join("wt");
     worktree(&app, &wt);
     write(&data, &wt, "llama", 1);
-    assert_eq!(given(&wt, &data), 0);
+    // it does not say where the checkout is, so GitHub decides, or the owner
+    assert_eq!(given(&wt, &data, Visibility::Unknown), 0);
+    assert_eq!(given(&wt, &data, Visibility::Public), 1);
+    git(&store, &["config", "core.worktree", app.to_str().unwrap()]);
+    assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
+    fs::write(app.join(".agentic/project.toml"), PRIVATE).unwrap();
+    git(&store, &["config", "core.bare", "true"]);
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+    // nor is a checkout that is gone taken for one that says nothing
+    fs::remove_dir_all(&app).unwrap();
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
     let real = wt.canonicalize().unwrap();
     exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
-    assert_eq!(given(&wt, &data), 1);
+    assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
     assert!(text_open(&wt, &data, false));
 }
 

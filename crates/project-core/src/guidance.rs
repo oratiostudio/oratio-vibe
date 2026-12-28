@@ -5,7 +5,7 @@
 //! for a repository that is not public and not shared. A note is as private as an item's text.
 
 use crate::brief::{self, no_marks};
-use crate::manifest::{self, Visibility};
+use crate::manifest::{self, ManifestState, Visibility};
 use crate::model::Project;
 use crate::{ai_drafts, exposure, git, record, settings, share, visibility};
 use serde::{Deserialize, Serialize};
@@ -106,7 +106,7 @@ fn ask(dir: &Path, args: &[&str]) -> Option<String> {
 /// The checkout that a git folder names as its own, as a submodule's does.
 fn named_checkout(git_dir: &Path) -> Option<PathBuf> {
     let named = ask(git_dir, &["config", "--get", "core.worktree"])?;
-    std::fs::canonicalize(git_dir.join(named)).ok()
+    Some(git_dir.join(named))
 }
 
 /// Whether `folder` is the checkout of a git folder that stands elsewhere and says so itself: git lists that git folder, not the
@@ -116,7 +116,8 @@ fn separate(main: &Path, folder: &Path) -> bool {
     let own = own.and_then(|g| std::fs::canonicalize(folder.join(g)).ok());
     own.is_some()
         && own == std::fs::canonicalize(main).ok()
-        && named_checkout(main) == std::fs::canonicalize(folder).ok()
+        && named_checkout(main).and_then(|c| std::fs::canonicalize(c).ok())
+            == std::fs::canonicalize(folder).ok()
 }
 
 /// Who says whether the text of a repository's notes may leave.
@@ -126,7 +127,7 @@ enum Gate {
     /// The main checkout, for a worktree.
     Main {
         folder: PathBuf,
-        /// Where its project file is; `None` when git does not say where the checkout is.
+        /// The checkout whose project file may say "public"; `None` for a bare repository, and where git does not say where it is.
         checkout: Option<PathBuf>,
         /// The app may have no main checkout to show, so the owner may share this worktree instead: the repository is bare, or its git
         /// folder stands elsewhere.
@@ -149,14 +150,13 @@ fn repo_of(project: &Path) -> Repo {
     let main = Path::new(&key);
     let gate = if key != own && listed(&key, &own) {
         let bare = ask(main, &["rev-parse", "--is-bare-repository"]).as_deref() == Some("true");
-        let inside = main.join(".git").exists();
+        let git_dir = main.join(".git");
+        let ordinary = git_dir.exists() && !bare;
+        let named = named_checkout(if git_dir.is_dir() { &git_dir } else { main });
         Gate::Main {
             folder: main.to_path_buf(),
-            checkout: match bare || inside {
-                true => Some(main.to_path_buf()),
-                false => named_checkout(main),
-            },
-            alone: bare || !inside,
+            alone: !ordinary || named.is_some(),
+            checkout: named.or_else(|| ordinary.then(|| main.to_path_buf())),
         }
     } else if key == own || separate(main, &here) {
         Gate::Own
@@ -389,12 +389,16 @@ fn repository_open(
         return true;
     };
     let shared = |f: &Path| exposure::share_enabled(Some(data_dir), f);
-    shared(main)
-        || checkout.as_deref().is_some_and(shared)
-        || (*alone && shared(folder))
-        || checkout.as_deref().is_some_and(|c| {
-            visibility::combined(&manifest::read(c), github()) == Visibility::Public
-        })
+    shared(main) || checkout.as_deref().is_some_and(shared) || (*alone && shared(folder)) || {
+        let said = match checkout {
+            None => ManifestState::Absent,
+            Some(c) if c.is_dir() => manifest::read(c),
+            Some(_) => ManifestState::Invalid("the checkout is not there".into()),
+        };
+        let public = |said, github| visibility::combined(said, github) == Visibility::Public;
+        // a project file left in the main folder of a repository that has its checkouts elsewhere can close, never open
+        public(&said, github()) && public(&manifest::read(main), Visibility::Public)
+    }
 }
 
 fn github_now(root: &Path, use_gh: bool) -> Visibility {

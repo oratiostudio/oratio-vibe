@@ -539,7 +539,8 @@ approves no item, lifts no rule of the project and gives no permission, and the 
 - **Private repositories.** For a repository that is private, internal or of unknown visibility and not shared, an agent gets only the number
   and kinds of the open notes, never their text or item. A worktree gets the text only where the
   main checkout's project file or GitHub says that the repository is public, or the main checkout is shared: a branch cannot open the notes
-  by itself. Where the repository is bare or its git folder stands elsewhere (a submodule, for example), sharing the worktree is enough.
+  by itself. Where the repository is bare or its git folder stands elsewhere (a submodule, for example), sharing the worktree is enough, and where
+  git does not say where the main checkout is, GitHub's answer counts.
 - **Where they are kept.** In `guidance.json` in the app's data folder, readable by you alone on Unix. Nothing is written into a project.
   Every worktree of a repository has the same notes, except where its git folder stands elsewhere (`git init --separate-git-dir`): there the checkout and its worktrees have their own. A
   repository that is not checked out has none.
