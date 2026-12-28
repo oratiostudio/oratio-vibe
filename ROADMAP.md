@@ -305,5 +305,5 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [ ] Decide on AR12: whether to build it and the UX reviewer, and how that sees the app (agent roles spec 9)
 - [ ] Decide on CP7: whether to build the hosted MCP server, and whether it lives in oratio-cloud or here (docs/specs/hosted-mcp.md section 12); recommendation: not yet, and in oratio-cloud when threads need an order across several repositories
 - [ ] Decide on CP8: whether private repositories may be served at all, and how an owner signs in (docs/specs/hosted-mcp.md section 12); recommendation: only after CP7 has been used and a security review, with GitHub sign-in
-- [ ] Decide on CA6: whether the app may change goals, non-goals and item text, which widens the write exception in AGENTS.md; recommendation: yes, one change at a time with a preview, as Edit items does
-- [ ] Decide on CA13: whether the app may fetch on a click, which it never does today; recommendation: yes, only on a click, changing no branch or file
+- [x] Decide on CA6: whether the app may change goals, non-goals and item text, which widens the write exception in AGENTS.md, decided by the owner on 2026-12-27: yes, one change at a time with a preview; the wider write exception goes into AGENTS.md with the work
+- [x] Decide on CA13: whether the app may fetch on a click, which it never does today, decided by the owner on 2026-12-27: yes, only on a click, changing no branch or file
