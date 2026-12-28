@@ -934,13 +934,19 @@ fn is_code_in_text(line: &str) -> bool {
 fn text_column(row: &str) -> usize {
     let text = row.trim_start();
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
-    let mark = digits + 1;
+    let mark = indentation(row) + digits + 1;
+    let after = text.get(digits + 1..).unwrap_or_default();
+    // a tab goes on from where the mark ends
+    let from = after.chars().take_while(|c| c.is_whitespace());
+    let begins = from.fold(
+        mark,
+        |at, c| if c == '\t' { at + 4 - at % 4 } else { at + 1 },
+    );
     // from five spaces on, all but the first are part of the text
-    let space = match indentation(text.get(mark..).unwrap_or_default()) {
-        n @ 1..=4 => n,
-        _ => 1,
-    };
-    indentation(row) + mark + space
+    match begins - mark {
+        1..=4 => begins,
+        _ => mark + 1,
+    }
 }
 
 /// Whether a line right below the text of the list row `row` is more of it, though [`is_more_text`] takes it for something else: only a
@@ -948,7 +954,12 @@ fn text_column(row: &str) -> usize {
 fn is_still_text(line: &str, next: Option<&&str>, row: &str) -> bool {
     let text = line.trim_start();
     if text.starts_with('|') {
-        return !next.is_some_and(|n| is_separator(&split_row(n)));
+        // one dash in a cell is enough
+        let dashes = |c: &String| {
+            let c = c.trim().trim_start_matches(':').trim_end_matches(':');
+            !c.is_empty() && c.bytes().all(|b| b == b'-')
+        };
+        return !next.is_some_and(|n| n.contains('|') && split_row(n).iter().all(dashes));
     }
     if is_code_in_text(text) {
         return true;
@@ -1303,7 +1314,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
 
         // bare bullets only count in tracker files, at the top level, with a meaning from the file or heading
-        if let Some(c) = bul.captures(line) {
+        if let Some(c) = bul.captures(line).filter(|_| goes_on.is_none()) {
             if c[1].len() > 1 {
                 continue;
             }
@@ -1979,6 +1990,23 @@ mod tests {
             (
                 "- [ ] One\n| b\n  Done when: a\n",
                 vec![with("One | b", "a")],
+            ),
+            (
+                "## Todo\n-\t[ ] One in\n\t2027. Then two\n\tthree\n",
+                vec![row("One in 2027. Then two three")],
+            ),
+            (
+                "## Todo\n1.\tOne in\n\t2027. Then two\n",
+                vec![row("One in 2027. Then two")],
+            ),
+            (
+                "## Todo\n- [ ] One in\n\t2027. Then two\nthree\n",
+                vec![row("One in 2027. Then two three")],
+            ),
+            // nor is a table, however short its line of dashes is
+            (
+                "- [ ] One\n| ID | Task | Status |\n|-|:-|-|\n| A1 | Two | todo |\n",
+                vec![row("One"), row("| A1 | Two | todo |")],
             ),
             // a list beside the row is not in it
             (
