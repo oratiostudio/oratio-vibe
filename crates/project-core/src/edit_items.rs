@@ -566,7 +566,8 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                     .is_some_and(|h| crate::done_when::is_header(h))
             };
             let filled: Vec<_> = all
-                .into_iter()
+                .iter()
+                .cloned()
                 .enumerate()
                 .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
                 .collect();
@@ -575,11 +576,15 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 let cells = cells.iter().filter(|(n, _)| !is_check(n));
                 cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
             };
-            let mut checks = two.iter().filter(|(n, _)| is_check(n)).peekable();
-            let task = (checks.peek().is_some()
-                && !checks.any(|(_, c)| crate::done_when::is_cut(&line[c.clone()])))
-            .then(|| parse::stand_in(&header, &said(two), &said(others)))
-            .flatten();
+            let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
+            if (0..texts.len()).any(|n| is_check(&n) && crate::done_when::cut_into(&texts, n) > 0) {
+                return Err(CELLS.into());
+            }
+            let task = two
+                .iter()
+                .any(|(n, _)| is_check(n))
+                .then(|| parse::stand_in(&header, &said(two), &said(others)))
+                .flatten();
             let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
             let mut of_text = two
                 .iter()
@@ -647,7 +652,9 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
         return Err("It has no priority".into());
     };
     // at the end, so that a row which names this one still finds it; not where the end is cut off or in the middle of a sentence
-    if it.full_text.is_none() && it.text.chars().count() < 230 && !f.goes_on(ix) {
+    let beside_id = it.kind == Kind::Table && parse::is_only_an_id(text);
+    let short = it.full_text.is_none() && it.text.chars().count() < 230 && !f.goes_on(ix);
+    if short || beside_id {
         return Ok(put(line, body.end..body.end, &format!(" ({to})")));
     }
     let id = after_id(text);

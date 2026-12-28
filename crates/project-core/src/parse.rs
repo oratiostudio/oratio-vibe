@@ -642,17 +642,29 @@ pub(crate) fn is_task(header: &str) -> bool {
         norm(header).trim(),
         "task"
             | "tasks"
+            | "task name"
             | "item"
+            | "items"
             | "feature"
+            | "features"
             | "story"
+            | "stories"
             | "user story"
+            | "user stories"
             | "ticket"
+            | "tickets"
+            | "requirement"
+            | "requirements"
+            | "deliverable"
+            | "deliverables"
             | "work"
+            | "work item"
+            | "work items"
+            | "action"
             | "title"
             | "name"
             | "description"
             | "summary"
-            | "deliverable"
             | "what"
     )
 }
@@ -702,6 +714,8 @@ struct Body {
     /// Without its acceptance check: the row's own words, and all that says what state it is in.
     own: String,
     check: Option<String>,
+    /// See [`Item::task_elsewhere`].
+    task_elsewhere: bool,
 }
 
 impl Body {
@@ -711,6 +725,7 @@ impl Body {
             whole: whole.to_string(),
             own,
             check,
+            task_elsewhere: false,
         }
     }
 
@@ -735,15 +750,34 @@ impl Body {
         // a check with a plain `|` in it goes on in the next cells
         let goes_on =
             |c: usize, at: usize| c < at && near(c, at) && done_when::is_open(&cells[c].0);
-        let is_check =
-            |at: usize| table.cols.iter().any(|c| near(*c, at)) || (0..at).any(|c| goes_on(c, at));
+        // and so it does in a row that lacks a cell, which has as many as its table
+        let texts: Vec<_> = cells.iter().map(|(c, _)| c.as_str()).collect();
+        let tail = |c: usize| match extra {
+            0 => done_when::cut_into(&texts, c),
+            _ => 0,
+        };
+        let in_tail = |at: usize| {
+            let mut cols = table.cols.iter();
+            cols.any(|c| (c + 1..=c + tail(*c)).contains(&at))
+        };
+        let is_check = |at: usize| {
+            table.cols.iter().any(|c| near(*c, at))
+                || (0..at).any(|c| goes_on(c, at))
+                || in_tail(at)
+        };
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
         let whole = join(text.iter().map(|(_, c)| *c));
         // a check among the first cells does not take the place of the task
-        // nor does the next cell where the check may go on in it
-        let cut = |c: &usize| is_check(*c) && done_when::is_cut(&cells[*c].0);
-        if extra == 0 && at.iter().any(|c| is_check(*c)) && !at.iter().any(cut) {
-            let status = status.and_then(|n| of.get(n));
+        let instead = at.iter().any(|c| is_check(*c));
+        let status = status.and_then(|n| of.get(n));
+        let task_elsewhere = instead
+            && (0..cells.len()).any(|n| {
+                let mut names = table.names.iter().take(n + 1).skip(n.saturating_sub(extra));
+                let says = Some(&n) != status && !at.contains(&n) && !is_blank(&cells[n].0);
+                says && names.any(|h| is_task(h))
+            });
+        // where a cell is missing, nothing says which one is the task
+        if instead && extra == 0 && table.cols.iter().all(|c| tail(*c) == 0) {
             let filled = cells.iter().enumerate().map(|(n, c)| (n, c.0.as_str()));
             let filled: Vec<_> = filled
                 .filter(|(n, c)| Some(n) != status && !is_check(*n) && !is_blank(c))
@@ -785,6 +819,7 @@ impl Body {
             whole,
             own,
             check: column.or_else(|| split.into_iter().find_map(|(_, check)| check)),
+            task_elsewhere,
         }
     }
 
@@ -833,6 +868,7 @@ fn make(
         full_text,
         depends: None,
         done_when: body.check,
+        task_elsewhere: body.task_elsewhere,
     })
 }
 

@@ -507,8 +507,8 @@ An item can say how you will know that it is done. The app reads it from the tra
 
 - a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). In a row with more cells than its
   table, nothing says which one is the check, so none is read. Where the check stands in the first two columns, the row is named by its
-  id and a later column of a known name: Task, Item, Feature, Story, User story, Ticket, Work, Title, Name, Description, Summary,
-  Deliverable or What. Other columns, such as Notes or Sprint, do not name it;
+  id and a later column of a known name: Task, Task name, Item, Feature, Story, User story, Ticket, Requirement, Deliverable, Work,
+  Work item, Action, Title, Name, Description, Summary or What. Other columns, such as Notes or Sprint, do not name it;
 - `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, but not those between backticks, so
   `(done when: the export (CSV) opens)` is whole. One that is never closed goes to the end of its line or cell and ends in "…". One that
   starts between backticks is only quoted;
@@ -688,7 +688,7 @@ Approval needs the runner on, the repository in `repositories` and a stored toke
 The approval records a SHA-256 of the item text with its file, and of the prompt. If the item or the prompt changed since you
 read it, approving is refused; if it changes later, the job waits for your decision. Only the text shown is bound: not the
 lines under the row, not the targets of its links, and in a table only the first two filled cells besides the status. A row
-longer than 240 characters, or with hidden or invisible characters, cannot be approved. Only the first 100 unfinished items
+longer than 240 characters, with hidden or invisible characters, or with its task in a later column than its acceptance check, cannot be approved. Only the first 100 unfinished items
 of a file are listed. An item with a job that is not done cannot be approved twice. Each approval is in the audit log.
 
 ### What it may write

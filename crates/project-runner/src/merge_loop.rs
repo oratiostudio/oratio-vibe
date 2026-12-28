@@ -1474,7 +1474,7 @@ impl Runner<'_> {
         let mut found = Vec::new();
         for (n, item) in items.iter().enumerate() {
             // the owner has not seen the task of such a row (`approve::candidate`)
-            if item.is_named_elsewhere() {
+            if item.task_elsewhere {
                 continue;
             }
             if pass

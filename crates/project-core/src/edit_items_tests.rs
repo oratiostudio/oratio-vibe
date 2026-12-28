@@ -847,6 +847,26 @@ fn a_priority_is_written_beside_the_id_where_the_next_column_is_not_the_task() {
         becomes(&t, &prio(&item(&t, "it prints"), None)),
         "| 1 | it prints | P1, see mail | todo |"
     );
+    // beside the id also in a long row
+    let long = "word ".repeat(60);
+    let t = row(
+        "| # | Component | Status |",
+        &format!("| 1 | {long}| todo |"),
+    );
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "word"), Some("P1"))),
+        format!("| 1 (P1) | {long}| todo |")
+    );
+    // the rest of a check that was cut at its own `|` is not the task
+    let t = row(
+        "| Done when | Task | Owner | Status |",
+        "| `ls | wc` shows it | Bo | todo |",
+    );
+    let it = crate::scan::task_rows(t.path()).remove(0);
+    assert_eq!(
+        preview(t.path(), &prio(&it, Some("P1")), NOW).err(),
+        Some(CELLS.to_string())
+    );
     // a row keeps its name
     let t = row(
         "| # | Done when | Task | Status |",

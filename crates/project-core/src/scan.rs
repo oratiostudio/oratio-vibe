@@ -680,6 +680,7 @@ fn read_code_todos(root: &Path, p: &mut Project) {
             full_text,
             depends: None,
             bare: None,
+            task_elsewhere: false,
             done_when: None,
         });
     }
@@ -937,6 +938,7 @@ fn issue_items(v: &serde_json::Value, cited: &[u32]) -> Vec<Item> {
             full_text,
             depends: None,
             bare: None,
+            task_elsewhere: false,
             done_when: None,
         });
     }

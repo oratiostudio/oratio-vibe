@@ -138,8 +138,18 @@ pub(crate) fn is_open(raw: &str) -> bool {
     tokens(raw).last().is_some_and(|(_, closed)| !closed)
 }
 
-/// Whether the cell of a check may have been cut at a `|` that was not written `\|`: it ends in a code span or a bracket.
-pub(crate) fn is_cut(raw: &str) -> bool {
+/// How many of the cells after `at` are the rest of the one there, which was cut at a `|` that was not written `\|`: it ends in a code span
+/// or a bracket, and they close it.
+pub(crate) fn cut_into(cells: &[&str], at: usize) -> usize {
+    if !cells.get(at).is_some_and(|c| ends_inside(c)) {
+        return 0;
+    }
+    let closed = |n: &usize| !ends_inside(&cells[at..=at + n].join("|"));
+    (1..cells.len() - at).find(closed).unwrap_or(0)
+}
+
+/// Whether a text ends in a code span or a bracket.
+fn ends_inside(raw: &str) -> bool {
     let b = raw.as_bytes();
     let (mut depth, mut at) = (0_usize, 0);
     while at < b.len() {
@@ -433,6 +443,7 @@ mod tests {
 
     #[test]
     fn only_a_column_of_a_known_name_says_what_a_row_is() {
+        const NO_TITLE: &str = "(a row with only an acceptance check)";
         let one = |head: &str, row: &str| {
             let line = "|---".repeat(head.matches('|').count() - 1);
             rows(&format!("# Roadmap\n{head}\n{line}|\n{row}\n")).remove(0)
@@ -478,6 +489,22 @@ mod tests {
                 "| ID | Done when | Story | Status |",
                 "| A1 | `ls (` and (b) open | Print | todo |",
                 "A1 — Print",
+            ),
+            (
+                "| Done when | Task | Owner | Status |",
+                "| `ls | LLAMA` shows it | Bo | todo |",
+                NO_TITLE,
+            ),
+            // a bracket that nothing closes cuts nothing
+            (
+                "| ID | Done when | Task | Status |",
+                "| A1 | no more :( on the page | Print | todo |",
+                "A1 — Print",
+            ),
+            (
+                "| # | Done when | Requirement | Status |",
+                "| 1 | LLAMA | Login page | todo |",
+                "1 — Login page",
             ),
         ] {
             assert_eq!(one(head, row).title(), title, "{head}");

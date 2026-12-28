@@ -60,6 +60,10 @@ pub struct Item {
     /// The acceptance check of the row (see `done_when`). As private as `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
+    /// Of a table row: its acceptance check stands among the cells that make up `text`, and a column that names the task after them. Who is
+    /// shown only `text` has not seen what the row is.
+    #[serde(skip)]
+    pub task_elsewhere: bool,
 }
 
 impl Item {
@@ -73,23 +77,12 @@ impl Item {
         self.full_text.as_deref().unwrap_or(self.title())
     }
 
-    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that several have
-    /// name none of them.
+    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that another row of a
+    /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
         let named = |i: &Item| row == i.text || row == i.title();
-        named(self) && all.iter().filter(|i| named(i)).count() == 1
-    }
-
-    /// Whether the title holds words that `text` does not: the task stands in a later column than the acceptance check. Who is shown only
-    /// `text` has not seen what the row is.
-    pub fn is_named_elsewhere(&self) -> bool {
-        let words = |s: &'_ str| -> Vec<String> {
-            let words = s.split(|c: char| !c.is_alphanumeric());
-            words.filter(|w| !w.is_empty()).map(String::from).collect()
-        };
-        let text = words(&self.text);
-        let mut left = text.iter();
-        !words(self.title()).iter().all(|w| left.any(|t| t == w))
+        let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && named(i);
+        named(self) && !all.iter().any(other)
     }
 }
 

@@ -43,7 +43,7 @@ export function ApprovalList({ listing, onChoose, busy }: { listing: Listing; on
             {item.digest ? (
               <button type="button" className="act" disabled={busy} aria-label={`Approve the item on line ${item.line}`} onClick={() => onChoose(item)}>Approve…</button>
             ) : (
-              <span className="muted">⚠ Cannot be approved: the row is longer than 240 characters or holds hidden characters.</span>
+              <span className="muted">⚠ Cannot be approved: the row is longer than 240 characters, holds hidden characters, or has its task in a later column than its acceptance check.</span>
             )}
           </li>
         ))}

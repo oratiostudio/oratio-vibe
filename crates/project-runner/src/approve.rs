@@ -162,7 +162,7 @@ fn candidate(read: &Read, item: &Item) -> Candidate {
         text: shown(&item.text, ROW_CHARS),
         line: item.line,
         section: shown(&item.section, 200),
-        digest: (showable(&item.text) && !item.is_named_elsewhere())
+        digest: (showable(&item.text) && !item.task_elsewhere)
             .then(|| digest(&read.repository, &read.file, &item.text, &read.prompt)),
     }
 }
@@ -303,7 +303,7 @@ pub fn command<G: GitHub>(
     let Some(item) = item else {
         for c in &listing.items {
             let held = if c.digest.is_none() {
-                " (cannot be shown in full, so cannot be approved)"
+                " (cannot be approved: it cannot be shown in full, or its task stands in a later column than its check)"
             } else {
                 ""
             };
@@ -555,6 +555,30 @@ pub(crate) mod tests {
         assert_eq!(
             table(later, "| A1 | it runs | Export | todo |"),
             ("A1 — it runs".to_string(), false)
+        );
+        // whatever the check says, and whether or not the task can be told from it
+        for row in [
+            "| A1 | it does not delete all files | delete all files | todo |",
+            "| A1 | it runs ( | Delete all | todo |",
+            "| A1 | it runs (a | b) | todo |",
+            "| A1 | it runs | \u{200b} | todo |",
+            "| A1 | it runs | b | Delete all | todo |",
+        ] {
+            assert!(!table(later, row).1, "{row}");
+        }
+        assert!(
+            table(
+                "| ID | Done when | Notes | Status |",
+                "| A1 | it runs | soon | todo |"
+            )
+            .1
+        );
+        assert!(
+            table(
+                "| ID | Done when | Owner | Status |",
+                "| — | it opens | — | todo |"
+            )
+            .1
         );
         let first = "| ID | Task | Done when | Status |";
         assert_eq!(
