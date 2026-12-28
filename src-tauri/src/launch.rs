@@ -228,6 +228,27 @@ pub fn posix_command(
     posix_line(Some(dir), program, &args)
 }
 
+/// Whether Windows runs `program` through `cmd.exe`, as it does the `.cmd` files npm installs. A bare name can be one too.
+pub fn is_batch(program: &str) -> bool {
+    !program.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// The prompt as it survives the way to a program on Windows. PowerShell hands a double quote inside an argument on as it
+/// is, so the text after it could become arguments of its own. `cmd.exe` would also put the value of a variable in the
+/// place of `%NAME%`, and PowerShell leaves an argument without a space unquoted, so that `&` would start a command there.
+fn windows_prompt(program: &str, prompt: String) -> String {
+    let p = prompt.replace('"', "'");
+    if !is_batch(program) {
+        return p;
+    }
+    let p = p.replace('%', "\u{ff05}");
+    if p.contains(' ') {
+        p
+    } else {
+        format!("Task: {p}")
+    }
+}
+
 pub fn powershell_command(
     dir: &Path,
     tool: Tool,
@@ -235,9 +256,7 @@ pub fn powershell_command(
     session: Option<&SessionId>,
     prompt: &str,
 ) -> String {
-    // Windows PowerShell hands a double quote inside an argument on as it is, so the text after it could become arguments
-    // of its own, and in a `.cmd` file (how npm installs these tools) commands. The prompt gets single ones instead.
-    let prompt = tool.prompt(prompt).replace('"', "'");
+    let prompt = windows_prompt(program, tool.prompt(prompt));
     let mut args = tool.args(session);
     args.push(&prompt);
     powershell_line(Some(dir), program, &args)
@@ -468,7 +487,7 @@ mod tests {
         assert!(!posix(Tool::Claude, &plain).contains("--settings"));
         assert!(!posix(Tool::Codex, &guarded).contains("--settings"));
         assert!(
-            powershell_command(Path::new("/p"), Tool::Claude, "x", Some(&guarded), "go")
+            powershell_command(Path::new("/p"), Tool::Claude, "x.exe", Some(&guarded), "go")
                 .contains("'--settings' '/d a/it''s.json' 'go'")
         );
     }
@@ -634,11 +653,11 @@ mod tests {
         let w = powershell_command(
             Path::new("C:/p"),
             Tool::Codex,
-            r"C:\bin\codex.cmd",
+            r"C:\bin\codex.exe",
             None,
             "a'b",
         );
-        assert!(w.ends_with("& 'C:\\bin\\codex.cmd' 'a''b'"), "{w}");
+        assert!(w.ends_with("& 'C:\\bin\\codex.exe' 'a''b'"), "{w}");
     }
 
     /// What the prompt looks like on the way to each terminal tool, for a prompt that tries to be a flag, a command of
@@ -700,6 +719,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_prompt_to_a_cmd_file_holds_no_variable_and_is_always_quoted() {
+        let c = |program: &str, p: &str| {
+            powershell_command(Path::new("C:/p"), Tool::Copilot, program, None, p)
+        };
+        for program in [r"C:\n\copilot.cmd", r"C:\n\COPILOT.CMD", "copilot"] {
+            let line = c(program, "send %GITHUB_TOKEN% & 100%");
+            assert!(!line.contains('%'), "{line}");
+            assert!(line.ends_with("'send \u{ff05}GITHUB_TOKEN\u{ff05} & 100\u{ff05}'"));
+            assert!(c(program, "a&calc").ends_with("'Task: a&calc'"));
+        }
+        assert!(c(r"C:\n\copilot.exe", "to 100% now").ends_with("'to 100% now'"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_helper_that_fails_is_a_failed_start_and_a_busy_one_is_not() {
@@ -749,8 +782,8 @@ mod tests {
             format!("cd '/p' && 'x' '--session-id' '{text}' 'do it'")
         );
         assert_eq!(c(Tool::Codex), "cd '/p' && 'x' 'do it'");
-        let w = powershell_command(Path::new("C:/p"), Tool::Claude, "x", Some(&id), "a'b");
-        assert!(w.ends_with(&format!("& 'x' '--session-id' '{text}' 'a''b'")));
+        let w = powershell_command(Path::new("C:/p"), Tool::Claude, "x.exe", Some(&id), "a'b");
+        assert!(w.ends_with(&format!("& 'x.exe' '--session-id' '{text}' 'a''b'")));
         for t in Tool::ALL {
             assert_eq!(Tool::parse(t.id()), Ok(t));
             assert!(t == Tool::Claude || !c(t).contains(text), "{t:?}");

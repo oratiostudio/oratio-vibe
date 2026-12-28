@@ -975,7 +975,7 @@ claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHu
 
 Codex, GitHub Copilot, Grok Build and Antigravity take the same words after their own program name: `codex`, `copilot`, `grok` or `agy`. A
 project's page has the finished command for each, under **Set up for AI sessions, Connect the MCP server**: with the folder you scan, quoted for
-your shell, and with where `project-cli` was found on your `PATH`. You copy it and run it yourself; the app writes nothing into the settings of
+your shell, with where `project-cli` was found on your `PATH`, and with `--no-gh` while "GitHub PRs" is off. You copy it and run it yourself; the app writes nothing into the settings of
 another program. Claude Code adds the server for the folder the command is run in, so its command goes to the project's folder first.
 
 Tools. All but the last three are read-only and carry `readOnlyHint`:
@@ -1048,8 +1048,8 @@ No session was run with Copilot, Grok Build or Antigravity from here. No tool is
 before changing anything", then a request to put the [session's line](#sessions-started-from-the-app) in the pull request): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
 Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
 terminal can be started it copies the command. "Copy prompt" always works. The launchers only
-accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`. In PowerShell a double quote in a
-prompt is given as a single one, because Windows would end the argument there.
+accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`. On Windows a double quote in a
+prompt is given as a single one, because the argument would end there, and `%` as `％` unless the tool is an `.exe`, because Windows would put a variable's value in its place.
 
 ## Platform support
 

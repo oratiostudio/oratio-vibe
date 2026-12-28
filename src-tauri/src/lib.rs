@@ -475,18 +475,20 @@ async fn mcp_setup_cmd(
 ) -> Result<mcp_setup::Setup, String> {
     blocking(move || {
         let dir = project_dir(&project)?;
-        let tool = launch::Tool::parse(&tool)?;
-        let root = match data_dir(&app).map(|d| settings::read(&d)) {
-            Ok(Saved::Read(saved)) => Some(saved.root),
+        let (tool, program) = tool_bin(Some(&tool))?;
+        let saved = match data_dir(&app).map(|d| settings::read(&d)) {
+            Ok(Saved::Read(saved)) => Some(saved),
             _ => None,
         };
-        let folder = mcp_setup::folder(&dir, root.as_deref());
-        Ok(mcp_setup::setup(
-            tool,
-            &dir,
-            find_bin("project-cli").as_deref(),
-            &folder,
-        ))
+        let folder = mcp_setup::folder(&dir, saved.as_ref().map(|s| s.root.as_str()));
+        let cli = find_bin("project-cli");
+        let server = mcp_setup::Server {
+            cli: cli.as_deref(),
+            folder: &folder,
+            // settings that cannot be read are never "GitHub on"
+            use_gh: saved.is_some_and(|s| s.use_gh),
+        };
+        mcp_setup::setup(tool, &program, &dir, server)
     })
     .await?
 }
