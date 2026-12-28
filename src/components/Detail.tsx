@@ -214,7 +214,7 @@ function ItemDetail({ p, useGh, it, onSelect, masked, edit, opened }: Common & {
           <h3>Found as</h3>
           <p>{FOUND_AS[it.kind]}</p>
         </section>
-        <ItemPriority p={p} it={it} masked={masked} />
+        <ItemPriority p={p} it={it} />
         <Waiting p={p} id={it.id} masked={masked} onSelect={onSelect} />
         {prs.length > 0 && (
           <section>

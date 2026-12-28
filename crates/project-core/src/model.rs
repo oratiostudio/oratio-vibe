@@ -78,10 +78,8 @@ pub struct Source {
     pub task_elsewhere: bool,
     /// Of such a row, where nothing says which cell is the one of its "Depends on" column: those that can be, with a "," between them.
     pub waits: Option<String>,
-    /// `name` with the cells of its goal, value and effort, where it leaves some out: an older version named branches by it.
-    pub all: Option<String>,
-    /// Of a table row where a cell of [`Item::text`] is a goal, a value or an effort: that text as it is without those cells.
-    pub unmarked: Option<String>,
+    /// Its goal, value and effort. They are not in `row` or `name`, and no approval covers them: they start and allow nothing.
+    pub marks: crate::marks::Marks,
     /// Of a list row: it ends inside a `(done when: …`, so what is below it can be more of the check.
     pub unclosed: bool,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
@@ -94,23 +92,6 @@ impl Item {
     /// What the row says, without its acceptance check: what is shown, passed on and judged.
     pub fn title(&self) -> &str {
         self.bare.as_deref().unwrap_or(&self.text)
-    }
-
-    /// The title without its `(goal: …)`, `(value: …)` and `(effort: …)`: what the row was called before one was written, or another one.
-    pub fn name(&self) -> String {
-        let whole = self.whole();
-        let own = crate::planning::without_marks_but(whole, &self.source.row);
-        match &self.full_text {
-            _ if own == whole => self.title().to_string(),
-            // shortened after the marks are gone, as it was before
-            Some(_) => crate::parse::clean_with_full(&own).0,
-            None => own,
-        }
-    }
-
-    /// [`Item::text`] as it was before a cell for its goal, value or effort was put into its row.
-    pub fn unmarked(&self) -> &str {
-        self.source.unmarked.as_deref().unwrap_or(&self.text)
     }
 
     /// The item as all cells of its row say it, where those of its short text do not name the task: what it waits for, cites or is
@@ -138,26 +119,11 @@ impl Item {
     /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that another row of a
     /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
+        // whoever wrote the log can have copied the marks at the end of the row
+        let row = crate::marks::split_end(row).0;
         let named = |i: &Item| row == i.text || row == i.title();
-        // another goal can be another row that is no longer there
-        let goal = crate::planning::goal_in(row);
-        let other = goal.is_some() && goal != crate::planning::goal_in(self.whole());
-        let was = match other {
-            true => row.to_string(),
-            false => crate::planning::without_marks(row),
-        };
-        let before = |i: &Item| {
-            named(i)
-                || row == i.unmarked()
-                || was == i.name()
-                || was == crate::planning::without_marks(i.unmarked())
-        };
-        let only = |is: &dyn Fn(&Item) -> bool| {
-            let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && is(i);
-            is(self) && !all.iter().any(other)
-        };
-        // or it was named before a goal, a value or an effort was written into it
-        only(&named) || !named(self) && only(&before)
+        let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && named(i);
+        named(self) && !all.iter().any(other)
     }
 }
 
@@ -285,7 +251,7 @@ pub struct Project {
     /// Owner, due date, milestone, goal, value and effort of the items whose rows say any, by `Item::id` (see `planning`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub planned: std::collections::BTreeMap<String, crate::planning::Planned>,
-    /// The line of the cut line for the first release, by tracker file (see `planning`).
+    /// The line of the cut line for the first release, by tracker file (see `marks`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub cuts: std::collections::BTreeMap<String, u32>,
     /// What it should have before new work starts, as far as its files say (see `readiness`). Empty when it is not checked out.

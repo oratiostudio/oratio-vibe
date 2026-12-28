@@ -1027,22 +1027,6 @@ fn a_table_row_waits_for_what_any_cell_names() {
 }
 
 #[test]
-fn a_mark_in_a_long_row_hides_no_name_in_a_later_cell() {
-    let row = "| A1 | P1 | Export, depends on Import the data | todo |";
-    let long = "word ".repeat(50);
-    for (status, turns) in [("todo", 0), ("done", 1)] {
-        let mut w = World::new();
-        w.hub.tracker(&format!(
-            "| ID | Priority | Task | Status |\n|---|---|---|---|\n{row}\n\n| ID | Task | Notes | Status |\n|---|---|---|---|\n| B2 | {long}(goal: G1) | Import the data | {status} |\n"
-        ));
-        let mut s = w.store();
-        w.approve(&mut s, row);
-        w.tick(&mut s);
-        assert_eq!(w.turns(), turns, "{status}");
-    }
-}
-
-#[test]
 fn a_row_that_names_its_task_later_is_held_by_what_any_cell_says() {
     let elsewhere = "| ID | Priority | Task | Status |";
     let notes = "| ID | Task | Notes | Status |";

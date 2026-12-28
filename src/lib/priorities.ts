@@ -3,26 +3,22 @@
 import type { Item, Project } from "./types";
 
 export type Release = "first" | "later" | "unsaid";
-export interface Priority { goal: string | null; value: string | null; effort: string | null; /** What is not written down, or not as it can be read. */ missing: string[] }
-
-/** An id as goals have. Words in a Goal column without one can be the row's own description. */
-const ID = /\b(?:[A-Z]{1,5}-\d{1,5}|[A-Z]{1,3}\d{1,5})\b/;
+export interface Priority { goal: string | null; value: string | null; effort: string | null; /** What is not written down. */ missing: string[] }
 
 /** Rows of the project's own files: not issues, code comments or the status of a spec. */
 export const isRow = (i: Pick<Item, "kind">): boolean => i.kind === "checkbox" || i.kind === "table" || i.kind === "bullet";
 
-/** `masked`: words of the file are left out, and ids and levels stay. */
-export function priorityOf(p: Project, i: Item, masked: boolean): Priority {
+/** Ids and levels only, so nothing of it is left out under Hide private. */
+export function priorityOf(p: Project, i: Item): Priority {
   const said = p.planned?.[i.id];
   const cited = p.goals?.cited[i.id] ?? [];
-  const unknown = (p.goals?.unknown ?? []).filter((u) => u.item === i.id).map((u) => u.goal);
-  const quote = (s: string) => (masked ? "" : `: "${s}"`);
+  const marked = said?.goal?.split(", ") ?? [];
+  const unknown = [...new Set([...marked.filter((g) => !cited.includes(g)), ...(p.goals?.unknown ?? []).filter((u) => u.item === i.id).map((u) => u.goal)])];
   const missing: string[] = [];
   if (unknown.length) missing.push(`unknown goal ${unknown.join(", ")}`);
-  else if (!cited.length) missing.push(said?.goal && ID.test(said.goal) ? `unknown goal${quote(said.goal)}` : "no goal");
-  for (const [name, level, bad] of [["value", said?.value, said?.badValue], ["effort", said?.effort, said?.badEffort]] as const) {
-    if (!level) missing.push(bad ? `${name} not readable${quote(bad)}` : `no ${name}`);
-  }
+  else if (!cited.length) missing.push("no goal");
+  if (!said?.value) missing.push("no value");
+  if (!said?.effort) missing.push("no effort");
   return { goal: cited.join(", ") || null, value: said?.value ?? null, effort: said?.effort ?? null, missing };
 }
 

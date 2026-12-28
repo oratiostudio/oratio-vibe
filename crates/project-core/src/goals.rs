@@ -1,8 +1,7 @@
 //! Goals a project keeps in Markdown, and which work items cite them. A goal has an id, an outcome and a success check. An item
-//! cites it by naming the id in its text or in a "Goal" column; that says what its author meant it for, not that it serves the goal.
+//! cites it by naming the id in its text; that says what its author meant it for, not that it serves the goal.
 
 use crate::parse::{clean, is_separator, norm, row_id, split_row};
-use crate::planning::Planned;
 use crate::Item;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -317,6 +316,13 @@ fn named_by(text: &str, own: Option<&str>) -> BTreeSet<String> {
     ids
 }
 
+/// What a row says, with the goal it is marked with.
+fn said_by(it: &Item) -> String {
+    let goals = it.source.marks.goal.iter().flat_map(|g| g.split(", "));
+    let goals: String = goals.map(|g| format!("; goal {g}")).collect();
+    format!("{}{goals}", it.whole())
+}
+
 /// The goals that approved items name, by the whole rows as the project's files hold them now; the text of an approval is
 /// shortened. A row that is not there any more is judged by what was approved.
 pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal> {
@@ -324,58 +330,21 @@ pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal
     if all.is_empty() {
         return all;
     }
-    let mut rows = crate::scan::task_rows(root);
-    for (n, r) in rows.iter_mut().enumerate() {
-        r.id = format!("i{n}");
-    }
-    let planned = crate::planning::read(root, &rows).planned;
+    let rows = crate::scan::task_rows(root);
     let mut ids = BTreeSet::new();
     for i in items {
         let same = |r: &&Item| r.file == i.file && r.hash == i.hash;
-        // rows can begin with the same cells
-        let whole = |r: &&Item| same(r) && r.title() == i.title() && r.done_when == i.done_when;
         let row = rows
             .iter()
-            .find(|r| whole(r) && r.line == i.line)
-            .or_else(|| rows.iter().find(whole))
-            .or_else(|| rows.iter().find(|r| same(r) && r.line == i.line))
+            .find(|r| same(r) && r.line == i.line)
             .or_else(|| rows.iter().find(same));
         ids.extend(match row {
-            Some(r) => goals_of(r, &planned),
-            None => {
-                // the text has the goal of a column, which the title leaves out
-                let text = format!("{}; {}", i.title(), crate::done_when::split(&i.text).0);
-                named_by(&text, row_id(i.title()).as_deref())
-            }
+            Some(r) => named_by(&said_by(r), r.row_id.as_deref()),
+            None => named_by(i.title(), row_id(i.title()).as_deref()),
         });
     }
     all.retain(|g| ids.contains(&g.id));
     all
-}
-
-/// The goals a row names. The one it is marked with counts also where the row has the same id itself.
-fn goals_of(it: &Item, planned: &BTreeMap<String, Planned>) -> BTreeSet<String> {
-    let mut ids = named_by(it.whole(), it.row_id.as_deref());
-    let goal = planned.get(&it.id).and_then(|p| p.goal.as_deref());
-    ids.extend(ids_in(goal.unwrap_or_default()));
-    ids
-}
-
-/// What a row says, with the goal of its column, which its text may not have.
-fn with_goal(it: &Item, planned: &BTreeMap<String, Planned>) -> String {
-    let goal = planned.get(&it.id).and_then(|p| p.goal.as_deref());
-    let mut out = it.whole().to_string();
-    let goal = goal.unwrap_or_default();
-    // "Pass SOC2 by Q3" names no goal that is missing
-    let word = if crate::planning::is_goal_ids(goal) {
-        "goal "
-    } else {
-        ""
-    };
-    for id in ids_in(goal) {
-        out.push_str(&format!("; {word}{id}"));
-    }
-    out
 }
 
 /// Letters of an id: `G` of `G12`, `GOAL-` of `GOAL-3`.
@@ -385,7 +354,7 @@ fn prefix(id: &str) -> &str {
 
 /// Tie items to goals. An id that no goal has is reported when a row says "goal" before it, or when it is numbered like the
 /// goals and no row of the project is numbered so.
-pub fn tie(list: Vec<Goal>, items: &[Item], planned: &BTreeMap<String, Planned>) -> Goals {
+pub fn tie(list: Vec<Goal>, items: &[Item]) -> Goals {
     static R: OnceLock<Regex> = OnceLock::new();
     let said = R.get_or_init(|| {
         Regex::new(r"(?i)\bgoals?\s*:?\s+(?-i:([A-Z]{1,5}-\d{1,5}|[A-Z]{1,3}\d{1,5}))\b").unwrap()
@@ -406,8 +375,8 @@ pub fn tie(list: Vec<Goal>, items: &[Item], planned: &BTreeMap<String, Planned>)
         .filter(|k| !row_kinds.contains(k))
         .collect();
     for it in items {
-        let text = &with_goal(it, planned);
-        let ids = goals_of(it, planned);
+        let text = &said_by(it);
+        let ids = named_by(text, it.row_id.as_deref());
         let cited: Vec<String> = g
             .list
             .iter()

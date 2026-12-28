@@ -134,33 +134,36 @@ switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-a
 
 ## 10. CA7: priorities and the first version
 
-Which goal an item is for, its rough value and effort, and what is in the first release, as the project's files say it. The marks are read where
-owners, due dates and milestones are (`crates/project-core/src/planning.rs`); an item is tied to its goal as before (`goals.rs`).
+Which goal an item is for, its rough value and effort, and what is in the first release, as the project's files say it. Read in one place
+(`crates/project-core/src/marks.rs`) and in one strict form. An item is tied to its goal as before (`goals.rs`).
 
-| What | In a row | As a table column | Read as |
+| What | At the very end of a list row | As a table column | Can be |
 |---|---|---|---|
-| Goal | `(goal: G1)`, or the id anywhere in the text as before | Goal, Goals | The ids of [goals](../../README.md#goals) |
-| Value | `(value: high)` | Value | high, medium, low (h, med, m, l) |
-| Effort | `(effort: small)` | Effort | small, medium, large (xs, s, med, m, l, xl; low and high) |
+| Goal | `(goal: G1)`, `(goal: G1, G2)` | Goal, Goals | Ids as [goals](../../README.md#goals) have |
+| Value | `(value: high)` | Value | high, medium, low |
+| Effort | `(effort: small)` | Effort | small, medium, large |
 | Cut line | `<!-- cut line: first release -->` on a line of its own | A row that says only `Cut line: first release` | The first one in a file. What stands above it is in the first release |
 
+- **One rule.** Marks are taken out before anything else is read. A row with marks is read as the same row without them, and a cell with a mark as an empty
+  one. So its text, hash, name, approval, what it waits for and what blocks it are the same, and writing or changing a mark changes none of them.
+- **All else is text**, as before CA7: another word (`(value: 5)`), a mark in the middle of a row, in code or in an acceptance check, two of one kind, a mark after
+  which less than three characters would name the row. The first column of a table names the row and is never a mark, whatever it is called.
 - **Shown** in Plan, Priorities: the open items above the cut line, below it, and in files without one, each with goal, value, effort and what is missing: no goal,
-  an unknown goal, no value, no effort, a word that cannot be read. An item's page says the same. That no file has a cut line is said too.
-- **Nothing is ordered or decided by it.** The queue, the lead runner and P0 to P3 are as before.
-- **No new write.** The marks go into an item's text with the edit of section 9, or by hand. The cut line and the columns are written by hand.
-- **A mark hides nothing.** An item's text and hash are made as before, so an approval of a text that a mark was added to is out of date. Only where the first two
-  cells of a table row are both marks, its text is of the next ones, or many rows would have the same. The title leaves out
-  the cells of these three columns, so that they do not push out words such as "blocked by" or "depends on". Only a cell that holds nothing but the mark is
-  left out: other words there stay part of the title, beside its two cells. A Goal column in front of the others is the row's own id or name and no mark,
-  unless the table has an ID and a Task column too. Branches, unfinished jobs of the lead runner, run logs and the check
-  for an item that is there already know the item by its words without marks, so writing or changing one starts nothing twice.
-  Two rows that differ only in their marks are therefore held by one branch, and the second is not approved while a job of the first is under way.
-- **The cut line is no item**, and the rows around it are read as if it were not there. A comment ends a table on GitHub, so a table has the row.
-- **Private as an item's text.** Under Hide private the words that could not be read are left out; ids and levels stay. In answers for a repository that is not
-  shared all of it is left out but the place of the cut line. An MCP row has `goal`, `value` and `effort` only where the item's
-  text may go out too, and only when they are written down.
-- **Limits.** Put the marks at the end of a text: one in front hides an id at the start. In a row with more or fewer cells than its table no cell is taken for a mark.
-  Of a repository that is not checked out, the goal, value, effort and cut line are read, but not owners and dates, as before.
+  an unknown goal, no value, no effort. An item's page says the same. That no file has a cut line is said too.
+- **Nothing is ordered or decided by it.** The queue, the lead runner and P0 to P3 are as before. An approval does not cover a mark, and a mark starts and allows nothing.
+- **No new write.** The marks go into an item's text with the edit of section 9, or by hand. The app keeps them at the end when it writes a check or a priority. The
+  cut line and the columns are written by hand.
+- **Private as an item's text.** Only ids and levels are read, and they stay under Hide private, as row ids do. In answers for a repository that is not shared all of
+  it is left out but the place of the cut line. An MCP row has `goal`, `value` and `effort` only where the item's text may go out too, and only when they are written down.
+- **Known limits.**
+  - A row that had such a mark or cell before this version gets another text and hash once. An approval of it has to be given again, and a branch or log that
+    was named with the words of the mark may not be found.
+  - Rows that differ only in their marks are the same item twice, as two equal rows were before.
+  - A word that cannot be read is not reported as such: the item has "no value". In one of the first two cells of a row it is also part of the text, as any cell.
+  - In a row with more or fewer cells than its header no cell is a mark. Of a list row that goes on in further lines, only the first line can end in marks.
+  - A comment ends a table, as it does on GitHub, so a table has the row.
+  - An approved item that is no longer in the file is handed over without the goal it was marked with.
+  - Of a repository that is not checked out, the goal, value, effort and cut line are read, but not owners and dates, as before.
 
 ## 11. Not in this spec
 

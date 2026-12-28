@@ -1060,19 +1060,3 @@ fn a_recovered_attempt_counts_agent_time_only_to_its_last_heartbeat() {
     assert_eq!(s.recover_stale(1000, 90_000, |_| true).unwrap(), [id]);
     assert_eq!(s.usage().unwrap()[0].seconds, Some(60));
 }
-
-#[test]
-fn a_job_approved_by_a_name_with_its_value_is_known_after_its_row_changed() {
-    let (_d, mut s) = setup();
-    let was = Approval {
-        name: "Sell bread — high",
-        ..approval("o/a", "| Sell bread | high | dry | todo |")
-    };
-    s.approve(&was, 1).unwrap();
-    let now = Approval {
-        name: "Sell bread",
-        short_text: "Sell bread — high",
-        ..approval("o/a", "| Sell bread | high | fresh | todo |")
-    };
-    assert!(matches!(s.approve(&now, 2), Err(Error::Duplicate)));
-}

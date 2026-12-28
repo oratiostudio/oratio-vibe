@@ -622,192 +622,80 @@ fn the_record_names_what_changed_and_not_the_words() {
 }
 
 #[test]
-fn marks_of_a_priority_are_written_with_the_text_and_leave_the_checks_as_they_are() {
+fn marks_are_written_with_the_text_and_stay_at_its_end() {
     let t = with(&[(
         "ROADMAP.md",
-        "# Roadmap\n- [ ] A1 Shed (done when: it is dry)\n- [ ] Door, depends on Shed\n<!-- cut line: first release -->\n- [ ] Lamp (value: low)\n\n| ID | Value | Task | Notes | Status |\n|---|---|---|---|---|\n| B1 | high | Roof | P2 | todo |\n| Cut line: first release | | | | |\n| B2 | low | Gate | wide | todo |\n",
+        "# Roadmap\n- [ ] A1 Shed (done when: it is dry)\n- [ ] Lamp (value: low)\n<!-- cut line: first release -->\n- [ ] Door, depends on Lamp\n\n| ID | Value | Task | Notes | Status |\n|---|---|---|---|---|\n| B1 | high | Roof | P2 | todo |\n",
     )]);
-    let e = edit(&t, "Shed", Part::Text, "A1 Shed (goal: G1) (value: high)");
-    assert!(new_text(&t, &e)
-        .unwrap()
-        .contains("- [ ] A1 Shed (goal: G1) (value: high) (done when: it is dry)\n"));
+    let hash = item(&t, "Lamp").hash;
+    for (row, part, to, line) in [
+        (
+            "A1 Shed",
+            Part::Text,
+            "A1 Shed (goal: G1) (value: high)",
+            "- [ ] A1 Shed (done when: it is dry) (goal: G1) (value: high)\n",
+        ),
+        (
+            "Lamp",
+            Part::Text,
+            "Lamp (value: high)",
+            "- [ ] Lamp (value: high)\n",
+        ),
+        ("Lamp", Part::Text, "Lamp", "- [ ] Lamp\n"),
+        (
+            "Lamp",
+            Part::Check,
+            "it is lit",
+            "- [ ] Lamp (done when: it is lit) (value: low)\n",
+        ),
+        (
+            "B1",
+            Part::Text,
+            "Flat roof",
+            "| B1 | high | Flat roof | P2 | todo |\n",
+        ),
+    ] {
+        let new = new_text(&t, &edit(&t, row, part, to)).unwrap();
+        assert!(new.contains(line), "{new}");
+    }
+    let new = new_text(&t, &edit(&t, "Lamp", Part::Text, "Lamp (effort: large)")).unwrap();
+    std::fs::write(t.path().join("ROADMAP.md"), new).unwrap();
+    assert_eq!(item(&t, "Lamp").hash, hash);
     // what the others refuse, they refuse with a mark too
     for (to, why) in [
         ("A2 Shed (value: high)", "The id"),
         ("A1 Shed P1 (value: high)", "priority"),
         ("A1 Shed blocked by Bo (value: high)", "blocked"),
-        ("A1 Hut (value: high)", "Another item"),
     ] {
         let said = new_text(&t, &edit(&t, "A1 Shed", Part::Text, to)).unwrap_err();
         assert!(said.contains(why), "{to}: {said}");
     }
-    let e = edit(&t, "Lamp", Part::Text, "Lamp");
-    assert!(new_text(&t, &e).unwrap().contains("- [ ] Lamp\n"));
-    // the column does not take the place of the one that names the task
-    let e = edit(&t, "B1", Part::Text, "Flat roof");
-    assert!(new_text(&t, &e)
-        .unwrap()
-        .contains("| B1 | high | Flat roof | P2 | todo |"));
-    let e = edit(&t, "B2", Part::Text, "Wide gate");
-    assert!(new_text(&t, &e)
-        .unwrap()
-        .contains("| B2 | low | Wide gate | wide | todo |"));
+    let said = new_text(&t, &edit(&t, "A1 Shed", Part::Text, "Lamp (value: high)"));
+    assert!(said.is_err());
 }
 
 #[test]
-fn a_mark_makes_no_other_item_and_a_cut_line_gives_no_word_for_a_state() {
-    let t = with(&[(
-        "ROADMAP.md",
-        "# Roadmap\n- [ ] Shed (value: high)\n- [ ] Lamp\n\n| Task | Value | Status |\n|---|---|---|\n| Roof | high | done |\n| Cut line: first release | | |\n| Gate | low | todo |\n",
-    )]);
-    let said = new_text(&t, &edit(&t, "Lamp", Part::Text, "Shed")).unwrap_err();
-    assert!(said.contains("in the list already"), "{said}");
-    let add = Edit::Add {
-        file: "ROADMAP.md".into(),
-        after: 3,
-        section: Some("Roadmap".into()),
-        items: vec!["Shed (value: low)".into()],
-    };
-    let said = new_text(&t, &add).unwrap_err();
-    assert!(said.contains("in the list already"), "{said}");
-    let i = item(&t, "Roof");
-    let state = Edit::State {
+fn a_priority_goes_before_the_marks_and_an_added_item_can_have_some() {
+    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Lamp (value: low)\n")]);
+    let i = item(&t, "Lamp");
+    let to = Edit::Priority {
         file: i.file,
         line: i.line,
         hash: i.hash,
-        to: State::Todo,
+        to: Some("P1".into()),
     };
-    assert!(new_text(&t, &state)
+    assert!(new_text(&t, &to)
         .unwrap()
-        .contains("| Roof | high | todo |"));
-}
-
-#[test]
-fn a_row_below_a_cut_line_in_a_table_is_edited_by_the_header_of_its_table() {
-    let t = with(&[(
-        "ROADMAP.md",
-        "# Roadmap\n| Task | Priority | Status |\n|---|---|---|\n| Shed | P2 | done |\n<!-- cut line: first release -->\n| Gate | - | todo |\n",
-    )]);
-    let i = item(&t, "Gate");
-    let state = Edit::State {
-        file: i.file,
-        line: i.line,
-        hash: i.hash,
-        to: State::Done,
-    };
-    assert!(new_text(&t, &state)
-        .unwrap()
-        .contains("| Gate | - | done |"));
-}
-
-#[test]
-fn a_quoted_mark_tells_two_items_apart_when_one_is_added() {
+        .contains("- [ ] Lamp (P1) (value: low)\n"));
     let add = |text: &str| Edit::Add {
         file: "ROADMAP.md".into(),
         after: 2,
         section: Some("Roadmap".into()),
         items: vec![text.into()],
     };
-    let quoted = "Read `(value: high)`";
-    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Read `(value: high)`\n")]);
-    assert!(new_text(&t, &add(quoted))
-        .unwrap_err()
-        .contains("in the list already"));
-    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Read\n")]);
-    assert!(new_text(&t, &add(quoted)).is_ok());
-}
-
-#[test]
-fn a_change_of_a_mark_makes_no_two_rows_the_same() {
-    let t = with(&[(
-        "ROADMAP.md",
-        "# Roadmap\n- [ ] Write tests (goal: G1)\n- [ ] Write tests (goal: G2)\n",
-    )]);
-    let to = |text: &str| new_text(&t, &edit(&t, "Write tests (goal: G2)", Part::Text, text));
-    assert!(to("Write tests (goal: G1)")
-        .unwrap_err()
-        .contains("in the list already"));
-    assert!(to("Write tests (goal: G3)").is_ok());
-}
-
-#[test]
-fn a_cut_line_is_no_header_and_ends_what_belongs_to_a_row() {
-    let t = with(&[(
-        "ROADMAP.md",
-        "# Roadmap\n- [ ] One x\n  <!-- cut line: first release -->\n\n## Later\n| Cut line: first release |\n| Task | Status |\n|---|---|\n| Gate it | todo |\n| Shed it | done |\n",
-    )]);
-    let i = item(&t, "Gate it");
-    let state = Edit::State {
-        file: i.file,
-        line: i.line,
-        hash: i.hash,
-        to: State::Done,
-    };
-    assert!(new_text(&t, &state).unwrap().contains("| Gate it | done |"));
-    let add = Edit::Add {
-        file: "ROADMAP.md".into(),
-        after: 2,
-        section: Some("Roadmap".into()),
-        items: vec!["Two x".into()],
-    };
-    let text = new_text(&t, &add).unwrap();
-    assert!(
-        text.contains("One x\n- [ ] Two x\n  <!-- cut line"),
-        "{text}"
-    );
-    // a note below the line stays with its row
-    let note = "# Roadmap\n- [ ] One x\n  <!-- cut line: first release -->\n  - a note of One x\n";
-    let t = with(&[("ROADMAP.md", note)]);
-    let add = Edit::Add {
-        file: "ROADMAP.md".into(),
-        after: 4,
-        section: Some("Roadmap".into()),
-        items: vec!["Two x".into()],
-    };
-    let text = new_text(&t, &add).unwrap();
-    assert!(
-        text.ends_with("  - a note of One x\n- [ ] Two x\n"),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_priority_before_the_marks_can_be_changed() {
-    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Shed P1 (value: high)\n")]);
-    let i = item(&t, "Shed");
-    let to = Edit::Priority {
-        file: i.file,
-        line: i.line,
-        hash: i.hash,
-        to: Some("P2".into()),
-    };
-    assert!(new_text(&t, &to)
+    assert!(new_text(&t, &add("Shed (goal: G1)"))
         .unwrap()
-        .contains("- [ ] Shed P2 (value: high)"));
-}
-
-#[test]
-fn a_priority_behind_a_value_that_cannot_be_read_is_the_one_that_changes() {
-    let t = with(&[(
-        "ROADMAP.md",
-        "# Roadmap\n| ID | Value | Task | Status |\n|---|---|---|---|\n| A1 | 5 | Shed P1 | todo |\n| A2 | 5 | Gate | todo |\n",
-    )]);
-    let rows = crate::scan::task_rows(t.path());
-    let to = |of: &str, to: Option<&str>| {
-        let i = rows
-            .iter()
-            .find(|i| i.title().contains(of))
-            .unwrap()
-            .clone();
-        let edit = Edit::Priority {
-            file: i.file,
-            line: i.line,
-            hash: i.hash,
-            to: to.map(String::from),
-        };
-        new_text(&t, &edit).unwrap()
-    };
-    assert!(to("Shed", Some("P2")).contains("| A1 | 5 | Shed P2 | todo |"));
-    assert!(to("Shed", None).contains("| A1 | 5 | Shed | todo |"));
-    assert!(to("Gate", Some("P2")).contains("| A2 | 5 | Gate (P2) | todo |"));
+        .contains("- [ ] Shed (goal: G1)\n"));
+    let said = new_text(&t, &add("Lamp (value: high)")).unwrap_err();
+    assert!(said.contains("in the list already"), "{said}");
 }

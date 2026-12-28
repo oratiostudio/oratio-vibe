@@ -424,14 +424,13 @@ struct Checked {
 }
 
 /// Whether the item has a job that is not done: one with the same approval, or one that does not wait for the
-/// owner and was approved as this item before its row changed. An earlier version took a goal, a value or an effort in the short text for a
-/// part of the name. A job whose row still stands beside this one is
+/// owner and was approved as this item before its row changed. A job whose row still stands beside this one is
 /// that row's.
 fn has_unfinished_job(conn: &Connection, a: &Checked, except: Option<i64>) -> Result<bool> {
     let mut jobs = conn.prepare(
         "SELECT p.item_sha256 FROM jobs j JOIN approvals p ON p.id = (SELECT MAX(id) FROM approvals WHERE job_id = j.id)
          WHERE j.repo = ?1 AND j.state <> 'done' AND j.id IS NOT ?3 AND (p.item_sha256 = ?2
-           OR (p.name_sha256 IN (?4, ?5) OR p.name_sha256 IS NULL AND p.item_sha256 = ?5) AND j.state NOT IN ('parked','blocked','needs decision'))",
+           OR (p.name_sha256 = ?4 OR p.name_sha256 IS NULL AND p.item_sha256 = ?5) AND j.state NOT IN ('parked','blocked','needs decision'))",
     )?;
     let of = params![a.repo, a.item, except, a.name, a.short_text];
     let approved = jobs.query_map(of, |r| r.get::<_, String>(0))?;

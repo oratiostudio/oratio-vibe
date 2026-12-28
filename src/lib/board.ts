@@ -24,12 +24,12 @@ export function itemView(i: Pick<Item, "text" | "bare" | "section" | "file" | "r
   return { ...splitId(titleOf(i)), full: titleOf(i), section, short: i.section ? shortSection(i.section) : i.file };
 }
 
-/** Search by id, title, section and the text with the goal, value and effort that a title leaves out, over what is on screen only, so a masked item cannot be found by its hidden words. */
+/** Search by id, title and section, over what is on screen only, so a masked item cannot be found by its hidden words. */
 export function matchesQuery(i: Item, query: string, masked: boolean): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const v = itemView(i, masked);
-  return [masked ? "" : i.rowId ?? "", masked ? "" : i.doneWhen ?? "", masked ? "" : i.text, v.full, v.section].some((s) => s.toLowerCase().includes(q));
+  return [masked ? "" : i.rowId ?? "", masked ? "" : i.doneWhen ?? "", v.full, v.section].some((s) => s.toLowerCase().includes(q));
 }
 
 /** Stand-ins for names that carry item words: branches are slugs of item text, and worktrees are named after tasks. */

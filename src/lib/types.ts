@@ -50,7 +50,7 @@ export interface Project {
 }
 /** What the work is for. Texts are as private as an item's. */
 export interface Goal { id: string; text: string; /** null: not written down. */ check: string | null; file: string; line: number }
-export interface Planned { owner?: string; /** YYYY-MM-DD */ due?: string; milestone?: string; badDue?: string; /** As written; the goals it names are in `Goals`. */ goal?: string; value?: string; effort?: string; badValue?: string; badEffort?: string }
+export interface Planned { owner?: string; /** YYYY-MM-DD */ due?: string; milestone?: string; badDue?: string; /** Ids with a comma between them; those that exist are in `Goals`. */ goal?: string; value?: string; effort?: string }
 export interface Goals { list: Goal[]; /** Item id to the goals its text names. */ cited: Record<string, string[]>; unknown: { item: string; goal: string }[] }
 /** A row of the project's own decision or risk log. Its texts are as private as an item's. */
 export interface DecisionEntry {

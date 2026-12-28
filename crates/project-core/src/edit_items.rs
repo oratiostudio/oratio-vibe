@@ -9,10 +9,10 @@ use crate::decisions::{self, Columns, LogEntry, LogKind, LogState};
 use crate::depends::Named;
 use crate::handoff::iso_utc;
 use crate::landed::slug_of;
+use crate::marks;
 use crate::model::{Item, Kind};
 use crate::org::priority_of;
 use crate::parse::{self, clean, norm, split_row, status_cell, status_col, status_state, FileRole};
-use crate::planning;
 use crate::program_lead::unseen;
 use crate::pull_view::plain_text;
 use crate::readiness::{holding, Need};
@@ -278,17 +278,11 @@ impl<'a> File<'a> {
 
     /// The header row of the table that a line is in, and the rows of that table.
     fn table(&self, ix: usize) -> Option<(Vec<String>, Range<usize>)> {
-        let row = |i: usize| self.lines[i].trim_start().starts_with('|');
-        // as the parser reads it: over the cut line, unless a table is written anew below it
-        let is = |i: usize| {
-            row(i) || parse::is_cut_line(self.lines[i]) && !parse::starts_table(&self.lines, i + 1)
-        };
-        if !row(ix) {
+        let is = |i: usize| self.lines[i].trim_start().starts_with('|');
+        if !is(ix) {
             return None;
         }
-        let first = (0..=ix).rev().take_while(|i| is(*i));
-        let first = first.filter(|i| row(*i) && !parse::is_cut_line(self.lines[*i]));
-        let first = first.last()?;
+        let first = (0..=ix).rev().take_while(|i| is(*i)).last()?;
         let end = (ix..self.lines.len()).find(|i| !is(*i));
         Some((
             split_row(self.lines[first]),
@@ -300,18 +294,15 @@ impl<'a> File<'a> {
     fn goes_on(&self, ix: usize) -> bool {
         self.lines
             .get(ix + 1)
-            .is_some_and(|l| crate::parse::is_more_text(l) && !parse::is_cut_line(l))
+            .is_some_and(|l| crate::parse::is_more_text(l) && !marks::is_cut_comment(l))
     }
 
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.
     fn after(&self, ix: usize) -> usize {
         let mut at = ix;
         loop {
-            // an indented line belongs to the row above, also after empty lines and a cut line
-            let is = |i: &usize| {
-                !self.lines[*i].trim().is_empty() && !parse::is_cut_line(self.lines[*i])
-            };
-            let next = (at + 1..self.lines.len()).find(is);
+            // an indented line belongs to the row above, also after empty lines
+            let next = (at + 1..self.lines.len()).find(|i| !self.lines[*i].trim().is_empty());
             match next.filter(|i| self.lines[*i].starts_with([' ', '\t'])) {
                 Some(i) => at = i,
                 None if self.goes_on(at) => at += 1,
@@ -450,7 +441,6 @@ fn with_state(f: &File, ix: usize, to: State) -> Result<String, String> {
         row.get(status_cell(&row, col, header.len())).cloned()
     };
     // the word this table uses, where it is only a word
-    let rows = rows.filter(|i| !parse::is_cut_line(f.lines[*i]));
     let used = rows.filter_map(at).find(|c| {
         status_state(c) == Some(to)
             && c.chars().count() <= 20
@@ -577,7 +567,9 @@ fn stands_apart(before: &str, after: &str) -> bool {
 #[allow(clippy::type_complexity)]
 fn title_cells(f: &File, ix: usize) -> Result<(Vec<String>, Vec<(usize, Range<usize>)>), String> {
     let line = f.lines[ix];
-    let (header, _) = f.table(ix).ok_or(ELSEWHERE)?;
+    let (header, rows) = f.table(ix).ok_or(ELSEWHERE)?;
+    let columns = marks::Columns::of(f.lines[rows.start - 1]);
+    let line = &*columns.take(line).0;
     let all = cells(line, true);
     if all.len() > header.len() {
         return Err(CELLS.into());
@@ -596,16 +588,7 @@ fn title_cells(f: &File, ix: usize) -> Result<(Vec<String>, Vec<(usize, Range<us
         .enumerate()
         .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
         .collect();
-    // nor a goal, a value or an effort: the first two beside those
-    let said: Vec<_> = filled.iter().map(|(n, c)| (*n, &line[c.clone()])).collect();
-    let columns = planning::mark_columns(&header);
-    let marks = planning::marks(&columns, &said);
-    let filled: Vec<_> = filled
-        .into_iter()
-        .filter(|(n, _)| !marks.contains(n))
-        .collect();
-    let said: Vec<_> = filled.iter().map(|(n, c)| (*n, &line[c.clone()])).collect();
-    let (two, others) = filled.split_at(planning::title_len(&columns, &said));
+    let (two, others) = filled.split_at(filled.len().min(2));
     let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
     // as `Body::of_cells` judges them: a check in a cell says nothing of the row
     let own: Vec<_> = texts.iter().map(|c| crate::done_when::split(c).0).collect();
@@ -656,26 +639,27 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     }
     // where the text of the item is
     let body = match (tick().find(line), it.kind) {
-        (Some(m), Kind::Checkbox) => m.end()..line.trim_end().len(),
+        (Some(m), Kind::Checkbox) => {
+            m.end()..m.end() + marks::split_end(&line[m.end()..]).0.trim_end().len()
+        }
         (_, Kind::Table) => {
             let (header, of_text) = title_cells(f, ix)?;
+            let mut of_text = of_text.into_iter();
+            let ((_, first), second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
             };
-            // a new one does not go to a goal, a value or an effort
-            let columns = planning::mark_columns(&header);
-            let mut own = of_text
-                .iter()
-                .filter(|(n, _)| !planning::is_aside(&columns, *n));
-            let (_, first) = own.next().or(of_text.first()).ok_or(ELSEWHERE)?;
             let named = &line[first.clone()];
             let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
-            // only where that column names the task: the mark says nothing about an owner or a milestone
-            let task = own
-                .next()
-                .filter(|(n, _)| id && parse::is_task(&header[*n]));
-            let held = of_text.iter().find(|(_, c)| holds(c));
-            let cell = held.or(task).map_or(first, |(_, c)| c).clone();
+            let cell = match second {
+                // only where that column names the task: the mark says nothing about an owner or a milestone
+                Some((n, s))
+                    if !holds(&first) && (holds(&s) || (id && parse::is_task(&header[n]))) =>
+                {
+                    s
+                }
+                _ => first,
+            };
             let old = &line[cell.clone()];
             let start = cell.start + (old.len() - old.trim_start().len());
             start..start + old.trim().len()
@@ -693,9 +677,7 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             &MANY,
             r"\bP[0-3]\s*(?:[/,&+–—-]|\b(?:or|and|to)\b)\s*P[0-3]\b",
         );
-        // a goal, a value or an effort after it is no word of the sentence
-        let after = planning::without_marks(&masked[m.end()..]);
-        if many.is_match(&masked) || !stands_apart(&masked[..m.start()], &after) {
+        if many.is_match(&masked) || !stands_apart(&masked[..m.start()], &masked[m.end()..]) {
             return Err(IN_TEXT.into());
         }
         let at = body.start + m.start()..body.start + m.end();
@@ -942,9 +924,12 @@ fn added(
         .zip(text.lines())
         .take_while(|(a, b)| **a == *b)
         .count() as u32;
-    let start = after
-        .iter()
-        .position(|i| i.line > first && items.first().is_some_and(|t| clean(t) == i.text));
+    let start = after.iter().position(|i| {
+        i.line > first
+            && items
+                .first()
+                .is_some_and(|t| clean(marks::split_end(t).0) == i.text)
+    });
     let bad = "These cannot be added here so that the app reads them back as they are. Shorten or reword them, or add them in the file";
     let start = start
         .filter(|s| s + items.len() <= after.len())
@@ -953,7 +938,7 @@ fn added(
     let as_given = new
         .iter()
         .zip(items)
-        .all(|(i, t)| i.text == clean(t) && i.kind == Kind::Checkbox);
+        .all(|(i, t)| i.text == clean(marks::split_end(t).0) && i.kind == Kind::Checkbox);
     let stay = before.len() == after.len()
         && before
             .iter()
@@ -1059,15 +1044,11 @@ fn plan_add(
         .map(|t| one_line(t, "An item", MAX_TEXT))
         .collect::<Result<Vec<_>, _>>()?;
     let before = parse::parse_markdown(f.name, f.text, role);
-    // the same work with another acceptance check is the same item
-    // and so it is with another goal, value or effort
-    let title = |t: &str| {
-        let own = crate::done_when::split(t).0;
-        clean(&planning::without_marks_but(&own, &own))
-    };
+    // the same work with another acceptance check, goal, value or effort is the same item
+    let title = |t: &str| clean(&crate::done_when::split(marks::split_end(t).0).0);
     for (n, t) in items.iter().enumerate() {
         let text = title(t);
-        if before.iter().any(|i| i.name() == text) || items[..n].iter().any(|o| title(o) == text) {
+        if before.iter().any(|i| i.title() == text) || items[..n].iter().any(|o| title(o) == text) {
             return Err(format!("This item is in the list already: {text}"));
         }
     }

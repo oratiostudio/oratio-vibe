@@ -208,7 +208,11 @@ fn check_spot(f: &File, ix: usize, it: &Item) -> Result<Spot, String> {
     if let Some((_, at, span)) = tokens.first() {
         return Ok(Spot::Token(at.clone(), span.clone()));
     }
-    Ok(Spot::After(text_span(f, ix, it)?.end))
+    let at = text_span(f, ix, it)?;
+    // its goal, value and effort stay at the end
+    Ok(Spot::After(
+        at.start + marks::split_end(&line[at.clone()]).0.len(),
+    ))
 }
 
 fn check_of(f: &File, ix: usize, spot: &Spot) -> String {
@@ -262,8 +266,11 @@ fn with_text(f: &File, ix: usize, it: &Item, was: &str, new: &str) -> Result<Str
     // a check in the text stays as it is written, after the words
     let own = &line[span.clone()];
     let checks = done_when::tokens(own).into_iter().map(|(at, _)| &own[at]);
-    let all: Vec<&str> = std::iter::once(new).chain(checks).collect();
-    Ok(put(line, span, &all.join(" ")))
+    let words = marks::split_end(new).0;
+    let all: Vec<&str> = std::iter::once(words).chain(checks).collect();
+    // and its goal, value and effort after that, where they are read
+    let end = &new[words.len()..];
+    Ok(put(line, span, &format!("{}{end}", all.join(" "))))
 }
 
 /// The line that changes, and what it is then.
@@ -373,24 +380,27 @@ pub(super) fn plan_item(
     let reads = |i: &Item| parse::plain(i.whole());
     let as_given = match part {
         Part::Text => {
-            let (said, new) = (reads(&now), parse::plain(&new));
+            let (words, says) = match it.kind {
+                Kind::Table => (new.as_str(), it.source.marks.clone()),
+                _ => marks::split_end(&new),
+            };
+            let (said, new) = (reads(&now), parse::plain(words));
             now.done_when == it.done_when
+                && now.source.marks == says
                 && match it.kind {
                     Kind::Table => format!(" — {said} — ").contains(&format!(" — {new} — ")),
                     _ => said == new,
                 }
         }
-        Part::Check => now.done_when == says && reads(&now) == reads(it),
+        Part::Check => {
+            now.done_when == says && reads(&now) == reads(it) && now.source.marks == it.source.marks
+        }
     };
     if !as_given || now.kind != it.kind || now.depends != it.depends {
         return Err(UNREAD.into());
     }
-    let double = |i: &Item| i.line != line && i.name() == now.name();
-    // a goal, a value or an effort can be what tells two rows apart, but not once they are the same
-    let same = |i: &Item| i.line != line && i.title() == now.title();
-    if now.name() != it.name() && before.iter().any(double)
-        || now.title() != it.title() && before.iter().any(same)
-    {
+    let double = |i: &Item| i.line != line && i.title() == now.title();
+    if now.title() != it.title() && before.iter().any(double) {
         return Err(format!("This item is in the list already: {}", now.title()));
     }
     let what = match part {

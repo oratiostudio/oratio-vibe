@@ -2,9 +2,10 @@
 //! No project-specific rules: anything unusual is skipped, never guessed.
 
 use crate::done_when;
+use crate::marks;
 use crate::model::{Item, Kind, Source, State};
-use crate::planning;
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
@@ -626,53 +627,10 @@ pub(crate) fn status_cell(cells: &[String], ix: usize, width: usize) -> usize {
     }
 }
 
-/// Whether a line is the cut line for the first release: `<!-- cut line: first release -->`, or a table row that says only
-/// `Cut line: first release`. It is no item. A table is read as if it were not there, and a list as if the line were empty.
-pub fn is_cut_line(line: &str) -> bool {
-    static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(
-        &R,
-        r"(?i)^\s*(?:<!--\s*cut line:\s*first release\s*-->|\|[\s|—–-]*[*_]*cut line:\s*first release[*_]*\s*\|[\s|—–-]*)\s*$",
-    );
-    r.is_match(line)
-}
-
-/// Whether a table's header stands here, with the line under it: below a comment, a table can be written anew.
-pub(crate) fn starts_table(lines: &[&str], at: usize) -> bool {
-    let divides = |i: usize| {
-        let row = lines.get(i).filter(|l| l.trim_start().starts_with('|'));
-        row.map(|l| planning::divider(&split_row(l)))
-    };
-    divides(at) == Some(false) && divides(at + 1) == Some(true)
-}
-
-/// Whether the line under a table's header follows line `at`, a cut line between them left out.
-pub(crate) fn divided(lines: &[&str], at: usize) -> bool {
-    let mut next = lines.iter().skip(at + 1).filter(|l| !is_cut_line(l));
-    next.next()
-        .is_some_and(|l| l.trim_start().starts_with('|') && planning::divider(&split_row(l)))
-}
-
-/// The number of the first cut line, from 1. One in a code block is only quoted.
-pub(crate) fn cut_line(text: &str) -> Option<u32> {
-    let mut in_code = false;
-    for (n, line) in text.lines().enumerate() {
-        let t = line.trim_start();
-        if (t.starts_with("```") || t.starts_with("~~~")) && !is_code_in_text(line) {
-            in_code = !in_code;
-        } else if !in_code && is_cut_line(line) {
-            return Some(n as u32 + 1);
-        }
-    }
-    None
-}
-
 /// The columns of a table that hold an acceptance check, the one that names the task, and how many it has.
 #[derive(Default)]
 struct Checks {
     cols: Vec<usize>,
-    /// Those that hold a goal, a value or an effort.
-    marks: Vec<Option<&'static str>>,
     names: Vec<String>,
     width: usize,
 }
@@ -681,35 +639,11 @@ impl Checks {
     fn of(header: &str) -> Checks {
         let cells = done_when::cells(header);
         let is = |c: &usize| done_when::is_header(&cells[*c].0);
-        let cols = (0..cells.len()).filter(is).collect();
-        let names: Vec<String> = cells.into_iter().map(|(c, _)| c).collect();
         Checks {
-            cols,
-            marks: planning::mark_columns(&names),
-            width: names.len(),
-            names,
+            cols: (0..cells.len()).filter(is).collect(),
+            width: cells.len(),
+            names: cells.into_iter().map(|(c, _)| c).collect(),
         }
-    }
-
-    /// Which of these cells of a row, as [`split_row`] makes them, are marks. None where the row has more or fewer cells than the table.
-    fn marks_in(
-        &self,
-        line: &str,
-        filled: &[(usize, &str)],
-    ) -> (Vec<usize>, Vec<Option<&'static str>>) {
-        if self.marks.iter().all(Option::is_none) {
-            return Default::default();
-        }
-        let cells = done_when::cells(line);
-        if cells.len() != self.width {
-            return Default::default();
-        }
-        // a cell with a `\|` is several of them
-        let each = self.marks.iter().zip(&cells);
-        let columns: Vec<_> = each
-            .flat_map(|(mark, (_, n))| std::iter::repeat_n(*mark, *n))
-            .collect();
-        (planning::marks(&columns, filled), columns)
     }
 }
 
@@ -814,15 +748,9 @@ impl Body {
         }
     }
 
-    /// Of a table row. `whole` is its text; `text` are the cells of [`split_row`] that say what it is, each with its place in `line`;
-    /// `status` is the place of the one that says its state.
-    fn of_cells(
-        whole: String,
-        text: &[(usize, &str)],
-        status: Option<usize>,
-        line: &str,
-        table: &Checks,
-    ) -> Body {
+    /// Of a table row. `text` are the cells of [`split_row`] that make up its text, each with its place in `line`; `status` is the place of
+    /// the one that says its state.
+    fn of_cells(text: &[(usize, &str)], status: Option<usize>, line: &str, table: &Checks) -> Body {
         let cells = done_when::cells(line);
         // `split_row` makes several cells of one that has a `\|`
         let each = cells.iter().enumerate();
@@ -865,6 +793,7 @@ impl Body {
             .collect();
         let is_check = |at: usize| of_check[at] || tails.iter().any(|t| t.contains(&at));
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
+        let whole = join(text.iter().map(|(_, c)| *c));
         // a check among the first cells does not take the place of the task
         let instead = at.iter().any(|c| is_check(*c));
         let status = status.and_then(|n| of.get(n));
@@ -908,7 +837,7 @@ impl Body {
                 }
                 out
             }
-            false => join(text.iter().map(|(_, c)| *c)),
+            false => whole.clone(),
         };
         let cols = table.cols.iter().filter(|_| extra == 0);
         let column = cols
@@ -917,19 +846,11 @@ impl Body {
         // where cells are too many or a check was cut, the task can be in one that is taken for the check
         let unsure = extra > 0 || !tails.is_empty();
         let named = (0..cells.len()).filter(|n| Some(n) != status && (unsure || !is_check(*n)));
-        let named = named.map(|n| (n, split[n].0.trim()));
-        let mut named: Vec<_> = named.filter(|(_, c)| !is_blank(c)).collect();
-        let all = join_plain(&named);
-        if extra == 0 {
-            let marks = planning::marks(&table.marks, &named);
-            named.retain(|(n, _)| !marks.contains(n));
-        }
-        let name = join_plain(&named);
+        let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
         let source = Source {
             row: squash(line),
             task_elsewhere,
-            all: (all != name).then_some(all),
-            name,
+            name: plain(&named.collect::<Vec<_>>().join("; ")),
             ..Default::default()
         };
         Body {
@@ -945,11 +866,6 @@ impl Body {
     }
 }
 
-fn join_plain(cells: &[(usize, &str)]) -> String {
-    let cells: Vec<_> = cells.iter().map(|(_, c)| *c).collect();
-    plain(&cells.join("; "))
-}
-
 fn join<'a>(cells: impl IntoIterator<Item = &'a str>) -> String {
     cells.into_iter().collect::<Vec<_>>().join(" — ")
 }
@@ -963,12 +879,8 @@ fn make(
     kind: Kind,
 ) -> Option<Item> {
     let (text, _) = clean_with_full(&body.whole);
-    // a parenthetical fragment is a wrapped continuation line, not a task; a mark before the text is none
-    let fragment = || {
-        let own = planning::without_marks(&text);
-        own.is_empty() || own.starts_with('(')
-    };
-    if text.chars().count() < 3 || text.starts_with('(') && fragment() {
+    // a parenthetical fragment is a wrapped continuation line, not a task
+    if text.chars().count() < 3 || text.starts_with('(') {
         return None;
     }
     let (mut title, full_text) = clean_with_full(&body.own);
@@ -1147,18 +1059,21 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut goes_on: Option<usize> = None;
     let mut below: Vec<Below> = Vec::new();
     let mut legend = false;
+    let mut columns = marks::Columns::default();
 
-    let lines: Vec<&str> = text.lines().collect();
+    // the cut line of the first release is no part of what stands above it
+    let cut = marks::cut_line(text);
+    let is_cut = |(n, l): (usize, _)| {
+        if cut == Some(n + 1) && marks::is_cut_comment(l) {
+            ""
+        } else {
+            l
+        }
+    };
+    let lines: Vec<&str> = text.lines().enumerate().map(is_cut).collect();
     for (i, raw) in lines.iter().enumerate() {
         let line = *raw;
         let ln = i + 1;
-        let line = match !in_code && is_cut_line(line) {
-            // a table goes on after it, and a list as after an empty line
-            true if table.is_some() && !starts_table(&lines, i + 1) => continue,
-            true if line.trim_start().starts_with('|') => continue,
-            true => "",
-            false => line,
-        };
         let indent = indentation(line);
         goes_on = goes_on.filter(|at| {
             let row = lines[items[*at].line as usize - 1];
@@ -1268,6 +1183,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     let status_col = status_col(&cells);
                     legend = is_legend(&cells);
                     checks = Checks::of(line);
+                    columns = marks::Columns::of(line);
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     // with a "Done when" column and no Status, nothing says whether a row is still to do
                     let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
@@ -1281,13 +1197,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                 ],
                             )
                         });
-                    if !divided(&lines, i) {
-                        // `planning` reads no marks there, so they stay words of the row
-                        checks.marks.clear();
-                    }
                     table = Some((status_col, ln, cells.len(), taskish));
                 }
-                Some(_) if legend => {}
+                Some(_) if legend || cut == Some(ln) => {}
                 Some((status_col, hdr, width, taskish)) => {
                     if ln == hdr + 1 && is_separator(&cells) {
                         continue;
@@ -1321,39 +1233,20 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     } else {
                         state
                     };
-                    if let Some(mut st) = state {
-                        let filled: Vec<(usize, &str)> = cells
+                    // without its marks, unless nothing else names the row
+                    let (own, said) = columns.take(line);
+                    let as_written = (Cow::Borrowed(line), marks::Marks::default());
+                    for (line, said) in [(own, said), as_written] {
+                        let Some(mut st) = state else { break };
+                        let cells = split_row(&line);
+                        let parts: Vec<(usize, &str)> = cells
                             .iter()
                             .enumerate()
                             .filter(|(ix, c)| Some(*ix) != ix_status && !is_blank(c))
                             .map(|(ix, c)| (ix, c.as_str()))
+                            .take(2)
                             .collect();
-                        // the title is of the first two cells beside the marks, so that a mark takes the place of no words of the row
-                        let (marks, columns) = checks.marks_in(line, &filled);
-                        let own = filled.iter().filter(|(n, _)| !marks.contains(n));
-                        let mut own: Vec<_> = own.copied().collect();
-                        own.truncate(planning::title_len(&columns, &own));
-                        // the text and the hash stay of the first two, unless those are only marks: many rows can have the same
-                        let first = filled.get(..2).unwrap_or(&filled);
-                        let marked = first.iter().filter(|(n, _)| marks.contains(n)).count();
-                        let aside = first.iter().any(|(n, _)| planning::is_aside(&columns, *n));
-                        let words = own
-                            .iter()
-                            .filter(|(n, _)| !planning::is_aside(&columns, *n));
-                        let own_text = join(words.map(|(_, c)| *c));
-                        let own_text = clean_with_full(&own_text).0;
-                        let first = match marked < first.len() || own_text.chars().count() < 3 {
-                            true => first,
-                            false => &own,
-                        };
-                        let whole = join(first.iter().map(|(_, c)| *c));
-                        let mut body = Body::of_cells(whole, &own, ix_status, line, &checks);
-                        if (marked > 0 || aside)
-                            && !own_text.is_empty()
-                            && own_text != clean_with_full(&body.whole).0
-                        {
-                            body.source.unmarked = Some(own_text);
-                        }
+                        let body = Body::of_cells(&parts, ix_status, &line, &checks);
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }
@@ -1375,7 +1268,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                 .and_then(|c| cells.get(c))
                                 .map(|c| clean(c))
                                 .filter(|c| c.chars().any(char::is_alphanumeric));
+                            it.source.marks = said;
                             items.push(it);
+                            break;
                         }
                     }
                 }
@@ -1425,13 +1320,15 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 "-" => continue, // withdrawn
                 _ => State::Todo,
             };
-            let body = Body::of(&c[3]);
+            let (own, said) = marks::split_end(&c[3]);
+            let body = Body::of(own);
             if st != State::Done
                 && (body.says_blocked() || cur_heading_state == Some(State::Blocked))
             {
                 st = State::Blocked;
             }
-            if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
+            if let Some(mut it) = make(rel_path, ln, &section(), body, st, Kind::Checkbox) {
+                it.source.marks = said;
                 goes_on = Some(items.len());
                 items.push(it);
             }
@@ -1445,12 +1342,11 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             }
             let st = cur_heading_state.or(role.default_state);
             if let Some(mut st) = st {
-                let body = Body::of(&c[2]);
+                let (own, said) = marks::split_end(&c[2]);
+                let body = Body::of(own);
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
                 let most = if role.spec { 240 } else { 160 };
-                if planning::without_marks(&body.own).chars().count() > most
-                    || is_field_label(&body.own)
-                {
+                if body.own.chars().count() > most || is_field_label(&body.own) {
                     continue;
                 }
                 let own = leading_done(&body.own).filter(|_| st != State::Done);
@@ -1459,7 +1355,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 } else if st != State::Done && body.says_blocked() {
                     st = State::Blocked;
                 }
-                if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
+                if let Some(mut it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
+                    it.source.marks = said;
                     goes_on = Some(items.len());
                     items.push(it);
                 }
@@ -1488,6 +1385,182 @@ mod tests {
             all_in_flight: false,
             spec: false,
             active_only: false,
+        }
+    }
+
+    /// Everything that was read of each row, and its marks apart.
+    fn read_all(text: &str) -> (Vec<String>, Vec<marks::Marks>) {
+        let role = role_for("ROADMAP.md").unwrap();
+        let rows = parse_markdown("ROADMAP.md", text, &role).into_iter();
+        let apart = |mut i: Item| {
+            let marks = std::mem::take(&mut i.source.marks);
+            (format!("{i:?}"), marks)
+        };
+        rows.map(apart).unzip()
+    }
+
+    fn marks_of(goal: &str, value: &str, effort: &str) -> marks::Marks {
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        marks::Marks {
+            goal: some(goal),
+            value: some(value),
+            effort: some(effort),
+        }
+    }
+
+    #[test]
+    fn a_marked_row_is_read_as_the_same_row_without_marks() {
+        let all = marks_of("G1, G2", "high", "small");
+        let end = " (goal: G1, G2) (Value: High) (effort: small)";
+        let long = "word ".repeat(80);
+        for row in [
+            "- [ ] A1 Shed",
+            "- [x] **Shed** `code` #12  ",
+            "- [ ] Door, depends on A1 and A2",
+            "- [ ] Door, blocked by the paint",
+            "- [~] Door (P1) (owner: Bo) (done when: it (really) shuts)",
+            &format!("- [ ] {long} blocked by A1"),
+            "* Lamp",
+            "3. Lamp, depends on A1",
+        ] {
+            for below in [
+                "",
+                "  and A3, once dry\n",
+                "  - Done when: it is dry\n",
+                "\n  more\n",
+                "- [ ] Next\n",
+            ] {
+                let head = "# Roadmap\n## Todo\n- [ ] A1 Hut\n";
+                let plain = read_all(&format!("{head}{row}\n{below}"));
+                let marked = read_all(&format!("{head}{row}{end}\n{below}"));
+                assert_eq!(marked.0, plain.0);
+                assert_eq!(marked.1[1], all, "{row}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_marked_cell_is_read_as_an_empty_one() {
+        let table = |goal: &str, value: &str, effort: &str| {
+            let head = "# Roadmap\n| ID | Goal | **Value** | Task | Effort | Depends on | Notes | Status |\n|---|---|---|---|---|---|---|---|\n| B1 | | | Hut | | | | done |\n";
+            read_all(&format!("{head}| B2 | {goal} | {value} | Door \\| gate | {effort} | B1 | blocked by Bo | todo |\n"))
+        };
+        let plain = table("", "", "");
+        let marked = table("G1", "`high`", "Large");
+        assert!(plain.0[1].contains("B2 — Door"), "{}", plain.0[1]);
+        assert_eq!(marked.0, plain.0);
+        assert_eq!(marked.1[1], marks_of("G1", "high", "large"));
+        // so a row whose second cell says that it is blocked still says so
+        let text = "# Roadmap\n| Task | Value | Notes | Status |\n|---|---|---|---|\n| Door | high | blocked by Bo | todo |\n";
+        assert!(read_all(text).0[0].contains("state: Blocked"));
+    }
+
+    #[test]
+    fn what_is_no_mark_is_text_as_any_other() {
+        for row in [
+            "Door (value: high) then paint",
+            "The (value: high) Door",
+            "Door (value: 5)",
+            "Door (goal: speed)",
+            "Door (goal: G1 and A2)",
+            "Door (value: high) (value: low)",
+            "Door (value: high) (risk: low)",
+            "Door(value: high)",
+            "Read `(value: high)`",
+            "Read `the (value: high)",
+            "Go (value: high)",
+            "Door (done when: it says (value: high)",
+        ] {
+            let role = role_for("ROADMAP.md").unwrap();
+            let it = parse_markdown("ROADMAP.md", &format!("- [ ] {row}\n"), &role).remove(0);
+            assert_eq!(it.text, clean(row));
+            assert_eq!(it.source.row, row);
+            assert_eq!(it.source.marks, marks::Marks::default(), "{row}");
+        }
+        let one = |head: &str, row: &str| {
+            let rule = "|---".repeat(head.matches('|').count() - 1);
+            let role = role_for("ROADMAP.md").unwrap();
+            parse_markdown(
+                "ROADMAP.md",
+                &format!("# Roadmap\n{head}\n{rule}|\n{row}\n"),
+                &role,
+            )
+            .remove(0)
+        };
+        for (head, row, text) in [
+            // the first column names the row
+            (
+                "| Goal | Task | Status |",
+                "| G1 | Fast | todo |",
+                "G1 — Fast",
+            ),
+            (
+                "| Task | Value | Status |",
+                "| Door | 5 days | todo |",
+                "Door — 5 days",
+            ),
+            (
+                "| Task | Value for us | Status |",
+                "| Door | high | todo |",
+                "Door — high",
+            ),
+            (
+                "| Task | Value | Value | Status |",
+                "| Door | high | low | todo |",
+                "Door — high",
+            ),
+            // a cell too many: nothing says which is which
+            (
+                "| Task | Value | Status |",
+                "| Door | high | x | todo |",
+                "Door — high",
+            ),
+            // nothing else names the row
+            ("| ID | Value | Status |", "| 5 | high | todo |", "5 — high"),
+        ] {
+            let it = one(head, row);
+            assert_eq!(
+                (it.text.as_str(), &it.source.marks),
+                (text, &marks::Marks::default())
+            );
+        }
+    }
+
+    #[test]
+    fn the_cut_line_is_no_part_of_the_rows_around_it() {
+        let list = |cut: &str| {
+            read_all(&format!("# Roadmap\n- [ ] Shed\n{cut}\n- [ ] Door, depends on Shed\n  - Done when: it shuts\n"))
+        };
+        let cut = "<!-- cut line: first release -->";
+        assert_eq!(list(cut), list(""));
+        let table = |cut: &str| {
+            format!(
+                "# Roadmap\n| Task | Status |\n|---|---|\n| Shed | todo |\n{cut}| Door | todo |\n"
+            )
+        };
+        let with = table("| Cut line: first release | |\n");
+        let titles = |t: &str| {
+            let role = FileRole {
+                all_in_flight: true,
+                ..role()
+            };
+            let rows = parse_markdown("ROADMAP.md", t, &role).into_iter();
+            rows.map(|i| i.text).collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&with), titles(&table("")));
+        let at = marks::cut_line;
+        assert_eq!(
+            (at(&with), at(&format!("- a\n{cut}\n{cut}\n"))),
+            (Some(5), Some(2))
+        );
+        for none in [
+            format!("```\n{cut}\n```\n"),
+            format!("- a {cut}\n"),
+            "| Cut line: first release |\n|---|\n".into(),
+            table("| Cut line: first release | todo |\n"),
+            "- [ ] Cut line: first release\n".into(),
+        ] {
+            assert_eq!(at(&none), None, "{none}");
         }
     }
 
@@ -2017,295 +2090,6 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(rows(&plain), rows(&more));
-    }
-
-    fn roadmap(md: &str) -> Vec<Item> {
-        let mut all = parse_markdown("ROADMAP.md", md, &role_for("ROADMAP.md").unwrap());
-        for (n, i) in all.iter_mut().enumerate() {
-            i.id = format!("i{n}");
-        }
-        all
-    }
-
-    /// What the queue, the holds and the claims go by.
-    #[allow(clippy::type_complexity)]
-    fn judged(all: &[Item]) -> Vec<(String, State, Vec<u32>, Option<String>, Vec<String>, String)> {
-        let named = crate::depends::Named::new(all);
-        let one = |i: &Item| {
-            let waits = named.waits_for(i).into_iter().map(|o| o.title().into());
-            let title = planning::without_marks(i.title());
-            let refs = i.by_all_cells().refs;
-            (
-                title,
-                i.state,
-                refs,
-                i.row_id.clone(),
-                waits.collect(),
-                i.source.name.clone(),
-            )
-        };
-        all.iter().map(one).collect()
-    }
-
-    #[test]
-    fn a_goal_value_or_effort_column_hides_nothing_of_a_row() {
-        let rows = [
-            ["ID", "Task", "Notes", "Status"],
-            ["---", "---", "---", "---"],
-            ["A1", "Shed", "needs PR #7", "todo"],
-            ["", "Door", "blocked by the vendor", "todo"],
-            ["", "Roof P1", "depends on Shed", "todo"],
-            ["", "Lamp", "needs a lawyer", ""],
-            ["", "Gate", "open question", "todo"],
-        ];
-        let table = |mark: Option<(usize, &str, &str)>| {
-            let mut out = String::from("# Roadmap\n");
-            for (n, row) in rows.iter().enumerate() {
-                let mut row = row.map(String::from).to_vec();
-                if let Some((at, head, cell)) = mark {
-                    row.insert(at, [head, "---", cell][n.min(2)].into());
-                }
-                out.push_str(&format!("| {} |\n", row.join(" | ")));
-            }
-            roadmap(&out)
-        };
-        let plain = table(None);
-        assert_eq!(plain[1].state, State::Blocked);
-        assert_eq!(judged(&plain)[2].4, ["A1 — Shed"]);
-        for (head, cell) in [
-            ("Goal", "G1"),
-            ("Goals", "G1, G2 and GOAL-3"),
-            ("Value", "**High**"),
-            ("Effort", "xs"),
-        ] {
-            for at in 0..=4 {
-                let marked = table(Some((at, head, cell)));
-                let texts: std::collections::BTreeSet<_> = marked.iter().map(|i| &i.hash).collect();
-                assert_eq!(texts.len(), marked.len(), "{head} at {at}");
-                assert_eq!(judged(&marked), judged(&plain), "{head} at {at}");
-                for (m, p) in marked.iter().zip(&plain) {
-                    // an approval goes by the hash of the text: either both stay, or neither does
-                    assert_eq!(m.hash == p.hash, m.text == p.text);
-                    // and the lead runner's by the whole row
-                    assert_ne!(m.source.row, p.source.row);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn only_a_mark_is_left_out_of_a_title() {
-        let one = |head: &str, row: &str| {
-            let line = "|---".repeat(head.matches('|').count() - 1);
-            roadmap(&format!("# Roadmap\n{head}\n{line}|\n{row}\n")).remove(0)
-        };
-        for (head, row, title) in [
-            // here the goal is what names the row
-            ("| Goal | Owner | Status |", "| M1 | Bo | todo |", "M1 — Bo"),
-            ("| # | Goal | Status |", "| 1 | G1 | todo |", "1 — G1"),
-            (
-                "| Value | Effort | Status |",
-                "| high | low | todo |",
-                "high — low",
-            ),
-            // words that can matter stay
-            (
-                "| Task | Value | Status |",
-                "| Shed | blocked by legal | todo |",
-                "Shed — blocked by legal",
-            ),
-            (
-                "| Task | Goal | Status |",
-                "| Shed | OQ-3 | todo |",
-                "Shed — OQ-3",
-            ),
-            (
-                "| Task | Goal | Status |",
-                "| Shed | P1 | todo |",
-                "Shed — P1",
-            ),
-            (
-                "| Task | Effort | Status |",
-                "| Shed | 2 days | todo |",
-                "Shed — 2 days",
-            ),
-            (
-                "| Epic | Goal | Notes | Status |",
-                "| Shed | G1 | dry | todo |",
-                "Shed — dry",
-            ),
-        ] {
-            assert_eq!(one(head, row).title(), title, "{head}");
-        }
-        assert_eq!(
-            one(
-                "| Task | Value | Status |",
-                "| Shed | blocked by legal | todo |"
-            )
-            .state,
-            State::Blocked
-        );
-        // where cells were shifted, nothing says which is the goal; one with an escaped pipe shifts none
-        assert_eq!(
-            one("| Task | Goal | Status |", "| Merge A1 | A2 | G1 | todo |").title(),
-            "Merge A1 — A2"
-        );
-        assert_eq!(
-            one(
-                "| ID | Value | Task | Status |",
-                "| A1 | high | a \\| b blocked by Bo | todo |"
-            )
-            .state,
-            State::Todo
-        );
-        assert_eq!(
-            one(
-                "| ID | Value | Task | Status |",
-                "| A1 | high | blocked by a \\| b | todo |"
-            )
-            .state,
-            State::Blocked
-        );
-        // rows with the same marks in front are told apart
-        let it = one(
-            "| Value | Effort | Task | Status |",
-            "| high | small | Shed | todo |",
-        );
-        assert_eq!(
-            (it.text.as_str(), it.title(), it.source.unmarked.is_some()),
-            ("Shed", "Shed", false)
-        );
-        // what cannot be read as a value stays, and hides nothing
-        for cell in ["5", "TBD", "–", "2 days"] {
-            for head in ["Value", "Effort"] {
-                let row = format!("| A1 | {cell} | Shed blocked by Bo | todo |");
-                let it = one(&format!("| ID | {head} | Task | Status |"), &row);
-                assert_eq!(it.state, State::Blocked, "{row}");
-                assert_eq!(it.title(), format!("A1 — {cell} — Shed blocked by Bo"));
-            }
-        }
-        let it = one(
-            "| ID | Goal | Task | Status |",
-            "| A1 | Open fast | Shed blocked by Bo | todo |",
-        );
-        assert_eq!(it.state, State::Blocked);
-        // a name that is too short for an item alone hides none
-        let it = one(
-            "| Value | Effort | Task | Status |",
-            "| high | small | UI | todo |",
-        );
-        assert_eq!((it.text.as_str(), it.title()), ("high — small", "UI"));
-        // the text and the hash of a file that had such a column are what they were
-        let it = one("| Task | Effort | Status |", "| Shed | S | todo |");
-        assert_eq!((it.text.as_str(), it.title()), ("Shed — S", "Shed"));
-        assert_eq!(it.hash, crate::queue::item_hash("Shed — S"));
-    }
-
-    #[test]
-    fn marks_in_the_text_change_neither_what_blocks_a_row_nor_whether_it_is_one() {
-        let long = "word ".repeat(31);
-        let rows = [
-            "A1 Shed".to_string(),
-            "Door, depends on Shed".into(),
-            "Roof, depends on A1, and after Lamp".into(),
-            "Lamp PR #7".into(),
-            "Gate blocked by legal P1".into(),
-            long.trim().into(),
-        ];
-        let marks = "(goal: G1) (Value: high) (effort: S)";
-        for bullet in ["- [ ]", "-"] {
-            let of = |f: &dyn Fn(&String) -> String| {
-                let all: Vec<_> = rows
-                    .iter()
-                    .map(|r| format!("{bullet} {}\n", f(r)))
-                    .collect();
-                roadmap(&format!("## Next\n{}", all.concat()))
-            };
-            let strip = |all: Vec<Item>| -> Vec<_> {
-                let all = judged(&all).into_iter();
-                all.map(|(t, s, r, id, w, _)| {
-                    let w: Vec<_> = w.iter().map(|w| planning::without_marks(w)).collect();
-                    (t, s, r, id, w)
-                })
-                .collect()
-            };
-            let plain = of(&|r| r.clone());
-            let marked = of(&|r| format!("{r} {marks}"));
-            assert_eq!(plain.len(), rows.len());
-            assert!(plain.iter().zip(&marked).all(|(p, m)| p.hash != m.hash));
-            assert_eq!(strip(marked), strip(plain));
-            // before the text it is still an item, and a mark alone is none
-            assert_eq!(of(&|r| format!("{marks} {r}")).len(), rows.len());
-            assert!(of(&|_| "(goal: G1)".into()).is_empty());
-        }
-    }
-
-    #[test]
-    fn a_cut_line_is_no_item_and_the_rows_around_it_are_read_as_without_it() {
-        let list = "# Roadmap\n- [ ] One and\nmore\nCUT- [ ] Two\nCUT  Done when: it runs\nCUT  - [ ] Three, depends on One\n\n## Next\nCUT- Four\n";
-        let table = "# Roadmap\n| Task | Done when | Status |\nCUT|---|---|---|\n| One | a | todo |\nCUT| Two | b | |\n";
-        let read = |md: &str| -> Vec<_> {
-            let all = roadmap(md).into_iter();
-            all.map(|i| (i.text, i.hash, i.state, i.section, i.done_when, i.source))
-                .collect()
-        };
-        for (md, cuts) in [
-            (
-                list,
-                &[
-                    "<!-- cut line: first release -->",
-                    "  <!--Cut Line: First release-->  ",
-                ][..],
-            ),
-            (
-                table,
-                &[
-                    "<!-- cut line: first release -->",
-                    "| **Cut line: first release** | | |",
-                    "| - | Cut line: first release | — |",
-                    "| Cut line: first release |",
-                ],
-            ),
-        ] {
-            for cut in cuts {
-                let with = md.replace("CUT", &format!("{cut}\n"));
-                assert_eq!(read(&with), read(&md.replace("CUT", "")), "{cut}");
-            }
-        }
-        // a table that is written anew below it has its own header
-        let md = "# Roadmap\n| Task | Status |\n|---|---|\n| One | todo |\n<!-- cut line: first release -->\n| Status | Task |\n|---|---|\n| done | Two |\n";
-        let got: Vec<_> = roadmap(md).into_iter().map(|i| (i.text, i.state)).collect();
-        assert_eq!(
-            got,
-            [
-                ("One".to_string(), State::Todo),
-                ("Two".to_string(), State::Done)
-            ]
-        );
-        // where no line under the header says that it is a table, no cell is taken for a mark
-        let md = "# Roadmap\n| Task | Goal | Status |\n| Shed | G1 | todo |\n";
-        assert_eq!(roadmap(md)[0].title(), "Shed — G1");
-        // what is written right below it belongs to no row
-        let md = "# Roadmap\n- [ ] One\n  Done when: it runs\n<!-- cut line: first release -->\nAll this is blocked by legal.\n";
-        let it = roadmap(md).remove(0);
-        assert_eq!(
-            (it.source.row.as_str(), it.source.check.as_deref()),
-            ("One", Some("it runs"))
-        );
-        assert_eq!(cut_line("a\n```\n<!-- cut line: first release -->\n```\n| Cut line: first release | |\n<!-- cut line: first release -->\n"), Some(5));
-        for no in [
-            "- [ ] Cut line: first release",
-            "| Cut line: first release | todo |",
-            "| Cut line | |",
-            "`<!-- cut line: first release -->`",
-            "<!-- cut line: second release -->",
-        ] {
-            assert!(!is_cut_line(no), "{no}");
-        }
-        assert_eq!(
-            roadmap("| Task | Status |\n|---|---|\n| Cut line: first release | todo |\n").len(),
-            1
-        );
     }
 
     #[test]

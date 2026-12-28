@@ -15,7 +15,6 @@ use crate::links;
 use crate::manifest::{self, ManifestState, TrackerKind, Visibility};
 use crate::model::{Counts, Kind, Project, State, TrackedItem};
 use crate::parse;
-use crate::planning::Planned;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -431,7 +430,6 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
         ..Default::default()
     };
     let mut roadmap_found = false;
-    let mut texts = std::collections::HashMap::new();
     for (rel, kind) in wanted {
         let text = match gh.file(slug, &rel, gh.opts.max_file_bytes) {
             Fetched::Text(t) => t,
@@ -454,11 +452,12 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
             },
         };
         let found = parse::parse_markdown(&rel, &text, &role);
+        let cut = crate::marks::cut_line(&text).map(|n| (rel.clone(), n as u32));
         let logged = kind.is_some_and(|k| crate::scan::add_log(&mut p, &rel, &text, k));
         if found.is_empty() && !logged {
             continue;
         }
-        p.sources.push(rel.clone());
+        p.sources.push(rel);
         match kind {
             Some(k) if k != TrackerKind::Roadmap => {
                 for item in found {
@@ -469,9 +468,9 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
             }
             _ => {
                 roadmap_found = true;
+                p.cuts.extend(cut);
                 p.items.extend(found);
                 p.items.truncate(MAX_ITEMS);
-                texts.insert(rel, text);
             }
         }
     }
@@ -479,32 +478,19 @@ fn read_repo(gh: &Gh, org: &str, slug: &str) -> Option<Project> {
         // nothing readable to show: a placeholder says the same
         return None;
     }
-    finish(&mut p, roadmap_found, &texts);
+    finish(&mut p, roadmap_found);
     Some(p)
 }
 
-fn finish(p: &mut Project, roadmap_found: bool, texts: &HashMap<String, String>) {
+fn finish(p: &mut Project, roadmap_found: bool) {
     for (n, t) in p.tracked.iter_mut().enumerate() {
         t.item.id = format!("t{n}");
     }
     for (n, it) in p.items.iter_mut().enumerate() {
         it.id = format!("i{n}");
     }
-    let plan = crate::planning::read_from(&p.items, |file| texts.get(file).cloned());
-    p.cuts = plan.cuts;
-    // owners, dates and milestones are not read for such a repository
-    let marks = |(id, all): (String, Planned)| {
-        let own = Planned {
-            owner: None,
-            due: None,
-            milestone: None,
-            bad_due: None,
-            ..all
-        };
-        (own != Planned::default()).then_some((id, own))
-    };
-    p.planned = plan.planned.into_iter().filter_map(marks).collect();
-    p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items, &p.planned);
+    p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items);
+    p.planned = crate::planning::marks_of(&p.items);
     p.counts = Counts::default();
     for it in &p.items {
         match it.state {

@@ -4,7 +4,6 @@
 use crate::depends::{in_other_projects, is_called, queueable, Named};
 use crate::model::{Branch, Item, Project, State, WorktreeInfo};
 use crate::parse::{any, block_words, has, norm, pr_refs};
-use crate::planning::without_marks;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -216,24 +215,17 @@ pub fn job_slug(item_text: &str) -> Option<String> {
     (words >= 2).then_some(out)
 }
 
-/// The text of an item that the runner's branch for it takes its words from: the short one, without the cells of its goal, value and effort, or
-/// where a table row's first cells have too few words, all its cells.
+/// The text of an item that the runner's branch for it takes its words from: the short one, or where a table row's first cells have too few
+/// words, all its cells.
 pub fn branch_text(it: &Item) -> &str {
-    let text = it.unmarked();
-    match job_slug(&without_marks(text)) {
-        Some(_) => text,
+    match job_slug(&it.text) {
+        Some(_) => &it.text,
         None => &it.source.name,
     }
 }
 
-/// The words of the runner's branch for an item with this [`branch_text`]. Without plain words in it they are a hash of it. What it says of
-/// its goal, value and effort is left out: it can change while the branch is there.
+/// The words of the runner's branch for an item with this [`branch_text`]. Without plain words in it they are a hash of it.
 pub fn branch_words(text: &str) -> String {
-    let own = without_marks(text);
-    words_with_marks(if own.is_empty() { text } else { &own })
-}
-
-fn words_with_marks(text: &str) -> String {
     job_slug(text).unwrap_or_else(|| format!("item-{}", item_hash(text)))
 }
 
@@ -241,32 +233,7 @@ fn words_with_marks(text: &str) -> String {
 /// or the runner's `queue/` branch for exactly this item (see [`branch_words`]).
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
-        let words = without_job_tag(rest);
-        // a goal, a value or an effort can have been written into the row after the branch was made, and an older version took their words too
-        // the title leaves out a check, which can be what tells two rows apart. An item that comes back from the window has no `source`
-        let title = match &it.done_when {
-            Some(check) if it.kind == crate::model::Kind::Table => {
-                &format!("{} {check}", it.title())
-            }
-            // the text of a list row has the check with its "done when"
-            Some(_) => "",
-            None => it.title(),
-        };
-        let older = it
-            .source
-            .all
-            .as_deref()
-            .filter(|_| job_slug(&it.text).is_none());
-        let all = [
-            branch_text(it),
-            it.unmarked(),
-            &it.text,
-            title,
-            older.unwrap_or_default(),
-        ];
-        let mut texts = all.into_iter();
-        return texts
-            .any(|t| !t.is_empty() && (branch_words(t) == words || words_with_marks(t) == words));
+        return branch_words(branch_text(it)) == without_job_tag(rest);
     }
     let Some(rest) = AGENT_PREFIXES
         .iter()
@@ -274,26 +241,12 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     else {
         return false;
     };
-    let title = it.name();
-    let (bw, item_words) = (words(rest), words(&title));
-    // the words of its goal, value and effort can stand beside those of the item, but are none alone
-    let cells = it
-        .source
-        .unmarked
-        .as_ref()
-        .map(|_| crate::done_when::split(&it.text).0);
-    let marked = words(&format!("{} {}", it.title(), cells.unwrap_or_default()));
-    let of_item = bw.iter().filter(|w| item_words.contains(w)).count();
-    if bw.len() < 2
-        || of_item < item_words.len().clamp(1, 2)
-        || !bw
-            .iter()
-            .all(|w| item_words.contains(w) || marked.contains(w))
-    {
+    let (bw, item_words) = (words(rest), words(it.title()));
+    if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
         return false;
     }
     // a branch for what this row waits for is not work on this row
-    let (own, named) = crate::depends::own_and_named(&crate::planning::with_stops(it.title()));
+    let (own, named) = crate::depends::own_and_named(it.title());
     let (own, named) = (words(&own), words(&named));
     bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
@@ -1044,204 +997,6 @@ pub(crate) mod tests {
         let other = read("i1", "- [ ] Docs (done when: the import opens)");
         let branch = "queue/docs-done-when-the-export-opens-j1a1";
         assert!(branch_names_item(branch, &one) && !branch_names_item(branch, &other));
-    }
-
-    #[test]
-    fn a_branch_made_before_a_mark_was_written_still_holds_its_row() {
-        let read = |md: &str| {
-            let role = crate::parse::role_for("ROADMAP.md").unwrap();
-            crate::parse::parse_markdown("ROADMAP.md", md, &role).remove(0)
-        };
-        let table = |head: &str, line: &str, row: &str| {
-            read(&format!(
-                "| Task |{head} Notes | Status |\n|---|{line}---|---|\n| {row} | todo |\n"
-            ))
-        };
-        let marks = "(goal: G1) (value: medium) (effort: large)";
-        for (before, after) in [
-            (
-                read("- [ ] Sell bread\n"),
-                read(&format!("- [ ] Sell bread {marks}\n")),
-            ),
-            (
-                read("- [ ] Export\n"),
-                read(&format!("- [ ] Export {marks}\n")),
-            ),
-            (
-                table("", "", "Sell | fresh bread"),
-                table(" Value |", "---|", "Sell | medium | fresh bread"),
-            ),
-            (
-                table("", "", "Export | –"),
-                table(" Value |", "---|", "Export | medium | –"),
-            ),
-        ] {
-            let branch = format!("queue/{}-j3a1", branch_words(branch_text(&before)));
-            assert!(branch_names_item(&branch, &before), "{branch}");
-            assert!(branch_names_item(&branch, &after), "{branch}");
-            assert!(!branch_names_item(
-                &branch,
-                &read("- [ ] Sell cake (value: medium)\n")
-            ));
-        }
-        // nor does another mark, or none, let go of it
-        let (high, low) = (
-            read("- [ ] Sell bread (value: high)\n"),
-            read("- [ ] Sell bread (value: low)\n"),
-        );
-        let branch = format!("queue/{}-j3a1", branch_words(branch_text(&high)));
-        assert!(
-            branch_names_item(&branch, &low)
-                && branch_names_item(&branch, &read("- [ ] Sell bread\n"))
-        );
-        let cell = |v| table(" Value |", "---|", &format!("Sell | {v} | fresh bread"));
-        let branch = format!("queue/{}-j3a1", branch_words(branch_text(&cell("high"))));
-        assert!(branch_names_item(&branch, &cell("medium")), "{branch}");
-        // a column that is put between the task and its check, too
-        let of = |rows: &str| {
-            crate::parse::parse_markdown(
-                "ROADMAP.md",
-                &format!("# Roadmap\n{rows}"),
-                &crate::parse::role_for("ROADMAP.md").unwrap(),
-            )
-            .remove(0)
-        };
-        let was = of(
-            "| Task | Done when | Status |\n|---|---|---|\n| Sell bread | tests pass | todo |\n",
-        );
-        let now = of("| Task | Value | Done when | Status |\n|---|---|---|---|\n| Sell bread | high | tests pass | todo |\n");
-        let branch = format!("queue/{}-j3a1", branch_words(branch_text(&was)));
-        assert!(branch_names_item(&branch, &now), "{branch}");
-        assert!(now.is_named(&was.text, std::slice::from_ref(&now)));
-        let sent: Item = serde_json::from_str(&serde_json::to_string(&now).unwrap()).unwrap();
-        assert!(branch_names_item(&branch, &sent), "{branch}");
-        // and one that an older version named by all cells of a row
-        let short = of("| ID | Value | Task | Status |\n|---|---|---|---|\n| A1 | high | Sell fresh bread | todo |\n");
-        assert!(branch_names_item(
-            "queue/high-sell-fresh-bread-j3a1",
-            &short
-        ));
-        // which tells two rows apart
-        let other = of("| Task | Value | Done when | Status |\n|---|---|---|---|\n| Sell bread | low | import opens | todo |\n");
-        assert!(!branch_names_item(&branch, &other));
-        assert!(!branch_names_item(
-            &format!("queue/{}-j3a1", branch_words(branch_text(&other))),
-            &now
-        ));
-        // a quoted mark is a word of the item, and a long text is cut after its marks are gone
-        assert_eq!(
-            read("- [ ] Read `(value: high)`\n").name(),
-            "Read (value: high)"
-        );
-        for n in [44, 47, 60] {
-            let long = "word ".repeat(n);
-            let marked = read(&format!("- [ ] {long}end (goal: G1) (value: high)\n"));
-            assert_eq!(marked.name(), read(&format!("- [ ] {long}end\n")).name());
-        }
-        // the words of a mark are not those of the item
-        assert!(!branch_names_item("claude/high-value", &high));
-        assert!(branch_names_item("claude/sell-bread", &high));
-        assert!(branch_names_item("claude/sell-bread-value-high", &high));
-        assert!(branch_names_item(
-            "claude/export-value-high",
-            &read("- [ ] Export (value: high)\n")
-        ));
-        assert!(!branch_names_item(
-            "claude/value-high",
-            &read("- [ ] Export (value: high)\n")
-        ));
-        assert!(branch_names_item(
-            "claude/sell-fresh-bread-high",
-            &cell("high")
-        ));
-        // an older version took them for a branch
-        assert!(branch_names_item("queue/sell-bread-value-high-j3a1", &high));
-        // a run log that names the item as it was called before
-        let mut all = vec![high.clone(), low.clone()];
-        for (n, i) in all.iter_mut().enumerate() {
-            i.id = format!("i{n}");
-        }
-        assert!(all[0].is_named("Sell bread", &all[..1]));
-        assert!(all[0].is_named("Sell bread (value: low)", &all[..1]));
-        // another goal can be another row, which is gone
-        let goal = |g: &str| read(&format!("- [ ] Write tests (goal: {g})\n"));
-        assert!(!goal("G2").is_named("Write tests (goal: G1)", &[goal("G2")]));
-        assert!(goal("G2").is_named("Write tests", &[goal("G2")]));
-        let checked = read("- [ ] Sell bread (value: high) (done when: it runs)\n");
-        assert!(checked.is_named(
-            "Sell bread (done when: it runs)",
-            std::slice::from_ref(&checked)
-        ));
-        // marks end no list of what a row waits for
-        for row in [
-            "- [x] Hut\n- [ ] Roof tiles\n- [ ] Door, depends on Hut (goal: G1) (value: high), and after Roof tiles\n",
-            "| Task | Notes | Status |\n|---|---|---|\n| Hut | x | done |\n| Roof tiles | x | todo |\n| Door, depends on Hut (goal: G1) | and after Roof tiles | todo |\n",
-        ] {
-            let role = crate::parse::role_for("ROADMAP.md").unwrap();
-            let mut rows = crate::parse::parse_markdown("ROADMAP.md", &format!("# Roadmap\n{row}"), &role);
-            for (n, i) in rows.iter_mut().enumerate() {
-                i.id = format!("i{n}");
-            }
-            let first = unfinished_dependency(&rows, &rows[2]);
-            assert_eq!(first.map(|i| i.id.as_str()), Some("i1"), "{row}");
-        }
-        // nor does a name go on after one
-        let rows = |text: &str| {
-            let role = crate::parse::role_for("ROADMAP.md").unwrap();
-            let mut rows =
-                crate::parse::parse_markdown("ROADMAP.md", &format!("# Roadmap\n{text}"), &role);
-            for (n, i) in rows.iter_mut().enumerate() {
-                i.id = format!("i{n}");
-            }
-            rows
-        };
-        for row in [
-            "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) — paint walls\n- [ ] Lamp, depends on paint walls\n",
-            "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) (value: high) for the walls\n",
-            "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) (value: high) — paint walls\n",
-            "| Task | Notes | Status |\n|---|---|---|\n| Hut roof | x | todo |\n| Door, depends on Hut roof (goal: G1) (value: high) | paint walls | todo |\n",
-            "| Task | Notes | Status |\n|---|---|---|\n| Hut roof | x | todo |\n| Door, depends on Hut roof (goal: G1) | paint walls | todo |\n| Lamp, depends on paint walls | | todo |\n",
-        ] {
-            let all = rows(row);
-            let first = |n: usize| unfinished_dependency(&all, &all[n]).map(|i| i.id.clone());
-            assert_eq!(first(1).as_deref(), Some("i0"), "{row}");
-            if all.len() > 2 {
-                assert_eq!(first(2).as_deref(), Some("i1"), "{row}");
-                assert!(branch_names_item("claude/paint-walls", &all[1]), "{row}");
-            }
-        }
-        // a mark within a list makes no row the one that is named by the list
-        let list = rows("- [ ] A1 Hut\n- [ ] A2 Roof\n- [ ] B1 Door, depends on A1 (value: high) and A2\n- [ ] B2 Lamp, depends on A1 and A2\n");
-        let waits: Vec<_> = Named::new(&list)
-            .waits_for(&list[3])
-            .iter()
-            .map(|i| i.id.clone())
-            .collect();
-        assert_eq!(waits, ["i0", "i1"]);
-        // the words of a check are not those of another item
-        let export = read("- [ ] Add export (done when: tests pass)\n");
-        assert!(!branch_names_item(
-            "queue/add-export-tests-pass-j1a1",
-            &export
-        ));
-        // a check tells two rows apart
-        assert!(!branch_names_item(
-            "queue/sell-bread-j3a1",
-            &read("- [ ] Sell bread (done when: tests pass)\n")
-        ));
-        // a bracket that is no level tells rows apart, and a goal is no name of the row that is for it
-        assert!(!branch_names_item(
-            "queue/set-the-timeout-value-30s-j3a1",
-            &read("- [ ] Set the timeout (value: 60s)\n")
-        ));
-        let rows = crate::parse::parse_markdown(
-            "ROADMAP.md",
-            "# Roadmap\n- [ ] Cache the scan (goal: G1)\n- [ ] Announce, depends on goal G1\n",
-            &crate::parse::role_for("ROADMAP.md").unwrap(),
-        );
-        assert!(unfinished_dependency(&rows, &rows[1]).is_none());
-        assert!(!all[0].is_named("Sell bread", &all), "two are called that");
-        assert!(all[0].is_named("Sell bread (value: high)", &all));
     }
 
     #[test]

@@ -185,16 +185,11 @@ fn intent_reason(
     if items.is_empty() {
         return None;
     }
-    let merged = |i: &crate::model::Item| {
-        let mut rows = ledger.iter().filter(|r| r.status == "merged");
-        rows.any(|r| i.is_named(&r.item, &p.items))
-    };
-    // the branch can be of another row, which only its goal, value or effort tells apart
-    let open = |i: &crate::model::Item| {
-        let mut others = items.iter().filter(|o| o.id != i.id);
-        others.any(|o| o.state != crate::model::State::Done && o.name() == i.name() && !merged(o))
-    };
-    if items.iter().any(|i| merged(i) && !open(i)) {
+    if items.iter().any(|i| {
+        ledger
+            .iter()
+            .any(|r| r.status == "merged" && i.is_named(&r.item, &p.items))
+    }) {
         return Some("its run ledger row says merged".into());
     }
     if items.iter().all(|i| i.state == crate::model::State::Done) {
@@ -837,18 +832,6 @@ mod tests {
         // a merged ledger row is a reason too, even when the item is not ticked
         let q = super::plan("/r", &w[1..2], &[], &p, &[row("Add search", "merged")]);
         assert_eq!(q.candidates[0].reason, "its run ledger row says merged");
-        // but not when the branch can be of an open row that only a mark tells apart
-        let p = proj(vec![
-            item("i1", "Write tests (value: high)", State::Done, vec![]),
-            item("i2", "Write tests (value: low)", State::Todo, vec![]),
-        ]);
-        let w = [wt("queue/write-tests-j2a1", "SAFE", &["i1", "i2"])];
-        let high = row("Write tests (value: high)", "merged");
-        assert!(super::plan("/r", &w, &[], &p, std::slice::from_ref(&high))
-            .candidates
-            .is_empty());
-        let both = [high, row("Write tests (value: low)", "merged")];
-        assert_eq!(super::plan("/r", &w, &[], &p, &both).candidates.len(), 1);
     }
 
     #[test]

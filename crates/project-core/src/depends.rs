@@ -151,9 +151,7 @@ fn names_of(it: &Item) -> Vec<Name> {
     // the long form, without its marks: the short one may end before the name does
     let long = it.full_text.as_ref();
     let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
-    // nor its goal, value and effort: a list goes on after them, and a name does not
-    let text = crate::planning::with_stops(long.as_deref().unwrap_or(it.title()));
-    let mut out = in_text(&text);
+    let mut out = in_text(long.as_deref().unwrap_or(it.title()));
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
 }
@@ -192,15 +190,11 @@ fn pattern(want: &str, at_start: bool) -> String {
 /// count: rows that wait for the same item would name each other. A title may itself hold the words "depends on".
 pub(crate) fn is_called(it: &Item, want: &str) -> bool {
     let want = pattern(want, false);
-    // "goal G1" is no name of a row that is marked with it
-    let name = it.name();
-    if !norm(&name).contains(&want) {
+    if !norm(it.title()).contains(&want) {
         return false;
     }
-    let text = crate::planning::with_stops(it.title());
-    // a list with a mark in it, as it was matched above too
-    let own = [in_text(&text), in_text(&name)].concat();
-    let (rest, _) = own_and_named(&text);
+    let own = in_text(it.title());
+    let (rest, _) = own_and_named(it.title());
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))
 }
@@ -227,7 +221,7 @@ impl<'a> Named<'a> {
         Named {
             items: own
                 .map(|i| {
-                    let text = norm(&i.name());
+                    let text = norm(i.title());
                     let title = title(i, &text);
                     (i, text, title)
                 })
