@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { GuidanceNotes, NotesList } from "../components/GuidanceNotes";
 import { Detail } from "../components/Detail";
+import { shareCaption } from "./sharePrivate";
 import { noteItem, notesReach, noteViews, SEEN_TEXT, type Note } from "./guidance";
 import type { Project } from "./types";
 
@@ -11,7 +12,7 @@ const about = { id: "Q1", file: "llama.md", line: 3 };
 const note = (id: string, more: Partial<Note> = {}): Note => ({ id, project: "/r/llama", kind: "correction", text: `${id} llama`, item: null, created: 100, done: null, ...more });
 const notes = [note("a", { kind: "stop", item: about }), note("b", { kind: "next" }), note("c", { done: 200, item: about })];
 const render = <P extends object>(c: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(c, props));
-const list = (masked: boolean, item?: string) => render(NotesList, { ...noteViews(notes, masked, item), busy: false, onDone: () => {}, onDelete: () => {} });
+const list = (masked: boolean, item?: typeof about) => render(NotesList, { ...noteViews(notes, masked, item), busy: false, onDone: () => {}, onDelete: () => {} });
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const p = {
@@ -30,9 +31,13 @@ describe("guidance notes", () => {
     expect(out).not.toMatch(/<details[^>]* open/);
   });
   it("shows an item its own notes only", () => {
-    expect(noteViews(notes, false, "Q1").open.map((n) => n.id)).toEqual(["a"]);
-    expect(noteViews(notes, false, "Q1").done.map((n) => n.id)).toEqual(["c"]);
-    expect(noteViews(notes, false, "Q2")).toEqual({ open: [], done: [] });
+    expect(noteViews(notes, false, about).open.map((n) => n.id)).toEqual(["a"]);
+    expect(noteViews(notes, false, about).done.map((n) => n.id)).toEqual(["c"]);
+    expect(noteViews(notes, false, { ...about, id: "Q2" })).toEqual({ open: [], done: [] });
+    // the same row id in another file is another row
+    expect(noteViews(notes, false, { ...about, file: "other.md" })).toEqual({ open: [], done: [] });
+    const issue = note("d", { item: { id: "h", file: "GitHub issue #12", line: 0 } });
+    expect(noteViews([issue], false).open[0].about).toBe("h · GitHub issue #12");
   });
   it("names an item by its row id, or else by its hash", () => {
     expect(noteItem({ rowId: "Q1", hash: "h", file: "R.md", line: 2 })).toEqual({ id: "Q1", file: "R.md", line: 2 });
@@ -45,6 +50,10 @@ describe("guidance notes", () => {
   it("does not claim that a note was read, and says when the text is withheld", () => {
     expect(SEEN_TEXT).toContain("cannot tell whether an agent has read");
     expect(notesReach(false)).toContain("do not get the text");
+  });
+  it("says that the share switch also releases the notes", () => {
+    for (const on of [true, false]) expect(shareCaption("private", on)).toContain("guidance notes");
+    expect(shareCaption("public", false)).toContain("guidance notes");
   });
   it("renders in a browser without a form, and stands on the page of an item that is checked out", () => {
     const out = render(GuidanceNotes, { p, useGh: false, masked: false });

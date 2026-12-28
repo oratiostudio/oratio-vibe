@@ -6,7 +6,7 @@
 
 use crate::brief::{self, no_marks};
 use crate::model::Project;
-use crate::{ai_drafts, record, settings, share, worktrees};
+use crate::{ai_drafts, git, record, settings, share};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -84,13 +84,25 @@ fn file(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("guidance.json")
 }
 
+/// Whether git lists `folder` as a worktree of the repository at `main`. A plain list: it needs no default branch.
+fn listed(main: &str, folder: &str) -> bool {
+    let Ok(out) = git::run(Path::new(main), &["worktree", "list", "--porcelain"]) else {
+        return false;
+    };
+    let real = |p: &str| std::fs::canonicalize(p).ok();
+    let want = real(folder);
+    out.lines()
+        .filter_map(|l| l.strip_prefix("worktree "))
+        .any(|p| want.is_some() && real(p) == want)
+}
+
 /// What names a project here: the main folder of the repository, so that a worktree has the same notes. A folder that only points at
 /// another repository, which does not list it as its worktree, is its own.
 fn key(project: &Path) -> String {
     let here = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
     let main = record::main_root(&here);
     let own = record::plain(&here);
-    if main == own || worktrees::resolve(&main, &own).is_ok() {
+    if main == own || listed(&main, &own) {
         main
     } else {
         own
@@ -336,8 +348,10 @@ fn counted(kinds: &[Kind]) -> String {
 }
 
 fn about(n: &Note) -> String {
-    n.item.as_ref().map_or(String::new(), |i| {
-        format!(" (about [{}] {}:{})", i.id, i.file, i.line)
+    // a GitHub issue has no line
+    n.item.as_ref().map_or(String::new(), |i| match i.line {
+        0 => format!(" (about [{}] {})", i.id, i.file),
+        line => format!(" (about [{}] {}:{line})", i.id, i.file),
     })
 }
 

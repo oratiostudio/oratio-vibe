@@ -2,19 +2,21 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { errorText, UNLOCK } from "../lib/board";
 import { useShareChanges } from "../lib/sharePrivate";
+import { useNoteChanges } from "../lib/guidance";
 
-/** Exactly what a session gets that is started without a hand-off: the app adds the project brief to `task`. Read only once it is opened. */
+/** Exactly what a session gets that is started without a hand-off: the app adds the owner's open notes and the project brief to `task`. Read only once it is opened. */
 export function PromptPreview({ path, task, useGh, masked, label = "Preview exactly what the agent receives" }: { path: string; task: string; useGh: boolean; masked: boolean; label?: string }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<{ prompt: string } | string | null>(null);
   const share = useShareChanges();
+  const notes = useNoteChanges();
   useEffect(() => {
     setShown(null);
     if (!open || masked) return;
     let live = true;
     api.previewPrompt(path, task, useGh).then((r) => live && setShown(r), (e) => live && setShown(String((e as Error)?.message ?? e)));
     return () => { live = false; };
-  }, [open, masked, path, task, useGh, share]);
+  }, [open, masked, path, task, useGh, share, notes]);
   return (
     <details className="starter promptpreview" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>{label}</summary>
@@ -29,7 +31,7 @@ export function PromptText({ shown, masked }: { shown: { prompt: string } | stri
   if (typeof shown === "string") return <p className="muted small" role="alert">{errorText(shown, masked)}</p>;
   return (
     <>
-      <p className="muted small">The prompt it starts with. It is made again from the project's files when you start, with an id of its own for the pull request.</p>
+      <p className="muted small">The prompt it starts with. It is made again from the project's files and your open notes when you start, with an id of its own for the pull request.</p>
       <pre className="starterbox" tabIndex={0}>{shown.prompt}</pre>
     </>
   );

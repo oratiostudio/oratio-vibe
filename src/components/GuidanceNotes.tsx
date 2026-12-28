@@ -3,7 +3,7 @@ import { Button, FormControl, Label, Select, Textarea } from "@primer/react";
 import { api, isDesktop } from "../lib/api";
 import { errorText, UNLOCK } from "../lib/board";
 import { ago } from "../lib/format";
-import { KINDS, MAX_NOTE, noteItem, notesReach, noteViews, SEEN_TEXT, type NoteKind, type NotesPage, type NoteView } from "../lib/guidance";
+import { KINDS, MAX_NOTE, noteItem, NOTES_CHANGED, notesReach, noteViews, SEEN_TEXT, useNoteChanges, type NoteKind, type NotesPage, type NoteView } from "../lib/guidance";
 import { visibilityOf } from "../lib/org";
 import { useShareChanges } from "../lib/sharePrivate";
 import type { Item, Project } from "../lib/types";
@@ -19,7 +19,7 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
   const [kind, setKind] = useState<NoteKind>("correction");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [changes, setChanges] = useState(0);
+  const changes = useNoteChanges();
   const share = useShareChanges();
   useEffect(() => {
     if (!isDesktop) return;
@@ -30,7 +30,7 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
   const write = async (f: () => Promise<void>) => {
     setBusy(true);
     setFailed(null);
-    try { await f(); } catch (e) { setFailed(String((e as Error)?.message ?? e)); } finally { setBusy(false); setChanges((n) => n + 1); }
+    try { await f(); } catch (e) { setFailed(String((e as Error)?.message ?? e)); } finally { setBusy(false); window.dispatchEvent(new Event(NOTES_CHANGED)); }
   };
   const add = () => write(async () => {
     await api.addNote(p.path, kind, text, item ? noteItem(item) : null);
@@ -64,7 +64,7 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
               </div>
             )}
           {failed !== null && <p className="pnote" role="alert">Not saved{!masked && `: ${failed}`}</p>}
-          <NotesList {...noteViews(page.notes, masked, item && noteItem(item).id)} busy={busy} onDone={(id) => write(() => api.doneNote(p.path, id))} onDelete={(id) => write(() => api.deleteNote(p.path, id))} />
+          <NotesList {...noteViews(page.notes, masked, item && noteItem(item))} busy={busy} onDone={(id) => write(() => api.doneNote(p.path, id))} onDelete={(id) => write(() => api.deleteNote(p.path, id))} />
           {!page.open && !switchBelow && <SharePrivateSwitch projectPath={p.path} visibility={visibilityOf(p)} />}
         </>
       )}
