@@ -572,7 +572,7 @@ exports.
 - **Flows** are read from `docs/FLOWS.md`: each `## ` heading is a flow, with a line `Who:`, a line `Goal:` and numbered steps below it. What is
   missing is named, other text is said to be there but not shown, and the page offers a [template](crates/project-core/src/flows_template.md) to copy.
 - **Screens** are PNG images that you or your agent put into `docs/screens/<item id>/`, such as `docs/screens/CA8/board.png`. A change has at most 10, each
-  at most 3 MB and 40 million pixels. The app takes no screenshots, and it follows no link.
+  at most 3 MB and 40 million pixels, and 80 million together. The app takes no screenshots, and it follows no link.
 - **Approval** is for the images as you saw them. When one is changed, renamed, added or taken away, the change needs approval again. You can
   withdraw it. While a file in the folder cannot be shown, the change cannot be approved. Approvals are lines in the project's saved record in the
   app's data folder; nothing is written into the project. The audit export does not list them yet.

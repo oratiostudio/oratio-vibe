@@ -176,7 +176,7 @@ fn only_png_files_within_the_limits_are_shown() {
 #[test]
 fn an_image_that_is_cut_off_is_not_shown() {
     let whole = png_of(2, 2, "pixels");
-    assert_eq!(png(&whole), Ok(()));
+    assert_eq!(png(&whole), Ok(4));
     for n in 0..whole.len() {
         assert_eq!(png(&whole[..n]), Err(Skip::NotPng), "{n}");
     }
@@ -263,6 +263,42 @@ fn an_approval_holds_only_for_the_screens_as_they_were() {
     fs::rename(from, to.join("CA2/c.png")).unwrap();
     assert_eq!(f.state("CA2"), State::Changed);
     withdraw(f.data.path(), &f.p, "CA2", NOW).unwrap();
+    assert_eq!(f.state("CA2"), State::Open);
+}
+
+#[test]
+fn the_images_of_a_change_have_a_limit_together() {
+    let f = fix();
+    for n in ["a", "b", "c"] {
+        f.put(&format!("{SCREENS}/CA2/{n}.png"), png_of(8000, 5000, ""));
+    }
+    assert_eq!(f.skipped("CA2"), [("c.png".into(), Skip::TooLarge)]);
+}
+
+#[test]
+fn a_withdrawal_holds_also_when_git_does_not_name_the_repository() {
+    let f = fix();
+    let git = |args: &[&str]| {
+        let mut run = std::process::Command::new("git");
+        let run = run.args(["-C", &f.p.path]).args(args).status();
+        assert!(run.unwrap().success());
+    };
+    f.put(&format!("{SCREENS}/CA2/a.png"), png_of(2, 2, "one"));
+    git(&["init", "-q"]);
+    let url = "https://github.com/o/r.git";
+    git(&["config", "remote.origin.url", url]);
+    f.approve("CA2").unwrap();
+    git(&["config", "--unset", "remote.origin.url"]);
+    withdraw(f.data.path(), &f.p, "CA2", NOW).unwrap();
+    git(&["config", "remote.origin.url", url]);
+    assert_eq!(f.state("CA2"), State::Open);
+    // what another repository in this folder approved is not this one's
+    f.approve("CA2").unwrap();
+    git(&[
+        "config",
+        "remote.origin.url",
+        "https://github.com/o/other.git",
+    ]);
     assert_eq!(f.state("CA2"), State::Open);
 }
 

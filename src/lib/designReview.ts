@@ -17,7 +17,7 @@ export const STATE_TEXT: Record<ScreensState, string> = {
   open: "Not approved", approved: "✓ Approved", changed: "⚠ Changed since you approved: needs approval again", unknown: "Approval not known: the record could not be read",
 };
 export const WHY_SKIPPED: Record<Skip, string> = {
-  link: "it is a link", tooLarge: "it is too large", notPng: "it is not a whole, still PNG image", name: "its name is too long or has characters that cannot be shown", tooMany: "a change has at most 10 images", unreadable: "it could not be opened",
+  link: "it is a link", tooLarge: "it is too large, by itself or together with the images before it", notPng: "it is not a whole, still PNG image", name: "its name is too long or has characters that cannot be shown", tooMany: "a change has at most 10 images", unreadable: "it could not be opened",
 };
 const WHY_UNREAD: Record<Unread, string> = { link: "it is a link, or is reached through one", tooLong: "it is too long", unreadable: "it is not a text file that can be opened" };
 const WHY_FOLDER: Record<Unread, string> = { link: "it is a link, or is reached through one", tooLong: "it holds too many entries", unreadable: "it could not be opened" };

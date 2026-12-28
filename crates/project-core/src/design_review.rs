@@ -38,6 +38,8 @@ const MAX_IMAGE_BYTES: u64 = 3_000_000;
 /// Of an image, in pixels: a small file can hold a picture that fills the memory.
 const MAX_SIDE: u32 = 16_000;
 const MAX_PIXELS: u64 = 40_000_000;
+/// Of all images of a change: they are drawn together.
+const MAX_ALL_PIXELS: u64 = 80_000_000;
 const MAX_NAME: usize = 100;
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -278,8 +280,8 @@ fn names(root: &Path, rel: &str) -> Result<Vec<String>, Unread> {
     Ok(out)
 }
 
-/// Whether this is a whole PNG file, up to its end mark, of a size that can be shown. One that is still being written is none.
-fn png(b: &[u8]) -> Result<(), Skip> {
+/// Whether this is a whole PNG file, up to its end mark, of a size that can be shown, and its pixels. One that is still being written is none.
+fn png(b: &[u8]) -> Result<u64, Skip> {
     if !b.starts_with(b"\x89PNG\r\n\x1a\n") || b.get(12..16) != Some(b"IHDR") {
         return Err(Skip::NotPng);
     }
@@ -291,7 +293,8 @@ fn png(b: &[u8]) -> Result<(), Skip> {
     if w == 0 || h == 0 {
         return Err(Skip::NotPng);
     }
-    if w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) > MAX_PIXELS {
+    let pixels = u64::from(w) * u64::from(h);
+    if w > MAX_SIDE || h > MAX_SIDE || pixels > MAX_PIXELS {
         return Err(Skip::TooLarge);
     }
     // each part: the length of its data, its name, the data and a checksum
@@ -305,13 +308,13 @@ fn png(b: &[u8]) -> Result<(), Skip> {
         }
         data |= name == Some(b"IDAT");
         if name == Some(b"IEND") {
-            return if data { Ok(()) } else { Err(Skip::NotPng) };
+            return if data { Ok(pixels) } else { Err(Skip::NotPng) };
         }
         at = end;
     }
 }
 
-fn image(root: &Path, item: &str, name: &str) -> Result<Vec<u8>, Skip> {
+fn image(root: &Path, item: &str, name: &str) -> Result<(Vec<u8>, u64), Skip> {
     let odd = |c: char| c.is_control() || unseen(c) || c == char::REPLACEMENT_CHARACTER;
     if name.chars().count() > MAX_NAME || name.chars().any(odd) {
         return Err(Skip::Name);
@@ -326,8 +329,8 @@ fn image(root: &Path, item: &str, name: &str) -> Result<Vec<u8>, Skip> {
         Err(Unread::TooLong) => return Err(Skip::TooLarge),
         Ok(None) | Err(Unread::Unreadable) => return Err(Skip::Unreadable),
     };
-    png(&b)?;
-    Ok(b)
+    let pixels = png(&b)?;
+    Ok((b, pixels))
 }
 
 struct Found {
@@ -338,17 +341,20 @@ struct Found {
 
 /// The screens of a change. The digest is of the same bytes that are shown: the names, their order and every content.
 fn found(root: &Path, item: &str) -> Result<Found, Unread> {
-    let (mut images, mut skipped) = (vec![], vec![]);
+    let (mut images, mut skipped, mut all) = (vec![], vec![], 0);
     for name in names(root, &format!("{SCREENS}/{item}"))? {
         let read = match images.len() {
             MAX_IMAGES => Err(Skip::TooMany),
             _ => image(root, item, &name),
         };
         match read {
-            Ok(b) => images.push((name, b)),
-            Err(why) => skipped.push(Skipped {
+            Ok((b, pixels)) if all + pixels <= MAX_ALL_PIXELS => {
+                all += pixels;
+                images.push((name, b));
+            }
+            other => skipped.push(Skipped {
                 name: pull_view::shown(&name),
-                why,
+                why: other.err().unwrap_or(Skip::TooLarge),
             }),
         }
     }
@@ -500,13 +506,21 @@ fn add(
     digest: Option<String>,
     now: i64,
 ) -> Result<(), String> {
-    let slug = slug_of(project);
+    // a withdrawal names no repository, so that it holds also when git does not answer
+    let slug = digest.as_ref().and_then(|_| slug_of(project));
     record::add_line(&record::record_file(data_dir, project), now, |log| {
         if log.truncated {
             return Err("the saved record is larger than the app reads".into());
         }
-        let was = approvals(log.events.iter(), slug.as_deref()).remove(item);
-        if was == digest {
+        let same = match &digest {
+            Some(_) => approvals(log.events.iter(), slug.as_deref()).get(item) == digest.as_ref(),
+            None => {
+                let mut mine = log.events.iter().rev().filter(|e| e.kind == KIND);
+                let last = mine.find(|e| e.data["item"] == item);
+                last.is_none_or(|e| e.data["digest"].is_null())
+            }
+        };
+        if same {
             return Ok(None);
         }
         let mut line = json!(Line {
