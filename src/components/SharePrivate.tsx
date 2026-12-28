@@ -3,7 +3,7 @@ import { Checkbox, FormControl } from "@primer/react";
 import { api } from "../lib/api";
 import { isShared, SHARE_CHANGED, SHARE_LABEL, shareCaption, useShareChanges, type Visibility } from "../lib/sharePrivate";
 
-/** Per-repository switch for item text in MCP, command-line and export output, and for the project brief wherever an agent gets it. Sits beside the cost switch. */
+/** Per-repository switch for item text in MCP, command-line and export output, and for the project brief and the guidance notes wherever an agent gets them. Sits beside the cost switch. */
 export function SharePrivateSwitch({ projectPath, visibility }: { projectPath: string; visibility: Visibility }) {
   const [on, setOn] = useState(false);
   const [err, setErr] = useState<string | null>(null);

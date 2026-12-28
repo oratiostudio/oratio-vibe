@@ -6,6 +6,10 @@
 //! check run by an agent app, a Claude model name with no address and the Claude Code footer away from a `claude/`
 //! branch are [`Confidence::Medium`].
 //!
+//! Grok Build and Antigravity are told only by a co-author trailer of exactly that name, [`Confidence::Low`]. A user on the
+//! Cursor forum reported `Co-authored-by: Grok Build <cursoragent@cursor.com>`; neither the survey nor xAI's documentation
+//! has it. For Antigravity no sign is documented. No bot login, address or branch prefix is known for either.
+//!
 //! - An empty result means **unknown**, never "a person". Ordinary bots (Dependabot, Actions, code scanning) match
 //!   nothing.
 //! - Each agent is judged by its own signals. [`Role::Authored`] wins over [`Role::Involved`], and the confidence is
@@ -36,12 +40,15 @@ pub enum Kind {
 #[serde(rename_all = "camelCase")]
 pub enum Agent {
     Aider,
+    Antigravity,
     Claude,
     Codex,
     Copilot,
     Cursor,
     Devin,
     Gemini,
+    /// Grok Build.
+    Grok,
 }
 
 /// Ordered so that the stronger one is greater.
@@ -229,7 +236,10 @@ fn trailer(found: &mut Found, t: &Trailer) {
     }
     let name = t.name.as_deref().unwrap_or("").trim();
     let email = t.email.as_deref().map(str::trim).unwrap_or("");
-    let (agent, confidence) = if let Some(agent) = vendor_address(email) {
+    // The name goes first: Grok Build is reported to sign with Cursor's address.
+    let (agent, confidence) = if name.eq_ignore_ascii_case("grok build") {
+        (Agent::Grok, Confidence::Low)
+    } else if let Some(agent) = vendor_address(email) {
         (agent, Confidence::High)
     } else if name.eq_ignore_ascii_case("copilot-swe-agent[bot]") {
         (Agent::Copilot, Confidence::High)
@@ -271,6 +281,7 @@ fn unsurveyed_trailer(name: &str, email: &str) -> Option<Agent> {
         "codex" => Some(Agent::Codex),
         "devin ai" => Some(Agent::Devin),
         "gemini" => Some(Agent::Gemini),
+        "antigravity" | "google antigravity" => Some(Agent::Antigravity),
         "aider" => Some(Agent::Aider),
         // Aider puts the model in brackets after its name.
         n if n.starts_with("aider (") && n.ends_with(')') => Some(Agent::Aider),

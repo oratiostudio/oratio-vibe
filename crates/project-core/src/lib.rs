@@ -29,6 +29,7 @@ pub mod github_watch;
 pub mod goals;
 pub mod graph;
 pub mod guardrails;
+pub mod guidance;
 pub mod handoff;
 pub mod keep_up;
 pub mod landed;

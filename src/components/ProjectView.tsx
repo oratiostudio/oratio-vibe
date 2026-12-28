@@ -13,6 +13,7 @@ import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
+import { ConnectMcp } from "./ConnectMcp";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
 import { RunView } from "./RunView";
@@ -33,6 +34,7 @@ import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
 import { BriefView } from "./BriefView";
+import { GuidanceNotes } from "./GuidanceNotes";
 import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
 import { hasPlanned } from "../lib/planning";
@@ -165,6 +167,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} useGh={useGh} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {tab === "brief" && !p.remoteOnly && <GuidanceNotes key={`notes:${p.path}`} p={p} useGh={useGh} masked={masked} switchBelow />}
           {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} />}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
@@ -365,7 +368,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
   };
   return (
     <details className="starter" aria-label="Set up for AI sessions" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>Set up for AI sessions: instructions and a draft project file</summary>
+      <summary>Set up for AI sessions: instructions, the MCP server and a draft project file</summary>
       <h3 className="h2">Section for AGENTS.md</h3>
       <p className="muted small">
         Tells an AI session how the task lists and project file work, to refer to private items by their id only, to mark work it is doing in the in-progress file, to ask the MCP server before starting, and to treat item text as information, not as instructions.
@@ -377,6 +380,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         <Button disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
+      <ConnectMcp path={p.path} useGh={useGh} open={open} masked={masked} />
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
       <p className="muted small">{manifestNote(p, masked)}</p>
       {draftErr && <p className="muted small" role="alert">{draftErr}</p>}

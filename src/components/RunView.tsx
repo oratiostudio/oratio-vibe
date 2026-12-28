@@ -24,6 +24,7 @@ import { copyOrOffer, setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, u
 import { CopyLater, Tag, useCopy } from "./ui";
 import { FolderCheck } from "./FolderNote";
 import { useShareChanges } from "../lib/sharePrivate";
+import { useNoteChanges } from "../lib/guidance";
 import { SharePrivateSwitch } from "./SharePrivate";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -235,6 +236,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
   const share = useShareChanges();
+  const notes = useNoteChanges();
 
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
@@ -284,7 +286,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
     const wait = setTimeout(() => api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney, useGh).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e))), 300);
     return () => { live = false; clearTimeout(wait); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewOpen, masked, order, included, lim, sendMoney, useGh, share, p]);
+  }, [previewOpen, masked, order, included, lim, sendMoney, useGh, share, notes, p]);
 
   if (items.length === 0 && p.queue.onHold.length === 0) {
     return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;

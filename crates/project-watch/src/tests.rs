@@ -576,7 +576,8 @@ fn another_folder_replaces_everything() {
     x.settle();
     let first = x.w.snapshot().list.unwrap().generation;
     x.w.watch(settings(&two, false));
-    assert!(x.w.snapshot().projects.is_empty());
+    // nothing of the first is left; the second can be there already
+    assert!(x.known("a").is_none());
     until("the other folder", || {
         x.known("b").is_some_and(|u| u.project.is_some())
     });

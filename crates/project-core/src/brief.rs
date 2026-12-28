@@ -28,6 +28,8 @@ const MAX_LOG: usize = 15;
 const MAX_FILES: usize = 12;
 /// The longest form for a prompt.
 pub const MAX_PROMPT_FORM: usize = 1800;
+/// Room for the shortest one, which only says where to ask.
+pub const MIN_PROMPT_FORM: usize = 130;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -139,7 +141,7 @@ pub fn beside(s: &str) -> String {
 }
 
 /// One line without anything that cannot be seen in the preview, closes a data block or starts a comment.
-fn no_marks(s: &str) -> String {
+pub(crate) fn no_marks(s: &str) -> String {
     static RUN: OnceLock<Regex> = OnceLock::new();
     let run = RUN.get_or_init(|| Regex::new("<{3,}|>{3,}").unwrap());
     let one = beside(&sanitize(&seen(s)));
@@ -355,13 +357,18 @@ pub fn for_agent(root: &Path, data_dir: Option<&Path>, use_gh: bool) -> Brief {
 
 /// As [`for_agent`], for a project that was scanned and whose share switch was applied: what the MCP server gives.
 pub fn for_output(p: &Project) -> Brief {
-    // the files are read now, so what the manifest says now counts too, not only what it said at the scan
+    let open = open_now(p);
+    of_project(p).unless_closed(open)
+}
+
+/// Whether the text of a scanned project is open to an agent that asks now.
+pub(crate) fn open_now(p: &Project) -> bool {
+    // what is read now is judged by what the manifest says now too, not only by what it said at the scan
     let now = || {
         let manifest = manifest::read(Path::new(&p.path));
         visibility::combined(&manifest, p.github_visibility) == Visibility::Public
     };
-    let open = share::text_open(p) && (p.remote_only || p.share_private_items || now());
-    of_project(p).unless_closed(open)
+    share::text_open(p) && (p.remote_only || p.share_private_items || now())
 }
 
 impl Brief {

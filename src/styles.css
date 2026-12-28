@@ -543,6 +543,13 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .briefparts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .briefparts p { margin: 0; max-width: 80ch; }
 .panel > .sharebox { margin: 0; border-width: 1px 0 0; border-radius: 0; }
+.panel.notes { margin-bottom: 16px; }
+.noteform, .notelist { display: grid; gap: 10px; justify-items: start; padding: 12px 20px; border-top: 1px solid var(--borderColor-default); overflow-wrap: anywhere; }
+.noteform > div { justify-self: stretch; }
+.notelist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.notelist p { margin: 0; max-width: 80ch; }
+.notetext { white-space: pre-wrap; }
+.noteacts { display: flex; gap: 12px; }
 .goalitems { margin: 0; padding-left: 18px; }
 .pickable .declog, .pickable .ld-export, .pickable .act { position: relative; z-index: 1; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }

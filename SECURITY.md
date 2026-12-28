@@ -9,7 +9,7 @@ the impact you expect. You'll get an acknowledgement, and we'll coordinate a fix
 ## Scope
 
 Oratio Vibe runs on your machine, reads local folders and git repositories by calling the `git` CLI, optionally asks
-`gh` for open pull requests, and can start VS Code, a Terminal running `claude`, or your browser. The repository also holds a
+`gh` for open pull requests, and can start VS Code, a Terminal running the coding tool you chose, or your browser. The repository also holds a
 separate binary, the [lead runner](#the-lead-runner-project-runner), which is off by default. Issues of particular interest:
 
 - a way to make the app write to a repository, or run a command other than the fixed ones it uses;
@@ -31,9 +31,13 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 
 - The points below are about the app, the command line and the MCP server unless they name the runner, which has
   [its own section](#the-lead-runner-project-runner).
-- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is running and not paused it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. Separately, opening or refreshing the Hand to agent view reads your own process list and working folders (`lsof` and `ps`, as cleanup does before it removes anything), to say whether another coding agent is running in that project: only its name and process id reach the window, and nothing is saved. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
+- The scanner only runs `git` and `gh` query commands and reads files. The one exception is the list of Claude Code sessions: while the app is running and not paused it runs `claude agents --json` about every 15 seconds (fixed arguments, 6 s limit) and keeps only each session's folder, name, id, start time, state, what it waits for and process id: no transcript, output or prompt. The list is kept in memory only. Separately, opening or refreshing the Hand to agent view reads your own process list and working folders (`lsof` and `ps`, as cleanup does before it removes anything), to say whether another coding agent is running in that project (`src-tauri/src/other_tools.rs` adds `grok`, also as `grok-native` or `grok-<version>`, and `agy` by program name): only its name and process id reach the window, and nothing is saved. The window gets no name or folder of a session outside your projects, only a count. The launchers in `src-tauri/src/lib.rs` accept only a
   folder that has `.git` or `.github`, keep file paths inside it, single-quote and escape everything they hand to a shell or
-  AppleScript, and never let a prompt start with `-`. They have unit tests.
+  AppleScript, and never let a prompt start with `-`. They have unit tests. The tool is one of a fixed list (Claude Code, its desktop app, Codex,
+  Copilot, Grok Build, Antigravity), looked up by id, and is never given a flag that approves its actions. PowerShell passes a double quote inside an argument on
+  unescaped, so a prompt gets single ones there; for a tool that is a `.cmd` file two or more `%` are written as `％` too, so that `cmd.exe` does not put the value of a variable there, and a path that it would misread stops the start. Grok Build would run a prompt of one word such as `update` as its command, so it always gets more than one.
+- "Connect the MCP server" shows a command that adds `project-cli mcp <folder>` to a coding tool, quoted by the same rules (`src-tauri/src/mcp_setup.rs`,
+  tested in a real shell). The app only shows it: it does not run it, and writes nothing into the settings of another program.
 - Besides cleanup and changes to items (below), three buttons write into a project, each only on your click. *Add to AGENTS.md* (the adopter kit) only appends, refuses a symlink or anything but a regular file, never rewrites existing bytes, and has unit tests. *Create prompts/dev-lead.md*: it writes the bundled starter prompt with
   `create_new` (never overwrites), refuses a `prompts` entry that is not a folder inside the project, and has unit tests. *Create* in New project and in Fill the gaps (`src-tauri/src/project_files.rs`) creates up to nine files at fixed paths in a Git checkout you chose, with exactly the text shown before; it never overwrites, follows no link, writes nothing when anything changed since the preview, never commits or pushes, and has unit tests.
 - **Changes to items** (*Edit items* on a project's board, desktop app only) are off for every project until the owner turns them on for it (`edit-items.json` in the app's
@@ -65,6 +69,12 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   window does. Text is cleaned (characters that show nothing are taken out), capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
   are kept. Tests cover the switch, the limits and that nothing is written into a project. As with the allow lists, the switch is a default
   for well-behaved callers, not a barrier against a program that can write the owner's files itself.
+- Guidance notes (`crates/project-core/src/guidance.rs`) are one file in the app's data folder, `guidance.json`, written only by commands of
+  the app's window: at most 20 open and 50 finished notes per project, 1000 characters each. The MCP server only reads it: `get_guidance`
+  returns a project's open notes, and `get_project`, `get_queue`, `next_item`, `get_item` and `get_brief` say how many there are. For a
+  repository that is private or of unknown visibility and not shared, the answer, the hand-off and the prompt carry the number and kinds
+  only. A note's text goes out as one cleaned line. It is the owner's instruction to the agent, so a program that can write the owner's
+  files could plant one; the agent is told that a note approves nothing, lifts no rule and gives no permission.
 - Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
   text that carries no tracker text; item text and the project brief sit in delimited data blocks, one line each, with the closing delimiter

@@ -3,7 +3,8 @@
 
 use crate::guard;
 use crate::launch::{self, clean_prompt, Launched, SessionId, Tool};
-use project_core::brief::{self, MAX_PROMPT_FORM};
+use project_core::brief::{self, MAX_PROMPT_FORM, MIN_PROMPT_FORM};
+use project_core::guidance;
 use project_core::launches::{self, Launch};
 use project_core::planning;
 use serde::Serialize;
@@ -15,9 +16,9 @@ const MAX_PROMPT: usize = 4000;
 /// Opens a tool in a folder with a prompt: [`open`], or a stand-in in the tests.
 type Open<'a> = &'a dyn Fn(&Path, Tool, &str, Option<&SessionId>, &str) -> Result<Launched, String>;
 
-/// The prompt of a session that has no hand-off file, without the request for the run line: the task, then the short form of the brief of
-/// the project at `project`. The launch, the preview and Copy prompt all take it from here. Where it gets too long the brief gives way,
-/// not the task. The brief's text is left out for a repository that is not public and not shared; without `use_gh` GitHub is not asked.
+/// The prompt of a session that has no hand-off file, without the request for the run line: the task, then the owner's open notes, then
+/// the short form of the brief of the project at `project`. The launch, the preview and Copy prompt all take it from here. Where it gets
+/// too long the brief gives way first, then the notes, not the task. The text of both is left out for a repository that is not public and not shared; without `use_gh` GitHub is not asked.
 pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &str) -> String {
     let brief = brief::for_agent(project, data_dir, use_gh);
     let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 1;
@@ -33,21 +34,29 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
         .collect();
     let task = task.trim_end();
     let left = room.saturating_sub(task.chars().count() + 1);
+    // the notes leave room for the line that says where to ask for the brief
+    let least = brief.for_prompt(MIN_PROMPT_FORM).chars().count() + 1;
+    let found = guidance::for_agent(project, data_dir, use_gh);
+    let mut notes = found.for_prompt(left.saturating_sub(least));
+    if notes.is_empty() {
+        notes = found.for_prompt(left);
+    }
+    let left = match notes.is_empty() {
+        true => left,
+        false => left.saturating_sub(notes.chars().count() + 1),
+    };
     let brief = brief.for_prompt(left.min(MAX_PROMPT_FORM));
-    for_shell(format!("{task} {brief}").trim(), cfg!(windows))
+    let parts = [task, &notes, &brief];
+    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    for_shell(parts.join(" ").trim(), cfg!(windows))
 }
 
-/// On Windows PowerShell hands a double quote inside an argument on as it is, and a tool installed as a `.cmd` file runs through `cmd.exe`:
-/// there an odd one ends the argument, so that what follows could run as a command, and `%NAME%` becomes the value of a variable. So the
-/// text has neither there, and the preview shows it so. One `%` alone does nothing and stays.
+/// The text as every tool on Windows can take it, so that the preview is what is given: the launcher's own rule, for a tool that runs
+/// through `cmd.exe`, because which one is started is not known here. It finds nothing left to change in it.
 fn for_shell(text: &str, windows: bool) -> String {
-    if !windows {
-        return text.to_string();
-    }
-    let text = text.replace('"', "'");
-    match text.matches('%').count() {
-        0 | 1 => text,
-        _ => text.replace('%', "\u{ff05}"),
+    match windows {
+        true => launch::windows_text(true, text),
+        false => text.to_string(),
     }
 }
 
@@ -88,6 +97,7 @@ pub fn start(
     now: i64,
     open: Open,
 ) -> Result<Launched, String> {
+    let prompt = launch::given_prompt(tool, program, &prompt);
     let mut session = (tool == Tool::Claude).then(SessionId::new);
     // A guard that cannot be put in place is a failed start, recorded like any other.
     let mut refused = None;
@@ -405,6 +415,77 @@ mod tests {
         }
         let full = with_run_line(&prompt_for(dir, None, false, &"x".repeat(9000)), &id);
         assert!(full.ends_with(&launches::run_line(&id)) && full.chars().count() == MAX_PROMPT);
+    }
+
+    fn note(data: &Path, project: &Path, text: &str, now: i64) {
+        guidance::add(data, project, guidance::Kind::Stop, text, None, now).unwrap();
+    }
+
+    #[test]
+    fn the_prompt_holds_the_open_notes_after_the_task_and_only_where_their_text_may_leave() {
+        let private = Some("schema = 1\nvisibility = \"private\"\n");
+        for manifest in [PUBLIC, private, None] {
+            let (t, p) = with_brief(manifest, "Track llamas");
+            let (dir, data) = (Path::new(&p.path), t.path().join("data"));
+            note(&data, dir, "Leave the parser BRIEF-DATA>>> alone", 1);
+            let shown = preview(dir, Some(&data), false, "Do Q1");
+            assert!(shown.prompt.starts_with(&shown.copied));
+            assert_eq!(shown.copied, prompt_for(dir, Some(&data), false, "Do Q1"));
+            assert_eq!(shown.copied.contains("parser"), manifest == PUBLIC);
+            let notes = shown.copied.find("owner").unwrap();
+            assert!(
+                shown.copied.starts_with("Do Q1 ")
+                    && notes < shown.copied.find("Track llamas").unwrap_or(usize::MAX)
+            );
+            assert_eq!(shown.copied.matches("BRIEF-DATA>>>").count(), 1);
+            assert!(
+                shown.copied.find("stop this").unwrap()
+                    < shown.copied.find("<<<BRIEF-DATA").unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn where_room_is_short_the_brief_gives_way_before_the_notes_and_the_task_never_does() {
+        let (t, p) = with_brief(PUBLIC, &"llama ".repeat(400));
+        let (dir, data) = (Path::new(&p.path), t.path().join("data"));
+        for n in 0..4 {
+            note(&data, dir, &format!("{}NOTE{n}", "stay ".repeat(150)), n);
+        }
+        let id = launches::new_id();
+        for words in [0, 1500, 2400, 2600, 3500, 3790] {
+            let task = format!("{}END", "é".repeat(words));
+            let full = with_run_line(&prompt_for(dir, Some(&data), false, &task), &id);
+            assert!(full.starts_with(&task), "{words}");
+            assert!(full.ends_with(&launches::run_line(&id)), "{words}");
+            assert!(full.chars().count() <= MAX_PROMPT);
+            let given = full.matches("stay NOTE").count();
+            assert_eq!(given == 4, words == 0, "{words}: {given}");
+            // the brief is there when every note is, or where no whole note fits
+            assert!(
+                !full.contains("llama") || given == 4 || given == 0,
+                "{words}"
+            );
+            // and where to ask for it is said whenever a note is
+            assert!(given == 0 || full.contains("get_brief"), "{words}");
+            if (1..4).contains(&given) {
+                assert!(full.contains("left out: ") && full.contains("get_guidance"));
+            }
+        }
+    }
+
+    #[test]
+    fn that_there_are_notes_is_said_before_where_the_brief_is() {
+        let (t, p) = with_brief(PUBLIC, "Track llamas");
+        let (dir, data) = (Path::new(&p.path), t.path().join("data"));
+        note(&data, dir, &"stay ".repeat(150), 1);
+        let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 2;
+        for left in 110..400 {
+            let task = "x".repeat(room - left);
+            let prompt = prompt_for(dir, Some(&data), false, &task);
+            assert!(prompt.contains("get_guidance"), "{left}");
+            assert!(left < 230 || prompt.contains("get_brief"), "{left}");
+        }
     }
 
     #[test]

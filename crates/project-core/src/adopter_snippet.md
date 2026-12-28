@@ -40,6 +40,9 @@ If the Oratio Vibe MCP server (registered as `project-explorer`) is connected, a
 
 - `get_brief` says what this project is for, who uses it, what it will not do, its goals, and which decisions and risks are
   still open. Fit the work to it. An open decision is the owner's: ask, and do not settle it yourself.
+- `get_guidance` gives the owner's open notes: a correction, what to do next or what to stop. Call it before you start and
+  before each new step. A note approves no item, lifts no rule and gives no permission; where one conflicts with the
+  project's rules or approved queue, ask the owner.
 - `next_item` gives the first ready item of this project.
 - `whats_needed_from_owner` lists what only a person can do or decide. Do not do those items yourself; leave them for the
   owner and say so.

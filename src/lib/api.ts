@@ -1,4 +1,5 @@
 import type { Compared } from "./compare";
+import type { McpSetup } from "./mcpSetup";
 import type { OtherTool } from "./otherTools";
 import type { JobLimits, LimitsView } from "./runnerLimits";
 import type { Guardrails } from "./guardrails";
@@ -11,6 +12,7 @@ import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
 import type { BriefPage } from "./brief";
+import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Item, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
@@ -46,6 +48,8 @@ export const api = {
   runnerOn: () => invoke<boolean>("runner_on_cmd"),
   /** Desktop only: coding agents other than Claude Code running in the project's folders. */
   otherTools: (project: string) => invoke<OtherTool[]>("other_tools_cmd", { project }),
+  /** The command that adds the MCP server to a tool, to copy. Runs and writes nothing. */
+  mcpSetup: (project: string, tool: string, useGh: boolean): Promise<McpSetup> => (isDesktop ? invoke<McpSetup>("mcp_setup_cmd", { project, tool, useGh }) : needsDesktop("The command to connect a tool")),
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
   discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),
@@ -75,6 +79,11 @@ export const api = {
   },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
+  /** The owner's guidance notes for a project, and whether agents get their text. */
+  notes: (project: string, useGh: boolean): Promise<NotesPage> => (isDesktop ? invoke<NotesPage>("notes_cmd", { project, useGh }) : needsDesktop("Notes")),
+  addNote: (project: string, kind: NoteKind, text: string, item: NoteItem | null): Promise<void> => (isDesktop ? invoke<void>("add_note_cmd", { project, kind, text, item }) : needsDesktop("Writing a note")),
+  doneNote: (project: string, id: string): Promise<void> => (isDesktop ? invoke<void>("done_note_cmd", { project, id }) : needsDesktop("Finishing a note")),
+  deleteNote: (project: string, id: string): Promise<void> => (isDesktop ? invoke<void>("delete_note_cmd", { project, id }) : needsDesktop("Deleting a note")),
   /** The project brief with its text, and whether agents get it. */
   brief: (project: Project, useGh: boolean): Promise<BriefPage> => (isDesktop ? invoke<BriefPage>("brief_cmd", { project, useGh }) : needsDesktop("The project brief")),
   /** What `openInClaude` and `openWorktreeInClaude` would give the tool for this prompt, and what to copy instead. Starts nothing. */

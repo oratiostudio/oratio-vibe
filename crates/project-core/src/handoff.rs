@@ -114,6 +114,9 @@ pub struct RunRecord {
     /// again. Only the hand-off shows it: no export and no other record takes it from here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<crate::brief::Brief>,
+    /// The owner's open notes as the session got them ([`crate::guidance`]). Kept for the same reason as the brief.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<crate::guidance::ForAgent>,
     /// Planned cost, set by the owner when cost tracking is on for the project. Never written to the hand-off file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<CostFigure>,
@@ -223,6 +226,9 @@ pub fn render_handoff(r: &RunRecord, share_money: bool) -> String {
     o.push('\n');
     if let Some(b) = &r.brief {
         o.push_str(&b.for_hand_off());
+    }
+    if let Some(n) = &r.notes {
+        o.push_str(&n.for_hand_off());
     }
     // where the text of the repository may not leave, neither does a check that a row repeats
     let withheld = r.brief.as_ref().is_some_and(|b| b.withheld);
@@ -356,6 +362,7 @@ mod tests {
         RunRecord {
             goals: vec![],
             brief: None,
+            notes: None,
             id: "r1".into(),
             project: "/code/app".into(),
             project_name: "app".into(),

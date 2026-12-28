@@ -30,6 +30,8 @@ describe("comparing the tools", () => {
   it("never calls work without a sign a person's", () => {
     expect(toolName(null)).toBe("No sign of a tool");
     expect(toolName("claude")).toBe("Claude");
+    expect(toolName("grok")).toBe("Grok Build");
+    expect(toolName("antigravity")).toBe("Antigravity");
     expect(toolName("<b>new")).toBe("Another tool");
   });
   it("says what the numbers leave out", () => {

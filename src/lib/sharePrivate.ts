@@ -7,12 +7,12 @@ export const SHARE_LABEL = "Share this repository's item text with AI tools (MCP
 
 /** Plain-language caption: what the switch does for this repository and what it never changes. */
 export function shareCaption(vis: Visibility, on: boolean): string {
-  if (vis === "public") return "This repository is public, so its item text and its project brief are already included. The switch changes nothing here.";
+  if (vis === "public") return "This repository is public, so its item text, its project brief and your guidance notes are already included. The switch changes nothing here.";
   const what = vis === "unknown" ? "This repository's visibility is not known, so it is treated as private. "
     : vis === "internal" ? "This repository is internal, so it is treated as private. " : "This repository is private. ";
   return what + (on
-    ? "On: the calling program, and so its model provider, receives the text of its task list rows, headings, pull request titles, run log item names and project brief. The brief also goes into hand-offs and prompts. Counts, row ids, hashes, priority and file:line are always included."
-    : "Off (the default): MCP, the command line and exports give only counts, row ids, hashes, priority and file:line, not item text. The project brief is also left out of hand-offs and prompts, which name the files to read instead. Cost figures have their own switch.");
+    ? "On: the calling program, and so its model provider, receives the text of its task list rows, headings, pull request titles, run log item names, project brief and your guidance notes. The brief and the notes also go into hand-offs and prompts. Counts, row ids, hashes, priority and file:line are always included."
+    : "Off (the default): MCP, the command line and exports give only counts, row ids, hashes, priority and file:line, not item text. The project brief and the text of your guidance notes are also left out of hand-offs and prompts, which name the files to read instead. Cost figures have their own switch.");
 }
 
 /** True only when the project folder is in the list. A failed read means off. */
