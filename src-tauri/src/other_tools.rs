@@ -26,9 +26,10 @@ fn agents(found: Vec<Proc>) -> Vec<Running> {
     found
         .into_iter()
         .filter_map(|p| {
-            let tool = match p.kind.as_str() {
-                "agent" if p.label != "Claude Code" => p.label,
-                "other" => known_here(&p.command)?.into(),
+            // by its own name first: the detector also goes by words of the command line, which holds the prompt
+            let tool = match (p.kind.as_str(), known_here(&p.command)) {
+                ("agent" | "other", Some(name)) => name.into(),
+                ("agent", None) if p.label != "Claude Code" => p.label,
                 _ => return None,
             };
             Some(Running { tool, pid: p.pid })
@@ -98,6 +99,8 @@ mod tests {
         ] {
             assert_eq!(of(name, "other"), None, "{name}");
         }
+        // a prompt that names another agent does not turn it into that one
+        assert_eq!(of("grok", "agent").as_deref(), Some("Grok Build"));
         assert_eq!(of("grok", "shell"), None);
         assert_eq!(of("grok", "editor"), None);
     }

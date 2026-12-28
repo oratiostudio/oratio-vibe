@@ -252,10 +252,18 @@ fn prompt_for(tool: Tool, program: &str, prompt: &str, windows: bool) -> String 
 /// one that reads like a name, which the owner's PowerShell profile may set. `100% done` and the `%20` of a link are none.
 fn names_variable(text: &str, exists: &dyn Fn(&str) -> bool) -> bool {
     let parts: Vec<&str> = text.split('%').collect();
+    // `%C3%A9`: a byte of a link, a digit in it
+    let escape = |n: &str| {
+        n.len() > 1
+            && n.bytes().take(2).all(|b| b.is_ascii_hexdigit())
+            && n.bytes().take(2).any(|b| b.is_ascii_digit())
+            && !n.contains('_')
+    };
     let like_a_name = |n: &str| {
-        n.len() > 3
-            && !n.starts_with(|c: char| c.is_ascii_digit())
-            && n.chars().all(|c| c.is_alphanumeric() || "_()".contains(c))
+        !n.starts_with(|c: char| c.is_ascii_digit())
+            && !escape(n)
+            && n.chars()
+                .all(|c| c.is_alphanumeric() || "_()-.".contains(c))
     };
     // the first and the last part have a `%` on one side only
     parts.iter().skip(1).rev().skip(1).any(|part| {
@@ -827,6 +835,10 @@ mod tests {
             "50% %1P%",
             "%my var%",
             "%x%PATH%",
+            "%CD%",
+            "%PAT%",
+            "%MY-TOKEN%",
+            "%A1_KEY%",
         ] {
             assert!(names_variable(yes, &set), "{yes}");
         }
