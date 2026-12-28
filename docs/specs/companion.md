@@ -181,9 +181,9 @@ Which goal an item is for, its rough value and effort, and what is in the first 
 
 - **Missing is said:** the file, a flow's who, goal or steps, and an id that no item has. Other text below a flow is not shown, and the page says that there is more.
   The page offers a template to copy (`flows_template.md`).
-- **Read safely.** No link is followed, on the way or at the end, and nothing outside the project is read. An image is a PNG by its name and its first bytes, at most 3 MB,
+- **Read safely.** No link is followed, on the way or at the end, and nothing outside the project is read. An image is a PNG by its name and its parts, whole up to its end mark and not animated, at most 3 MB,
   16 000 pixels on a side and 40 million in all, and a change has at most 10. The images reach the window as `data:` addresses, which its content security policy allowed before.
-- **The approval is for the content.** It holds the SHA-256 digest of the names and contents of all images of the change. The owner opens the screens first; the app approves
+- **The approval is for the content.** It holds the SHA-256 digest of the names and contents of all images of the change. The owner opens the screens first, and every one has to be drawn; screens that change meanwhile are not swapped in unseen. The app approves
   only the digest of what was shown, and refuses when the files are others by then. After any change the state is "needs approval again". With a file in the folder that is
   not shown (hidden files aside) there is nothing to approve, so that no approval covers what was not seen.
 - **Kept in the permanent record**, in the app's data folder, and nowhere else: a `screens` line for each approval and each withdrawal, with the item id and the digest, no file name. The last one
@@ -193,7 +193,8 @@ Which goal an item is for, its rough value and effort, and what is in the first 
 - **Not in it:** taking screenshots (AR12) and the UX reviewer (AR13), which are not decided.
 - **Known limits.** An item without an id has no screens. No other image format is read. Two items with one id share a folder, and the title of the first is shown.
   Images that were approved once and come back unchanged are approved again, unless the approval was withdrawn. The audit export does not list approvals.
-  A repository that is not checked out is not read.
+  A repository that is not checked out is not read. The page is read when it opens, with each update of the project and with "Read again", not when only an image changes. Each time, the images of all approved
+  changes are read again, without a cache, so many large ones make it slow.
 
 ## 12. Not in this spec
 

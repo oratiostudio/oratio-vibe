@@ -21,12 +21,19 @@ fn fix() -> Fix {
     }
 }
 
-/// The start of a PNG file, which is all that is looked at, and something to tell it apart.
+/// The parts of a PNG file, without real pixels or checksums, and something to tell it apart.
 fn png_of(w: u32, h: u32, more: &str) -> Vec<u8> {
-    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-    b.extend(w.to_be_bytes());
-    b.extend(h.to_be_bytes());
-    b.extend(more.as_bytes());
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut part = |name: &[u8], data: &[u8]| {
+        b.extend((data.len() as u32).to_be_bytes());
+        b.extend(name);
+        b.extend(data);
+        b.extend([0; 4]);
+    };
+    let head = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+    part(b"IHDR", &head);
+    part(b"IDAT", more.as_bytes());
+    part(b"IEND", b"");
     b
 }
 
@@ -77,6 +84,13 @@ fn a_flow_is_a_heading_with_who_goal_and_steps() {
     assert_eq!(all[1].name, "Pay");
     assert_eq!((&all[1].who, &all[1].goal), (&None, &None));
     assert!(all[1].steps.is_empty());
+}
+
+#[test]
+fn a_heading_may_be_indented_and_a_title_ends_a_flow() {
+    let (all, _) = parse("## A\n1. one\n  ##\tB ##\n1. two\n##\n# Notes\n1. three\n");
+    let got: Vec<_> = all.iter().map(|f| (&f.name[..], f.steps.len())).collect();
+    assert_eq!(got, [("A", 1), ("B", 1), ("", 0)]);
 }
 
 #[test]
@@ -157,6 +171,21 @@ fn only_png_files_within_the_limits_are_shown() {
         .starts_with("data:image/png;base64,iVBORw0KGgo"));
     // not all of it can be seen, so there is nothing to approve
     assert_eq!(s.digest, None);
+}
+
+#[test]
+fn an_image_that_is_cut_off_is_not_shown() {
+    let whole = png_of(2, 2, "pixels");
+    assert_eq!(png(&whole), Ok(()));
+    for n in 0..whole.len() {
+        assert_eq!(png(&whole[..n]), Err(Skip::NotPng), "{n}");
+    }
+    let mut odd = whole.clone();
+    odd[33..37].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(png(&odd), Err(Skip::NotPng));
+    let mut moving = whole.clone();
+    moving.splice(33..33, *b"\0\0\0\0acTL\0\0\0\0");
+    assert_eq!(png(&moving), Err(Skip::NotPng));
 }
 
 #[test]

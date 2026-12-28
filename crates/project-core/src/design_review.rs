@@ -98,7 +98,7 @@ pub struct Review {
 pub enum Skip {
     Link,
     TooLarge,
-    /// Not a PNG file, by its name or its content.
+    /// Not a PNG file, by its name or its content, or an animated one.
     NotPng,
     Name,
     TooMany,
@@ -147,11 +147,12 @@ pub(crate) fn valid(data: &Value) -> bool {
 }
 
 fn parse(md: &str) -> (Vec<Flow>, bool) {
-    static R: OnceLock<[Regex; 2]> = OnceLock::new();
-    let [field, step] = R.get_or_init(|| {
+    static R: OnceLock<[Regex; 3]> = OnceLock::new();
+    let [field, step, head] = R.get_or_init(|| {
         [
             r"^(?i:(who)|goal):(.*)$",
             r"^ {0,3}\d{1,3}[.)](?:\s+(.*))?$",
+            r"^ {0,3}(##?)(?:\s+(.*))?$",
         ]
         .map(|r| Regex::new(r).unwrap())
     });
@@ -161,12 +162,17 @@ fn parse(md: &str) -> (Vec<Flow>, bool) {
     let mut within = false;
     for (line, text) in lines {
         let text: String = text.chars().filter(|c| !unseen(*c)).collect();
-        if let Some(name) = text.strip_prefix("## ") {
+        if let Some(c) = head.captures(&text) {
+            // a title above ends the flow before it
+            within = c[1].len() == 2;
+            if !within {
+                continue;
+            }
+            let name = c.get(2).map_or("", |m| m.as_str());
             if out.len() == MAX_FLOWS {
                 return (out, true);
             }
             let (name, more) = short(&plain(name.trim().trim_end_matches('#')));
-            within = true;
             out.push(Flow {
                 name,
                 more,
@@ -175,7 +181,6 @@ fn parse(md: &str) -> (Vec<Flow>, bool) {
             });
             continue;
         }
-        within &= !text.starts_with("# ");
         let Some(flow) = out.last_mut().filter(|_| within) else {
             continue;
         };
@@ -273,23 +278,37 @@ fn names(root: &Path, rel: &str) -> Result<Vec<String>, Unread> {
     Ok(out)
 }
 
-/// Whether these are the first bytes of a PNG file of a size that can be shown.
+/// Whether this is a whole PNG file, up to its end mark, of a size that can be shown. One that is still being written is none.
 fn png(b: &[u8]) -> Result<(), Skip> {
     if !b.starts_with(b"\x89PNG\r\n\x1a\n") || b.get(12..16) != Some(b"IHDR") {
         return Err(Skip::NotPng);
     }
-    let side = |at: usize| {
+    let number = |at: usize| {
         let four = b.get(at..at + 4).and_then(|s| s.try_into().ok());
         four.map(u32::from_be_bytes).ok_or(Skip::NotPng)
     };
-    let (w, h) = (side(16)?, side(20)?);
+    let (w, h) = (number(16)?, number(20)?);
     if w == 0 || h == 0 {
         return Err(Skip::NotPng);
     }
     if w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) > MAX_PIXELS {
         return Err(Skip::TooLarge);
     }
-    Ok(())
+    // each part: the length of its data, its name, the data and a checksum
+    let (mut at, mut data) = (8, false);
+    loop {
+        let end = at + 12 + number(at)? as usize;
+        let name = b.get(at + 4..at + 8);
+        // an animated one can show later what was not seen
+        if end > b.len() || name == Some(b"acTL") {
+            return Err(Skip::NotPng);
+        }
+        data |= name == Some(b"IDAT");
+        if name == Some(b"IEND") {
+            return if data { Ok(()) } else { Err(Skip::NotPng) };
+        }
+        at = end;
+    }
 }
 
 fn image(root: &Path, item: &str, name: &str) -> Result<Vec<u8>, Skip> {

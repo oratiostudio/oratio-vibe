@@ -17,7 +17,7 @@ export const STATE_TEXT: Record<ScreensState, string> = {
   open: "Not approved", approved: "✓ Approved", changed: "⚠ Changed since you approved: needs approval again", unknown: "Approval not known: the record could not be read",
 };
 export const WHY_SKIPPED: Record<Skip, string> = {
-  link: "it is a link", tooLarge: "it is too large", notPng: "it is not a PNG image", name: "its name is too long or has characters that cannot be shown", tooMany: "a change has at most 10 images", unreadable: "it could not be opened",
+  link: "it is a link", tooLarge: "it is too large", notPng: "it is not a whole, still PNG image", name: "its name is too long or has characters that cannot be shown", tooMany: "a change has at most 10 images", unreadable: "it could not be opened",
 };
 const WHY_UNREAD: Record<Unread, string> = { link: "it is a link, or is reached through one", tooLong: "it is too long", unreadable: "it is not a text file that can be opened" };
 const WHY_FOLDER: Record<Unread, string> = { link: "it is a link, or is reached through one", tooLong: "it holds too many entries", unreadable: "it could not be opened" };
@@ -33,6 +33,13 @@ export function screensNote({ unread, changes }: Review): string | null {
   if (unread) return `docs/screens was not read: ${WHY_FOLDER[unread]}.`;
   return changes.length ? null : "No screens yet. Put PNG images of a change into docs/screens, in a folder named by the item's id, such as docs/screens/CA8/board.png.";
 }
+
+/** Whether a new read shows other screens than the ones on the page. They are not put in their place unseen. */
+export const isOther = (shown: Screens, now: Screens): boolean => shown.digest !== now.digest;
+
+/** What the owner may approve: every image of the set was drawn. */
+export const approvable = ({ digest, images, state }: Screens, drawn: ReadonlySet<string>): string | null =>
+  (state === "open" || state === "changed") && images.every((i) => drawn.has(i.name)) ? digest : null;
 
 export const missingOf = (f: Flow): string[] => [f.who === null && "who", f.goal === null && "goal", !f.steps.length && "steps"].filter((m) => m !== false);
 

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DesignReviewBody, DesignReviewView, ScreensBody } from "../components/DesignReviewView";
-import type { Review, Screens } from "./designReview";
+import { approvable, isOther, type Review, type Screens } from "./designReview";
 import { GROUPS, viewsOf } from "./projectTabs";
 import type { Project } from "./types";
 
@@ -47,12 +47,22 @@ describe("the Design review page", () => {
     expect(screens({})).toContain("Approve these screens");
     expect(screens({})).not.toContain("Withdraw");
     const part = screens({ digest: null, skipped: [{ name: "b.svg", why: "notPng" }] });
-    expect(part).toContain("<code>b.svg</code>: it is not a PNG image");
+    expect(part).toContain("<code>b.svg</code>: it is not a whole, still PNG image");
     expect(part).not.toContain("Approve these");
     expect(screens({ state: "approved" })).toContain("Withdraw approval");
     expect(screens({ state: "approved" })).not.toContain("Approve these");
     for (const t of ["Withdraw approval", "Approve these"]) expect(screens({ state: "changed" })).toContain(t);
     expect(screens({ state: "unknown" })).not.toMatch(/<button/);
+  });
+  it("approves only what was drawn, and never swaps other screens in unseen", () => {
+    expect(approvable(set, new Set())).toBeNull();
+    expect(approvable(set, new Set(["a.png"]))).toBe("d");
+    expect(approvable({ ...set, digest: null }, new Set(["a.png"]))).toBeNull();
+    expect(approvable({ ...set, state: "approved" }, new Set(["a.png"]))).toBeNull();
+    expect(screens({})).toMatch(/<button[^>]*disabled[^>]*>.*Approve these/);
+    expect(isOther(set, { ...set, state: "approved" })).toBe(false);
+    expect(isOther(set, { ...set, digest: "e" })).toBe(true);
+    expect(isOther(set, { ...set, digest: null })).toBe(true);
   });
   it("is in Plan, and reads nothing of a repository that is not checked out", () => {
     expect(viewsOf(GROUPS[0], false)).toContain("design");
