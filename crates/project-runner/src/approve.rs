@@ -146,7 +146,7 @@ fn is_hidden(c: char) -> bool {
 
 /// The two parts of what is approved: the whole row, and its check wherever the parser found it.
 fn parts(item: &Item) -> (&str, Option<&str>) {
-    let below = item.source.check.as_deref();
+    let below = item.source.check.as_deref().filter(|c| !c.is_empty());
     (&item.source.row, below.or(item.done_when.as_deref()))
 }
 
@@ -257,6 +257,7 @@ pub fn approve<G: GitHub>(
                 repository: &read.repository,
                 item_id: &item.id,
                 tracker_file: &read.file,
+                title: &item.text,
                 item_text: &approved_text(item),
                 prompt: read.prompt.as_bytes(),
             },
@@ -619,6 +620,50 @@ pub(crate) mod tests {
             shown("- [ ] Export as\n  [CSV](https://e.org) <!-- and mail it -->\n  - Done when: it\n    `opens`\n"),
             "Export as [CSV](https://e.org) <!-- and mail it -->\nDone when: it `opens`"
         );
+    }
+
+    #[test]
+    fn a_check_that_stands_below_its_own_line_is_shown_too() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        for (below, check) in [
+            ("  Done when:\n    it opens\n", "it opens"),
+            (
+                "  - Done when:\n    - it opens\n    - it prints\n",
+                "- it opens - it prints",
+            ),
+        ] {
+            *hub.tracker.borrow_mut() = format!("- [ ] Export\n{below}");
+            let item = list(d.path(), &hub).items.remove(0);
+            assert_eq!(item.text, format!("Export\nDone when: {check}"));
+            *hub.tracker.borrow_mut() =
+                format!("- [ ] Export\n{}", below.replace("opens", "is gone"));
+            assert_eq!(
+                confirm(d.path(), &hub, "i0", &item.digest.unwrap()),
+                Err(Refusal::Changed)
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_whose_status_changed_is_not_approved_twice_while_its_job_is_under_way() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let row = |status: &str| {
+            format!("| ID | Task | Status |\n|---|---|---|\n| A1 | Export it | {status} |\n")
+        };
+        *hub.tracker.borrow_mut() = row("todo");
+        let digest = |hub: &Hub| list(d.path(), hub).items.remove(0).digest.unwrap();
+        assert_eq!(confirm(d.path(), &hub, "i0", &digest(&hub)), Ok(1));
+        *hub.tracker.borrow_mut() = row("in progress");
+        assert_eq!(
+            confirm(d.path(), &hub, "i0", &digest(&hub)),
+            Err(Refusal::Duplicate)
+        );
+        // Once the owner has put the job aside, the changed row can be approved.
+        let mut store = Store::open(d.path()).unwrap();
+        store.apply(1, crate::state::Event::Park, 8).unwrap();
+        assert_eq!(confirm(d.path(), &hub, "i0", &digest(&hub)), Ok(2));
     }
 
     #[test]

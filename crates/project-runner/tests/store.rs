@@ -30,6 +30,7 @@ fn approval<'a>(repo: &'a str, text: &'a str) -> Approval<'a> {
         repository: repo,
         item_id: "i1",
         tracker_file: "ROADMAP.md",
+        title: text,
         item_text: text,
         prompt: b"prompt",
     }
@@ -369,7 +370,11 @@ fn an_approval_from_before_the_whole_row_was_shown_starts_nothing() {
         s.launch(id, "ROADMAP.md", "one", b"prompt", 2),
         Err(Error::ApprovalChanged)
     ));
-    // It can be approved again.
+    // Its row has a job, so it is not queued beside it, but it can be approved again.
+    assert!(matches!(
+        s.approve(&approval("o/a", "one"), 3),
+        Err(Error::Duplicate)
+    ));
     s.reapprove(id, &approval("o/a", "one"), 3).unwrap();
     s.launch(id, "ROADMAP.md", "one", b"prompt", 4).unwrap();
 }
@@ -528,7 +533,7 @@ fn reopening_keeps_the_schema_version_and_the_jobs() {
     let version: i64 = raw(d.path())
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     assert_eq!(
         Store::open(d.path()).unwrap().job(id).unwrap().state,
         State::Queued

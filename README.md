@@ -689,7 +689,7 @@ read it, approving is refused; if it changes later, the job waits for your decis
 bound and what the agent is given: the whole row as the file has it (every cell of a table row, its status too, or a list row with the
 lines its text goes on in) and its ["Done when"](#done-when) check. Other lines under the row are neither. A row longer than 240
 characters, a check longer than 300, or hidden or invisible characters in either cannot be approved. An approval made by a version that
-showed only part of a row no longer counts: its job waits, and you approve the item again. Only the first 100 unfinished items
+showed only part of a row no longer counts: its job waits, and you stop that job and approve the item again. Only the first 100 unfinished items
 of a file are listed. An item with a job that is not done cannot be approved twice. Each approval is in the audit log.
 
 ### What it may write

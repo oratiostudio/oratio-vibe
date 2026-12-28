@@ -67,6 +67,7 @@ fn counts_locks_and_hides_characters_that_steer_a_terminal() {
                 repository: "o/a",
                 item_id: "i1",
                 tracker_file: "ROADMAP.md",
+                title: "one",
                 item_text: "one",
                 prompt: b"p",
             },

@@ -743,9 +743,8 @@ fn no_nested_repository(worktree: &Path) -> Result<(), Refused> {
 
 /// The names of a job's worktree and branch for its current attempt.
 fn attempt_names(job: &Job, item_text: &str) -> Result<(String, String), Refused> {
-    let Some(words) = job_slug(item_text) else {
-        return refuse("the item has fewer than two plain words to name a branch after");
-    };
+    // The short text of a table row can be no more than its id.
+    let words = job_slug(item_text).unwrap_or_else(|| "item".into());
     let slug = format!("{words}-j{}a{}", job.id, job.attempts);
     let branch = format!("{PREFIX}{slug}");
     Ok((slug, branch))

@@ -288,14 +288,18 @@ one text (`approve::approved_text`), as the file has it, with formatting and lin
 - the whole row on one line: every cell of a table row, the Status cell too, however many there are; or a list row with the
   lines its text goes on in. The mark of a checkbox is not part of it;
 - its acceptance check, on a second line that starts with "Done when:", wherever the parser finds it: a column, the row, or a
-  line below the row with the lines its text goes on in. One that stands in the row is so shown twice.
+  line below the row with the lines its text goes on in and what is nested in it, also where the "Done when:" line itself is
+  empty. One that stands in the row is so shown twice.
 
 A row longer than 240 characters, a check longer than 300, or either with hidden or invisible characters cannot be approved.
 Other lines under the row, the headings and the names of a table's columns are not shown and not covered. A change to any of the
 text makes approving refuse, and stops an approved job for the owner at its launch or next further turn. A changed Status cell
 does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned
 line by line. The stored hash has a scheme of its own, so an approval from before this change matches nothing: its job
-waits for the owner, who approves the item again. The item hashes of trackers (`queue::item_hash`) are unchanged.
+waits for the owner. An item is approved again once its job is not under way: stop the job, or let it ask for a decision, and
+stop it there, since a job that needs a decision holds its repository. The record also keeps a hash of the item's short text, so
+that an item whose status or check changed is not queued twice while its job is under way. A row whose short text has fewer
+than two plain words gets a branch named `queue/item-` and the job. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or

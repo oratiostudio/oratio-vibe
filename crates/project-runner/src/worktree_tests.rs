@@ -226,6 +226,15 @@ fn a_job_gets_a_fresh_worktree_from_the_up_to_date_default_branch() {
 }
 
 #[test]
+fn a_row_whose_short_text_has_no_words_still_gets_a_branch() {
+    let w = World::new();
+    let origin = w.origin();
+    let made = create_from(&w.enabled, &w.data, &launching(), "A1 — P1", &origin).unwrap();
+    assert_eq!(made.branch, "queue/item-j1a1");
+    assert!(made.path.is_dir());
+}
+
+#[test]
 fn clean_start_checks_refuse() {
     let w = World::new();
     let off = Job {
@@ -240,7 +249,6 @@ fn clean_start_checks_refuse() {
     };
     assert!(w.create(&queued).unwrap_err().0.contains("launching"));
     let origin = w.origin();
-    assert!(create_from(&w.enabled, &w.data, &launching(), "one", &origin).is_err());
     let relative = Path::new("data");
     assert!(create_from(&w.enabled, relative, &launching(), ITEM, &origin).is_err());
     assert!(!w.clones().exists(), "nothing was cloned");

@@ -359,6 +359,7 @@ impl World {
             repository: REPO,
             item_id: "i1",
             tracker_file: "ROADMAP.md",
+            title: item,
             item_text: item,
             prompt: PROMPT.as_bytes(),
         };
@@ -999,6 +1000,7 @@ fn abandoned(w: &World, branch: Option<&str>) -> (Store, i64) {
         repository: REPO,
         item_id: "i1",
         tracker_file: "ROADMAP.md",
+        title: ITEM,
         item_text: ITEM,
         prompt: PROMPT.as_bytes(),
     };

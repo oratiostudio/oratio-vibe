@@ -180,6 +180,7 @@ fn setup(limits: &str) -> (tempfile::TempDir, Store, i64) {
                 repository: "o/a",
                 item_id: "i1",
                 tracker_file: "ROADMAP.md",
+                title: "one",
                 item_text: "one",
                 prompt: b"prompt",
             },

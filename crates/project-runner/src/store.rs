@@ -168,6 +168,10 @@ INSERT INTO turns (run_id, started_at, tool, model)
 ALTER TABLE runs DROP COLUMN tool;
 ALTER TABLE runs DROP COLUMN model;
 "#,
+    // The hash of the item's short text, which `item_sha256` was before it was of the whole row. NULL in rows from then.
+    r#"
+ALTER TABLE approvals ADD COLUMN title_sha256 TEXT;
+"#,
 ];
 
 pub fn database_file(data_dir: &Path) -> PathBuf {
@@ -282,6 +286,8 @@ pub struct Approval<'a> {
     pub item_id: &'a str,
     /// The tracker file, relative to the repository root.
     pub tracker_file: &'a str,
+    /// The scan's short text of the item. It tells which item this is after its status or check changed.
+    pub title: &'a str,
     /// All that the owner was shown of the item: its whole row, and its check.
     pub item_text: &'a str,
     /// The dev-lead prompt as it was when the owner approved.
@@ -406,23 +412,27 @@ impl Mark {
 struct Checked {
     repo: String,
     file: String,
+    title: String,
     item: String,
     prompt: String,
 }
 
+/// Whether the item has a job that is not done: any with the same approval, or, where the row changed, one that
+/// does not wait for the owner.
 fn has_unfinished_job(conn: &Connection, a: &Checked, except: Option<i64>) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM jobs j JOIN approvals p ON p.id = (SELECT MAX(id) FROM approvals WHERE job_id = j.id)
-         WHERE j.repo = ?1 AND p.item_sha256 = ?2 AND j.state <> 'done' AND j.id IS NOT ?3)",
-        params![a.repo, a.item, except],
+         WHERE j.repo = ?1 AND j.state <> 'done' AND j.id IS NOT ?3 AND (p.item_sha256 = ?2
+           OR COALESCE(p.title_sha256, p.item_sha256) = ?4 AND j.state NOT IN ('parked','blocked','needs decision','failed')))",
+        params![a.repo, a.item, except, a.title],
         |r| r.get(0),
     )?)
 }
 
 fn insert_approval(tx: &Transaction, job_id: i64, a: &Checked, now: i64) -> Result<()> {
     tx.execute(
-        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at) VALUES (?1,?2,?3,?4,?5)",
-        params![job_id, a.file, a.item, a.prompt, now],
+        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at, title_sha256) VALUES (?1,?2,?3,?4,?5,?6)",
+        params![job_id, a.file, a.item, a.prompt, now, a.title],
     )?;
     Ok(())
 }
@@ -929,6 +939,7 @@ impl Store {
         }
         self.require_enabled(&repo)?;
         Ok(Checked {
+            title: sha256(&[file.as_bytes(), a.title.trim().as_bytes()]),
             item: item_sha256(&file, a.item_text),
             prompt: sha256(&[a.prompt]),
             repo,
