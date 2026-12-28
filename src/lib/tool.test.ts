@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { afterLaunch, DEFAULT_TOOL, GLOBAL_KEY, PROJECT_KEY, globalTool, isTool, projectTool, setGlobalTool, setProjectTool, toolFor } from "./tool";
+import launcher from "../../src-tauri/src/launch.rs?raw";
+import { afterLaunch, TOOLS, toolInfo, toolName, DEFAULT_TOOL, GLOBAL_KEY, PROJECT_KEY, globalTool, isTool, projectTool, setGlobalTool, setProjectTool, toolFor } from "./tool";
 
 /** A Map-backed stand-in for the browser's storage and window, since the tests run in Node. */
 beforeEach(() => {
@@ -35,6 +36,18 @@ describe("AI tool choice", () => {
     expect(toolFor("/q")).toBe("claude");
     localStorage.setItem(PROJECT_KEY, "[1]");
     expect(toolFor("/q")).toBe("claude");
+  });
+
+  it("offers exactly the tools the launcher accepts, each under its own name", () => {
+    const ids = [...launcher.slice(launcher.indexOf("pub fn parse(id: &str) -> Result<Tool"), launcher.indexOf("other => Err")).matchAll(/"([a-z-]+)" => Ok/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(6);
+    expect(TOOLS.map((t) => t.id).sort()).toEqual(ids.sort());
+    expect(TOOLS.map((t) => toolName(t.id))).toEqual(["Claude", "Codex", "Claude desktop", "Copilot", "Grok Build", "Antigravity"]);
+    for (const t of TOOLS) {
+      setProjectTool("/p", t.id);
+      expect(toolInfo(toolFor("/p"))).toBe(t);
+    }
+    expect(toolName("from-a-newer-app")).toBe("from-a-newer-app");
   });
 
   it("knows which ids are tools", () => {

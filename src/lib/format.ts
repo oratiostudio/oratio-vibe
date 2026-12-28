@@ -82,7 +82,7 @@ export const WT_STATUS: Record<string, { glyph: string; tone: "ok" | "warn" | "b
 export function worktreeLine(w: WorktreeInfo, now = Date.now() / 1000): string {
   const name = wtName(w.path);
   if (w.missing) return `in worktree ${name}, folder missing`;
-  const agent = w.live?.some((c) => /claude|codex|copilot|cursor|agent/i.test(c));
+  const agent = w.live?.some((c) => /claude|codex|copilot|cursor|agent|^(grok|agy)(\.exe)?$/i.test(c));
   if (agent) return `in worktree ${name}, agent live`;
   const days = w.lastCommitTs ? Math.floor((now - w.lastCommitTs) / 86400) : 0;
   const bits = [days >= 1 ? `idle ${days} day${days === 1 ? "" : "s"}` : "active today"];

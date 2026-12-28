@@ -71,14 +71,34 @@ pub enum Tool {
     /// Claude Code's desktop app, opened on the project folder with `claude --desktop`. It cannot be
     /// started with a prompt from outside, so the prompt is copied for the owner to paste.
     ClaudeDesktop,
+    /// GitHub Copilot CLI. `-i` starts a session with a prompt and stays in it (`copilot --help`, 1.0.129).
+    Copilot,
+    /// Grok Build, xAI's `grok`. It takes the prompt as a positional argument (`grok --help`, 1.0.116).
+    GrokBuild,
+    /// Google Antigravity's `agy`. `-i` as for Copilot, from its documentation (antigravity.google/docs/cli/reference); not run.
+    Antigravity,
 }
 
 impl Tool {
+    /// Every tool, for the checks that have to cover them all.
+    #[cfg(test)]
+    pub const ALL: [Tool; 6] = [
+        Tool::Claude,
+        Tool::Codex,
+        Tool::ClaudeDesktop,
+        Tool::Copilot,
+        Tool::GrokBuild,
+        Tool::Antigravity,
+    ];
+
     pub fn parse(id: &str) -> Result<Tool, String> {
         match id {
             "claude" => Ok(Tool::Claude),
             "codex" => Ok(Tool::Codex),
             "claude-desktop" => Ok(Tool::ClaudeDesktop),
+            "copilot" => Ok(Tool::Copilot),
+            "grok" => Ok(Tool::GrokBuild),
+            "antigravity" => Ok(Tool::Antigravity),
             other => Err(format!(
                 "Unknown AI tool: {}",
                 other.chars().take(40).collect::<String>()
@@ -91,6 +111,9 @@ impl Tool {
         match self {
             Tool::Claude | Tool::ClaudeDesktop => "claude",
             Tool::Codex => "codex",
+            Tool::Copilot => "copilot",
+            Tool::GrokBuild => "grok",
+            Tool::Antigravity => "agy",
         }
     }
 
@@ -100,11 +123,15 @@ impl Tool {
             Tool::Claude => "claude",
             Tool::Codex => "codex",
             Tool::ClaudeDesktop => "claude-desktop",
+            Tool::Copilot => "copilot",
+            Tool::GrokBuild => "grok",
+            Tool::Antigravity => "antigravity",
         }
     }
 
-    /// Arguments that come before the prompt. The terminal tools take the prompt as one positional argument, and only
-    /// Claude Code takes a session id.
+    /// Arguments that come before the prompt, which is always one argument, the last. Copilot and Antigravity take it as
+    /// the value of `-i`, the others as a positional argument. Only Claude Code takes a session id. No tool is ever given
+    /// a flag that approves its actions for the owner.
     pub fn args(self, session: Option<&SessionId>) -> Vec<&str> {
         match (self, session) {
             (Tool::Claude, Some(s)) => {
@@ -114,8 +141,19 @@ impl Tool {
                 }
                 args
             }
+            (Tool::Copilot | Tool::Antigravity, _) => vec!["-i"],
             _ => vec![],
         }
+    }
+
+    /// The prompt as this tool can take it. `grok update` runs the command `update`, so a prompt of one word gets a
+    /// second one: Grok reads an argument of several words as a prompt, never as a command (tried with `--help`).
+    fn prompt(self, prompt: &str) -> String {
+        let p = clean_prompt(prompt);
+        if self == Tool::GrokBuild && !p.contains(' ') {
+            return format!("Task: {p}");
+        }
+        p
     }
 }
 
@@ -147,6 +185,36 @@ pub fn strip_verbatim(p: &str) -> String {
     }
 }
 
+/// A program and its arguments for the POSIX shell, every part quoted, in `dir` when there is one.
+pub fn posix_line(dir: Option<&Path>, program: &str, args: &[&str]) -> String {
+    let mut c = dir.map_or(String::new(), |d| {
+        format!("cd {} && ", sh_quote(&d.to_string_lossy()))
+    });
+    c.push_str(&sh_quote(program));
+    for a in args {
+        c.push(' ');
+        c.push_str(&sh_quote(a));
+    }
+    c
+}
+
+/// The same for PowerShell.
+pub fn powershell_line(dir: Option<&Path>, program: &str, args: &[&str]) -> String {
+    let mut c = dir.map_or(String::new(), |d| {
+        format!(
+            "Set-Location -LiteralPath {}; ",
+            ps_quote(&strip_verbatim(&d.to_string_lossy()))
+        )
+    });
+    c.push_str("& ");
+    c.push_str(&ps_quote(program));
+    for a in args {
+        c.push(' ');
+        c.push_str(&ps_quote(a));
+    }
+    c
+}
+
 pub fn posix_command(
     dir: &Path,
     tool: Tool,
@@ -154,18 +222,10 @@ pub fn posix_command(
     session: Option<&SessionId>,
     prompt: &str,
 ) -> String {
-    let mut c = format!(
-        "cd {} && {}",
-        sh_quote(&dir.to_string_lossy()),
-        sh_quote(program)
-    );
-    for a in tool.args(session) {
-        c.push(' ');
-        c.push_str(&sh_quote(a));
-    }
-    c.push(' ');
-    c.push_str(&sh_quote(&clean_prompt(prompt)));
-    c
+    let prompt = tool.prompt(prompt);
+    let mut args = tool.args(session);
+    args.push(&prompt);
+    posix_line(Some(dir), program, &args)
 }
 
 pub fn powershell_command(
@@ -175,18 +235,12 @@ pub fn powershell_command(
     session: Option<&SessionId>,
     prompt: &str,
 ) -> String {
-    let mut c = format!(
-        "Set-Location -LiteralPath {}; & {}",
-        ps_quote(&strip_verbatim(&dir.to_string_lossy())),
-        ps_quote(program)
-    );
-    for a in tool.args(session) {
-        c.push(' ');
-        c.push_str(&ps_quote(a));
-    }
-    c.push(' ');
-    c.push_str(&ps_quote(&clean_prompt(prompt)));
-    c
+    // Windows PowerShell hands a double quote inside an argument on as it is, so the text after it could become arguments
+    // of its own, and in a `.cmd` file (how npm installs these tools) commands. The prompt gets single ones instead.
+    let prompt = tool.prompt(prompt).replace('"', "'");
+    let mut args = tool.args(session);
+    args.push(&prompt);
+    powershell_line(Some(dir), program, &args)
 }
 
 /// `-EncodedCommand` takes base64 of UTF-16LE, which avoids every layer of command-line quoting.
@@ -253,19 +307,12 @@ pub fn desktop_process(dir: &Path, program: &str) -> Command {
 
 /// The same thing as a line to paste, for the owner to see.
 pub fn desktop_display(dir: &Path, program: &str) -> String {
-    if cfg!(windows) {
-        format!(
-            "Set-Location -LiteralPath {}; & {} '--desktop'",
-            ps_quote(&strip_verbatim(&dir.to_string_lossy())),
-            ps_quote(program)
-        )
+    let line = if cfg!(windows) {
+        powershell_line
     } else {
-        format!(
-            "cd {} && {} '--desktop'",
-            sh_quote(&dir.to_string_lossy()),
-            sh_quote(program)
-        )
-    }
+        posix_line
+    };
+    line(Some(dir), program, &["--desktop"])
 }
 
 fn spawn_quiet(c: &mut Command) -> Result<(), String> {
@@ -508,22 +555,27 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pe-argv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let tool = dir.join("argv.sh");
-        std::fs::write(&tool, "#!/bin/sh\nprintf '%s' \"$1\"\n").unwrap();
+        std::fs::write(&tool, "#!/bin/sh\nfor a do printf '%s\\n' \"$a\"; done\n").unwrap();
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let tool = tool.to_string_lossy().into_owned();
-        for script in [
-            posix_command(&dir, Tool::Codex, &tool, None, nasty),
-            linux_args(&[], &posix_command(&dir, Tool::Codex, &tool, None, nasty))[2].clone(),
-        ] {
-            let out = Command::new("bash")
-                .arg("-c")
-                .arg(script.replace("; exec \"${SHELL:-bash}\"", ""))
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8_lossy(&out.stdout), clean_prompt(nasty));
+        for t in Tool::ALL {
+            let command = posix_command(&dir, t, &tool, None, nasty);
+            let mut want = t.args(None).join("\n");
+            if !want.is_empty() {
+                want.push('\n');
+            }
+            want.push_str(&format!("{}\n", clean_prompt(nasty)));
+            for script in [command.clone(), linux_args(&[], &command)[2].clone()] {
+                let out = Command::new("bash")
+                    .arg("-c")
+                    .arg(script.replace("; exec \"${SHELL:-bash}\"", ""))
+                    .output()
+                    .unwrap();
+                assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{t:?}");
+            }
         }
         assert!(!Path::new("/tmp/pe-pwned").exists());
         std::fs::remove_dir_all(&dir).ok();
@@ -559,6 +611,11 @@ mod tests {
             "/bin/sh",
             "claude; id",
             "$(id)",
+            "Copilot",
+            "copilot --allow-all",
+            "agy",
+            "grok update",
+            "antigravity\n",
         ] {
             assert!(Tool::parse(bad).is_err(), "{bad:?} must be refused");
         }
@@ -582,6 +639,65 @@ mod tests {
             "a'b",
         );
         assert!(w.ends_with("& 'C:\\bin\\codex.cmd' 'a''b'"), "{w}");
+    }
+
+    /// What the prompt looks like on the way to each terminal tool, for a prompt that tries to be a flag, a command of
+    /// the tool or a command of the shell.
+    #[test]
+    fn the_new_tools_get_a_hostile_prompt_as_one_quoted_argument() {
+        for (tool, program, flag) in [
+            (Tool::Copilot, "copilot", "'-i' "),
+            (Tool::GrokBuild, "grok", ""),
+            (Tool::Antigravity, "agy", "'-i' "),
+        ] {
+            assert_eq!(tool.program(), program);
+            let sh = |p: &str| posix_command(Path::new("/a b/it's"), tool, program, None, p);
+            let ps = |p: &str| powershell_command(Path::new("C:/a b/it's"), tool, program, None, p);
+            let nasty = "it's; $(id) `id` && \"x\"\nnow";
+            assert_eq!(
+                sh(nasty),
+                format!(
+                    r#"cd '/a b/it'\''s' && '{program}' {flag}'it'\''s; $(id) `id` && "x" now'"#
+                )
+            );
+            assert_eq!(
+                ps(nasty),
+                format!("Set-Location -LiteralPath 'C:/a b/it''s'; & '{program}' {flag}'it''s; $(id) `id` && ''x'' now'")
+            );
+            for c in [sh("--allow-all-tools"), ps("--allow-all-tools")] {
+                assert!(
+                    c.ends_with(&format!("{flag}'Task: --allow-all-tools'")),
+                    "{c}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn grok_never_reads_a_prompt_as_one_of_its_commands() {
+        let sh = |t, p: &str| posix_command(Path::new("/p"), t, "x", None, p);
+        for word in ["update", " logout\n", "mcp", ""] {
+            let want = format!("& 'x' 'Task: {}'", word.trim());
+            let ps = powershell_command(Path::new("/p"), Tool::GrokBuild, "x", None, word);
+            assert!(ps.ends_with(&want), "{ps}");
+            assert!(sh(Tool::GrokBuild, word).ends_with(&want[4..]));
+        }
+        assert!(sh(Tool::GrokBuild, "update it").ends_with(" 'update it'"));
+        assert!(sh(Tool::Codex, "update").ends_with(" 'update'"));
+    }
+
+    #[test]
+    fn no_double_quote_reaches_a_program_through_powershell() {
+        for t in Tool::ALL {
+            let c = powershell_command(
+                Path::new("C:/p"),
+                t,
+                "x",
+                None,
+                r#"a" --allow-all & calc "b"#,
+            );
+            assert!(c.ends_with("'a'' --allow-all & calc ''b'"), "{c}");
+        }
     }
 
     #[cfg(unix)]
@@ -635,8 +751,9 @@ mod tests {
         assert_eq!(c(Tool::Codex), "cd '/p' && 'x' 'do it'");
         let w = powershell_command(Path::new("C:/p"), Tool::Claude, "x", Some(&id), "a'b");
         assert!(w.ends_with(&format!("& 'x' '--session-id' '{text}' 'a''b'")));
-        for t in [Tool::Claude, Tool::Codex, Tool::ClaudeDesktop] {
+        for t in Tool::ALL {
             assert_eq!(Tool::parse(t.id()), Ok(t));
+            assert!(t == Tool::Claude || !c(t).contains(text), "{t:?}");
         }
     }
 

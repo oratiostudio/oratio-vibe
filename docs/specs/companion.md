@@ -75,6 +75,9 @@ Add items takes one for a new item. Changing the check of an existing row change
   checked against its documentation, is quoted for each shell, and has a test.
 - The setup text is shown to copy. The app does not write into the settings of another program.
 - Signs of a tool that were taken from documentation and not seen in a repository count as low confidence, as before.
+- Grok Build and Antigravity document no sign. They are attributed by a co-author trailer of exactly their name, or in Sessions by the
+  `Oratio-Run` line of a session started here. Grok Build is reported to sign with Cursor's address; that name is no longer counted as Cursor.
+- Copilot 1.0.129 and Grok Build 1.0.116 were checked with `--help` on 2026-12-27. Antigravity was not run: its commands are from its documentation.
 
 ## 7. CA4: guidance notes
 

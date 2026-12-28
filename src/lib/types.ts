@@ -121,7 +121,7 @@ export interface RepoLink {
 export interface LinkWarning { project: string; kind: "privateTarget" | "docsOutside"; message: string }
 export interface LinkReport { links: RepoLink[]; warnings: LinkWarning[] }
 
-export type AgentName = "aider" | "claude" | "codex" | "copilot" | "cursor" | "devin" | "gemini";
+export type AgentName = "aider" | "antigravity" | "claude" | "codex" | "copilot" | "cursor" | "devin" | "gemini" | "grok";
 export type AgentRole = "involved" | "authored";
 export type AgentConfidence = "low" | "medium" | "high";
 export interface Attribution { agent: AgentName; role: AgentRole; confidence: AgentConfidence }

@@ -11,14 +11,27 @@ pub struct Running {
     pub pid: u32,
 }
 
+/// Agents that the detector does not know and lists as "other". Only a program of exactly this name counts.
+fn known_here(command: &str) -> Option<&'static str> {
+    let name = command.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    match name.strip_suffix(".exe").unwrap_or(&name) {
+        "grok" => Some("Grok Build"),
+        "agy" => Some("Antigravity CLI"),
+        _ => None,
+    }
+}
+
 /// Claude Code is left out: its sessions are already listed, with their state.
 fn agents(found: Vec<Proc>) -> Vec<Running> {
     found
         .into_iter()
-        .filter(|p| p.kind == "agent" && p.label != "Claude Code")
-        .map(|p| Running {
-            tool: p.label,
-            pid: p.pid,
+        .filter_map(|p| {
+            let tool = match p.kind.as_str() {
+                "agent" if p.label != "Claude Code" => p.label,
+                "other" => known_here(&p.command)?.into(),
+                _ => return None,
+            };
+            Some(Running { tool, pid: p.pid })
         })
         .collect()
 }
@@ -57,6 +70,36 @@ mod tests {
                 pid: 2
             }]
         );
+    }
+
+    #[test]
+    fn grok_and_antigravity_are_named_and_no_other_program_is() {
+        let of = |command: &str, kind: &str| {
+            let mut p = proc(7, kind, "secret-label");
+            p.command = command.into();
+            agents(vec![p]).pop().map(|r| r.tool)
+        };
+        for name in ["grok", "Grok.exe", "/opt/x/grok", r"C:\x\GROK.EXE"] {
+            assert_eq!(of(name, "other").as_deref(), Some("Grok Build"), "{name}");
+        }
+        for name in ["agy", "agy.exe"] {
+            assert_eq!(of(name, "other").as_deref(), Some("Antigravity CLI"));
+        }
+        for name in [
+            "",
+            "grokker",
+            "ngrok",
+            "grok notes",
+            "grok/x",
+            "agy.sh",
+            "antigravity",
+            "node",
+            "grok.exe.exe",
+        ] {
+            assert_eq!(of(name, "other"), None, "{name}");
+        }
+        assert_eq!(of("grok", "shell"), None);
+        assert_eq!(of("grok", "editor"), None);
     }
 
     #[cfg(unix)]

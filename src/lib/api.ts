@@ -1,4 +1,5 @@
 import type { Compared } from "./compare";
+import type { McpSetup } from "./mcpSetup";
 import type { OtherTool } from "./otherTools";
 import type { JobLimits, LimitsView } from "./runnerLimits";
 import type { Guardrails } from "./guardrails";
@@ -45,6 +46,8 @@ export const api = {
   runnerOn: () => invoke<boolean>("runner_on_cmd"),
   /** Desktop only: coding agents other than Claude Code running in the project's folders. */
   otherTools: (project: string) => invoke<OtherTool[]>("other_tools_cmd", { project }),
+  /** The command that adds the MCP server to a tool, to copy. Runs and writes nothing. */
+  mcpSetup: (project: string, tool: string): Promise<McpSetup> => (isDesktop ? invoke<McpSetup>("mcp_setup_cmd", { project, tool }) : needsDesktop("The command to connect a tool")),
   homeDir: () => (isDesktop ? invoke<string>("home_dir") : Promise.resolve("~")),
   /** The sample data, in a browser only: the desktop app's projects come from its watcher. */
   discover: (): Promise<Found[]> => mock().then((ps) => ps.map((p) => ({ path: p.path, name: p.name, git: p.git, githubDir: p.githubDir, viaWorktree: false }))),

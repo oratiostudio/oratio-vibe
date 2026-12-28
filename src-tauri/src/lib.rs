@@ -25,6 +25,7 @@ use tauri::Manager;
 
 mod cleanup;
 mod guard;
+mod mcp_setup;
 mod other_tools;
 mod project_files;
 mod runner_limits;
@@ -463,6 +464,31 @@ fn tool_bin(tool: Option<&str>) -> Result<(launch::Tool, String), String> {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| t.program().into());
     Ok((t, program))
+}
+
+/// The command that connects a tool to the MCP server, for the owner to copy. Runs and writes nothing.
+#[tauri::command]
+async fn mcp_setup_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    tool: String,
+) -> Result<mcp_setup::Setup, String> {
+    blocking(move || {
+        let dir = project_dir(&project)?;
+        let tool = launch::Tool::parse(&tool)?;
+        let root = match data_dir(&app).map(|d| settings::read(&d)) {
+            Ok(Saved::Read(saved)) => Some(saved.root),
+            _ => None,
+        };
+        let folder = mcp_setup::folder(&dir, root.as_deref());
+        Ok(mcp_setup::setup(
+            tool,
+            &dir,
+            find_bin("project-cli").as_deref(),
+            &folder,
+        ))
+    })
+    .await?
 }
 
 /// Start an interactive Claude Code session in the project with `prompt`, in a terminal window on
@@ -2048,6 +2074,7 @@ pub fn run() {
             open_worktree_in_claude,
             cleanup_enabled_cmd,
             other_tools_cmd,
+            mcp_setup_cmd,
             runner_on_cmd,
             runner_limits_cmd,
             session_guard_cmd,

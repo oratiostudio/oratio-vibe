@@ -13,6 +13,10 @@ describe("worktree helpers", () => {
   it("says an agent is live when a known agent program runs there", () => {
     expect(worktreeLine(w({ live: ["node", "claude"] }), NOW)).toBe("in worktree wt-a, agent live");
   });
+  it("knows grok and agy by their whole name only", () => {
+    for (const name of ["grok", "agy", "Grok.exe"]) expect(worktreeLine(w({ live: [name] }), NOW)).toBe("in worktree wt-a, agent live");
+    for (const name of ["ngrok", "grokker", "agy.sh"]) expect(worktreeLine(w({ live: [name] }), NOW)).toBe("in worktree wt-a, idle 9 days");
+  });
   it("does not call a worktree live when the check did not run or found only a shell", () => {
     expect(worktreeLine(w({ live: null }), NOW)).toBe("in worktree wt-a, idle 9 days");
     expect(worktreeLine(w({ live: ["zsh"] }), NOW)).toBe("in worktree wt-a, idle 9 days");

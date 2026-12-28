@@ -129,7 +129,10 @@ export type Can = "yes" | "no" | "partly";
 export const ABILITIES: { tool: string; signs: Can; launch: Can; sessions: Can; tokens: Can; runner: Can; note: string }[] = [
   { tool: "Claude", signs: "yes", launch: "yes", sessions: "yes", tokens: "yes", runner: "yes", note: "Tokens are read per project, once you allow it. The lead runner works only while you run project-runner run." },
   { tool: "Codex", signs: "partly", launch: "yes", sessions: "no", tokens: "no", runner: "no", note: "Its signs are taken from documentation, and the lead runner refuses it because it cannot be held to a list of allowed commands." },
-  { tool: "Copilot, Cursor, Devin, Gemini, Aider", signs: "partly", launch: "no", sessions: "no", tokens: "no", runner: "no", note: "Some of their signs are taken from documentation." },
+  { tool: "GitHub Copilot", signs: "partly", launch: "yes", sessions: "no", tokens: "no", runner: "no", note: "Its reviews and co-author lines were seen in real repositories. What it would leave on work it makes itself was not." },
+  { tool: "Grok Build", signs: "partly", launch: "yes", sessions: "no", tokens: "no", runner: "no", note: "Told only by a co-author line with its name, which a user reported and xAI does not document." },
+  { tool: "Antigravity", signs: "partly", launch: "yes", sessions: "no", tokens: "no", runner: "no", note: "Told only by a co-author line with its name; no sign of it is documented. Starting it follows its documentation and was not tried." },
+  { tool: "Cursor, Devin, Gemini, Aider", signs: "partly", launch: "no", sessions: "no", tokens: "no", runner: "no", note: "Some of their signs are taken from documentation." },
 ];
 export const CAN: Record<Can, { glyph: string; word: string; tone: string }> = {
   yes: { glyph: "✓", word: "Yes", tone: "ok" }, partly: { glyph: "◐", word: "Partly", tone: "warn" }, no: { glyph: "–", word: "No", tone: "idle" },
