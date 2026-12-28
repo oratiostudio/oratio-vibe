@@ -275,7 +275,9 @@ fn a_new_item_can_wait_for_the_open_ones_that_have_a_name_of_their_own() {
         std::str::from_utf8(&c.new).unwrap(),
         &parse::role_for("ROADMAP.md").unwrap(),
     );
-    assert_eq!(waits(&items).last().unwrap(), &[1, 4]);
+    let waits_for = waits(&items).pop().unwrap();
+    let line = |id: &String| items[id[1..].parse::<usize>().unwrap()].line;
+    assert_eq!(waits_for.iter().map(line).collect::<Vec<_>>(), [1, 4]);
 }
 
 #[test]

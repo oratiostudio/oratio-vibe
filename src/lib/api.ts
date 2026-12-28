@@ -7,7 +7,7 @@ import type { AiDrafts } from "./aiDrafts";
 import type { Need } from "./readiness";
 import type { About, Created, Draft, Folder } from "./newProject";
 import type { Survey } from "./survey";
-import type { AddItemsInfo, Change, Edit, ItemRow, SavedEdit } from "./editItems";
+import type { AddItemsInfo, Change, Edit, ItemRow, NotForWords, SavedEdit, Words } from "./editItems";
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
@@ -216,9 +216,12 @@ export const api = {
   /** Whether the app may change items in this project's tracker files. A plain browser never may. */
   editItems: (project: string): Promise<boolean> => (isDesktop ? invoke<boolean>("edit_items_cmd", { project }) : Promise.resolve(false)),
   setEditItems: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_edit_items_cmd", { project, on }) : needsDesktop("Editing items")),
-  /** What one item can be changed to. Read-only, like the two after it. */
+  /** What one item can be changed to. Read-only, like the four after it. */
   itemRow: (project: string, i: Pick<Item, "file" | "line" | "hash">): Promise<ItemRow> =>
     isDesktop ? invoke<ItemRow>("item_row_cmd", { project, file: i.file, line: i.line, hash: i.hash }) : needsDesktop("Editing items"),
+  goalWords: (project: string, g: { file: string; line: number; id: string }): Promise<Words> =>
+    isDesktop ? invoke<Words>("goal_words_cmd", { project, file: g.file, line: g.line, id: g.id }) : needsDesktop("Editing goals"),
+  notForWords: (project: string): Promise<NotForWords> => (isDesktop ? invoke<NotForWords>("not_for_words_cmd", { project }) : needsDesktop("Editing the brief")),
   previewItemEdit: (project: string, edit: Edit): Promise<Change> => (isDesktop ? invoke<Change>("preview_item_edit_cmd", { project, edit }) : needsDesktop("Editing items")),
   addItems: (project: string, useGh: boolean): Promise<AddItemsInfo> => (isDesktop ? invoke<AddItemsInfo>("add_items_cmd", { project, useGh }) : needsDesktop("Adding items")),
   /** Save that preview into the project's file. `shown` is its digest: when the file is another by now, nothing is written. */

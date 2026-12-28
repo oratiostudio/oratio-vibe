@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
-Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA17 are on the roadmap and not approved to
-build. This spec covers CA1 to CA4 only.
+Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA6 is built too (section 9). This spec
+covers CA1 to CA4 and CA6.
 
 ## 1. Goal
 
@@ -60,7 +60,7 @@ An acceptance check in the words of the owner, one for each item, read from the 
 
 It shows on the item's card and page. The hand-off, the item's prompt and the MCP tools that return the item carry it. The agent is asked to put a
 "Done when" part in its pull request: the check, and how it was tried. For an item without one it states the check it used.
-Add items takes one for a new item. Changing the check of an existing row changes that row's text, which waits for the decision on CA6.
+Add items takes one for a new item. The check of an existing row is changed on the item's page (section 9).
 
 ## 6. CA3: every agent connected
 
@@ -94,6 +94,29 @@ one item. It is kept in the app's data folder until the owner marks it done or d
 
 ## 8. Not in this spec
 
-- Changing goals, non-goals or item text in the app (CA6), and fetching (CA13): both wait for the owner's decision.
+- Fetching on a click (CA13).
 - Agents that write decisions, risks or answers back (CA9).
 - Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).
+
+## 9. CA6: edit direction
+
+Decided by the owner on 2026-12-27: the app may change goals, what the product will not do, and item text, one change at a time with a preview.
+
+`crates/project-core/src/edit_words.rs` plans a change and writes nothing; `src-tauri/src/project_files.rs` writes it, by the rules and behind the
+switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-app).
+
+| What | Where in the app | What is written |
+|---|---|---|
+| An item's text | The item's page | The text after the checkbox, or the cell of the column that names the task |
+| An item's check | The item's page | The check where it stands: its column, `(done when: …)` or the line below. A new one goes into the column, else to the end of the text |
+| A goal, its success check | Plan, Goals | The cell, or that part of the list row |
+| What it will not do | Plan, Brief | The lines below that heading |
+
+- The owner gets the words as the file has them, Markdown included. They are sent back with the new ones: when the file says something else by then, the change is refused.
+- The file is read again as it would be. What was changed has to say what the owner wrote, and every other row, goal and section what it said before.
+- **An item's text changes only the text.** Refused is one with which its id, state or priority would be another, one that another item has, and one after which an item in any
+  tracker of the project would wait for something else.
+- **Left to the file:** words that go on in the next line, a table row where no column surely names the task, a goal in a table without a column for its check, taking away a check that
+  has a line of its own, and a section with headings, code or comments in it.
+- An approval of a run goes by the item's text, so it does not cover new words.
+- Not in it: adding or taking out a goal, and what the product is for and who uses it.

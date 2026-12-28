@@ -5,7 +5,8 @@
 //! never through a link and never outside the folder. Nothing is removed, committed or pushed.
 //!
 //! For a project whose "Edit items" switch is on, [`edit`] also changes one row or adds rows in one tracker file (docs/specs/managed-program.md,
-//! section 6.5), as planned and shown by `project_core::edit_items`.
+//! section 6.5), or changes one goal or what the product will not do (docs/specs/companion.md, section 9), as planned and shown by
+//! `project_core::edit_items`.
 //!
 //! Nothing here is reachable from the CLI or the MCP server.
 
@@ -177,7 +178,7 @@ pub struct Saved {
     pub not_noted: Option<String>,
 }
 
-/// Save one change to a tracker file. `root` is the folder that is scanned, `shown` the digest of the preview: when the file or the change is
+/// Save one change to a tracker, goals or design file. `root` is the folder that is scanned, `shown` the digest of the preview: when the file or the change is
 /// another one by now, nothing is written. New items also need `gate` to be open, which is worked out now and not taken from the window.
 pub fn edit(
     data_dir: &Path,
@@ -697,6 +698,121 @@ mod tests {
             .contains("\"early\":1"));
         // the same item twice
         assert!(edit_items::preview(&u.dir(), &e, NOW).is_err());
+    }
+
+    /// One change of each kind of words, with the file it is in.
+    fn words(u: &Under) -> Vec<(&'static str, Edit)> {
+        let to = |s: &str| s.to_string();
+        std::fs::write(u.at("GOALS.md"), "- G1 Fast\r\n- G2 Calm\r\n").unwrap();
+        std::fs::write(u.at("DESIGN.md"), "# Shop\n## Non-goals\n- No tea\n").unwrap();
+        let i = u.p().items[0].clone();
+        let item = |part, was: &str, new: &str| Edit::Words {
+            file: i.file.clone(),
+            line: i.line,
+            hash: i.hash.clone(),
+            part,
+            was: to(was),
+            to: to(new),
+        };
+        let goal = |part, was: &str, new: &str| Edit::Goal {
+            file: to("GOALS.md"),
+            line: 1,
+            id: to("G1"),
+            part,
+            was: to(was),
+            to: to(new),
+        };
+        use edit_items::Part::{Check, Text};
+        let not_for = Edit::NotFor {
+            file: to("DESIGN.md"),
+            line: 2,
+            was: to("- No tea"),
+            to: to("- No jam"),
+        };
+        vec![
+            ("ROADMAP.md", item(Text, "One", "Uno")),
+            ("ROADMAP.md", item(Check, "", "it runs")),
+            ("GOALS.md", goal(Text, "Fast", "Faster")),
+            ("GOALS.md", goal(Check, "", "1 s")),
+            ("DESIGN.md", not_for),
+        ]
+    }
+
+    #[test]
+    fn saved_words_change_only_what_was_shown_and_are_noted() {
+        for (n, want) in [
+            LIST.replace("One", "Uno"),
+            LIST.replace("One", "One (done when: it runs)"),
+            "- G1 Faster\r\n- G2 Calm\r\n".into(),
+            "- G1 Fast. Success check: 1 s\r\n- G2 Calm\r\n".into(),
+            "# Shop\n## Non-goals\n- No jam\n".into(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let u = Under::new();
+            let (file, e) = words(&u).swap_remove(n);
+            let read = |f: &str| std::fs::read_to_string(u.at(f)).unwrap();
+            let all = ["ROADMAP.md", "GOALS.md", "DESIGN.md"];
+            let others = |f: &&str| *f != file;
+            let old: Vec<String> = all.into_iter().filter(others).map(read).collect();
+            let out = u.save(&e, &u.shown(&e), None).unwrap();
+            assert_eq!((out.file.as_str(), out.not_noted), (file, None));
+            assert_eq!(read(file), want);
+            let now: Vec<String> = all.into_iter().filter(others).map(read).collect();
+            assert_eq!(old, now);
+            assert_eq!(std::fs::read_dir(u.dir()).unwrap().count(), 4);
+            let git = |args: &[&str]| project_core::git::run(&u.dir(), args);
+            assert!(git(&["rev-parse", "HEAD"]).is_err(), "no commit");
+            assert_eq!(git(&["diff", "--cached", "--name-only"]).unwrap(), "");
+            let record = project_core::record::record_file(u.data.path(), &u.p());
+            let record = std::fs::read_to_string(record).unwrap();
+            assert_eq!(record.matches("\"kind\":\"itemEdit\"").count(), 1);
+        }
+    }
+
+    #[test]
+    fn words_are_not_saved_with_the_switch_off_or_into_a_file_that_changed() {
+        let u = Under::new();
+        for (file, e) in words(&u) {
+            let shown = u.shown(&e);
+            let old = std::fs::read_to_string(u.at(file)).unwrap();
+            u.switch(false);
+            assert!(u.save(&e, &shown, None).unwrap_err().contains("is off"));
+            u.switch(true);
+            assert!(u.save(&e, "", None).is_err(), "without a preview");
+            // elsewhere in the file
+            let other = format!("{old}\nMore\n");
+            std::fs::write(u.at(file), &other).unwrap();
+            assert!(u.save(&e, &shown, None).is_err());
+            assert_eq!(std::fs::read_to_string(u.at(file)).unwrap(), other);
+            std::fs::write(u.at(file), &old).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn words_never_go_through_a_link_or_out_of_the_project() {
+        let u = Under::new();
+        let out = tempfile::tempdir().unwrap();
+        for (n, (file, e)) in words(&u).into_iter().enumerate() {
+            let (shown, real) = (u.shown(&e), out.path().join(format!("{n}.md")));
+            let old = std::fs::read_to_string(u.at(file)).unwrap();
+            std::fs::rename(u.at(file), &real).unwrap();
+            std::os::unix::fs::symlink(&real, u.at(file)).unwrap();
+            assert!(u.save(&e, &shown, None).unwrap_err().contains("link"));
+            assert_eq!(std::fs::read_to_string(&real).unwrap(), old);
+            std::fs::remove_file(u.at(file)).unwrap();
+            std::fs::write(u.at(file), &old).unwrap();
+            let mut e = e;
+            let (Edit::Words { file, .. } | Edit::Goal { file, .. } | Edit::NotFor { file, .. }) =
+                &mut e
+            else {
+                unreachable!()
+            };
+            *file = format!("../{file}");
+            assert!(u.save(&e, &shown, None).is_err());
+        }
     }
 
     #[test]

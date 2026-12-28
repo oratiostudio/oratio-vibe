@@ -228,14 +228,14 @@ Asked for by the owner on 2026-12-26. CP1 to CP6 approved. CP7 to CP9 wait for t
 Asked for by the owner on 2026-12-27: the app as a visual companion to any coding agent (Claude Code, Codex, GitHub Copilot, Cursor and Grok, Google Gemini), from idea to learning from use, with product management principles covered. All 17 rows approved for the roadmap on 2026-12-27. A row here is not approval to build it.
 
 - [x] CA1 Project brief: purpose, users, non-goals, goals, open decisions and risks in every hand-off and prompt and over MCP, previewed first, under the private share switch (PR #194). Not tried yet in the desktop app on a Mac or on Windows
-- [x] CA2 Done when: an acceptance check per item, shown on its card, given to the agent and asked for in the pull request (PR #197). Changing the check of an existing row waits for CA6, and the lead runner does not pass on a check that stands on another line or in a later column
+- [x] CA2 Done when: an acceptance check per item, shown on its card, given to the agent and asked for in the pull request (PR #197). Changing the check of an existing row came with CA6. The lead runner does not pass on a check that stands on another line or in a later column
 - [x] CA3 Every agent connected: MCP and AGENTS.md setup per tool, start Copilot, Grok Build and Antigravity, and detect and attribute Grok Build and Antigravity (PR #195). The commands of the tools are tested, but Copilot, Grok Build and Antigravity were not started for real yet
 - [x] CA4 Guidance notes: a correction or priority change written in the app, which the agent reads over MCP at its next step (PR #196). The app cannot tell whether an agent has read a note
 
 ## Companion app, stage 2: shape, check and ship
 
 - [ ] CA5 Discovery page: target user, problem, evidence, riskiest assumption and the cheapest way to try it
-- [ ] CA6 Edit direction: change goals, non-goals and item text in the app with a preview, depends on Decide on CA6
+- [x] CA6 Edit direction: change goals, non-goals and item text in the app with a preview, depends on Decide on CA6. Not tried yet in the desktop app. Adding or taking out a goal, and what the product is for and who uses it, are still changed in the file
 - [ ] CA7 Priorities and first version: tie each item to a goal, rough value and effort, and a cut line for the first release
 - [ ] CA8 Design review: key user flows, screens of each change and the owner's approval, beside AR12 and AR13
 - [ ] CA9 Agent-proposed decisions and risks over MCP, which the owner confirms

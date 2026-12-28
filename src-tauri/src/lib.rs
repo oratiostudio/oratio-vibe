@@ -1180,7 +1180,7 @@ fn set_edit_items_cmd(app: tauri::AppHandle, project: String, on: bool) -> Resul
     )
 }
 
-/// What can be done with one item. Read-only, like the two after it. Window only, as is everything about edits.
+/// What can be done with one item. Read-only, like the four after it. Window only, as is everything about edits.
 #[tauri::command]
 async fn item_row_cmd(
     project: String,
@@ -1190,6 +1190,25 @@ async fn item_row_cmd(
 ) -> Result<project_core::edit_items::Row, String> {
     let dir = project_dir(&project)?;
     blocking(move || project_core::edit_items::row(&dir, &file, line, &hash)).await?
+}
+
+/// The words of one goal that can be changed. Read-only.
+#[tauri::command]
+async fn goal_words_cmd(
+    project: String,
+    file: String,
+    line: u32,
+    id: String,
+) -> Result<project_core::edit_items::Words, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || project_core::edit_items::goal(&dir, &file, line, &id)).await?
+}
+
+/// What the product will not do, as its design document has it. Read-only.
+#[tauri::command]
+async fn not_for_words_cmd(project: String) -> Result<project_core::edit_items::Section, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || project_core::edit_items::section(&dir)).await?
 }
 
 #[tauri::command]
@@ -1246,7 +1265,7 @@ fn item_gate(
     ))
 }
 
-/// Save one change to a tracker file, as previewed. Gated by the project's switch and the saved folder to scan (see `project_files.rs`).
+/// Save one change to a tracker, goals or design file, as previewed. Gated by the project's switch and the saved folder to scan (see `project_files.rs`).
 #[tauri::command]
 async fn save_item_edit_cmd(
     app: tauri::AppHandle,
@@ -2252,6 +2271,8 @@ pub fn run() {
             edit_items_cmd,
             set_edit_items_cmd,
             item_row_cmd,
+            goal_words_cmd,
+            not_for_words_cmd,
             preview_item_edit_cmd,
             add_items_cmd,
             save_item_edit_cmd,
@@ -2337,6 +2358,7 @@ mod tests {
             include_str!("cleanup.rs"),
             include_str!("project_files.rs"),
             include_str!("../../crates/project-core/src/edit_items.rs"),
+            include_str!("../../crates/project-core/src/edit_words.rs"),
             include_str!("launch.rs"),
             include_str!("../../crates/project-core/src/cleanup.rs"),
             include_str!("../../crates/project-core/src/brief.rs"),

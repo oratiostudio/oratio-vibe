@@ -814,6 +814,8 @@ table.agents { border-collapse: collapse; margin: 8px 0; font-size: 12px; displa
 .ichoices .hsub { flex-basis: 100%; margin: 0; }
 .ianswer { display: grid; gap: 12px; margin-top: 8px; justify-items: start; outline: none; }
 .ianswer > * { max-width: 75ch; }
+.iwords { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.iwords .ianswer:has(form, [role]) { flex-basis: 100%; }
 .ianswer .survey-own, .ianswer .cprev { width: 100%; }
 .iwaits { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .iwaits li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

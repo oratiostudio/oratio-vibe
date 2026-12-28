@@ -2,6 +2,7 @@
 //! (`brief`) reads it: both go by the rules here.
 
 use regex::Regex;
+use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
 /// Lines after an unclosed `<!--` in which its end is looked for.
@@ -158,6 +159,26 @@ fn is_heading(line: &str) -> bool {
     line.starts_with('#') && !after.is_some_and(|c| c.is_ascii_digit())
 }
 
+/// Whether a reader sees the same outside these lines (from the first, up to the last, counted from 1), and no heading inside them.
+pub(crate) fn same_around(
+    before: (&str, RangeInclusive<u32>),
+    after: (&str, RangeInclusive<u32>),
+) -> bool {
+    let around = |(md, at): &(&str, RangeInclusive<u32>)| -> Vec<String> {
+        let lines = shown(md).into_iter();
+        lines
+            .filter(|(n, _)| !at.contains(n))
+            .map(|(_, l)| l)
+            .collect()
+    };
+    let heads = |(md, at): &(&str, RangeInclusive<u32>)| {
+        shown(md)
+            .iter()
+            .any(|(n, l)| at.contains(n) && is_heading(l))
+    };
+    around(&before) == around(&after) && !heads(&before) && !heads(&after)
+}
+
 /// What no heading of the document covers.
 pub(crate) fn uncovered(md: &str) -> Vec<Part> {
     let have: Vec<Part> = shown(md)
@@ -188,6 +209,8 @@ pub(crate) fn has_entries(md: &str) -> bool {
 pub(crate) struct Section {
     /// Of the heading.
     pub line: u32,
+    /// How many lines the document has up to the end of the section.
+    pub end: u32,
     /// Lines with something in them, as they are written, up to a limit.
     pub text: String,
     pub cut: bool,
@@ -361,6 +384,10 @@ pub(crate) fn read(md: &str) -> Read {
         crate::goals::said(&text)?;
         Some(Section {
             line: lines[h.at].0,
+            end: match lines.get(end) {
+                Some((next, _)) => next - 1,
+                None => md.lines().count() as u32,
+            },
             text,
             cut,
         })

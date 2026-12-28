@@ -2,6 +2,7 @@ import { titleOf } from "../lib/format";
 import { HIDDEN_TEXT } from "../lib/org";
 import { goalRows, progressText, withoutGoal } from "../lib/goals";
 import type { Item, Project } from "../lib/types";
+import { GoalEdit, type Editing } from "./EditItems";
 
 const STATE: Record<Item["state"], string> = { done: "Done", partial: "In progress", todo: "Not started", blocked: "Blocked" };
 
@@ -13,8 +14,8 @@ function Items({ items, masked, onItem }: { items: Item[]; masked: boolean; onIt
   );
 }
 
-/** What the project is for, and which items say they serve it. Plain elements only, so it renders in a test. */
-export function GoalsView({ p, masked, onItem }: { p: Project; masked: boolean; onItem: (id: string) => void }) {
+/** What the project is for, and which items say they serve it. `edit`: while "Edit items" is on. */
+export function GoalsView({ p, masked, onItem, edit }: { p: Project; masked: boolean; onItem: (id: string) => void; edit?: Editing }) {
   const rows = goalRows(p);
   const loose = withoutGoal(p);
   const unknown = p.goals?.unknown ?? [];
@@ -32,6 +33,7 @@ export function GoalsView({ p, masked, onItem }: { p: Project; masked: boolean; 
             <p>Success check: {r.goal.check === null ? <span className="muted">not written down</span> : masked ? HIDDEN_TEXT : r.goal.check}</p>
             {r.items.length > 0 && <progress max={r.items.length} value={r.done} aria-label={`${r.goal.id}: ${progressText(r)}`} />}
             {r.items.length ? <details><summary>{progressText(r)}</summary><Items items={r.items} masked={masked} onItem={onItem} /></details> : <p className="muted">{progressText(r)}</p>}
+            {edit && !masked && <GoalEdit p={p} goal={r.goal} edit={edit} />}
           </li>
         ))}
       </ul>

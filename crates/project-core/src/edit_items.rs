@@ -1,5 +1,5 @@
 //! Plans one change to one tracker file (docs/specs/managed-program.md, section 6.5): the state or priority of an item, the answer to an open
-//! decision, or new items. Text only: nothing here writes. The window shows the plan, and `project_files` in the app writes it on
+//! decision, or new items; and in [`words`] the text and check of an item or a goal and what the product will not do. Text only: nothing here writes. The window shows the plan, and `project_files` in the app writes it on
 //! the owner's click, if the file is still the one the plan was made from.
 //!
 //! Each plan is checked before it is shown: the file is read again as it would be, and every other row has to say what it said before. A row
@@ -26,6 +26,10 @@ use sha2::{Digest, Sha256};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::OnceLock;
+
+#[path = "edit_words.rs"]
+mod words;
+pub use words::{goal, section, Part, Section, Words, MAX_SECTION, MAX_WORDS};
 
 /// The largest file, in bytes: what a scan reads.
 pub const MAX_FILE: u64 = 600_000;
@@ -74,6 +78,32 @@ pub enum Edit {
         section: Option<String>,
         items: Vec<String>,
     },
+    /// The text or the acceptance check of an item. In this one and the next two, `was` are the words as [`row`], [`goal`] or [`section`]
+    /// gave them.
+    Words {
+        file: String,
+        line: u32,
+        hash: String,
+        part: Part,
+        was: String,
+        to: String,
+    },
+    /// The outcome or the success check of a goal.
+    Goal {
+        file: String,
+        line: u32,
+        id: String,
+        part: Part,
+        was: String,
+        to: String,
+    },
+    /// The section that says what the product will not do. `line` is that of its heading.
+    NotFor {
+        file: String,
+        line: u32,
+        was: String,
+        to: String,
+    },
 }
 
 impl Edit {
@@ -82,7 +112,10 @@ impl Edit {
             Edit::State { file, .. }
             | Edit::Priority { file, .. }
             | Edit::Answer { file, .. }
-            | Edit::Add { file, .. } => file,
+            | Edit::Add { file, .. }
+            | Edit::Words { file, .. }
+            | Edit::Goal { file, .. }
+            | Edit::NotFor { file, .. } => file,
         }
     }
     pub fn adds(&self) -> bool {
@@ -121,6 +154,8 @@ pub struct Row {
     pub priority: Option<String>,
     /// The other priorities it can be given; `None` takes it away.
     pub priorities: Vec<Option<String>>,
+    #[serde(flatten)]
+    pub words: Words,
 }
 
 /// Where new items can go.
@@ -355,15 +390,15 @@ fn others_stay(before: &[Item], after: &[Item], line: u32) -> Result<Item, Strin
     mine.ok_or_else(other)
 }
 
-/// Which rows each row waits for, by line.
-fn waits(items: &[Item]) -> Vec<Vec<u32>> {
+/// Which rows each row waits for, by their place among all of them.
+fn waits(items: &[Item]) -> Vec<Vec<String>> {
     let mut own = items.to_vec();
     for (n, it) in own.iter_mut().enumerate() {
         it.id = format!("i{n}");
     }
     let named = Named::new(&own);
-    let lines = |it| named.waits_for(it).iter().map(|o| o.line).collect();
-    own.iter().map(lines).collect()
+    let ids = |it| named.waits_for(it).iter().map(|o| o.id.clone()).collect();
+    own.iter().map(ids).collect()
 }
 
 fn find<'a>(items: &'a [Item], line: u32, hash: &str) -> Result<&'a Item, String> {
@@ -528,6 +563,58 @@ fn stands_apart(before: &str, after: &str) -> bool {
             .any(|(x, y)| b.ends_with(x) && a.starts_with(y))
 }
 
+/// The cells that make up the title of a table row, each with its column, and the header of the table.
+#[allow(clippy::type_complexity)]
+fn title_cells(f: &File, ix: usize) -> Result<(Vec<String>, Vec<(usize, Range<usize>)>), String> {
+    let line = f.lines[ix];
+    let (header, _) = f.table(ix).ok_or(ELSEWHERE)?;
+    let all = cells(line, true);
+    if all.len() > header.len() {
+        return Err(CELLS.into());
+    }
+    let status = f.status(ix, &header);
+    // the two cells that make up the text of the item, as in `parse_markdown`
+    // but not the one of its acceptance check, for which the one that names the task stands in
+    let is_check = |n: &usize| {
+        header
+            .get(*n)
+            .is_some_and(|h| crate::done_when::is_header(h))
+    };
+    let filled: Vec<_> = all
+        .iter()
+        .cloned()
+        .enumerate()
+        .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
+        .collect();
+    let (two, others) = filled.split_at(filled.len().min(2));
+    let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
+    // as `Body::of_cells` judges them: a check in a cell says nothing of the row
+    let own: Vec<_> = texts.iter().map(|c| crate::done_when::split(c).0).collect();
+    let said = |cells: &[(usize, Range<usize>)]| -> Vec<(usize, &str)> {
+        let cells = cells.iter().filter(|(n, _)| !is_check(n));
+        cells.map(|(n, _)| (*n, own[*n].trim())).collect()
+    };
+    // what stands after a check that was cut is not in the column it seems to be in
+    let before = |n: &usize| two.last().is_some_and(|(last, _)| n <= last);
+    let mut checks = (0..texts.len()).filter(is_check).filter(before);
+    if checks.any(|n| crate::done_when::cut_into(&texts, n) > 0) {
+        return Err(CELLS.into());
+    }
+    let task = two
+        .iter()
+        .any(|(n, _)| is_check(n))
+        .then(|| parse::stand_in(&header, &said(two), &said(others)))
+        .flatten();
+    let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
+    let of_text = two
+        .iter()
+        .chain(standing_in)
+        .filter(|(n, _)| !is_check(n))
+        .cloned();
+    let of_text = of_text.collect();
+    Ok((header, of_text))
+}
+
 fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<String, String> {
     static OLD: OnceLock<Regex> = OnceLock::new();
     let line = f.lines[ix];
@@ -552,50 +639,8 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     let body = match (tick().find(line), it.kind) {
         (Some(m), Kind::Checkbox) => m.end()..line.trim_end().len(),
         (_, Kind::Table) => {
-            let (header, _) = f.table(ix).ok_or(ELSEWHERE)?;
-            let all = cells(line, true);
-            if all.len() > header.len() {
-                return Err(CELLS.into());
-            }
-            let status = f.status(ix, &header);
-            // the two cells that make up the text of the item, as in `parse_markdown`
-            // but not the one of its acceptance check, for which the one that names the task stands in
-            let is_check = |n: &usize| {
-                header
-                    .get(*n)
-                    .is_some_and(|h| crate::done_when::is_header(h))
-            };
-            let filled: Vec<_> = all
-                .iter()
-                .cloned()
-                .enumerate()
-                .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
-                .collect();
-            let (two, others) = filled.split_at(filled.len().min(2));
-            let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
-            // as `Body::of_cells` judges them: a check in a cell says nothing of the row
-            let own: Vec<_> = texts.iter().map(|c| crate::done_when::split(c).0).collect();
-            let said = |cells: &[(usize, Range<usize>)]| -> Vec<(usize, &str)> {
-                let cells = cells.iter().filter(|(n, _)| !is_check(n));
-                cells.map(|(n, _)| (*n, own[*n].trim())).collect()
-            };
-            // what stands after a check that was cut is not in the column it seems to be in
-            let before = |n: &usize| two.last().is_some_and(|(last, _)| n <= last);
-            let mut checks = (0..texts.len()).filter(is_check).filter(before);
-            if checks.any(|n| crate::done_when::cut_into(&texts, n) > 0) {
-                return Err(CELLS.into());
-            }
-            let task = two
-                .iter()
-                .any(|(n, _)| is_check(n))
-                .then(|| parse::stand_in(&header, &said(two), &said(others)))
-                .flatten();
-            let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
-            let mut of_text = two
-                .iter()
-                .chain(standing_in)
-                .filter(|(n, _)| !is_check(n))
-                .cloned();
+            let (header, of_text) = title_cells(f, ix)?;
+            let mut of_text = of_text.into_iter();
             let ((_, first), second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
@@ -713,7 +758,7 @@ fn plan_priority(
 }
 
 /// One line of the owner's or of an AI: nothing unseen, no control characters, and no start of a comment, which would hide what follows.
-fn one_line(s: &str, what: &str) -> Result<String, String> {
+fn one_line(s: &str, what: &str, most: usize) -> Result<String, String> {
     let seen: String = s.chars().filter(|c| !unseen(*c)).collect();
     let one =
         plain_text(&seen.split_whitespace().collect::<Vec<_>>().join(" ")).replace("<!--", "< !--");
@@ -721,8 +766,8 @@ fn one_line(s: &str, what: &str) -> Result<String, String> {
     if one.is_empty() {
         return Err(format!("{what} is empty"));
     }
-    if one.chars().count() > MAX_TEXT {
-        return Err(format!("{what} is longer than {MAX_TEXT} characters"));
+    if one.chars().count() > most {
+        return Err(format!("{what} is longer than {most} characters"));
     }
     Ok(one)
 }
@@ -734,7 +779,7 @@ fn plan_answer(
     answer: &str,
     today: &str,
 ) -> Result<(String, Noted), String> {
-    let answer = one_line(answer, "The answer")?;
+    let answer = one_line(answer, "The answer", MAX_TEXT)?;
     if decisions::said(&answer).is_none() {
         return Err("Write what was decided".into());
     }
@@ -984,7 +1029,7 @@ fn plan_add(
     }
     let items = items
         .iter()
-        .map(|t| one_line(t, "An item"))
+        .map(|t| one_line(t, "An item", MAX_TEXT))
         .collect::<Result<Vec<_>, _>>()?;
     let before = parse::parse_markdown(f.name, f.text, role);
     // the same work with another acceptance check is the same item
@@ -1012,13 +1057,33 @@ const NO_ITEMS: &str = "The app does not change the rows of this file";
 
 /// What `edit` would make of the file, whose bytes the caller read. `now` gives the date of an answer.
 pub fn plan(root: &Path, bytes: &[u8], edit: &Edit, now: i64) -> Result<Change, String> {
-    let t = tracker(root, edit.file())?;
     let f = File::of(edit.file(), bytes)?;
-    let role = t.items.as_ref().ok_or(NO_ITEMS);
     let (text, noted) = match edit {
-        Edit::State { line, hash, to, .. } => plan_state(&f, role?, *line, hash, *to)?,
+        Edit::Goal {
+            line,
+            id,
+            part,
+            was,
+            to,
+            ..
+        } => words::plan_goal(root, &f, (*line, id), *part, was, to)?,
+        Edit::NotFor { line, was, to, .. } => words::plan_not_for(root, &f, *line, was, to)?,
+        _ => plan_row(root, &f, edit, now)?,
+    };
+    if text.len() as u64 > MAX_FILE {
+        return Err(format!("{} would be larger than the app reads", f.name));
+    }
+    Ok(shown(&f, text, noted))
+}
+
+/// A change to the rows of a tracker.
+fn plan_row(root: &Path, f: &File, edit: &Edit, now: i64) -> Result<(String, Noted), String> {
+    let t = tracker(root, f.name)?;
+    let role = t.items.as_ref().ok_or(NO_ITEMS);
+    match edit {
+        Edit::State { line, hash, to, .. } => plan_state(f, role?, *line, hash, *to),
         Edit::Priority { line, hash, to, .. } => {
-            plan_priority(&f, role?, *line, hash, to.as_deref())?
+            plan_priority(f, role?, *line, hash, to.as_deref())
         }
         Edit::Answer {
             line, text, answer, ..
@@ -1026,19 +1091,28 @@ pub fn plan(root: &Path, bytes: &[u8], edit: &Edit, now: i64) -> Result<Change, 
             if t.log != Some(LogKind::Decision) {
                 return Err(NO_ITEMS.into());
             }
-            plan_answer(&f, *line, text, answer, &iso_utc(now)[..10])?
+            plan_answer(f, *line, text, answer, &iso_utc(now)[..10])
         }
         Edit::Add {
             after,
             section,
             items,
             ..
-        } => plan_add(&f, role?, *after, section.as_deref(), items)?,
-    };
-    if text.len() as u64 > MAX_FILE {
-        return Err(format!("{} would be larger than the app reads", f.name));
+        } => plan_add(f, role?, *after, section.as_deref(), items),
+        Edit::Words {
+            line,
+            hash,
+            part,
+            was,
+            to,
+            ..
+        } => {
+            let out = words::plan_item(f, role?, (*line, hash), *part, was, to)?;
+            words::named_stay(root, f.name, *line, &out.0)?;
+            Ok(out)
+        }
+        Edit::Goal { .. } | Edit::NotFor { .. } => Err(NO_ITEMS.into()),
     }
-    Ok(shown(&f, text, noted))
 }
 
 fn shown(f: &File, text: String, mut noted: Noted) -> Change {
@@ -1081,7 +1155,9 @@ fn read(root: &Path, file: &str) -> Result<Vec<u8>, String> {
 
 /// [`plan`] of the file as it is now.
 pub fn preview(root: &Path, edit: &Edit, now: i64) -> Result<Change, String> {
-    tracker(root, edit.file())?;
+    if !matches!(edit, Edit::Goal { .. } | Edit::NotFor { .. }) {
+        tracker(root, edit.file())?;
+    }
     plan(root, &read(root, edit.file())?, edit, now)
 }
 
@@ -1107,6 +1183,7 @@ pub fn row(root: &Path, file: &str, line: u32, hash: &str) -> Result<Row, String
             .filter(|p| plan_priority(&f, role, line, hash, *p).is_ok())
             .map(|p| p.map(String::from))
             .collect(),
+        words: words::of_item(&f, it),
     })
 }
 
@@ -1137,12 +1214,16 @@ pub struct Before {
     pub name: String,
 }
 
-/// The unfinished items that can be named so that the app finds them again, in the order of the files. Not the open questions
-/// of a spec.
-pub fn can_wait_for(root: &Path) -> Vec<Before> {
+/// The items of all files, each with its place among them as id, and whether it is in a spec. `instead`: a file and the text to read for it.
+fn all_items(root: &Path, instead: Option<(&str, &str)>) -> (Vec<Item>, Vec<bool>) {
     let mut items = vec![];
     for t in trackers(root) {
-        let (Some(role), Ok(bytes)) = (t.items.as_ref(), read(root, &t.file)) else {
+        let other = instead.filter(|(file, _)| *file == t.file);
+        let bytes = match other {
+            Some((_, text)) => Ok(text.as_bytes().to_vec()),
+            None => read(root, &t.file),
+        };
+        let (Some(role), Ok(bytes)) = (t.items.as_ref(), bytes) else {
             continue;
         };
         if let Ok(f) = File::of(&t.file, &bytes) {
@@ -1152,7 +1233,13 @@ pub fn can_wait_for(root: &Path) -> Vec<Before> {
             }
         }
     }
-    let (all, spec): (Vec<Item>, Vec<bool>) = items.into_iter().unzip();
+    items.into_iter().unzip()
+}
+
+/// The unfinished items that can be named so that the app finds them again, in the order of the files. Not the open questions
+/// of a spec.
+pub fn can_wait_for(root: &Path) -> Vec<Before> {
+    let (all, spec) = all_items(root, None);
     let named = Named::new(&all);
     let goals = crate::goals::read(root).into_iter().map(|g| g.id).collect();
     let work = all.iter().zip(spec).filter(|(_, spec)| !spec);
@@ -1165,20 +1252,20 @@ pub fn can_wait_for(root: &Path) -> Vec<Before> {
         .collect()
 }
 
-/// The kind of the line in the project's record: one saved change to a tracker file, without its text.
+/// The kind of the line in the project's record: one saved change to a file, without its text.
 pub(crate) const KIND: &str = "itemEdit";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 struct Noted {
     by: String,
-    /// `state`, `priority`, `answer` or `add`.
+    /// `state`, `priority`, `answer`, `add`, `text`, `check`, `goal`, `goalCheck` or `notFor`.
     what: String,
     file: String,
     line: u32,
-    /// The id the row starts with.
+    /// The id of the row or the goal.
     row: Option<String>,
-    /// The hashes of the item before and after, of the decision, or of each new item.
+    /// The hashes of the item or the words before and after, of the decision, or of each new item.
     items: Vec<String>,
     from: Option<String>,
     to: Option<String>,
@@ -1214,8 +1301,18 @@ impl Noted {
 pub(crate) fn valid(data: &Value) -> bool {
     Noted::deserialize(data).is_ok_and(|n| {
         let word = |w: &Option<String>| w.as_deref().is_none_or(|w| WORDS.contains(&w));
-        matches!(n.what.as_str(), "state" | "priority" | "answer" | "add")
-            && !n.items.is_empty()
+        matches!(
+            n.what.as_str(),
+            "state"
+                | "priority"
+                | "answer"
+                | "add"
+                | "text"
+                | "check"
+                | "goal"
+                | "goalCheck"
+                | "notFor"
+        ) && !n.items.is_empty()
             && word(&n.from)
             && word(&n.to)
     })
@@ -1265,6 +1362,11 @@ pub(crate) fn lines(
             "state" => step("")?,
             "priority" => step("the priority of ")?,
             "answer" => format!("answered {}{at}", n.row.as_deref().unwrap_or("a decision")),
+            "text" => format!("changed the text of {row}{at}"),
+            "check" => format!("changed the acceptance check of {row}{at}"),
+            "goal" => format!("changed the goal {row}{at}"),
+            "goalCheck" => format!("changed the success check of the goal {row}{at}"),
+            "notFor" => format!("changed what the project will not do{at}"),
             _ => {
                 let early = match n.early {
                     0 => String::new(),
