@@ -660,6 +660,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
     let mut waits_col = None;
     let mut check_cols: Vec<usize> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut under_list = false;
     let mut legend = false;
 
@@ -752,6 +753,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
                     legend = is_legend(&cells);
+                    names = cells.clone();
                     check_cols = (0..cells.len())
                         .filter(|c| crate::planning::is_check_header(&cells[*c]))
                         .collect();
@@ -818,19 +820,25 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             .collect();
                         // the acceptance check is no part of the text, unless the row says nothing else
                         let check = |ix: &usize| cells.len() == width && check_cols.contains(ix);
-                        let rest: Vec<&str> = said
+                        let mut parts: Vec<&str> = said
                             .iter()
                             .filter(|(ix, _)| !check(ix))
                             .map(|(_, c)| *c)
-                            .collect();
-                        // a short key alone is no item: the check stays as the rest of its text
-                        let only = clean(&rest.join(" — ")).chars().count() < 3;
-                        let parts: Vec<&str> = said
-                            .iter()
-                            .filter(|(ix, _)| only || !check(ix))
-                            .map(|(_, c)| *c)
                             .take(2)
                             .collect();
+                        // a short key alone is too short for an item: it is named after its column, so that the check still
+                        // stays out of the text. A row that says nothing but its check is that.
+                        let named;
+                        if parts.is_empty() {
+                            parts = said.iter().map(|(_, c)| *c).take(2).collect();
+                        } else if said.iter().any(|(ix, _)| check(ix))
+                            && clean(&parts.join(" — ")).chars().count() < 3
+                        {
+                            let key = said.iter().find(|(ix, _)| !check(ix)).map(|(ix, _)| *ix);
+                            let name = key.and_then(|ix| names.get(ix)).map_or("", |n| n.as_str());
+                            named = format!("{name} {}", parts.join(" — "));
+                            parts = vec![&named];
+                        }
                         let body = parts.join(" — ");
                         if st != State::Done && says_blocked(&body) {
                             st = State::Blocked;
@@ -1115,13 +1123,13 @@ mod tests {
                 ],
                 "{head}"
             );
-            // a short key is no item without it, and a pipe in a check does not bring the check in
+            // a short key is named after its column, and a pipe in a check does not bring the check in
             let md = format!("| Phase | Status | {head} |\n|---|---|---|\n| M1 | todo | it opens |\n| Ship | todo | secret a \\| b |\n");
             let got: Vec<String> = parse_markdown("PLAN.md", &md, &role())
                 .into_iter()
                 .map(|i| i.text)
                 .collect();
-            assert_eq!(got, ["M1 — it opens", "Ship"], "{head}");
+            assert_eq!(got, ["Phase M1", "Ship"], "{head}");
         }
     }
 
