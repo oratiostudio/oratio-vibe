@@ -687,8 +687,8 @@ fn build_record(
         .unwrap_or_default();
     let goals = project_core::goals::of_items(dir, &items);
     let brief = brief();
-    let mut items = items;
-    project_core::planning::fill_checks(dir, &mut items, !brief.withheld);
+    let (mut items, mut on_hold) = (items, on_hold);
+    project_core::planning::fill_checks(dir, &mut items, &mut on_hold, !brief.withheld);
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
         goals,
@@ -2342,6 +2342,7 @@ mod tests {
                 line: i.line,
                 section: i.section,
                 done_when: None,
+                shown: None,
             })
             .collect();
         assert_eq!(shown.len(), 2);
@@ -2379,6 +2380,7 @@ mod tests {
                     line: i.line,
                     section: i.section,
                     done_when: None,
+                    shown: None,
                 })
                 .collect()
         };
@@ -2492,6 +2494,7 @@ mod tests {
             line: 1,
             section: String::new(),
             done_when: None,
+            shown: None,
         }
     }
 
@@ -2640,6 +2643,7 @@ mod tests {
                 line: row.line,
                 section: row.section,
                 done_when: Some("forged by the window".into()),
+                shown: None,
             }]
         };
         let both = |vis: &str, secs: i64| {

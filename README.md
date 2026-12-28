@@ -504,15 +504,17 @@ The app starts nothing unattended and changes a project only on your click: the 
 
 An item can say how you will know that it is done. The app reads it from the tracker, and the first of these that says something stands:
 
-- a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). The column is not part of the item's text;
+- a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). A card does not repeat it in its
+  title;
 - `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, so `(done when: the export (CSV) opens)` is whole.
   One that is never closed, or that starts between backticks, is not read;
-- an indented line below a list row that starts with `Done when:`, with or without a bullet. It is never an item of its own.
+- an indented line below a list row that starts with `Done when:`, with or without a bullet. Only that line is read, and it is
+  never an item of its own.
 
 A check is at most 300 characters. It shows on the item's card and page, goes into the hand-off file and the item's prompt, and is
 `doneWhen` in the MCP tools that return the item. The agent is asked to add a "Done when" part to its pull request: the check and how
 it was tried, or the check it used where none is written. For a repository that is not public and not shared, the check is left out:
-a session is told the file and line to read it at. **Add items** can write one for a new item.
+a session is told the file and line to read it at. A repository that is not checked out has no checks read. **Add items** can write one for a new item.
 
 ## Project brief
 

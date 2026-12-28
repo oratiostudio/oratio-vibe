@@ -1,5 +1,5 @@
 import { shown } from "./org";
-import { withoutCheck, worktreeLine } from "./format";
+import { titleOf, worktreeLine } from "./format";
 import type { Item, WorktreeInfo } from "./types";
 
 // An id like the core's `row_id` (`PX-03`, `Q54`), followed by a separator: a dash, colon, dot or bar.
@@ -22,7 +22,7 @@ export function itemView(i: Pick<Item, "text" | "section" | "file" | "rowId">, m
     return { ...splitId(full), full, section: "", short: "" };
   }
   const section = i.section || i.file;
-  const text = check ? withoutCheck(i.text) : i.text;
+  const text = check ? titleOf(i.text, check) : i.text;
   return { ...splitId(text), full: text, section, short: i.section ? shortSection(i.section) : i.file };
 }
 

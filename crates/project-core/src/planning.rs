@@ -7,7 +7,7 @@
 //! the token are counted, so `(done when: the export (CSV) opens)` is whole; one that is never closed is not read, and a token
 //! that starts between backticks is only quoted.
 
-use crate::handoff::ApprovedItem;
+use crate::handoff::{ApprovedItem, HeldItem};
 use crate::parse::{clean, norm, plain, split_row};
 use crate::{Item, Kind, Project};
 use regex::Regex;
@@ -188,15 +188,51 @@ pub fn without_check(text: &str) -> &str {
     token_at(text).map_or(text, |at| text[..at].trim_end())
 }
 
-/// The prompt of an item (`taskPrompt` in the window) without its check, for a repository whose text is withheld. The window
-/// writes the check between `«` and `»` and takes both marks out of the check itself. A check that the row's text still holds is
-/// cut as far as the file and line that follow the text.
-pub fn withhold_from_prompt(prompt: &str) -> String {
+/// A row's `text` without the cell that is its `check`, where a table put that cell into the text. `None` when it is not there,
+/// or is all that the row says.
+pub fn without_cell(text: &str, check: &str) -> Option<String> {
+    const SEP: &str = " — ";
+    // a long text is cut, and may end within the check
+    let cut = |part: &str| {
+        part.strip_suffix('…')
+            .is_some_and(|p| check.starts_with(p.trim_end()))
+    };
+    if let Some(rest) = text.strip_prefix(check).and_then(|r| r.strip_prefix(SEP)) {
+        return Some(rest.to_string());
+    }
+    if text != check && cut(text) {
+        return Some("(the row, at its file and line)".to_string());
+    }
+    text.match_indices(SEP).find_map(|(at, _)| {
+        let tail = &text[at + SEP.len()..];
+        (tail == check || cut(tail)).then(|| text[..at].to_string())
+    })
+}
+
+/// The task rows of the project at `root` that have a check, each with it.
+fn checked_rows(root: &Path) -> Vec<(Item, String)> {
+    let mut rows = crate::scan::task_rows(root);
+    for (n, r) in rows.iter_mut().enumerate() {
+        r.id = format!("i{n}");
+    }
+    let planned = read(root, &rows);
+    rows.into_iter()
+        .filter_map(|r| {
+            let check = planned.get(&r.id)?.done_when.clone()?;
+            Some((r, check))
+        })
+        .collect()
+}
+
+/// The prompt of a session (`taskPrompt` in the window) without any check of the project at `root`, for a repository whose text
+/// is withheld. The window writes the check between `«` and `»` and takes both marks out of the check itself. A check that the
+/// row's text holds is taken out too: a token as far as the file and line that follow the text, a table cell by its words.
+pub fn withhold_from_prompt(root: &Path, prompt: &str) -> String {
     static CLAUSE: OnceLock<Regex> = OnceLock::new();
     static PLACE: OnceLock<Regex> = OnceLock::new();
     let clause = CLAUSE
         .get_or_init(|| Regex::new("Its check, copied from the tracker: «[^»]*»\\.?").unwrap());
-    let place = PLACE.get_or_init(|| Regex::new(r#"" \([^()"]*?:\d+"#).unwrap());
+    let place = PLACE.get_or_init(|| Regex::new(r#"" \([^"]*?:\d+[,)]"#).unwrap());
     let mut said = clause
         .replace_all(
             prompt,
@@ -204,8 +240,17 @@ pub fn withhold_from_prompt(prompt: &str) -> String {
         )
         .into_owned();
     while let Some(at) = token_at(&said) {
-        let end = place.find_at(&said, at).map_or(said.len(), |m| m.start());
+        // the last one: a check can hold what looks like a place
+        let end = place
+            .find_iter(&said[at..])
+            .last()
+            .map_or(said.len(), |m| at + m.start());
         said.replace_range(at..end, "");
+    }
+    for (row, check) in checked_rows(root) {
+        if let Some(text) = without_cell(&row.text, &check) {
+            said = said.replace(&row.text, &text);
+        }
     }
     said
 }
@@ -221,25 +266,39 @@ pub fn check_of<'a>(p: &'a Project, it: &Item) -> Option<&'a str> {
 }
 
 /// Set the check of each approved item from the tracker, whatever was sent. Without `open` it is only said that there is one and
-/// where to read it.
-pub fn fill_checks(root: &Path, items: &mut [ApprovedItem], open: bool) {
-    let mut rows = crate::scan::task_rows(root);
-    for (n, r) in rows.iter_mut().enumerate() {
-        r.id = format!("i{n}");
-    }
-    let planned = read(root, &rows);
+/// where to read it, and no text of the queue repeats it.
+pub fn fill_checks(root: &Path, items: &mut [ApprovedItem], held: &mut [HeldItem], open: bool) {
+    let rows = checked_rows(root);
     for a in items {
-        let same = |r: &&Item| r.file == a.file && r.hash == a.hash && r.section == a.section;
+        let same = |r: &&(Item, String)| {
+            r.0.file == a.file && r.0.hash == a.hash && r.0.section == a.section
+        };
         let row = rows
             .iter()
-            .find(|r| same(r) && r.line == a.line)
+            .find(|r| same(r) && r.0.line == a.line)
             .or_else(|| rows.iter().find(same));
-        let check = row.and_then(|r| planned.get(&r.id)?.done_when.clone());
-        a.done_when = match (check, row) {
-            (Some(c), _) if open => Some(c),
-            (Some(_), Some(r)) => Some(format!("withheld, read it at {}:{}", r.file, r.line)),
-            _ => None,
-        };
+        a.shown = None;
+        a.done_when = row.map(|(r, check)| match open {
+            true => check.clone(),
+            false => {
+                a.shown = without_cell(&a.text, check);
+                format!("withheld, read it at {}:{}", r.file, r.line)
+            }
+        });
+    }
+    let in_text: Vec<(&str, String)> = rows
+        .iter()
+        .filter_map(|(r, check)| Some((r.text.as_str(), without_cell(&r.text, check)?)))
+        .collect();
+    if open || in_text.is_empty() {
+        return;
+    }
+    for h in held {
+        if let Some((_, text)) = in_text.iter().find(|(row, _)| *row == h.text) {
+            h.text = text.clone();
+        }
+        // a reason can quote another row
+        h.reason = crate::share::safe_reason(&h.reason);
     }
 }
 
@@ -311,7 +370,7 @@ fn divider(cells: &[String]) -> bool {
 }
 
 /// A table row's cells. A pipe written `\|` is part of a cell.
-pub(crate) fn cells_of(line: &str) -> Vec<String> {
+fn cells_of(line: &str) -> Vec<String> {
     split_row(&line.replace("\\|", "\u{1}"))
         .into_iter()
         .map(|c| c.replace('\u{1}', "|"))
@@ -352,12 +411,15 @@ fn columns(text: &str) -> Cells {
                 .collect();
             continue;
         }
-        // A row of another width cannot be read by the header's places.
-        if cells.len() != width {
+        // A row of another width cannot be read by the header's places. A short one has lost its last cells, so what is there
+        // of its check is still in place.
+        if cells.len() > width {
             continue;
         }
+        let short = cells.len() < width;
         let found: Vec<_> = at
             .iter()
+            .filter(|(_, f)| !short || *f == CHECK)
             .filter_map(|(c, f)| {
                 let cell = cells.get(*c)?;
                 // a check is longer than a cell is otherwise read
@@ -591,12 +653,12 @@ mod tests {
         // what follows the row's text in a prompt stays, also when the row's check never closes
         let open = "Pick up \"Fix (done when: no :( LLAMA\" (ROADMAP.md:3, under A). Read it.";
         assert_eq!(
-            withhold_from_prompt(open),
+            withhold_from_prompt(Path::new("/nowhere"), open),
             "Pick up \"Fix \" (ROADMAP.md:3, under A). Read it."
         );
         assert_eq!(blank_check("A (done when: no P0…").trim_end(), "A");
         let prompt = "Do \"A (done when: LLAMA)\" (R.md:2). Its check, copied from the tracker: «LLAMA (x) \"». In the pull request, say.";
-        let said = withhold_from_prompt(prompt);
+        let said = withhold_from_prompt(Path::new("/nowhere"), prompt);
         assert!(!said.contains("LLAMA"), "{said}");
         assert!(
             said.contains("Its check is withheld") && said.ends_with("In the pull request, say.")
@@ -621,11 +683,12 @@ mod tests {
                 line: i.line,
                 section: i.section,
                 done_when: Some("forged".into()),
+                shown: Some("forged".into()),
             })
             .collect();
         let filled = |open: bool| {
             let mut items = items.clone();
-            fill_checks(t.path(), &mut items, open);
+            fill_checks(t.path(), &mut items, &mut [], open);
             items.into_iter().map(|i| i.done_when).collect::<Vec<_>>()
         };
         assert_eq!(filled(true), [Some("LLAMA".into()), None]);
@@ -633,6 +696,36 @@ mod tests {
             filled(false),
             [Some("withheld, read it at ROADMAP.md:2".into()), None]
         );
+    }
+
+    #[test]
+    fn a_check_in_a_table_is_read_from_a_short_row_and_leaves_a_withheld_queue() {
+        let t = tempfile::tempdir().unwrap();
+        let long = "LLAMA ".repeat(60);
+        std::fs::write(
+            t.path().join("ROADMAP.md"),
+            format!("# Roadmap\n| ID | Status | Task | Done when | Notes |\n|---|---|---|---|---|\n| — | todo | Shed | LLAMA stands \\| dry |\n\n| Task | Status | Done when |\n|---|---|---|\n| Long | todo | {long} |\n| {long} | todo | |\n"),
+        )
+        .unwrap();
+        let rows = checked_rows(t.path());
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].1, "LLAMA stands | dry");
+        let prompt = format!("Do \"{}\" (ROADMAP.md:8).", rows[1].0.text);
+        assert_eq!(
+            withhold_from_prompt(t.path(), &prompt),
+            "Do \"Long\" (ROADMAP.md:8)."
+        );
+        assert_eq!(without_cell("A — LLAMA", "LLAMA").as_deref(), Some("A"));
+        assert_eq!(without_cell("LLAMA — A", "LLAMA").as_deref(), Some("A"));
+        assert_eq!(without_cell("LLAMA", "LLAMA"), None);
+        let mut held = [HeldItem {
+            id: "h".into(),
+            text: rows[1].0.text.clone(),
+            reason: "depends on a held item: Long — LLAMA".into(),
+        }];
+        fill_checks(t.path(), &mut [], &mut held, false);
+        assert_eq!(held[0].text, "Long");
+        assert!(!held[0].reason.contains("LLAMA"));
     }
 
     #[test]

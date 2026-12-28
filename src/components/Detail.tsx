@@ -3,7 +3,7 @@ import { Button, Flash } from "@primer/react";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { recordId } from "../lib/launches";
-import { ago, projectPrompt, STATE_META, taskPrompt, verdictOf, withoutCheck, withoutChecks, wtName } from "../lib/format";
+import { ago, projectPrompt, STATE_META, taskPrompt, titleOf, verdictOf, withoutChecks, wtName } from "../lib/format";
 import type { Item, Project, Sel, WorktreeInfo } from "../lib/types";
 import { afterLaunch, copyOrOffer, toolFor, toolInfo, useTool, type ToCopy } from "../lib/tool";
 import { CopyLater, Tag, useCopy } from "./ui";
@@ -15,7 +15,7 @@ import { ItemEdit, type Editing } from "./EditItems";
 import { canEdit, earlyText } from "../lib/editItems";
 import { pullChecks, type GithubLook } from "../lib/checks";
 import { actionText, itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNLOCK, worktreeText } from "../lib/board";
-import { HIDDEN_TEXT } from "../lib/org";
+import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { headline, inline, mentions, paragraphs, wasCut, withoutId, type Inline } from "../lib/prose";
 
 type Common = { p: Project; useGh: boolean; onSelect: (s: Sel) => void; masked: boolean };
@@ -86,7 +86,9 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
       <Button leadingVisual={CopyIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
         // the text a start would send, with the project brief; a browser, or a project that is not checked out, has only the task
         let brief = true;
-        const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return withoutChecks(prompt); }) : prompt;
+        // what did not go through the app keeps no check of a repository that is not public
+        const bare = p.remoteOnly && isPrivate(p) ? withoutChecks(prompt) : prompt;
+        const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return withoutChecks(prompt); }) : bare;
         const copied = await copyOrOffer("prompt", text, a.setToCopy, (t) => c.copy("prompt", t));
         return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without the project brief, which could not be read"}.`;
       }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
@@ -166,7 +168,7 @@ function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit
   const check = masked ? undefined : p.planned?.[it.id]?.doneWhen;
   const v = itemView(it, masked, check);
   // A masked item is drawn from its masked view alone: never from the text, the long form, the section or the file.
-  const long = masked ? null : check && it.fullText ? withoutCheck(it.fullText) : it.fullText;
+  const long = masked ? null : check && it.fullText ? titleOf(it.fullText, check) : it.fullText;
   const { head, body } = headline(long ? withoutId(long, v.tag) : v.rest);
   const prs = it.refs.map((r) => p.prs.find((x) => x.number === r)).filter(Boolean) as Project["prs"];
   const rows = masked ? [] : p.items.filter((i) => i.id !== it.id && i.rowId);
@@ -182,7 +184,7 @@ function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit
         <div className="prose">{paragraphs(body).map((t, n) => <p key={n}>{rich(inline(t))}</p>)}</div>
         {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
         {check && <p className="dnote">Done when: {check}</p>}
-        {!check && !masked && canEdit(it) && <p className="muted small">No acceptance check is written down.</p>}
+        {!check && !masked && !p.remoteOnly && canEdit(it) && <p className="muted small">No acceptance check is written down.</p>}
         {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
         {edit && !masked && canEdit(it) && <ItemEdit key={`${it.file}:${it.line}`} p={p} it={it} edit={edit} />}
       </div>

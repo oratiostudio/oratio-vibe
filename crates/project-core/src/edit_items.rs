@@ -262,9 +262,9 @@ impl<'a> File<'a> {
             &NEW,
             r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||```|~~~|<!--|>)",
         );
-        self.lines
-            .get(ix + 1)
-            .is_some_and(|l| !l.trim().is_empty() && !new.is_match(l))
+        self.lines.get(ix + 1).is_some_and(|l| {
+            !l.trim().is_empty() && !new.is_match(l) && crate::planning::check_line(l).is_none()
+        })
     }
 
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.
@@ -563,23 +563,11 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             }
             let status = f.status(ix, &header);
             // the two cells that make up the text of the item, as in `parse_markdown`
-            let said: Vec<_> = all
+            let mut of_text = all
                 .into_iter()
-                .enumerate()
-                .filter(|(_, c)| {
+                .filter(|c| {
                     Some(c) != status.as_ref() && !matches!(line[c.clone()].trim(), "" | "—" | "-")
                 })
-                .collect();
-            let check = |n: usize| {
-                header
-                    .get(n)
-                    .is_some_and(|h| crate::planning::is_check_header(h))
-            };
-            let only = said.iter().all(|(n, _)| check(*n));
-            let mut of_text = said
-                .into_iter()
-                .filter(|(n, _)| only || !check(*n))
-                .map(|(_, c)| c)
                 .take(2);
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| priority_of(&line[c.clone()]).is_some();

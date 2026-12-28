@@ -98,7 +98,7 @@ fn citing(all: &[&Project], id: &str, own_hash: &str, own_project: &str) -> Vec<
         for it in p.items.iter().chain(p.tracked.iter().map(|t| &t.item)) {
             if it.state != State::Done
                 && !(p.name == own_project && it.hash == own_hash)
-                && cites(&it.text, id)
+                && cites(&crate::planning::blank_check(&it.text), id)
             {
                 out.push(Blocks {
                     project: p.name.clone(),
@@ -193,7 +193,7 @@ pub fn blocked(all: &[&Project]) -> Vec<(String, Vec<Row>)> {
             let by = if !open(p) {
                 "(reason withheld)".to_string()
             } else {
-                re.captures(&it.text)
+                re.captures(&crate::planning::blank_check(&it.text))
                     .map(|c| {
                         c[1].split_whitespace()
                             .collect::<Vec<_>>()

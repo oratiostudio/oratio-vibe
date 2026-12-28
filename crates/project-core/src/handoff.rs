@@ -16,6 +16,9 @@ pub struct ApprovedItem {
     /// The item's acceptance check as the session gets it. The app fills it in from the tracker ([`crate::planning::fill_checks`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
+    /// The text as the hand-off has it, where a withheld check was part of `text`. Also filled in by the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -241,7 +244,7 @@ pub fn render_handoff(r: &RunRecord, share_money: bool) -> String {
             "{}. [{}] {} | {}:{}{} | {}\n",
             n + 1,
             sanitize(&i.id),
-            row(&i.text),
+            row(i.shown.as_deref().unwrap_or(&i.text)),
             sanitize(&i.file),
             i.line,
             sec,
@@ -365,6 +368,7 @@ mod tests {
                 line: 4,
                 section: "Phase 1".into(),
                 done_when: None,
+                shown: None,
             }],
             on_hold: vec![HeldItem {
                 id: "i2".into(),

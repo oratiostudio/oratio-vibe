@@ -1,3 +1,4 @@
+import { withoutCheck } from "./format";
 import type { Counts, Item, Project, RepoLink, Visibility } from "./types";
 
 /** A repository read through gh, not checked out. Its `path` is not a folder. */
@@ -57,7 +58,8 @@ export function changedText(changed: number, nowMs: number): string {
 }
 
 const PRIORITY = /\bP([0-3])\b/;
-export const priorityOf = (text: string): string | undefined => PRIORITY.exec(text)?.[0];
+// what an acceptance check says is not what the row says
+export const priorityOf = (text: string): string | undefined => PRIORITY.exec(withoutCheck(text))?.[0];
 
 const row = (p: Project, it: Item, extra: Partial<OrgRow> = {}): OrgRow => ({
   project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: it.text, file: it.file, line: it.line,
@@ -72,7 +74,7 @@ function citing(all: Project[], rowId: string, self: Item): { project: string; t
   const out: { project: string; text: string }[] = [];
   for (const p of all) {
     for (const it of [...p.items, ...(p.tracked ?? []).map((t) => t.item)]) {
-      if (it !== self && it.state !== "done" && re.test(it.text)) out.push({ project: p.name, text: it.text });
+      if (it !== self && it.state !== "done" && re.test(withoutCheck(it.text))) out.push({ project: p.name, text: it.text });
     }
   }
   return out;
@@ -101,7 +103,7 @@ const BLOCKER = /\b(?:blocked (?:by|on)|waiting (?:on|for)|depends on)\s+([^.;,(
 
 /** What an item says it is blocked by, or null when it gives no reason. */
 export function blockerOf(text: string): string | null {
-  const m = BLOCKER.exec(text);
+  const m = BLOCKER.exec(withoutCheck(text));
   return m ? m[1].trim().replace(/\s+/g, " ").slice(0, 80) : null;
 }
 

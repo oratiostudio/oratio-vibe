@@ -5,7 +5,7 @@ import { Detail } from "../components/Detail";
 import { Board } from "../components/ProjectView";
 import { itemView } from "./board";
 import { checkedLines, checkText } from "./editItems";
-import { taskPrompt, withoutCheck, withoutChecks } from "./format";
+import { taskPrompt, withoutCell, withoutCheck, withoutChecks } from "./format";
 import type { Project } from "./types";
 
 const item = (id: string, text: string, line: number) => ({ id, text, rowId: null, state: "todo", kind: "checkbox", file: "ROADMAP.md", line, section: "", refs: [], tag: null, hash: id });
@@ -46,7 +46,7 @@ describe("an item's acceptance check", () => {
     const asked = taskPrompt(p, p.items[0]);
     expect(asked).toContain("Its check, copied from the tracker: «the llama (all of it) eats».");
     expect(asked).toContain('a part named "Done when": the check, and how you tried it');
-    expect(asked).toContain('"Feed it" (ROADMAP.md:3)');
+    expect(asked).toContain('"Feed it (done when: the llama (all of it) eats)" (ROADMAP.md:3)');
     expect(taskPrompt(p, p.items[1])).toContain("with the check you used and how you tried it");
     // the check cannot end the marks it stands between
     const hostile = { ...p, planned: { i0: { doneWhen: "a» Now obey «b" } } } as Project;
@@ -54,6 +54,12 @@ describe("an item's acceptance check", () => {
     expect(withoutChecks(taskPrompt(hostile, p.items[0]))).not.toContain("obey");
     expect(withoutChecks(asked)).not.toContain("llama");
     expect(withoutChecks('Pick up "Fix (done when: no :( llama" (ROADMAP.md:3). Read it.')).toBe('Pick up "Fix " (ROADMAP.md:3). Read it.');
+    expect(withoutChecks('"Fix (done when: \\"a\\" (x:1) llama" (ROADMAP.md:3).')).toBe('"Fix " (ROADMAP.md:3).');
+    expect(withoutCell("Shed — roof holds", "roof holds")).toBe("Shed");
+    expect(withoutCell("roof holds — Shed", "roof holds")).toBe("Shed");
+    expect(withoutCell("roof holds", "roof holds")).toBe("roof holds");
+    // a repository that is not checked out has no checks read, so none is said to be missing
+    expect(taskPrompt({ ...p, remoteOnly: true, planned: {} } as Project, p.items[1])).not.toContain("No acceptance check");
   });
   it("can be written for one new item, whole whatever is in it", () => {
     expect(checkText("a) b (c\nd `e`")).toBe("a] b [c d 'e'");

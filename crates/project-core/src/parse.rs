@@ -659,8 +659,6 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     // (status column, header line, header cell count, header names a task column)
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
     let mut waits_col = None;
-    let mut check_cols: Vec<usize> = Vec::new();
-    let mut names: Vec<String> = Vec::new();
     let mut under_list = false;
     let mut legend = false;
 
@@ -743,20 +741,12 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
 
         if line.trim_start().starts_with('|') {
-            // with a check column, a `\|` in a check must not shift the cells, or the check would pass for text
-            let cells = match table {
-                Some(_) if !check_cols.is_empty() => crate::planning::cells_of(line),
-                _ => split_row(line),
-            };
+            let cells = split_row(line);
             match table {
                 None => {
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
                     legend = is_legend(&cells);
-                    names = cells.clone();
-                    check_cols = (0..cells.len())
-                        .filter(|c| crate::planning::is_check_header(&cells[*c]))
-                        .collect();
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     // with a "Done when" column and no Status, nothing says whether a row is still to do
                     let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
@@ -807,7 +797,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         state
                     };
                     if let Some(mut st) = state {
-                        let said: Vec<(usize, &str)> = cells
+                        let parts: Vec<&str> = cells
                             .iter()
                             .enumerate()
                             .filter(|(ix, c)| {
@@ -816,29 +806,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                     && c.trim() != "—"
                                     && c.trim() != "-"
                             })
-                            .map(|(ix, c)| (ix, c.as_str()))
-                            .collect();
-                        // the acceptance check is no part of the text, unless the row says nothing else
-                        let check = |ix: &usize| cells.len() == width && check_cols.contains(ix);
-                        let mut parts: Vec<&str> = said
-                            .iter()
-                            .filter(|(ix, _)| !check(ix))
-                            .map(|(_, c)| *c)
+                            .map(|(_, c)| c.as_str())
                             .take(2)
                             .collect();
-                        // a short key alone is too short for an item: it is named after its column, so that the check still
-                        // stays out of the text. A row that says nothing but its check is that.
-                        let named;
-                        if parts.is_empty() {
-                            parts = said.iter().map(|(_, c)| *c).take(2).collect();
-                        } else if said.iter().any(|(ix, _)| check(ix))
-                            && clean(&parts.join(" — ")).chars().count() < 3
-                        {
-                            let key = said.iter().find(|(ix, _)| !check(ix)).map(|(ix, _)| *ix);
-                            let name = key.and_then(|ix| names.get(ix)).map_or("", |n| n.as_str());
-                            named = format!("{name} {}", parts.join(" — "));
-                            parts = vec![&named];
-                        }
                         let body = parts.join(" — ");
                         if st != State::Done && says_blocked(&body) {
                             st = State::Blocked;
@@ -894,7 +864,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             if let Some(mut st) = st {
                 let body = &c[2];
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
-                if body.chars().count() > if role.spec { 240 } else { 160 } || is_field_label(body)
+                // the acceptance check of a task does not make it prose
+                let blank = crate::planning::blank_check(body);
+                let long = blank.split_whitespace().collect::<Vec<_>>().join(" ");
+                if long.chars().count() > if role.spec { 240 } else { 160 } || is_field_label(body)
                 {
                     continue;
                 }
@@ -1103,34 +1076,10 @@ mod tests {
     }
 
     #[test]
-    fn a_check_column_is_no_part_of_the_text_unless_the_row_says_nothing_else() {
-        for head in [
-            "Done when",
-            "Acceptance",
-            "Acceptance check",
-            "**Acceptance criteria**",
-        ] {
-            let md = format!("| Task | {head} | Status |\n|---|---|---|\n| Shed | nobody is blocked | todo |\n| — | Only a check | todo |\n");
-            let got: Vec<(String, State)> = parse_markdown("PLAN.md", &md, &role())
-                .into_iter()
-                .map(|i| (i.text, i.state))
-                .collect();
-            assert_eq!(
-                got,
-                [
-                    ("Shed".into(), State::Todo),
-                    ("Only a check".into(), State::Todo)
-                ],
-                "{head}"
-            );
-            // a short key is named after its column, and a pipe in a check does not bring the check in
-            let md = format!("| Phase | Status | {head} |\n|---|---|---|\n| M1 | todo | it opens |\n| Ship | todo | secret a \\| b |\n");
-            let got: Vec<String> = parse_markdown("PLAN.md", &md, &role())
-                .into_iter()
-                .map(|i| i.text)
-                .collect();
-            assert_eq!(got, ["Phase M1", "Ship"], "{head}");
-        }
+    fn a_check_does_not_make_a_bullet_too_long_to_be_a_task() {
+        let check = "it opens ".repeat(30);
+        let md = format!("## Backlog\n- Export the report (done when: {check})\n");
+        assert_eq!(parse_markdown("ROADMAP.md", &md, &role()).len(), 1);
     }
 
     #[test]
