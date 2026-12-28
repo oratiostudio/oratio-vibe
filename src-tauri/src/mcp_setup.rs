@@ -154,6 +154,8 @@ mod tests {
         let cli = cli();
         let to = server(Some(&cli), Path::new("/a b/it's \"x\" $(id)"));
         let bin = cli.to_string_lossy();
+        // a Windows path has backslashes, which this quoting takes apart
+        let sh_bin = crate::launch::sh_quote(&bin);
         for (tool, name) in PROGRAMS {
             let claude = tool == Tool::Claude;
             let sh = command(tool, name, project, to, false).unwrap();
@@ -165,7 +167,7 @@ mod tests {
             assert_eq!(
                 sh.command,
                 format!(
-                    r#"{cd}'{name}' 'mcp' 'add' 'project-explorer' '--' '{bin}' 'mcp' '/a b/it'\''s "x" $(id)'"#
+                    r#"{cd}'{name}' 'mcp' 'add' 'project-explorer' '--' {sh_bin} 'mcp' '/a b/it'\''s "x" $(id)'"#
                 )
             );
             let exe = format!(r"C:\x y\{name}.exe");

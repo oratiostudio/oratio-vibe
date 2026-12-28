@@ -260,20 +260,23 @@ fn holds_variable(text: &str) -> bool {
     text.matches('%').count() > 1
 }
 
-/// The prompt as it survives the way to a program on Windows. PowerShell hands a double quote inside an argument on as it
-/// is, so the text after it could become arguments of its own. `cmd.exe` would also put the value of a variable in the
-/// place of `%NAME%`, and PowerShell leaves an argument without a space unquoted, so that `&` would start a command there.
-pub fn windows_prompt(program: &str, prompt: String) -> String {
-    let p = prompt.replace('"', "'");
-    if !is_batch(program) {
-        return p;
-    }
-    let p = if holds_variable(&p) {
-        p.replace('%', "\u{ff05}")
+/// Text without the signs that Windows would read. PowerShell hands a double quote inside an argument on as it is, so the text
+/// after it could become arguments of its own. `cmd.exe` would also put the value of a variable in the place of `%NAME%`.
+pub fn windows_text(batch: bool, text: &str) -> String {
+    let t = text.replace('"', "'");
+    if batch && holds_variable(&t) {
+        t.replace('%', "\u{ff05}")
     } else {
-        p
-    };
-    if p.contains(' ') {
+        t
+    }
+}
+
+/// The prompt as it survives the way to a program on Windows. PowerShell leaves an argument without a space unquoted, so that
+/// `&` would start a command in a `.cmd` file.
+fn windows_prompt(program: &str, prompt: String) -> String {
+    let batch = is_batch(program);
+    let p = windows_text(batch, &prompt);
+    if !batch || p.contains(' ') {
         p
     } else {
         format!("Task: {p}")
