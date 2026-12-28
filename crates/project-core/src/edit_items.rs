@@ -307,9 +307,11 @@ impl<'a> File<'a> {
     fn after(&self, ix: usize) -> usize {
         let mut at = ix;
         loop {
-            // an indented line belongs to the row above, also after empty lines
-            let next = (at + 1..self.lines.len()).find(|i| !self.lines[*i].trim().is_empty());
-            let next = next.filter(|i| !parse::is_cut_line(self.lines[*i]));
+            // an indented line belongs to the row above, also after empty lines and a cut line
+            let is = |i: &usize| {
+                !self.lines[*i].trim().is_empty() && !parse::is_cut_line(self.lines[*i])
+            };
+            let next = (at + 1..self.lines.len()).find(is);
             match next.filter(|i| self.lines[*i].starts_with([' ', '\t'])) {
                 Some(i) => at = i,
                 None if self.goes_on(at) => at += 1,
