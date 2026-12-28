@@ -1027,6 +1027,25 @@ fn a_table_row_waits_for_what_any_cell_names() {
 }
 
 #[test]
+fn a_branch_for_the_task_in_a_later_cell_is_a_claim() {
+    let row = "| A1 | Core | Export the report | todo |";
+    for (branch, turns) in [("claude/export-report", 0), ("claude/other-work", 1)] {
+        let mut w = World::new();
+        w.hub.tracker(&format!(
+            "| ID | Area | Task | Status |\n|---|---|---|---|\n{row}\n"
+        ));
+        w.hub.set(
+            "repos/o/a/branches",
+            format!(r#"[{{"name":"main"}},{{"name":"{branch}"}}]"#),
+        );
+        let mut s = w.store();
+        w.approve(&mut s, row);
+        w.tick(&mut s);
+        assert_eq!(w.turns(), turns, "{branch}");
+    }
+}
+
+#[test]
 fn what_a_stopped_job_left_does_not_hold_its_item_when_it_is_approved_again() {
     let mut w = World::new();
     let (mut s, id) = w.opened();

@@ -1589,10 +1589,14 @@ impl Runner<'_> {
             ..Default::default()
         };
         // A pull request from an agent's branch is a claim even when the row does not cite it.
+        let by_name = |b: &str| branch_names_item(b, item);
+        // The queue goes by the short text, so a branch for what a later cell says is looked for here.
+        let by_cells = |b: &str| branch_names_item(b, &cells[found.at]);
         let claimed = project
             .prs
             .iter()
-            .any(|p| branch_names_item(&p.branch, item));
+            .any(|p| by_name(&p.branch) || by_cells(&p.branch))
+            || project.branches.iter().any(|b| by_cells(&b.name));
         // No person phrases: the owner approved this item.
         let on_hold = build_queue_with(&project, &[])
             .on_hold
