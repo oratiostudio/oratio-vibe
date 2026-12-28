@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
-Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA6 is built too (section 9). This spec
-covers CA1 to CA4 and CA6.
+Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 and CA6 are built too (sections 8
+and 9). This spec covers CA1 to CA6.
 
 ## 1. Goal
 
@@ -92,11 +92,20 @@ one item. It is kept in the app's data folder until the owner marks it done or d
 - The app cannot tell whether an agent has read a note, and does not claim it: nothing in MCP reports it, because the MCP server may write only
   project drafts.
 
-## 8. Not in this spec
+## 8. CA5: the Discovery page
 
-- Fetching on a click (CA13).
-- Agents that write decisions, risks or answers back (CA9).
-- Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).
+`crates/project-core/src/discovery.rs`. Plan, Discovery shows five parts: target user, problem, evidence, riskiest assumption and the
+cheapest way to try it.
+
+- **Read from** `DISCOVERY.md` in the root, or else `docs/DISCOVERY.md`: the text below a `#` heading that names the part. The whole heading
+  has to name it, so that "Test plan" or "API users" names none. A heading below a part that names another one belongs to that one.
+- **Read safely.** No link is followed, the file is at most 200 KB of UTF-8 text, and each part at most 2000 characters. Code blocks and
+  comments are not read.
+- **Missing is said** for each part, and for the whole file. The page offers a template to copy (`discovery_template.md`).
+- **Read-only.** The app writes no discovery file: its creation is not among the files of
+  [guided-start.md, section 5](guided-start.md#5-starting-a-project-in-the-app), and adding it would widen the write rule.
+- **Not given to agents.** It is in no hand-off, prompt, MCP answer or export, so the share switch has nothing to decide. Under Hide
+  private its text is masked. A repository that is not checked out is not read.
 
 ## 9. CA6: edit direction
 
@@ -122,3 +131,9 @@ switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-a
 - Notes on an item without an id are kept under its old words. The item's page says so.
 - An approval of a run goes by the item's text (of a long one, its first 240 characters). The app tells the owner to approve again after a change.
 - Not in it: adding or taking out a goal, and what the product is for and who uses it.
+
+## 10. Not in this spec
+
+- Fetching on a click (CA13).
+- Agents that write decisions, risks or answers back (CA9).
+- Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).

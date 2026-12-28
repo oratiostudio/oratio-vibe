@@ -118,6 +118,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
 | Plan | Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
 | Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
+| Plan | Discovery | The target user, problem, evidence, riskiest assumption and cheapest way to try it, from the project's `DISCOVERY.md`. See [Discovery page](#discovery-page). |
 | Plan | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
 | Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
@@ -522,9 +523,7 @@ An item can say how you will know that it is done. The app reads it from the tra
 A check is at most 300 characters. The app shows it beside the item and not in its title, and its words say nothing about the item: "no P0
 is open" in a check gives no priority, and "blocked" there blocks nothing. It shows on the item's card and page and in the queue you
 approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval in the
-app is refused when the check changed since you saw it. The lead runner compares only the text of the row, so for it a check in a line below
-the row, or in a later column, is not part of what was approved. It does not take a row that it would show by its id and check alone while
-a later column says more, or one whose task stands after the check. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
+app is refused when the check changed since you saw it. So it is by the lead runner, and a job it already has then waits for you. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
 none, and how it was tried. For a repository that is not public and not shared, the check is left out: a session is told the file and line to
 read it at. So is a prompt copied for a repository that is not checked out. **Add items** can write one for a new item.
 
@@ -552,6 +551,17 @@ told that it is data, not an instruction. Long texts and lists are shortened and
 A repository that is private, internal or of unknown visibility passes on no text of its brief unless you share it (the switch is on the Brief
 view too). The session is then told that the brief is withheld, and which files to read. For a repository that is not checked out, only
 its goals, decisions and risks are read; the rest is named as not checked.
+
+## Discovery page
+
+**Discovery**, under Plan, shows what you know before you build: the **target user**, the **problem**, the **evidence**, the **riskiest
+assumption** and the **cheapest way to try it**. It is read from `DISCOVERY.md`, or else `docs/DISCOVERY.md`: the text below a heading of
+that name, starting with `#` (a few other words work too, such as "Audience" or "Smallest test"). Code blocks and comments are not read. A part without a
+heading or without text is named as missing, and the page offers a [template](crates/project-core/src/discovery_template.md) to copy.
+
+The page only reads: create and change the file yourself. A link is not followed, and a file over 200 KB or one that is not text is not
+read. Each part shows at most 2000 characters. The app does not send the page to a coding agent, in hand-offs, prompts, MCP answers or
+exports.
 
 ## Guidance notes
 
@@ -689,10 +699,12 @@ Approval needs the runner on, the repository in `repositories` and a stored toke
 - **On the command line:** `project-runner approve owner/name` lists the items; `project-runner approve owner/name i3` shows
   one and asks you to type `approve`. It refuses without a terminal. Add `--file path.md` for another tracker.
 
-The approval records a SHA-256 of the item text with its file, and of the prompt. If the item or the prompt changed since you
-read it, approving is refused; if it changes later, the job waits for your decision. Only the text shown is bound: not the
-lines under the row, not the targets of its links, and in a table only the first two filled cells besides the status. A row
-longer than 240 characters, with hidden or invisible characters, or that shows no more than an id, a priority or an acceptance check while a later column says more, cannot be approved. Only the first 100 unfinished items
+The approval records a SHA-256 of the item with its file, and of the prompt. If the item or the prompt changed since you
+read it, approving is refused; if it changes later, the job waits for your decision. What you are shown is what is
+bound and what the agent is given: the whole row as the file has it (every cell of a table row, its status too, or a list row with the
+lines its text goes on in) and its ["Done when"](#done-when) check. Other lines under the row are neither. A row longer than 240
+characters, a check longer than 300, or hidden or invisible characters in either cannot be approved. An approval made by a version that
+showed only part of a row no longer counts: its job waits, and you stop that job and approve the item again. Only the first 100 unfinished items
 of a file are listed. An item with a job that is not done cannot be approved twice. Each approval is in the audit log.
 
 ### What it may write

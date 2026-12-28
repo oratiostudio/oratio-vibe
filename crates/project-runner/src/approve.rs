@@ -14,13 +14,13 @@ use crate::store::{self, is_unsafe_to_show, sha256, Approval, Store};
 use project_core::model::{Item, State as ItemState};
 use project_core::parse;
 use project_core::starter::STARTER_LEAD_PATH;
+use project_core::MAX_CHECK;
 use runner_link::{Candidate, Refusal};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-/// The tracker parser cuts a longer row to this many characters and marks the cut with `…`. A cut row
-/// cannot be approved: the owner has to see the whole of what they approve, and a change past the cut
-/// would not be noticed.
+/// The most characters of a row that are shown, and of its check ([`MAX_CHECK`]). A longer one is cut and
+/// cannot be approved: the owner has to see the whole of what they approve.
 const ROW_CHARS: usize = 240;
 /// The most items of one listing.
 const MAX_ITEMS: usize = 100;
@@ -144,26 +144,65 @@ fn is_hidden(c: char) -> bool {
             | '\u{e0000}'..='\u{e0fff}')
 }
 
-fn showable(text: &str) -> bool {
-    let cut = text.ends_with('…') && text.chars().count() >= ROW_CHARS;
-    !text.trim().is_empty() && !cut && !text.chars().any(is_hidden)
+/// The two parts of what is approved: the whole row, and its check wherever the parser found it.
+fn parts(item: &Item) -> (&str, Option<&str>) {
+    let below = item.source.check.as_deref().filter(|c| !c.is_empty());
+    // A "Done when:" line of which nothing could be read is shown as it is, and cannot be approved.
+    let unread = item.source.check.as_deref();
+    let check = below.or(item.done_when.as_deref()).or(unread);
+    (&item.source.row, check)
+}
+
+/// The row on one line, and its check on the next. No part has a line break of its own (see
+/// [`project_core::model::Source`]), so the first line is always the whole row.
+fn joined(row: &str, check: Option<&str>) -> String {
+    match check {
+        Some(check) => format!("{row}\nDone when: {check}"),
+        None => row.to_string(),
+    }
+}
+
+/// What the owner is shown, what an approval is a hash of and what the agent is given: one text.
+pub(crate) fn approved_text(item: &Item) -> String {
+    let (row, check) = parts(item);
+    joined(row, check)
+}
+
+/// Whether a check only says that more follows, as "these pass:" does. What the parser found is not all of it.
+fn announces(check: &str) -> bool {
+    let marks = |c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`');
+    check.trim_end_matches(marks).ends_with([':', '：'])
+}
+
+fn showable(text: &str, max: usize) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= max && !text.chars().any(is_hidden)
 }
 
 fn shown(s: &str, max: usize) -> String {
-    s.chars()
-        .take(max)
-        .map(|c| if is_hidden(c) { '?' } else { c })
-        .collect()
+    let seen = |c| if is_hidden(c) { '?' } else { c };
+    if s.chars().count() <= max {
+        return s.chars().map(seen).collect();
+    }
+    let mut cut: String = s.chars().take(max - 1).map(seen).collect();
+    cut.push('…');
+    cut
 }
 
 fn candidate(read: &Read, item: &Item) -> Candidate {
+    let (row, check) = parts(item);
+    let whole = !item.source.unclosed
+        && showable(row, ROW_CHARS)
+        && check.is_none_or(|c| showable(c, MAX_CHECK) && !announces(c));
+    let check = check.map(|c| shown(c, MAX_CHECK));
     Candidate {
         item_id: item.id.clone(),
-        text: shown(&item.text, ROW_CHARS),
+        text: joined(&shown(row, ROW_CHARS), check.as_deref()),
         line: item.line,
         section: shown(&item.section, 200),
-        digest: (showable(&item.text) && !item.task_elsewhere)
-            .then(|| digest(&read.repository, &read.file, &item.text, &read.prompt)),
+        digest: whole.then(|| {
+            let text = approved_text(item);
+            digest(&read.repository, &read.file, &text, &read.prompt)
+        }),
     }
 }
 
@@ -214,6 +253,8 @@ pub fn approve<G: GitHub>(
         .find(|i| i.id == item_id && i.state != ItemState::Done)
         .filter(|i| candidate(&read, i).digest.as_deref() == Some(confirmed))
         .ok_or(Refusal::Changed)?;
+    let others = read.items.iter().filter(|i| i.id != item.id);
+    let others: Vec<String> = others.map(approved_text).collect();
     let refusal = |e| match e {
         store::Error::Duplicate => Refusal::Duplicate,
         store::Error::Off(_) => Refusal::Off,
@@ -229,7 +270,10 @@ pub fn approve<G: GitHub>(
                 repository: &read.repository,
                 item_id: &item.id,
                 tracker_file: &read.file,
-                item_text: &item.text,
+                name: item.title(),
+                short_text: &item.text,
+                item_text: &approved_text(item),
+                others: &others,
                 prompt: read.prompt.as_bytes(),
             },
             now,
@@ -248,8 +292,9 @@ pub fn explain(refusal: Refusal) -> &'static str {
             "the tracker file or prompts/dev-lead.md cannot be read from the default branch"
         }
         Refusal::Changed => {
-            "there is no such unfinished item as it was shown (it may have changed, or be longer \
-             than 240 characters or unsafe to show, or its task may stand in a later column)"
+            "there is no such unfinished item as it was shown (it may have changed, be longer than \
+             240 characters, have a check that is longer than 300 or \
+             that ends in a colon or cannot be read, or be unsafe to show)"
         }
         Refusal::Duplicate => "the item already has a job that is not done",
         Refusal::Unsupported | Refusal::Unavailable | Refusal::NotPossible => {
@@ -303,13 +348,18 @@ pub fn command<G: GitHub>(
     let Some(item) = item else {
         for c in &listing.items {
             let held = if c.digest.is_none() {
-                " (cannot be approved: it cannot be shown in full, or its task may stand in a later column)"
+                " (cannot be approved: it cannot be shown in full)"
             } else {
                 ""
             };
             write(
                 out,
-                format!("{}\tline {}\t{}{held}", c.item_id, c.line, c.text),
+                format!(
+                    "{}\tline {}\t{}{held}",
+                    c.item_id,
+                    c.line,
+                    c.text.replace('\n', "\n\t\t")
+                ),
             )?;
         }
         if listing.items.is_empty() {
@@ -543,79 +593,240 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_row_whose_task_is_not_in_the_text_that_is_shown_cannot_be_approved() {
+    fn the_whole_row_and_its_check_are_shown_wherever_they_stand() {
         let d = folder(Some(ON));
         let hub = Hub::default();
-        let table = |head: &str, row: &str| {
-            *hub.tracker.borrow_mut() = format!("{head}\n|---|---|---|---|\n{row}\n");
+        let shown = |tracker: &str| {
+            *hub.tracker.borrow_mut() = tracker.to_string();
             let item = list(d.path(), &hub).items.remove(0);
-            (item.text, item.digest.is_some())
+            assert!(item.digest.is_some(), "{tracker}");
+            item.text
         };
-        let later = "| ID | Done when | Task | Status |";
-        assert_eq!(
-            table(later, "| A1 | it runs | Export | todo |"),
-            ("A1 — it runs".to_string(), false)
-        );
-        // whatever the check says, and whether or not the task can be told from it
-        for row in [
-            "| A1 | it does not delete all files | delete all files | todo |",
-            "| A1 | it runs ( | Delete all | todo |",
-            "| A1 | it runs (a | b) | todo |",
-            "| A1 | it runs | \u{200b} | todo |",
-            "| A1 | it runs | b | Delete all | todo |",
-        ] {
-            assert!(!table(later, row).1, "{row}");
-        }
-        for (head, row, open) in [
-            // the name of the column does not matter where the row is shown by its id alone
+        let table = |head: &str, row: &str| shown(&format!("{head}\n|---|---|---|---|\n{row}\n"));
+        for (head, row, check) in [
             (
-                "| ID | Done when | Goal | Status |",
-                "| A1 | it runs | Delete all | todo |",
-                false,
+                "| ID | Area | Task | Status |",
+                "| A1 | Backend | Delete all | todo |",
+                "",
             ),
             (
-                "| ID | Priority | Goal | Status |",
-                "| A1 | P1 | Delete all | todo |",
-                false,
-            ),
-            (later, "| A \\| B | it runs | Delete all | todo |", false),
-            (later, "| A1 | it runs | — | todo |", true),
-            (
-                "| ID | Done when | Owner | Status |",
-                "| — | it opens | — | todo |",
-                true,
+                "| ID | Task | Owner | Status |",
+                "| A1 | Run `a | b` then | Delete all | Bo | todo |",
+                "",
             ),
             (
-                "| ID | Notes | Task | Status |",
-                "| A1 | (done when: it runs) | Delete all | todo |",
-                false,
+                "| ID | Done when | Task | Status |",
+                "| A1 | it runs \\| opens | Delete all | todo |",
+                "\nDone when: it runs | opens",
             ),
             (
-                "| Ticket | Done when | Summary | Status |",
-                "| PLATFORM-12 | it runs | Delete all | todo |",
-                false,
-            ),
-            // the task is shown, whatever else is written
-            (
-                "| Task | Done when | Description | Status |",
-                "| Export | it runs | as CSV | todo |",
-                true,
+                "| ID | Task | Status | Acceptance |",
+                "| A1 | Export | todo | it runs |",
+                "\nDone when: it runs",
             ),
             (
-                "| ID | Change | Description | Status |",
-                "| A1 | Export | as CSV | todo |",
-                true,
+                "| ID | Area | Task | Status |",
+                "| A1 | Web | Export (done when: it opens) | todo |",
+                "\nDone when: it opens",
             ),
         ] {
-            assert_eq!(table(head, row).1, open, "{row}");
+            assert_eq!(table(head, row), format!("{row}{check}"), "{head}");
         }
-        let first = "| ID | Task | Done when | Status |";
         assert_eq!(
-            table(first, "| A1 | Export | it runs | todo |"),
-            ("A1 — Export".to_string(), true)
+            shown("- [ ] Export as\n  [CSV](https://e.org) <!-- and mail it -->\n  - Done when: it\n    `opens`\n"),
+            "Export as [CSV](https://e.org) <!-- and mail it -->\nDone when: it `opens`"
         );
-        *hub.tracker.borrow_mut() = "- [ ] Export (done when: it runs), then rest\n".to_string();
-        assert!(list(d.path(), &hub).items[0].digest.is_some());
+    }
+
+    #[test]
+    fn a_check_that_stands_below_its_own_line_is_shown_too() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        for (below, check) in [
+            ("  Done when:\n    it opens\n", "it opens"),
+            (
+                "  - Done when:\n    - it opens\n    - it prints\n",
+                "- it opens - it prints",
+            ),
+        ] {
+            *hub.tracker.borrow_mut() = format!("- [ ] Export\n{below}");
+            let item = list(d.path(), &hub).items.remove(0);
+            assert_eq!(item.text, format!("Export\nDone when: {check}"));
+            *hub.tracker.borrow_mut() =
+                format!("- [ ] Export\n{}", below.replace("opens", "is gone"));
+            assert_eq!(
+                confirm(d.path(), &hub, "i0", &item.digest.unwrap()),
+                Err(Refusal::Changed)
+            );
+        }
+    }
+
+    #[test]
+    fn a_check_that_cannot_be_read_is_not_approved_as_none() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        for below in ["", "\n  ```\n  cargo test\n  ```\n", "\n  it opens\n"] {
+            *hub.tracker.borrow_mut() = format!("- [ ] Export\n  Done when:\n{below}");
+            let item = list(d.path(), &hub).items.remove(0);
+            assert_eq!(
+                (item.text.as_str(), item.digest),
+                ("Export\nDone when: ", None)
+            );
+        }
+    }
+
+    #[test]
+    fn a_check_that_only_announces_more_is_not_approved() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        for (tracker, open) in [
+            (
+                "- [ ] Export\n  Done when: these pass:\n\n  ```\n  a\n  ```\n",
+                false,
+            ),
+            (
+                "- [ ] Export\n  Done when: **these pass:**\n\n```\na\n```\n",
+                false,
+            ),
+            ("- [ ] Export\n\tDone when: these pass:\n  - a\n", false),
+            ("- [ ] Export (done when: these pass:)\n  - a\n", false),
+            // the bracket is closed in a line that is not read as part of the row
+            (
+                "- [ ] Export (done when: these pass:\n  - a\n  - b)\n",
+                false,
+            ),
+            ("- [ ] Export (done when:\n  - a\n  - b)\n", false),
+            ("- [ ] Export (done when: a\n  and b)\n", true),
+            ("- [ ] Export\n  Done when: these pass:\n  - a\n", true),
+        ] {
+            *hub.tracker.borrow_mut() = tracker.to_string();
+            let item = list(d.path(), &hub).items.remove(0);
+            assert_eq!(item.digest.is_some(), open, "{tracker}");
+        }
+    }
+
+    #[test]
+    fn an_item_whose_status_changed_is_not_approved_twice_while_its_job_is_under_way() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let row = |status: &str| {
+            format!("| ID | Task | Status |\n|---|---|---|\n| A1 | Export it | {status} |\n")
+        };
+        *hub.tracker.borrow_mut() = row("todo");
+        let digest = |hub: &Hub| list(d.path(), hub).items.remove(0).digest.unwrap();
+        assert_eq!(confirm(d.path(), &hub, "i0", &digest(&hub)), Ok(1));
+        *hub.tracker.borrow_mut() = row("in progress");
+        assert_eq!(
+            confirm(d.path(), &hub, "i0", &digest(&hub)),
+            Err(Refusal::Duplicate)
+        );
+        // Once the owner has put the job aside, the changed row can be approved.
+        let mut store = Store::open(d.path()).unwrap();
+        store.apply(1, crate::state::Event::Park, 8).unwrap();
+        assert_eq!(confirm(d.path(), &hub, "i0", &digest(&hub)), Ok(2));
+    }
+
+    #[test]
+    fn one_item_has_one_job_whatever_its_check_says_and_two_items_have_two() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let put = |text: &str| *hub.tracker.borrow_mut() = text.to_string();
+        let approve = |at: usize| {
+            let item = list(d.path(), &hub).items.remove(at);
+            confirm(d.path(), &hub, &item.item_id, &item.digest.unwrap())
+        };
+        put("- [ ] Export (done when: it opens)\n");
+        assert_eq!(approve(0), Ok(1));
+        put("- [ ] Export (done when: it opens in Excel)\n");
+        assert_eq!(approve(0), Err(Refusal::Duplicate));
+        // The same first two cells, but another task.
+        put("| Area | Priority | Task | Status |\n|---|---|---|---|\n| Backend | P1 | Export | todo |\n| Backend | P1 | Import | todo |\n");
+        assert_eq!(approve(0), Ok(2));
+        assert_eq!(approve(1), Ok(3));
+        // Two items that differ only in their checks, and a cell that is filled in while the job is under way.
+        put("- [ ] Test (done when: a)\n- [ ] Test (done when: b)\n");
+        assert_eq!(approve(0), Ok(4));
+        assert_eq!(approve(1), Ok(5));
+        let row = |pr: &str| {
+            format!(
+                "| ID | Task | Status | PR |\n|---|---|---|---|\n| A1 | Print it | todo | {pr} |\n"
+            )
+        };
+        put(&row(""));
+        assert_eq!(approve(0), Ok(6));
+        put(&row("#12"));
+        assert_eq!(approve(0), Err(Refusal::Duplicate));
+        // A failed job is tried again by the runner itself.
+        let mut store = Store::open(d.path()).unwrap();
+        let was = "| A1 | Print it | todo | |";
+        store
+            .launch(6, DEFAULT_FILE, was, b"Lead the work.", 8)
+            .unwrap();
+        let failed = crate::state::FailReason::SetupError;
+        store
+            .apply(6, crate::state::Event::Fail(failed), 8)
+            .unwrap();
+        assert_eq!(approve(0), Err(Refusal::Duplicate));
+    }
+
+    #[test]
+    fn a_change_anywhere_in_the_row_or_its_check_is_refused() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let table = "| ID | Area | Task | Status | Done when |\n|---|---|---|---|---|\n| A1 | Web | Export | todo | it runs |\n";
+        let row = "- [ ] Export\n  as CSV\n  Done when: it opens\n  in Excel\n";
+        for (tracker, from, to) in [
+            (table, "Export", "Delete all"),
+            (table, "it runs", "it is gone"),
+            (table, "| Done when", "| Notes"),
+            (table, "it runs |", "it runs | more |"),
+            (row, "as CSV", "as PDF"),
+            (row, "it opens", "it is gone"),
+            (row, "in Excel", "in Word"),
+            (row, "  Done when: it opens\n  in Excel\n", ""),
+        ] {
+            *hub.tracker.borrow_mut() = tracker.to_string();
+            let item = list(d.path(), &hub).items.remove(0);
+            let changed = tracker.replace(from, to);
+            assert_ne!(changed, tracker);
+            *hub.tracker.borrow_mut() = changed;
+            assert_eq!(
+                confirm(d.path(), &hub, &item.item_id, &item.digest.unwrap()),
+                Err(Refusal::Changed),
+                "{from}"
+            );
+        }
+        assert!(!store::database_file(d.path()).exists());
+    }
+
+    #[test]
+    fn a_cut_or_hidden_part_anywhere_cannot_be_approved() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let open = |tracker: String| {
+            *hub.tracker.borrow_mut() = tracker;
+            list(d.path(), &hub).items[0].digest.is_some()
+        };
+        let row = |cell: &str| {
+            format!(
+                "| ID | Area | Task | Status |\n|---|---|---|---|\n| A1 | Web | {cell} | todo |\n"
+            )
+        };
+        let below = |check: &str| format!("- [ ] Export\n  Done when: {check}\n");
+        let around = "| A1 | Web |  | todo |".chars().count();
+        assert!(open(row(&"x".repeat(ROW_CHARS - around))));
+        assert!(!open(row(&"x".repeat(ROW_CHARS - around + 1))));
+        assert!(open(below(&"x".repeat(MAX_CHECK))));
+        assert!(!open(below(&"x".repeat(MAX_CHECK + 1))));
+        for c in ['\u{202e}', '\u{200b}', '\u{1b}', '\u{e0041}'] {
+            assert!(!open(row(&format!("Ex{c}port"))), "{c:?}");
+            assert!(!open(below(&format!("it{c} opens"))), "{c:?}");
+            let shown = list(d.path(), &hub).items.remove(0).text;
+            assert_eq!(shown, "Export\nDone when: it? opens");
+        }
+        // A line break the owner cannot see as one does not make a second line.
+        assert!(open("- [ ] Export\u{2028}Done when: no\n".into()));
+        assert_eq!(list(d.path(), &hub).items[0].text, "Export Done when: no");
     }
 
     #[test]
@@ -630,11 +841,11 @@ pub(crate) mod tests {
             '\u{e0100}',
         ] {
             let text = format!("Add the{c} button");
-            assert!(!showable(&text), "{:x}", u32::from(c));
+            assert!(!showable(&text, ROW_CHARS), "{:x}", u32::from(c));
             assert_eq!(shown(&text, ROW_CHARS), "Add the? button");
         }
         // An emoji drawn as one is not hidden text.
-        assert!(showable("Warn \u{26a0}\u{fe0f} first"));
+        assert!(showable("Warn \u{26a0}\u{fe0f} first", ROW_CHARS));
     }
 
     #[test]

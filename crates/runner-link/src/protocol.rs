@@ -135,6 +135,8 @@ pub enum Reply {
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     pub item_id: String,
+    /// The whole row on one line, and its acceptance check, if it has one, on a second: all that an approval
+    /// covers of the item.
     pub text: String,
     pub line: u32,
     pub section: String,

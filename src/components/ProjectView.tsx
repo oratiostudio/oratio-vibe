@@ -34,6 +34,7 @@ import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
 import { BriefView } from "./BriefView";
+import { DiscoveryView } from "./DiscoveryView";
 import { GuidanceNotes } from "./GuidanceNotes";
 import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
@@ -167,6 +168,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} useGh={useGh} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {tab === "discovery" && <DiscoveryView key={p.path} p={p} masked={masked} />}
           {tab === "brief" && !p.remoteOnly && <GuidanceNotes key={`notes:${p.path}`} p={p} useGh={useGh} masked={masked} switchBelow />}
           {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} edit={canChange && edit.on ? edit : undefined} />}
