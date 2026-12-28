@@ -35,6 +35,8 @@ describe("board search", () => {
   it("matches id, title and the whole section path, ignoring case", () => {
     for (const q of ["px-03", "LLAMA", "secret plan", "  "]) expect(matchesQuery(secret, q, false)).toBe(true);
     expect(matchesQuery(secret, "alpaca", false)).toBe(false);
+    const marked = { ...secret, text: "Shed — G77", bare: "Shed" };
+    expect([matchesQuery(marked, "g77", false), matchesQuery(marked, "g77", true)]).toEqual([true, false]);
   });
   it("cannot find a masked item by hidden words", () => {
     for (const q of ["llama", "secret", "roadmap"]) expect(matchesQuery(secret, q, true)).toBe(false);

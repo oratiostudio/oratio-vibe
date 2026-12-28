@@ -78,6 +78,8 @@ pub struct Source {
     pub task_elsewhere: bool,
     /// Of such a row, where nothing says which cell is the one of its "Depends on" column: those that can be, with a "," between them.
     pub waits: Option<String>,
+    /// `name` with the cells of its goal, value and effort, where it leaves some out: an older version named branches by it.
+    pub all: Option<String>,
     /// Of a table row where a cell of [`Item::text`] is a goal, a value or an effort: that text as it is without those cells.
     pub unmarked: Option<String>,
     /// Of a list row: it ends inside a `(done when: …`, so what is below it can be more of the check.

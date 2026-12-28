@@ -287,7 +287,8 @@ impl<'a> File<'a> {
             return None;
         }
         let first = (0..=ix).rev().take_while(|i| is(*i));
-        let first = first.filter(|i| row(*i)).last()?;
+        let first = first.filter(|i| row(*i) && !parse::is_cut_line(self.lines[*i]));
+        let first = first.last()?;
         let end = (ix..self.lines.len()).find(|i| !is(*i));
         Some((
             split_row(self.lines[first]),
@@ -299,7 +300,7 @@ impl<'a> File<'a> {
     fn goes_on(&self, ix: usize) -> bool {
         self.lines
             .get(ix + 1)
-            .is_some_and(|l| crate::parse::is_more_text(l))
+            .is_some_and(|l| crate::parse::is_more_text(l) && !parse::is_cut_line(l))
     }
 
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.
@@ -308,6 +309,7 @@ impl<'a> File<'a> {
         loop {
             // an indented line belongs to the row above, also after empty lines
             let next = (at + 1..self.lines.len()).find(|i| !self.lines[*i].trim().is_empty());
+            let next = next.filter(|i| !parse::is_cut_line(self.lines[*i]));
             match next.filter(|i| self.lines[*i].starts_with([' ', '\t'])) {
                 Some(i) => at = i,
                 None if self.goes_on(at) => at += 1,

@@ -154,7 +154,7 @@ owners, due dates and milestones are (`crates/project-core/src/planning.rs`); an
   left out: other words there stay part of the row. A Goal column in front of the others is the row's own id or name and no mark,
   unless the table has an ID and a Task column too. Branches, unfinished jobs of the lead runner, run logs and the check
   for an item that is there already know the item by its words without marks, so writing or changing one starts nothing twice.
-  Two rows that differ only in their marks are therefore held by one branch.
+  Two rows that differ only in their marks are therefore held by one branch, and the second is not approved while a job of the first is under way.
 - **The cut line is no item**, and the rows around it are read as if it were not there. A comment ends a table on GitHub, so a table has the row.
 - **Private as an item's text.** Under Hide private the words that could not be read are left out; ids and levels stay. In answers for a repository that is not
   shared all of it is left out but the place of the cut line. MCP has no field for it: what stands in an item's text goes out with that text.

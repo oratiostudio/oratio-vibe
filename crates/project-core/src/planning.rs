@@ -216,20 +216,24 @@ pub(crate) fn goal_in(text: &str) -> Option<String> {
     goal.map(|c| c[2].trim().to_string())
 }
 
-/// What `line` has between backticks.
-fn quoted(line: &str) -> String {
-    let parts = line.split('`').skip(1).step_by(2);
-    parts.collect::<Vec<_>>().join(" ")
+/// How often `line` has this between two backticks.
+fn quoted(line: &str, what: &str) -> usize {
+    let parts: Vec<_> = line.split('`').collect();
+    // what follows the last backtick is outside
+    let inside = parts[..parts.len() - 1].iter().skip(1).step_by(2);
+    inside.map(|p| p.matches(what).count()).sum()
 }
 
 /// The same, but for those that `line`, the row as the file has it, only quotes.
 pub(crate) fn without_marks_but(text: &str, line: &str) -> String {
-    let quoted = quoted(line);
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| Regex::new(r"(?i)\s*\((goals?|value|effort):([^()]*)\)").unwrap());
+    let mut seen: HashMap<String, usize> = HashMap::new();
     let kept = |c: &regex::Captures| {
+        let at = seen.entry(c[0].trim().to_string()).or_default();
+        *at += 1;
         let mark = field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2]));
-        match mark && !quoted.contains(c[0].trim()) {
+        match mark && *at > quoted(line, c[0].trim()) {
             true => String::new(),
             false => c[0].to_string(),
         }
@@ -315,9 +319,8 @@ fn rough() -> &'static Regex {
 
 /// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
 fn tokens(planned: &mut Planned, r: &Regex, text: &str, line: &str) {
-    let quoted = quoted(line);
     for c in r.captures_iter(text) {
-        if !quoted.contains(&c[0]) {
+        if text.matches(&c[0]).count() > quoted(line, &c[0]) {
             planned.put(field_of(&c[1]).unwrap_or_default(), c[2].trim());
         }
     }
@@ -455,6 +458,20 @@ mod tests {
         let own =
             "# Roadmap\n\n| Goal | Owner | Status |\n|---|---|---|\n| Open fast | Ann | todo |\n";
         assert_eq!(read_text(own)[0].goal, None);
+        // one that is quoted too still counts, and a backtick alone quotes nothing
+        for row in [
+            "- [ ] Read `(value: high)` marks (value: high)\n",
+            "- [ ] Fix ` key (value: high)\n",
+        ] {
+            assert_eq!(read_text(row)[0].value.as_deref(), Some("high"), "{row}");
+        }
+        assert_eq!(
+            without_marks_but(
+                "Read (value: high) marks (value: high)",
+                "Read `(value: high)` marks (value: high)"
+            ),
+            "Read (value: high) marks"
+        );
         // code in a line opens no block, and a cut line under the header hides no table
         let table = "```x``` is code\n\n| Task | Goal | Status |\n<!-- cut line: first release -->\n|---|---|---|\n| Shed | G1 | todo |\n";
         assert_eq!(read_text(table)[0].goal.as_deref(), Some("G1"));

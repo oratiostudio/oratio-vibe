@@ -248,7 +248,18 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
             Some(check) => &format!("{} {check}", it.title()),
             None => it.title(),
         };
-        let all = [branch_text(it), it.unmarked(), &it.text, title];
+        let older = it
+            .source
+            .all
+            .as_deref()
+            .filter(|_| job_slug(&it.text).is_none());
+        let all = [
+            branch_text(it),
+            it.unmarked(),
+            &it.text,
+            title,
+            older.unwrap_or_default(),
+        ];
         let mut texts = all.into_iter();
         return texts
             .any(|t| !t.is_empty() && (branch_words(t) == words || words_with_marks(t) == words));
@@ -1087,6 +1098,12 @@ pub(crate) mod tests {
         assert!(now.is_named(&was.text, std::slice::from_ref(&now)));
         let sent: Item = serde_json::from_str(&serde_json::to_string(&now).unwrap()).unwrap();
         assert!(branch_names_item(&branch, &sent), "{branch}");
+        // and one that an older version named by all cells of a row
+        let short = of("| ID | Value | Task | Status |\n|---|---|---|---|\n| A1 | high | Sell fresh bread | todo |\n");
+        assert!(branch_names_item(
+            "queue/high-sell-fresh-bread-j3a1",
+            &short
+        ));
         // which tells two rows apart
         let other = of("| Task | Value | Done when | Status |\n|---|---|---|---|\n| Sell bread | low | import opens | todo |\n");
         assert!(!branch_names_item(&branch, &other));

@@ -915,15 +915,17 @@ impl Body {
         let named = (0..cells.len()).filter(|n| Some(n) != status && (unsure || !is_check(*n)));
         let named = named.map(|n| (n, split[n].0.trim()));
         let mut named: Vec<_> = named.filter(|(_, c)| !is_blank(c)).collect();
+        let all = join_plain(&named);
         if extra == 0 {
             let marks = planning::marks(&table.marks, &named);
             named.retain(|(n, _)| !marks.contains(n));
         }
-        let named = named.into_iter().map(|(_, c)| c);
+        let name = join_plain(&named);
         let source = Source {
             row: squash(line),
             task_elsewhere,
-            name: plain(&named.collect::<Vec<_>>().join("; ")),
+            all: (all != name).then_some(all),
+            name,
             ..Default::default()
         };
         Body {
@@ -937,6 +939,11 @@ impl Body {
     fn says_blocked(&self) -> bool {
         says_blocked(&self.own)
     }
+}
+
+fn join_plain(cells: &[(usize, &str)]) -> String {
+    let cells: Vec<_> = cells.iter().map(|(_, c)| *c).collect();
+    plain(&cells.join("; "))
 }
 
 fn join<'a>(cells: impl IntoIterator<Item = &'a str>) -> String {

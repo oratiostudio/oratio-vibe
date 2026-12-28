@@ -729,3 +729,30 @@ fn a_change_of_a_mark_makes_no_two_rows_the_same() {
         .contains("in the list already"));
     assert!(to("Write tests (goal: G3)").is_ok());
 }
+
+#[test]
+fn a_cut_line_is_no_header_and_ends_what_belongs_to_a_row() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "# Roadmap\n- [ ] One x\n  <!-- cut line: first release -->\n\n## Later\n| Cut line: first release |\n| Task | Status |\n|---|---|\n| Gate it | todo |\n| Shed it | done |\n",
+    )]);
+    let i = item(&t, "Gate it");
+    let state = Edit::State {
+        file: i.file,
+        line: i.line,
+        hash: i.hash,
+        to: State::Done,
+    };
+    assert!(new_text(&t, &state).unwrap().contains("| Gate it | done |"));
+    let add = Edit::Add {
+        file: "ROADMAP.md".into(),
+        after: 2,
+        section: Some("Roadmap".into()),
+        items: vec!["Two x".into()],
+    };
+    let text = new_text(&t, &add).unwrap();
+    assert!(
+        text.contains("One x\n- [ ] Two x\n  <!-- cut line"),
+        "{text}"
+    );
+}
