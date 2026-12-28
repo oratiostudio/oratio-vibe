@@ -4,7 +4,7 @@
 //!
 //! The file is read from the folder itself: a link, on the way or at the end, is not followed.
 
-use crate::design_doc::{front_matter, is_heading, shown};
+use crate::design_doc::{front_matter, is_break, is_heading, shown};
 use crate::goals::said;
 use crate::parse::{plain, split_row};
 use crate::program_lead::unseen;
@@ -229,27 +229,36 @@ fn is_underlined(line: &str, next: &str) -> bool {
     rule && !other.is_match(line) && !line.trim().chars().all(|c| c == '-' || c == '=')
 }
 
-/// Whether the paragraph that ends `lines` began in a list or a quote: a line without a mark goes on with it, so a rule below is a rule.
-fn in_list_or_quote(lines: &[(u32, String)]) -> bool {
-    static R: OnceLock<Regex> = OnceLock::new();
-    let mark = R.get_or_init(|| Regex::new(r"^\s*(?:>|(?:[-*+]|\d+[.)])(?:\s|$))").unwrap());
-    let mut number = lines.last().map_or(0, |(n, _)| *n);
+/// For each line, whether its paragraph began in a list or a quote: a line without a mark goes on with it, so a rule below is a rule.
+fn in_list_or_quote(lines: &[(u32, String)]) -> Vec<bool> {
+    static R: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [mark, empty] = R.get_or_init(|| {
+        [
+            r"^\s*(?:>|(?:[-*+]|\d+[.)])\s)",
+            // nothing, or a mark with nothing behind it, ends a paragraph
+            r"^\s*(?:>[>\s]*|[-*+]|\d+[.)])?\s*$",
+        ]
+        .map(|r| Regex::new(r).unwrap())
+    });
+    let (mut inside, mut last) = (false, 0);
     lines
         .iter()
-        .rev()
-        .take_while(|(n, l)| {
-            let joined = *n == number && !l.trim().is_empty() && heading(l).is_none();
-            number = number.saturating_sub(1);
-            joined
+        .map(|(number, l)| {
+            let apart = *number != last + 1;
+            last = *number;
+            let ends = heading(l).is_some() || empty.is_match(l) || is_break(l.trim_start());
+            inside = !ends && (mark.is_match(l) || (inside && !apart));
+            inside
         })
-        .any(|(_, l)| mark.is_match(l))
+        .collect()
 }
 
 /// Whether a line of text says something: "- TBD.", "> _TBD_" and an empty box do not.
 fn says(line: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let mark = R.get_or_init(|| {
-        Regex::new(r"^(?:>\s*)*(?:(?:[-*+]|\d+[.)])(?:\s+|$))?(?:\[[ xX]?\])?").unwrap()
+        Regex::new(r"^(?:>\s*)*(?:(?:[-*+]|\d+[.)])(?:\s+|$))?(?:>\s*)*(?:\[[ xX]?\])?(?:\s*>)*")
+            .unwrap()
     });
     said(
         mark.replace(line, "")
@@ -276,6 +285,7 @@ fn parse(md: &str) -> Vec<Entry> {
                 .then(|| (at, level, named(&plain(&l[level..]))))
         })
         .collect();
+    let marked = in_list_or_quote(&lines);
     let body = |n: usize, part: Part| -> (Option<String>, bool) {
         let (start, level, _) = heads[n];
         let mut below = heads[n + 1..].iter().peekable();
@@ -306,7 +316,7 @@ fn parse(md: &str) -> Vec<Entry> {
                 .filter(|(n, _)| *n == lines[at].0 + 1)
                 .map_or("", |(_, l)| l.trim());
             // a heading that is underlined ends the part too
-            if head.is_none() && is_underlined(l, next) && !in_list_or_quote(&lines[..=at]) {
+            if head.is_none() && is_underlined(l, next) && !marked[at] {
                 break;
             }
             // rules and the line below a table's header say nothing

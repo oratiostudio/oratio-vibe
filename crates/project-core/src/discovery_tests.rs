@@ -237,7 +237,15 @@ fn a_rule_below_a_lazy_line_of_a_list_or_quote_cuts_no_text() {
 
 #[test]
 fn an_emphasised_or_quoted_placeholder_is_no_answer() {
-    for x in ["_TBD_", "*TBD*", "> TBD", ">", "- **tbd**.", "> > - _TBD_"] {
+    for x in [
+        "_TBD_",
+        "*TBD*",
+        "> TBD",
+        ">",
+        "- **tbd**.",
+        "> > - _TBD_",
+        "- > TBD",
+    ] {
         assert_eq!(texts(&format!("## Evidence\n{x}\n"))[2], None, "{x}");
     }
     assert!(texts("## Evidence\n> Said by Ann\n")[2].is_some());
@@ -247,4 +255,17 @@ fn an_emphasised_or_quoted_placeholder_is_no_answer() {
 fn a_fence_on_a_list_item_hides_no_later_part() {
     let p = texts("## Problem\n- ```\n  x\n  ```\n## Evidence\nSeen.\n");
     assert_eq!(p[2], some("Seen."));
+}
+
+#[test]
+fn an_underlined_heading_below_a_list_or_quote_that_ended_still_ends_a_part() {
+    for above in ["\n* * *", "- a\n---", "> q\n>", "- a\n-"] {
+        let p = texts(&format!(
+            "## Problem\nSlow.\n{above}\nNotes\n---\nShipped.\n"
+        ));
+        assert!(
+            !p[1].as_ref().unwrap().contains("Shipped"),
+            "{above}: {p:?}"
+        );
+    }
 }

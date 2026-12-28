@@ -106,6 +106,19 @@ fn width(space: &str) -> usize {
     space.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum()
 }
 
+/// Whether a line without its indent is a rule across the page, such as "* * *".
+pub(crate) fn is_break(line: &str) -> bool {
+    let mut marks = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first @ ('-' | '*' | '_')) = marks.next() else {
+        return false;
+    };
+    let mut more = 0;
+    marks.all(|c| {
+        more += 1;
+        c == first
+    }) && more >= 2
+}
+
 /// The length of the list marker, with its space, that `line` starts with.
 fn list_mark(line: &str) -> Option<usize> {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -118,25 +131,34 @@ fn list_mark(line: &str) -> Option<usize> {
 pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
     let lines: Vec<&str> = md.lines().collect();
     let mut out = vec![];
-    // the mark, length and indent of the fence that opened the code block
-    let mut fence: Option<(char, usize, usize)> = None;
+    // of the fence that opened the code block: its mark, length and indent, and the column of the list item it is in, or 0
+    let mut fence: Option<(char, usize, usize, usize)> = None;
     let mut comment = false;
-    let (mut in_list, mut blank) = (false, false);
+    // the column at which the text of the last list item starts
+    let mut list: Option<usize> = None;
+    let mut blank = false;
     for (n, line) in lines.iter().enumerate() {
         if !comment {
             let mut t = line.trim_start();
             let mut indent = width(&line[..line.len() - t.len()]);
+            // a block in a list item ends with the item, closed or not
+            if fence.is_some_and(|(.., column)| !t.is_empty() && indent < column) {
+                fence = None;
+            }
+            // 4 columns further in than the text around it are literal code
+            let code = |list: Option<usize>| list.unwrap_or(0) + 4;
             if fence.is_none() && !t.is_empty() {
-                // 4 spaces in are literal code, unless a list reaches there
                 let mut item = false;
                 // "- ```" opens a block within the item, and so does "- - ```"
-                while let Some(n) = list_mark(t).filter(|_| in_list || indent < 4) {
-                    (item, in_list) = (true, true);
+                while let Some(n) = list_mark(t).filter(|_| indent < code(list) && !is_break(t)) {
+                    item = true;
                     indent += n;
+                    list = Some(indent);
                     t = &t[n..];
                 }
-                if !item && indent < 2 && (blank || is_heading(t)) {
-                    in_list = false;
+                let ends = blank || is_heading(t) || t.starts_with('>') || is_break(t);
+                if !item && ends && list.is_some_and(|column| indent < column) {
+                    list = None;
                 }
             }
             blank = t.is_empty();
@@ -147,17 +169,20 @@ pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
             });
             // one that neither opens nor closes is text
             let mark = mark.filter(|_| match fence {
-                Some((.., open)) => indent <= open + 3,
-                None => in_list || indent < 4,
+                Some((.., open, _)) => indent <= open + 3,
+                None => indent < code(list),
             });
             match (fence, mark) {
                 // a shorter one, or one with a word behind it, is part of the block
-                (Some((open, least, _)), Some((c, n)))
+                (Some((open, least, ..)), Some((c, n)))
                     if c == open && n >= least && t[n..].trim().is_empty() =>
                 {
                     fence = None
                 }
-                (None, Some((c, n))) => fence = Some((c, n, indent)),
+                (None, Some((c, n))) => {
+                    list = list.filter(|column| indent >= *column);
+                    fence = Some((c, n, indent, list.unwrap_or(0)));
+                }
                 _ => {}
             }
             if fence.is_some() || mark.is_some() {
@@ -695,9 +720,11 @@ mod tests {
 
     #[test]
     fn a_fence_on_a_list_item_opens_a_block_that_its_closing_fence_ends() {
-        for open in ["- ```", "1. ```bash", "* - ~~~"] {
+        // the block's lines stand where the item's text starts
+        for (open, column) in [("- ```", 2), ("1. ```bash", 3), ("* - ~~~", 4)] {
             let close = if open.ends_with('~') { "~~~" } else { "```" };
-            let md = format!("{open}\n  ## Users\n  hidden\n  {close}\n## Purpose\nSell\n");
+            let at = " ".repeat(column);
+            let md = format!("{open}\n{at}## Users\n{at}hidden\n{at}{close}\n## Purpose\nSell\n");
             assert_eq!(texts(&md), [some(5, "Sell"), None, None], "{open}");
         }
     }
@@ -712,8 +739,29 @@ mod tests {
             assert_eq!(texts(md)[0].as_ref().unwrap().1, "Sell", "{md}");
             assert_eq!(texts(md)[1], None, "{md}");
         }
-        let md = "- a\n  - b\n\n    ```\n## Users\nhidden\n    ```\n## Purpose\nSell\n";
+        let md = "- a\n  - b\n\n    ```\n    ## Users\n    hidden\n    ```\n## Purpose\nSell\n";
         assert_eq!(texts(md), [some(8, "Sell"), None, None]);
+    }
+
+    #[test]
+    fn a_block_in_a_list_item_that_is_not_closed_ends_with_the_item() {
+        for item in ["- ``` broke it", "- ~~~old~~~", "- a\n\n  ```"] {
+            let md = format!("{item}\n## Purpose\nSell\n```\n## Users\nhidden\n```\n");
+            assert_eq!(texts(&md)[0].as_ref().unwrap().1, "Sell", "{item}");
+            assert_eq!(texts(&md)[1], None, "{item}");
+        }
+    }
+
+    #[test]
+    fn code_far_inside_a_list_item_or_after_a_rule_opens_no_block() {
+        for above in [
+            "- a\n\n          ```",
+            "* * *\n\n    ```",
+            "- a\n> q\n\n    ```",
+        ] {
+            let md = format!("{above}\n## Purpose\nSell\n");
+            assert_eq!(texts(&md)[0].as_ref().unwrap().1, "Sell", "{above}");
+        }
     }
 
     #[test]
