@@ -387,6 +387,11 @@ mod tests {
             titles,
             ["US-1 — Export as CSV", "2 — Print", "A manual", "Shed"]
         );
+        let md = "# Roadmap\n| Ticket | Acceptance criteria | Priority | Depends on | Summary | Status |\n|---|---|---|---|---|---|\n| AB-1.2 | LLAMA | P1 | A1 | Export as CSV | todo |\n| [b2] (P1) | LLAMA | P1 | waiting for legal | Print | todo |\n";
+        let got = rows(md);
+        let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
+        assert_eq!(titles, ["AB-1.2 — Export as CSV", "[b2] (P1) — Print"]);
+        assert!(got.iter().all(|i| i.state == crate::State::Todo));
     }
 
     #[test]

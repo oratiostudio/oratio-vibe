@@ -86,6 +86,8 @@ describe("an item's acceptance check", () => {
     const queue = { ready: [{ id: "i0", hash: "i0" }], onHold: [] };
     expect(recompose(compose(p.items, queue), now, queue, true).included.size).toBe(0);
     expect(queueKey({ items: now }, queue.ready)).not.toBe(queueKey(p, queue.ready));
+    const open = [{ ...p.items[0], doneWhen: undefined }];
+    expect(queueKey({ items: [{ ...open[0], bare: "Sell it" }] }, queue.ready)).not.toBe(queueKey({ items: open }, queue.ready));
     expect(changedSince({ ...p, items: now }, { items: [p.items[0]] } as unknown as RunRecord)).toHaveLength(1);
   });
   it("can be written for one new item, whole whatever is in it", () => {

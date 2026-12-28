@@ -775,4 +775,15 @@ fn a_priority_goes_to_the_task_that_stands_after_a_check() {
         becomes(&t, &prio(&item(&t, "opens"), Some("P2"))),
         "| P0 is gone | it opens | Hedge (P2) | todo |"
     );
+    // a number is not the task, and neither is what the row waits for
+    let head =
+        "# Roadmap\n| # | Done when | Depends on | User story | Status |\n|---|---|---|---|---|\n";
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("{head}| 2 | it prints | the export | Print | todo |\n"),
+    )]);
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "it prints"), Some("P1"))),
+        "| 2 | it prints | the export | Print (P1) | todo |"
+    );
 }

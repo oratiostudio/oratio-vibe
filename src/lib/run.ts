@@ -6,7 +6,7 @@ import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus,
  * a changed key means the ticks no longer fit and start again.
  */
 export function queueKey(p: Pick<Project, "items">, entries: { id: string }[]): string {
-  const hash = new Map(p.items.map((i) => [i.id, i.doneWhen === undefined ? i.hash : `${i.hash}:${titleOf(i)}:${i.doneWhen}`]));
+  const hash = new Map(p.items.map((i) => [i.id, i.doneWhen === undefined && i.bare === undefined ? i.hash : `${i.hash}:${titleOf(i)}:${i.doneWhen ?? ""}`]));
   return entries.map((e) => `${e.id}:${hash.get(e.id) ?? ""}`).join("\n");
 }
 

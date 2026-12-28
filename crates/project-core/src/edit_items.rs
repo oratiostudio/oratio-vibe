@@ -571,16 +571,16 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
                 .collect();
             let (two, others) = filled.split_at(filled.len().min(2));
-            let named = parse::task_col(header.iter().map(String::as_str));
-            let ids_only = || {
-                let mut own = two.iter().filter(|(n, _)| !is_check(n));
-                named.is_none() && own.all(|(_, c)| parse::is_only_an_id(&line[c.clone()]))
+            let said = |cells: &[(usize, Range<usize>)]| -> Vec<(usize, &str)> {
+                let cells = cells.iter().filter(|(n, _)| !is_check(n));
+                cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
             };
-            let task = others
+            let task = two
                 .iter()
-                .find(|(n, _)| Some(*n) == named)
-                .or_else(|| others.iter().find(|(n, _)| !is_check(n) && ids_only()))
-                .filter(|_| two.iter().any(|(n, _)| is_check(n)));
+                .any(|(n, _)| is_check(n))
+                .then(|| parse::stand_in(&header, &said(two), &said(others)))
+                .flatten();
+            let task = others.iter().filter(|(n, _)| Some(*n) == task);
             let mut of_text = two
                 .iter()
                 .chain(task)
@@ -590,7 +590,8 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
             };
-            let id = parse::row_id(&clean(&line[first.clone()])).is_some();
+            let named = &line[first.clone()];
+            let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
             let cell = match second {
                 Some(s) if !holds(&first) && (holds(&s) || id) => s,
                 _ => first,
