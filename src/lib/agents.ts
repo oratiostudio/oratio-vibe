@@ -1,7 +1,7 @@
 import type { AgentConfidence, AgentName, AgentRole, AgentSummary, RepoActivity } from "./types";
 
 export const AGENT_NAMES: Record<AgentName, string> = {
-  aider: "Aider", claude: "Claude", codex: "Codex", copilot: "Copilot", cursor: "Cursor", devin: "Devin", gemini: "Gemini",
+  aider: "Aider", antigravity: "Antigravity", claude: "Claude", codex: "Codex", copilot: "Copilot", cursor: "Cursor", devin: "Devin", gemini: "Gemini", grok: "Grok Build",
 };
 
 /** A glyph and words, so confidence never depends on colour. */

@@ -27,6 +27,7 @@ use tauri::Manager;
 
 mod cleanup;
 mod guard;
+mod mcp_setup;
 mod other_tools;
 mod project_files;
 mod runner_limits;
@@ -980,8 +981,9 @@ async fn approve_run(
             ..Launch::default()
         };
         let opened = if start {
-            // Not through `start::for_shell`: of this text only the two paths can hold a `%`, and a path with another sign in its place
-            // is one the agent cannot open.
+            if cfg!(windows) {
+                launch::check_windows_paths(t, &program, &prompt)?;
+            }
             let given = launch::clean_prompt(&prompt);
             start::start(
                 data(),
@@ -2224,6 +2226,7 @@ pub fn run() {
             open_worktree_in_claude,
             cleanup_enabled_cmd,
             other_tools_cmd,
+            mcp_setup::mcp_setup_cmd,
             runner_on_cmd,
             runner_limits_cmd,
             session_guard_cmd,

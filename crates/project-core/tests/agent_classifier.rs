@@ -245,6 +245,27 @@ fn a_trailer_naming_an_unsurveyed_agent_is_a_low_match() {
             Role::Authored,
         ),
         ("Gemini", None, Agent::Gemini, Role::Authored),
+        ("Antigravity", None, Agent::Antigravity, Role::Authored),
+        (
+            "Google Antigravity",
+            Some("x@example.test"),
+            Agent::Antigravity,
+            Role::Authored,
+        ),
+        ("Grok Build", None, Agent::Grok, Role::Authored),
+        (
+            "grok build",
+            Some("x@example.test"),
+            Agent::Grok,
+            Role::Authored,
+        ),
+        // as reported on the Cursor forum: not Cursor, whose address it is
+        (
+            "Grok Build",
+            Some("cursoragent@cursor.com"),
+            Agent::Grok,
+            Role::Authored,
+        ),
         ("aider", None, Agent::Aider, Role::Authored),
         (
             "aider (some-model)",
@@ -261,12 +282,48 @@ fn a_trailer_naming_an_unsurveyed_agent_is_a_low_match() {
 }
 
 #[test]
+fn other_names_with_cursors_address_are_still_cursor() {
+    for name in ["Cursor Agent", "Cursor", "Grok"] {
+        let got = classify(Kind::Commit, &trailer(name, Some("cursoragent@cursor.com")));
+        assert_eq!(
+            summary(&got),
+            [(Agent::Cursor, Role::Authored, Confidence::High)],
+            "{name}"
+        );
+    }
+}
+
+/// The names in saved and exported data. The old ones have to stay readable.
+#[test]
+fn each_agent_has_its_name_in_data() {
+    for (name, agent) in [
+        ("aider", Agent::Aider),
+        ("antigravity", Agent::Antigravity),
+        ("claude", Agent::Claude),
+        ("codex", Agent::Codex),
+        ("copilot", Agent::Copilot),
+        ("cursor", Agent::Cursor),
+        ("devin", Agent::Devin),
+        ("gemini", Agent::Gemini),
+        ("grok", Agent::Grok),
+    ] {
+        assert_eq!(serde_json::to_value(agent).unwrap(), name);
+        assert_eq!(serde_json::from_value::<Agent>(name.into()).unwrap(), agent);
+    }
+}
+
+#[test]
 fn a_person_whose_name_resembles_an_agent_is_not_one() {
     for (name, email) in [
         ("Devin", None),
         ("Devin Jones", Some("devin@example.test")),
         ("Gemini Jones", None),
         ("Aider Jones", None),
+        ("Grok", None),
+        ("Grok Builder", Some("grok@example.test")),
+        ("Ann Grok Build", None),
+        ("Antigravity Jones", None),
+        ("Antigravity Labs", Some("labs@example.test")),
         ("Copilot", Some("copilot@example.test")),
         ("Cursor Agent", Some("agent@example.test")),
         (

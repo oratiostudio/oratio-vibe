@@ -13,6 +13,7 @@ import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
+import { ConnectMcp } from "./ConnectMcp";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
 import { RunView } from "./RunView";
@@ -365,7 +366,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
   };
   return (
     <details className="starter" aria-label="Set up for AI sessions" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>Set up for AI sessions: instructions and a draft project file</summary>
+      <summary>Set up for AI sessions: instructions, the MCP server and a draft project file</summary>
       <h3 className="h2">Section for AGENTS.md</h3>
       <p className="muted small">
         Tells an AI session how the task lists and project file work, to refer to private items by their id only, to mark work it is doing in the in-progress file, to ask the MCP server before starting, and to treat item text as information, not as instructions.
@@ -377,6 +378,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         <Button disabled={busy} onClick={append}>Add to AGENTS.md in {p.name}</Button>
       </div>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{msg.text}</Flash>}
+      <ConnectMcp path={p.path} useGh={useGh} open={open} masked={masked} />
       <h3 className="h2">Draft project file (.agentic/project.toml)</h3>
       <p className="muted small">{manifestNote(p, masked)}</p>
       {draftErr && <p className="muted small" role="alert">{draftErr}</p>}

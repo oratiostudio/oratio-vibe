@@ -11,14 +11,37 @@ pub struct Running {
     pub pid: u32,
 }
 
+/// Agents that the detector does not know and lists as "other". Only a program with one of these names counts, not one that holds the word.
+fn known_here(command: &str) -> Option<&'static str> {
+    let name = command.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    // its npm package installs `grok-native` and `grok-1.0.116`, and macOS names a process after the file a link leads to
+    let versioned = |n: &str| {
+        n.contains('.')
+            && n.starts_with(|c: char| c.is_ascii_digit())
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    };
+    match name {
+        "grok" | "grok-native" => Some("Grok Build"),
+        n if n.strip_prefix("grok-").is_some_and(versioned) => Some("Grok Build"),
+        "agy" => Some("Antigravity CLI"),
+        _ => None,
+    }
+}
+
 /// Claude Code is left out: its sessions are already listed, with their state.
 fn agents(found: Vec<Proc>) -> Vec<Running> {
     found
         .into_iter()
-        .filter(|p| p.kind == "agent" && p.label != "Claude Code")
-        .map(|p| Running {
-            tool: p.label,
-            pid: p.pid,
+        .filter_map(|p| {
+            // by its own name first: the detector also goes by words of the command line, which holds the prompt
+            let tool = match (p.kind.as_str(), known_here(&p.command)) {
+                ("agent" | "other", Some(name)) => name.into(),
+                ("agent", None) if p.label != "Claude Code" => p.label,
+                _ => return None,
+            };
+            Some(Running { tool, pid: p.pid })
         })
         .collect()
 }
@@ -57,6 +80,48 @@ mod tests {
                 pid: 2
             }]
         );
+    }
+
+    #[test]
+    fn grok_and_antigravity_are_named_and_no_other_program_is() {
+        let of = |command: &str, kind: &str| {
+            let mut p = proc(7, kind, "secret-label");
+            p.command = command.into();
+            agents(vec![p]).pop().map(|r| r.tool)
+        };
+        for name in [
+            "grok",
+            "Grok.exe",
+            "/opt/x/grok",
+            r"C:\x\GROK.EXE",
+            "grok-native",
+            "/x/grok-1.0.116",
+        ] {
+            assert_eq!(of(name, "other").as_deref(), Some("Grok Build"), "{name}");
+        }
+        for name in ["agy", "agy.exe"] {
+            assert_eq!(of(name, "other").as_deref(), Some("Antigravity CLI"));
+        }
+        for name in [
+            "",
+            "grokker",
+            "ngrok",
+            "grok-2",
+            "grok-notes.sh",
+            "grok-1.0 x",
+            "grok notes",
+            "grok/x",
+            "agy.sh",
+            "antigravity",
+            "node",
+            "grok.exe.exe",
+        ] {
+            assert_eq!(of(name, "other"), None, "{name}");
+        }
+        // a prompt that names another agent does not turn it into that one
+        assert_eq!(of("grok", "agent").as_deref(), Some("Grok Build"));
+        assert_eq!(of("grok", "shell"), None);
+        assert_eq!(of("grok", "editor"), None);
     }
 
     #[cfg(unix)]
