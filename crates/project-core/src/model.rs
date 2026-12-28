@@ -71,14 +71,11 @@ pub struct Item {
 pub struct Source {
     /// Every cell of a table row, or a list row with the lines its text goes on in. Without the mark of a checkbox.
     pub row: String,
-    /// The words of `row` without its Status cell, its acceptance check and Markdown's marks.
+    /// The words of `row` without its Status cell, its acceptance check and Markdown's marks. A ";" ends each cell.
     pub name: String,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
     /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`.
     pub check: Option<String>,
-    /// The check announces more, as "these pass:" does, and what follows is not read (a code block, a table). So nobody can be shown all
-    /// of it.
-    pub unread: bool,
 }
 
 impl Item {

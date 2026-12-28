@@ -168,6 +168,12 @@ pub(crate) fn approved_text(item: &Item) -> String {
     joined(row, check)
 }
 
+/// Whether a check only says that more follows, as "these pass:" does. What the parser found is not all of it.
+fn announces(check: &str) -> bool {
+    let marks = |c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`');
+    check.trim_end_matches(marks).ends_with([':', '：'])
+}
+
 fn showable(text: &str, max: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= max && !text.chars().any(is_hidden)
 }
@@ -184,9 +190,8 @@ fn shown(s: &str, max: usize) -> String {
 
 fn candidate(read: &Read, item: &Item) -> Candidate {
     let (row, check) = parts(item);
-    let whole = !item.source.unread
-        && showable(row, ROW_CHARS)
-        && check.is_none_or(|c| showable(c, MAX_CHECK));
+    let whole =
+        showable(row, ROW_CHARS) && check.is_none_or(|c| showable(c, MAX_CHECK) && !announces(c));
     let check = check.map(|c| shown(c, MAX_CHECK));
     Candidate {
         item_id: item.id.clone(),
@@ -288,7 +293,7 @@ pub fn explain(refusal: Refusal) -> &'static str {
         Refusal::Changed => {
             "there is no such unfinished item as it was shown (it may have changed, be longer than \
              240 characters, have a check that is longer than 300 or \
-             that cannot be read, or be unsafe to show)"
+             that ends in a colon or cannot be read, or be unsafe to show)"
         }
         Refusal::Duplicate => "the item already has a job that is not done",
         Refusal::Unsupported | Refusal::Unavailable | Refusal::NotPossible => {
@@ -670,12 +675,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_check_that_announces_an_unread_block_is_not_approved() {
+    fn a_check_that_only_announces_more_is_not_approved() {
         let d = folder(Some(ON));
         let hub = Hub::default();
-        *hub.tracker.borrow_mut() =
-            "- [ ] Export\n  Done when: these pass:\n  ```\n  cargo test\n  ```\n".to_string();
-        assert_eq!(list(d.path(), &hub).items[0].digest, None);
+        for (tracker, open) in [
+            (
+                "- [ ] Export\n  Done when: these pass:\n  ```\n  a\n  ```\n",
+                false,
+            ),
+            (
+                "- [ ] Export\n  Done when: **these pass:**\n```\na\n```\n",
+                false,
+            ),
+            ("- [ ] Export\n\tDone when: these pass:\n  - a\n", false),
+            ("- [ ] Export (done when: these pass:)\n  - a\n", false),
+            ("- [ ] Export\n  Done when: these pass:\n  - a\n", true),
+        ] {
+            *hub.tracker.borrow_mut() = tracker.to_string();
+            let item = list(d.path(), &hub).items.remove(0);
+            assert_eq!(item.digest.is_some(), open, "{tracker}");
+        }
     }
 
     #[test]

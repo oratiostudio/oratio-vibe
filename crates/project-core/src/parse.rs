@@ -833,7 +833,7 @@ impl Body {
         let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
         let source = Source {
             row: squash(line),
-            name: plain(&join(named)),
+            name: plain(&named.collect::<Vec<_>>().join("; ")),
             ..Default::default()
         };
         Body {
@@ -909,6 +909,15 @@ fn ends_text(line: &str) -> bool {
     re(&R, rule).is_match(line)
 }
 
+/// Whether a line right below the text of a list row is more of it, though [`is_more_text`] takes it for something else: only a list from 1
+/// on can begin there, unless the row is numbered too, and a line with a "|" may be no table.
+fn is_still_text(line: &str, bullet: bool) -> bool {
+    let line = line.trim_start();
+    let number = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let number = &line[..line.len() - number.len()];
+    line.starts_with('|') || bullet && !number.is_empty() && number != "1" && is_list_row(line)
+}
+
 /// A "Done when:" line below a row, while the lines after it are more of the check: its text goes on, or they are nested in it.
 struct Below {
     /// The item that the check is of.
@@ -922,10 +931,17 @@ struct Below {
     boxes: bool,
     /// Whether the line before was text that can go on.
     open: bool,
+    /// Whether a code block of it is open. Its lines are more of it, however they are indented.
+    fence: bool,
 }
 
 impl Below {
     fn takes(&mut self, line: &str, indent: usize) -> bool {
+        let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
+        if self.fence {
+            self.fence = !fence;
+            return true;
+        }
         if line.trim().is_empty() {
             self.open = false;
             self.list &= self.begun;
@@ -941,6 +957,7 @@ impl Below {
         self.begun |= listed;
         let takes = indent > self.indent || listed || self.open && more;
         self.open = row || more;
+        self.fence = takes && fence;
         takes
     }
 }
@@ -981,17 +998,16 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         let line = *raw;
         let ln = i + 1;
         let indent = indentation(line);
-        goes_on = goes_on.filter(|_| is_more_text(line) && !ends_text(line));
+        goes_on = goes_on.filter(|at| {
+            let bullet = !lines[items[*at].line as usize - 1]
+                .trim_start()
+                .starts_with(|c: char| c.is_ascii_digit());
+            is_more_text(line) && !ends_text(line) || is_still_text(line, bullet)
+        });
         if let Some(item) = goes_on {
             go_on(&mut items[item].source.row, line);
         }
-        below.retain_mut(|b| {
-            let takes = b.takes(line, indent);
-            let source = &mut items[b.item].source;
-            let more = source.check.as_ref().is_some_and(|c| c.ends_with(':'));
-            source.unread |= !takes && more && indent == b.indent;
-            takes
-        });
+        below.retain_mut(|b| b.takes(line, indent));
         for b in &below {
             go_on(items[b.item].source.check.get_or_insert_default(), line);
         }
@@ -1177,6 +1193,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             begun: boxes,
                             boxes,
                             open: true,
+                            fence: false,
                         });
                     }
                 }
@@ -1853,6 +1870,17 @@ mod tests {
                 "- [ ] One\n  Done when: all of\n  - [x](y) a\n  - b\n",
                 vec![with("One", "all of - [x](y) a - b")],
             ),
+            // a code block goes on up to its end
+            (
+                "- [ ] One\n  - Done when: run\n    ```sh\na\n\nb\n    ```\nno\n",
+                vec![with("One", "run ```sh a b ```")],
+            ),
+            // what only looks like a list or a table
+            (
+                "- [ ] One in\n  2027. Then two\n  | three\n",
+                vec![row("One in 2027. Then two | three")],
+            ),
+            ("- [ ] One\n  1. a\n", vec![row("One")]),
             // a subtask is no part of a check that does not announce it
             (
                 "- [ ] One\n  Done when: a\n  - [ ] Two\n",
@@ -1892,23 +1920,6 @@ mod tests {
     }
 
     #[test]
-    fn a_check_that_announces_what_is_not_read_says_so() {
-        let role = role_for("ROADMAP.md").unwrap();
-        for (below, unread) in [
-            ("Done when: these pass:\n  ```\n  a\n  ```\n", true),
-            ("Done when: these pass:\n\n  | a |\n", true),
-            ("Done when: these pass:\n    ```\n    a\n    ```\n", false),
-            ("Done when: these pass:\n\n  - a\n  > b\n", false),
-            ("Done when: a\n  ```\n  b\n  ```\n", false),
-            ("Done when: a:\n- [ ] Two\n", false),
-        ] {
-            let md = format!("# Roadmap\n- [ ] One\n  {below}");
-            let it = parse_markdown("ROADMAP.md", &md, &role).remove(0);
-            assert_eq!(it.source.unread, unread, "{below}");
-        }
-    }
-
-    #[test]
     fn the_name_of_a_row_is_without_its_status_and_check() {
         let role = role_for("ROADMAP.md").unwrap();
         let name = |md: &str| {
@@ -1921,7 +1932,7 @@ mod tests {
         for (md, want) in [
             (
                 "| ID | Pri | Task | Status | Done when |\n|---|---|---|---|---|\n| A1 | P1 | Export (done when: a) | todo | b |\n",
-                "A1 — P1 — Export",
+                "A1; P1; Export",
             ),
             ("- [ ] [One](https://e.org) (done when: a)\n  two\n  Done when: b\n", "One two"),
         ] {

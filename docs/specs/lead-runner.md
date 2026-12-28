@@ -292,8 +292,8 @@ one text (`approve::approved_text`), as the file has it, with formatting and lin
   empty. One that stands in the row is so shown twice.
 
 A row longer than 240 characters, a check longer than 300, either with hidden or invisible characters, or an empty "Done when:"
-line with nothing that could be read below it cannot be approved. Nor can one that ends in ":" before a block that is not read,
-such as a code block that is not indented further.
+line with nothing that could be read below it cannot be approved. Nor can an item whose check, as far as it was
+read, ends in ":", since it only says that more follows.
 Other lines under the row, the headings and the names of a table's columns are not shown and not covered. A change to any of the
 text makes approving refuse, and stops an approved job for the owner at its launch or next further turn. A changed Status cell
 does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned

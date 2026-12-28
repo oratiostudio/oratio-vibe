@@ -1476,9 +1476,6 @@ impl Runner<'_> {
         let items = crate::approve::items(&file, &tracker);
         let mut found = Vec::new();
         for (n, item) in items.iter().enumerate() {
-            if item.source.unread {
-                continue;
-            }
             let text = approved_text(item);
             if pass
                 .store
@@ -1511,13 +1508,16 @@ impl Runner<'_> {
         pushed: &[String],
         left: &[String],
     ) -> Option<&'static str> {
-        // The short text of a table row can lack what it waits for, so here it is called by all its cells.
-        let mut items = found.items.clone();
-        for item in items.iter_mut().filter(|i| i.kind == Kind::Table) {
-            item.bare = Some(item.source.name.clone());
+        let item = &found.items[found.at];
+        // The short text of a table row can lack what it waits for: that may stand in a later cell.
+        let mut cells = item.clone();
+        if item.kind == Kind::Table {
+            cells.bare = Some(item.source.name.clone());
         }
-        let item = &items[found.at];
-        if unfinished_dependency(&items, item).is_some() {
+        if [item, &cells]
+            .iter()
+            .any(|i| unfinished_dependency(&found.items, i).is_some())
+        {
             return Some("it depends on an item that is not done");
         }
         let gh = pass.gh.as_ref();
@@ -1544,14 +1544,15 @@ impl Runner<'_> {
             return Some("cannot read the pull requests");
         };
         // What this job's own earlier attempts left is not another's claim, and nor is what earlier jobs did,
-        // unless a pull request is open for it now.
+        // unless a pull request is open for it now, or may be on a further page.
         let heads = || pulls.iter().filter_map(|p| p["head"]["ref"].as_str());
         let own = |b: &str| {
             let mark = branch_mark(b);
-            pushed.contains(&mark) || left.contains(&mark) && !heads().any(|h| h == b)
+            pushed.contains(&mark)
+                || left.contains(&mark) && pulls.len() < PAGE && !heads().any(|h| h == b)
         };
         let project = Project {
-            items: items.clone(),
+            items: found.items.clone(),
             branches: branches
                 .into_iter()
                 .filter(|b| *b != repo.branch && !own(b))

@@ -995,17 +995,29 @@ fn claimed_and_waiting_items_are_left_queued() {
 }
 
 #[test]
-fn a_table_row_waits_for_what_a_later_cell_names() {
-    let row = "| A1 | P1 | Export the report, depends on A2 | todo |";
-    for (state_of_a2, turns) in [("todo", 0), ("done", 1)] {
-        let mut w = World::new();
-        w.hub.tracker(&format!(
-            "| ID | Priority | Task | Status |\n|---|---|---|---|\n{row}\n| A2 | P1 | Import the data | {state_of_a2} |\n"
-        ));
-        let mut s = w.store();
-        w.approve(&mut s, row);
-        w.tick(&mut s);
-        assert_eq!(w.turns(), turns, "{state_of_a2}");
+fn a_table_row_waits_for_what_any_cell_names() {
+    for (head, row, other) in [
+        (
+            "| ID | Priority | Task | Status |",
+            "| A1 | P1 | Export the report, depends on A2 | todo |",
+            "| A2 | P1 | Import the data |",
+        ),
+        (
+            "| ID | Task | Owner | Status |",
+            "| A1 | Export, depends on Import the data | Bo | todo |",
+            "| A2 | Import the data | Al |",
+        ),
+    ] {
+        for (status, turns) in [("todo", 0), ("done", 1)] {
+            let mut w = World::new();
+            w.hub.tracker(&format!(
+                "{head}\n|---|---|---|---|\n{row}\n{other} {status} |\n"
+            ));
+            let mut s = w.store();
+            w.approve(&mut s, row);
+            w.tick(&mut s);
+            assert_eq!(w.turns(), turns, "{row} {status}");
+        }
     }
 }
 
