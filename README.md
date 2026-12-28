@@ -123,6 +123,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
 | Plan | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). |
 | Plan | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
+| Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -578,6 +579,20 @@ exports.
   app's data folder; nothing is written into the project. The audit export does not list them yet.
 
 An approval starts, blocks and merges nothing. The page is not sent to a coding agent, and under Hide private no text and no image is shown.
+
+## Quality bar
+
+**Quality bar**, under Plan, shows a short list of **security**, **privacy**, **accessibility** and **speed** checks for the kind of app you
+picked in Readiness (website, phone app, desktop app or game, service or library, or documents only). **The app runs none of them.** A tick
+is what your `QUALITY.md`, or else `docs/QUALITY.md`, says, in this form:
+
+```
+- [x] WEB-SEC1: tried with curl
+- [ ] WEB-SEC2
+```
+
+The page offers a template to copy, names a missing file and every check that is not ticked, and only reads. It is not sent to a coding
+agent, and under Hide private the notes are hidden.
 
 ## Guidance notes
 

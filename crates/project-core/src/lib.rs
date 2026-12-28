@@ -52,6 +52,7 @@ pub mod programme;
 pub mod project_draft;
 pub mod project_needs;
 pub mod pull_view;
+pub mod quality;
 pub mod queue;
 pub mod readiness;
 pub mod record;

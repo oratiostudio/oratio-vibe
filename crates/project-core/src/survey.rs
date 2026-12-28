@@ -57,6 +57,13 @@ struct Choice {
     names: Option<String>,
 }
 
+impl Question {
+    #[cfg(test)]
+    pub(crate) fn choice_ids(&self) -> impl Iterator<Item = &str> {
+        self.choices.iter().map(|c| c.id.as_str())
+    }
+}
+
 pub(crate) fn questions() -> &'static [Question] {
     static ALL: OnceLock<Vec<Question>> = OnceLock::new();
     ALL.get_or_init(|| {

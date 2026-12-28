@@ -15,6 +15,7 @@ use project_core::ledger::{read_ledger, Ledger};
 use project_core::memo::Memo;
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
+use project_core::quality::{self, Quality};
 use project_core::record;
 use project_core::saved::Store;
 use project_core::settings::{self, Saved};
@@ -550,6 +551,14 @@ async fn brief_cmd(
 async fn discovery_cmd(project: String) -> Result<Discovery, String> {
     let dir = project_dir(&project)?;
     blocking(move || discovery::read(&dir)).await
+}
+
+/// The Quality bar page: the checks for the project's kind of app and what its `QUALITY.md` says (read-only, only for this window).
+#[tauri::command]
+async fn quality_cmd(app: tauri::AppHandle, project: Project) -> Result<Quality, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || quality::read(&data, &project)).await?
 }
 
 /// The Design review page: the user flows and which changes have screens, read from the project now. Window only, like the three below.
@@ -2359,6 +2368,7 @@ pub fn run() {
             preview_prompt_cmd,
             brief_cmd,
             discovery_cmd,
+            quality_cmd,
             design_review_cmd,
             screens_cmd,
             approve_screens_cmd,
@@ -2425,6 +2435,7 @@ mod tests {
             include_str!("../../crates/project-core/src/cleanup.rs"),
             include_str!("../../crates/project-core/src/brief.rs"),
             include_str!("../../crates/project-core/src/discovery.rs"),
+            include_str!("../../crates/project-core/src/quality.rs"),
             include_str!("../../crates/project-core/src/design_review.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),

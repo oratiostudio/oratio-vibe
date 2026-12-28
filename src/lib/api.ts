@@ -13,6 +13,7 @@ import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview,
 import type { Ask } from "./cache";
 import type { BriefPage } from "./brief";
 import type { Discovery } from "./discovery";
+import type { Quality } from "./quality";
 import type { Review, Screens } from "./designReview";
 import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
@@ -90,6 +91,8 @@ export const api = {
   brief: (project: Project, useGh: boolean): Promise<BriefPage> => (isDesktop ? invoke<BriefPage>("brief_cmd", { project, useGh }) : needsDesktop("The project brief")),
   /** The Discovery page, read from the project's `DISCOVERY.md`. */
   discovery: (project: string): Promise<Discovery> => (isDesktop ? invoke<Discovery>("discovery_cmd", { project }) : needsDesktop("The Discovery page")),
+  /** The checks for the project's kind of app, and what its `QUALITY.md` says is done. */
+  quality: (project: Project): Promise<Quality> => (isDesktop ? invoke<Quality>("quality_cmd", { project }) : needsDesktop("The Quality bar page")),
   /** The user flows and which changes have screens, without the images. */
   designReview: (project: Project): Promise<Review> => (isDesktop ? invoke<Review>("design_review_cmd", { project }) : needsDesktop("The Design review page")),
   /** The screens of one change, with their images. */

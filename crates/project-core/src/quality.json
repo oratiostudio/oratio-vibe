@@ -1,0 +1,52 @@
+{
+  "web": [
+    {"id": "WEB-SEC1", "area": "security", "text": "Every page and request is served over HTTPS."},
+    {"id": "WEB-SEC2", "area": "security", "text": "Every request that reads or changes data is checked on the server for who is asking and what they may do."},
+    {"id": "WEB-PRIV1", "area": "privacy", "text": "A page says what data about people is kept, why and for how long, or that none is."},
+    {"id": "WEB-PRIV2", "area": "privacy", "text": "Nothing that tracks visitors loads before they agree to it."},
+    {"id": "WEB-A11Y1", "area": "accessibility", "text": "Every task can be done with the keyboard alone, and the focused control is visible."},
+    {"id": "WEB-A11Y2", "area": "accessibility", "text": "Every image, button and form field has a name that a screen reader reads out, and text contrast is at least 4.5 to 1 (3 to 1 for large text)."},
+    {"id": "WEB-SPEED1", "area": "speed", "text": "On a mid-range phone, the main page shows its content within 2.5 seconds."},
+    {"id": "WEB-SPEED2", "area": "speed", "text": "A click or key press shows a response within 0.2 seconds, and a longer wait says that it is working."}
+  ],
+  "phone": [
+    {"id": "PHONE-SEC1", "area": "security", "text": "No password or API key is built into the app that people download."},
+    {"id": "PHONE-SEC2", "area": "security", "text": "Sign-in tokens are kept in the system's Keychain or Keystore, and every connection uses TLS."},
+    {"id": "PHONE-PRIV1", "area": "privacy", "text": "The app asks for a permission only when a feature needs it, and works without it where it can."},
+    {"id": "PHONE-PRIV2", "area": "privacy", "text": "The store listing and a page in the app say what data is kept, and a person can ask for it to be deleted."},
+    {"id": "PHONE-A11Y1", "area": "accessibility", "text": "Every control has a name that VoiceOver and TalkBack read out."},
+    {"id": "PHONE-A11Y2", "area": "accessibility", "text": "Text grows with the system's text size without being cut off, and touch targets are at least 44 by 44 points."},
+    {"id": "PHONE-SPEED1", "area": "speed", "text": "On an older phone you support, the first screen is ready within 2 seconds."},
+    {"id": "PHONE-SPEED2", "area": "speed", "text": "Lists scroll without stutter, and the app says when it is waiting or offline."}
+  ],
+  "desktop": [
+    {"id": "DESKTOP-SEC1", "area": "security", "text": "Downloads are signed, and updates are checked against that signature before they run."},
+    {"id": "DESKTOP-SEC2", "area": "security", "text": "Files and links that others made are opened without running anything in them."},
+    {"id": "DESKTOP-PRIV1", "area": "privacy", "text": "The app says what it sends over the network, and sends nothing about the user unless they agree."},
+    {"id": "DESKTOP-PRIV2", "area": "privacy", "text": "Where the user's data is kept is written down, and the user can delete it."},
+    {"id": "DESKTOP-A11Y1", "area": "accessibility", "text": "Every task can be done with the keyboard alone, or with keys or buttons the user can change."},
+    {"id": "DESKTOP-A11Y2", "area": "accessibility", "text": "Text is readable at a larger size, and no meaning is carried by color or sound alone."},
+    {"id": "DESKTOP-SPEED1", "area": "speed", "text": "The first window shows within 3 seconds on the oldest computer you support."},
+    {"id": "DESKTOP-SPEED2", "area": "speed", "text": "A long task shows progress, can be cancelled and does not freeze the window."}
+  ],
+  "tool": [
+    {"id": "TOOL-SEC1", "area": "security", "text": "Input from outside is checked before use, and is never run as code or a command."},
+    {"id": "TOOL-SEC2", "area": "security", "text": "The packages it depends on are scanned for known vulnerabilities before a release."},
+    {"id": "TOOL-PRIV1", "area": "privacy", "text": "Logs and error messages hold no passwords, keys or personal data."},
+    {"id": "TOOL-PRIV2", "area": "privacy", "text": "The documentation says what data it keeps or sends, and where."},
+    {"id": "TOOL-A11Y1", "area": "accessibility", "text": "Error messages say in plain words what went wrong and what to do next."},
+    {"id": "TOOL-A11Y2", "area": "accessibility", "text": "Output can be read without color, and the documentation has headings and text for every image."},
+    {"id": "TOOL-SPEED1", "area": "speed", "text": "A time or size limit is written down for the most common call or command, and is met."},
+    {"id": "TOOL-SPEED2", "area": "speed", "text": "Every call to another service has a time limit."}
+  ],
+  "docs": [
+    {"id": "DOCS-SEC1", "area": "security", "text": "No password, key or token stands in any document."},
+    {"id": "DOCS-SEC2", "area": "security", "text": "It is written down who may read and change the documents."},
+    {"id": "DOCS-PRIV1", "area": "privacy", "text": "No personal data is in the documents without a reason and the person's knowledge."},
+    {"id": "DOCS-PRIV2", "area": "privacy", "text": "Documents that hold private matters are in a private place, checked before sharing."},
+    {"id": "DOCS-A11Y1", "area": "accessibility", "text": "Documents have headings in order, and every image has a text that says what it shows."},
+    {"id": "DOCS-A11Y2", "area": "accessibility", "text": "Links say where they lead, and terms are explained where they first appear."},
+    {"id": "DOCS-SPEED1", "area": "speed", "text": "A new reader finds the current decisions from the first page."},
+    {"id": "DOCS-SPEED2", "area": "speed", "text": "Out-of-date pages are marked as such or removed."}
+  ]
+}
