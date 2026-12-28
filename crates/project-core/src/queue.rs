@@ -245,7 +245,11 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
         // a goal, a value or an effort can have been written into the row after the branch was made, and an older version took their words too
         // the title leaves out a check, which can be what tells two rows apart. An item that comes back from the window has no `source`
         let title = match &it.done_when {
-            Some(check) => &format!("{} {check}", it.title()),
+            Some(check) if it.kind == crate::model::Kind::Table => {
+                &format!("{} {check}", it.title())
+            }
+            // the text of a list row has the check with its "done when"
+            Some(_) => "",
             None => it.title(),
         };
         let older = it
@@ -276,7 +280,7 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
         return false;
     }
     // a branch for what this row waits for is not work on this row
-    let (own, named) = crate::depends::own_and_named(&title);
+    let (own, named) = crate::depends::own_and_named(&crate::planning::with_stops(it.title()));
     let (own, named) = (words(&own), words(&named));
     bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
@@ -1155,6 +1159,35 @@ pub(crate) mod tests {
             let first = unfinished_dependency(&rows, &rows[2]);
             assert_eq!(first.map(|i| i.id.as_str()), Some("i1"), "{row}");
         }
+        // nor does a name go on after one
+        let rows = |text: &str| {
+            let role = crate::parse::role_for("ROADMAP.md").unwrap();
+            let mut rows =
+                crate::parse::parse_markdown("ROADMAP.md", &format!("# Roadmap\n{text}"), &role);
+            for (n, i) in rows.iter_mut().enumerate() {
+                i.id = format!("i{n}");
+            }
+            rows
+        };
+        for row in [
+            "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) — paint walls\n- [ ] Lamp, depends on paint walls\n",
+            "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) (value: high) for the walls\n",
+            "| Task | Notes | Status |\n|---|---|---|\n| Hut roof | x | todo |\n| Door, depends on Hut roof (goal: G1) | paint walls | todo |\n| Lamp, depends on paint walls | | todo |\n",
+        ] {
+            let all = rows(row);
+            let first = |n: usize| unfinished_dependency(&all, &all[n]).map(|i| i.id.clone());
+            assert_eq!(first(1).as_deref(), Some("i0"), "{row}");
+            if all.len() > 2 {
+                assert_eq!(first(2).as_deref(), Some("i1"), "{row}");
+                assert!(branch_names_item("claude/paint-walls", &all[1]), "{row}");
+            }
+        }
+        // the words of a check are not those of another item
+        let export = read("- [ ] Add export (done when: tests pass)\n");
+        assert!(!branch_names_item(
+            "queue/add-export-tests-pass-j1a1",
+            &export
+        ));
         // a check tells two rows apart
         assert!(!branch_names_item(
             "queue/sell-bread-j3a1",

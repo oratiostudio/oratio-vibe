@@ -332,9 +332,13 @@ pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal
     let mut ids = BTreeSet::new();
     for i in items {
         let same = |r: &&Item| r.file == i.file && r.hash == i.hash;
+        // rows can begin with the same cells
+        let whole = |r: &&Item| same(r) && r.title() == i.title() && r.done_when == i.done_when;
         let row = rows
             .iter()
-            .find(|r| same(r) && r.line == i.line)
+            .find(|r| whole(r) && r.line == i.line)
+            .or_else(|| rows.iter().find(whole))
+            .or_else(|| rows.iter().find(|r| same(r) && r.line == i.line))
             .or_else(|| rows.iter().find(same));
         ids.extend(match row {
             Some(r) => goals_of(r, &planned),

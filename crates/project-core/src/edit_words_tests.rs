@@ -792,8 +792,13 @@ fn a_priority_behind_a_value_that_cannot_be_read_is_the_one_that_changes() {
         "ROADMAP.md",
         "# Roadmap\n| ID | Value | Task | Status |\n|---|---|---|---|\n| A1 | 5 | Shed P1 | todo |\n| A2 | 5 | Gate | todo |\n",
     )]);
+    let rows = crate::scan::task_rows(t.path());
     let to = |of: &str, to: Option<&str>| {
-        let i = item(&t, of);
+        let i = rows
+            .iter()
+            .find(|i| i.title().contains(of))
+            .unwrap()
+            .clone();
         let edit = Edit::Priority {
             file: i.file,
             line: i.line,

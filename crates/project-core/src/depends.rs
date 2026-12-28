@@ -151,8 +151,8 @@ fn names_of(it: &Item) -> Vec<Name> {
     // the long form, without its marks: the short one may end before the name does
     let long = it.full_text.as_ref();
     let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
-    // nor its goal, value and effort: a list goes on after them
-    let text = crate::planning::without_marks(long.as_deref().unwrap_or(it.title()));
+    // nor its goal, value and effort: a list goes on after them, and a name does not
+    let text = crate::planning::with_stops(long.as_deref().unwrap_or(it.title()));
     let mut out = in_text(&text);
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
@@ -197,8 +197,9 @@ pub(crate) fn is_called(it: &Item, want: &str) -> bool {
     if !norm(&name).contains(&want) {
         return false;
     }
-    let own = in_text(&name);
-    let (rest, _) = own_and_named(&name);
+    let text = crate::planning::with_stops(it.title());
+    let own = in_text(&text);
+    let (rest, _) = own_and_named(&text);
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))
 }

@@ -260,8 +260,7 @@ fn quoted(text: &str, line: &str, mark: &str) -> usize {
 
 /// The same, but for those that `line`, the row as the file has it, only quotes.
 pub(crate) fn without_marks_but(text: &str, line: &str) -> String {
-    static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| Regex::new(r"(?i)\s*\((goals?|value|effort):([^()]*)\)").unwrap());
+    let r = in_brackets();
     let mut seen: HashMap<String, usize> = HashMap::new();
     let kept = |c: &regex::Captures| {
         let at = seen.entry(c[0].trim().to_string()).or_default();
@@ -273,6 +272,36 @@ pub(crate) fn without_marks_but(text: &str, line: &str) -> String {
         }
     };
     r.replace_all(text, kept).trim().to_string()
+}
+
+fn in_brackets() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?i)\s*\((goals?|value|effort):([^()]*)\)").unwrap())
+}
+
+/// A text without its marks, to read from it what the row waits for: a name that stood before one still ends there, and a list goes on.
+pub(crate) fn with_stops(text: &str) -> String {
+    let (mut out, mut from) = (String::new(), 0);
+    for c in in_brackets().captures_iter(text) {
+        let all = c.get(0).unwrap();
+        if !field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2])) {
+            continue;
+        }
+        out.push_str(&text[from..all.start()]);
+        from = all.end();
+        let rest = without_marks(&text[from..]);
+        // the next cell of a table row
+        let next = rest.trim_start_matches([' ', '—']);
+        let stop = crate::depends::stop(&out, next);
+        out.push_str(stop);
+        if !stop.is_empty() && next.len() < rest.len() {
+            let after = &text[from..];
+            from += after.len() - after.trim_start_matches([' ', '—']).len();
+            out.push(' ');
+        }
+    }
+    out.push_str(&text[from..]);
+    out
 }
 
 /// The line under a table's header: `|---|`, `| - |` and `| :-: |` alike, as the row parser reads them.

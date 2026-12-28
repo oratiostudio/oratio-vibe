@@ -200,6 +200,21 @@ fn a_goal_column_ties_an_item_wherever_it_stands() {
     };
     let goals = of_items(t.path(), std::slice::from_ref(&approved));
     assert_eq!((goals.len(), goals[0].id.as_str()), (1, "G2"));
+    // of rows that begin alike, the one with its title
+    let head = "# Roadmap\n| Priority | Value | Task | Goal | Status |\n|---|---|---|---|---|\n";
+    write(
+        "ROADMAP.md",
+        &format!("{head}| P1 | high | Shed | G1 | todo |\n| P1 | high | Door | G2 | todo |\n"),
+    );
+    let door = crate::scan::task_rows(t.path()).remove(1);
+    let moved = crate::handoff::ApprovedItem {
+        text: door.text.clone(),
+        hash: door.hash.clone(),
+        line: door.line - 1,
+        bare: door.bare.clone(),
+        ..approved.clone()
+    };
+    assert_eq!(of_items(t.path(), &[moved])[0].id, "G2");
     // also when the row is gone
     let gone = crate::handoff::ApprovedItem {
         text: "Shed — G2".into(),
