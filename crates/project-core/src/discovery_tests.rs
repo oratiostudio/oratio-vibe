@@ -193,3 +193,29 @@ fn an_empty_table_is_no_answer() {
     let md = "## Evidence\n| Who | What |\n|---|---|\n| Ann | Lost it |\n";
     assert_eq!(texts(md)[2], some("| Who | What |\n| Ann | Lost it |"));
 }
+
+#[test]
+fn a_rule_that_underlines_nothing_cuts_no_text() {
+    for above in [
+        "Slow.\n```\ncode\n```",
+        "Slow.\n### Interviews",
+        "- Slow.\n  continued",
+        ">Slow.",
+    ] {
+        let p = texts(&format!("## Problem\n{above}\n---\nMore.\n"));
+        assert!(p[1].as_ref().unwrap().ends_with("More."), "{above}: {p:?}");
+    }
+}
+
+#[test]
+fn headings_and_empty_tables_show_no_marks_and_code_keeps_its_stars() {
+    let md = "## Target user\n  ### Teams\nSmall.\n## Problem\nPass `**kwargs` and `**opts` to **`f`**.\n## Evidence\n###\n| Who | What |\n|-|-|\n| | |\n";
+    assert_eq!(
+        texts(md)[..3],
+        [
+            some("Teams:\nSmall."),
+            some("Pass `**kwargs` and `**opts` to `f`."),
+            None
+        ]
+    );
+}

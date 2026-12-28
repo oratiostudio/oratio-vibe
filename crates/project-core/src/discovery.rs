@@ -6,7 +6,7 @@
 
 use crate::design_doc::{front_matter, is_heading, shown};
 use crate::goals::said;
-use crate::parse::{is_separator, plain, split_row};
+use crate::parse::{plain, split_row};
 use crate::program_lead::unseen;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -186,9 +186,17 @@ fn heading(line: &str) -> Option<&str> {
 /// A line without its links and bold marks. Backticks and underscores stay: `__init__.py` is a name.
 fn words(line: &str) -> String {
     static R: OnceLock<Regex> = OnceLock::new();
-    let bold = R.get_or_init(|| Regex::new(r"\*\*(\S(?:.*?\S)??)\*\*").unwrap());
+    // a code span is matched first, so that "`**kwargs`" is left alone
+    let marks = R.get_or_init(|| {
+        let span = "`[^`]*`";
+        let edge = format!(r"(?:{span}|[^`\s])");
+        Regex::new(&format!(
+            r"({span})|\*\*({edge}(?:(?:{span}|[^`])*?{edge})??)\*\*"
+        ))
+        .unwrap()
+    });
     let linked = crate::parse::labels(line);
-    let bare = bold.replace_all(&linked, "$1");
+    let bare = marks.replace_all(&linked, "$1$2");
     bare.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -203,10 +211,20 @@ fn title(line: &str) -> &str {
     l.trim_end_matches([':', ' ', '\t'])
 }
 
-/// Whether `next` underlines `line`, which makes a heading of it. Below a list, a quote or a table it is a rule.
+/// Whether a line is the one below a table's header. One dash is enough for a column.
+fn is_delimiter(line: &str) -> bool {
+    let cells = split_row(line);
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let dashes = c.trim().trim_start_matches(':').trim_end_matches(':');
+            !dashes.is_empty() && dashes.chars().all(|c| c == '-')
+        })
+}
+
+/// Whether `next` underlines `line`, which makes a heading of it. Below a list, a quote, a table or an indented line it is a rule.
 fn is_underlined(line: &str, next: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
-    let other = R.get_or_init(|| Regex::new(r"^\s*(?:(?:[-*+>]|\d+[.)])\s|\|)").unwrap());
+    let other = R.get_or_init(|| Regex::new(r"^(?:\s|>|\||(?:[-*+]|\d+[.)])\s)").unwrap());
     let rule = next.len() > 1 && (next.chars().all(|c| c == '=') || next.chars().all(|c| c == '-'));
     rule && !other.is_match(line) && !line.trim().chars().all(|c| c == '-' || c == '=')
 }
@@ -261,19 +279,27 @@ fn parse(md: &str) -> Vec<Entry> {
                 blank = !out.is_empty();
                 continue;
             }
-            let next = lines.get(at + 1).map_or("", |(_, l)| l.trim());
+            // not the next one seen: a code block can stand between
+            let next = lines
+                .get(at + 1)
+                .filter(|(n, _)| *n == lines[at].0 + 1)
+                .map_or("", |(_, l)| l.trim());
             // a heading that is underlined ends the part too
-            if is_underlined(l, next) {
+            if head.is_none() && is_underlined(l, next) {
                 break;
             }
             // rules and the line below a table's header say nothing
             if l.chars().all(|c| c.is_whitespace() || "|-:=*_".contains(c)) {
                 continue;
             }
-            let header = l.contains('|') && next.contains('|') && is_separator(&split_row(next));
+            // a sub-heading that is not filled in
+            if l.trim().chars().all(|c| c == '#') {
+                continue;
+            }
+            let header = l.contains('|') && next.contains('|') && is_delimiter(next);
             let l: String = l.chars().filter(|c| !unseen(*c)).collect();
             let l = match head {
-                Some(_) => format!("{}:", words(title(&l))),
+                Some(_) => format!("{}:", words(title(l.trim_start()))),
                 None => {
                     // the indent tells a point below another one
                     let indent: String = l
