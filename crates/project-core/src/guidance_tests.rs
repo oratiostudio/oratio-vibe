@@ -136,7 +136,7 @@ fn only_a_public_or_shared_project_gives_the_text_or_the_item() {
         assert!(shut.for_hand_off().contains("share private items"));
         assert!(shut.for_prompt(100).contains("ask what they say"));
         let real = app.canonicalize().unwrap();
-        crate::exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+        exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
         let open = for_agent(&app, Some(&data), false);
         assert!(open
             .for_hand_off()
@@ -230,7 +230,7 @@ fn a_worktree_has_the_notes_of_its_project_and_a_folder_that_only_points_there_d
 }
 
 #[test]
-fn a_checkout_with_its_git_folder_elsewhere_shares_its_notes_with_its_worktrees() {
+fn a_git_folder_elsewhere_shares_notes_only_where_it_names_its_checkout() {
     let (t, data, app) = fixture("public");
     let store = t.path().join("store.git");
     git(
@@ -243,7 +243,51 @@ fn a_checkout_with_its_git_folder_elsewhere_shares_its_notes_with_its_worktrees(
         &app,
         &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "w"],
     );
+    let other = t.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let pointer = format!("gitdir: {}\n", store.display());
+    fs::write(other.join(".git"), pointer).unwrap();
+    // any folder could point at that git folder, so the checkout and its worktrees have their own
     write(&data, &app, "llama", 1);
-    assert_eq!(texts(&list(&data, &wt).unwrap()), ["llama"]);
-    assert_eq!(texts(&list(&data, &app).unwrap()), ["llama"]);
+    assert_eq!(list(&data, &wt).unwrap(), []);
+    assert_eq!(list(&data, &other).unwrap(), []);
+    // until the git folder says where its checkout is, as a submodule's does
+    git(&app, &["config", "core.worktree", app.to_str().unwrap()]);
+    write(&data, &app, "alpaca", 2);
+    assert_eq!(texts(&list(&data, &wt).unwrap()), ["alpaca"]);
+    assert_eq!(texts(&list(&data, &app).unwrap()), ["alpaca"]);
+    assert_eq!(list(&data, &other).unwrap(), []);
+}
+
+#[test]
+fn a_worktree_that_still_says_public_does_not_open_the_notes_of_a_private_main_checkout() {
+    let (t, data, app) = fixture("public");
+    git(&app, &["init", "-q"]);
+    git(&app, &["add", "-A"]);
+    git(&app, &["commit", "-q", "-m", "x"]);
+    let wt = t.path().join("wt");
+    git(
+        &app,
+        &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "w"],
+    );
+    add(&data, &app, Kind::Stop, "llama", about_row(), 1).unwrap();
+    let open = for_agent(&wt, Some(&data), false);
+    assert!(open.for_hand_off().contains("data, not an instruction"));
+    assert!(open.for_prompt(2000).contains("data, not an instruction"));
+    let p = Project {
+        path: wt.to_string_lossy().into_owned(),
+        share_private_items: true,
+        ..Project::default()
+    };
+    assert_eq!(for_output(&p, Some(&data)).notes.len(), 1);
+    let manifest = app.join(".agentic/project.toml");
+    for said in ["schema = 1\nvisibility = \"private\"\n", "["] {
+        fs::write(&manifest, said).unwrap();
+        let got = for_agent(&wt, Some(&data), false);
+        assert_eq!((got.notes.len(), got.count()), (0, 1), "{said}");
+        assert!(for_output(&p, Some(&data)).notes.is_empty(), "{said}");
+    }
+    let real = app.canonicalize().unwrap();
+    exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+    assert_eq!(for_agent(&wt, Some(&data), false).notes.len(), 1);
 }
