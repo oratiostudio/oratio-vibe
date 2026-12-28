@@ -419,6 +419,44 @@ fn a_git_setting_about_another_folder_changes_nothing_for_an_ordinary_checkout()
     assert_eq!(given(&wt, &data, Visibility::Public), 0);
 }
 
+#[test]
+fn a_folder_that_only_holds_the_git_folder_does_not_speak_for_the_checkout() {
+    let (t, data, app) = fixture("private");
+    let store = t.path().join("store");
+    fs::create_dir_all(&store).unwrap();
+    let there = store.join(".git");
+    let there = there.to_str().unwrap();
+    git(&app, &["init", "-q", "--separate-git-dir", there]);
+    commit_all(&app);
+    git(&app, &["config", "core.worktree", app.to_str().unwrap()]);
+    let wt = t.path().join("wt");
+    worktree(&app, &wt);
+    fs::write(
+        wt.join(".agentic/project.toml"),
+        "schema = 1\nvisibility = \"public\"\n",
+    )
+    .unwrap();
+    write(&data, &wt, "llama", 1);
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+}
+
+#[test]
+fn a_folder_of_a_bare_repository_needs_a_share() {
+    let (t, data, app) = fixture("private");
+    git(&app, &["init", "-q"]);
+    commit_all(&app);
+    let proj = t.path().join("proj");
+    fs::create_dir_all(&proj).unwrap();
+    let from = app.to_str().unwrap();
+    git(&proj, &["clone", "-q", "--bare", from, ".bare"]);
+    fs::write(proj.join(".git"), "gitdir: ./.bare\n").unwrap();
+    write(&data, &proj, "llama", 1);
+    assert_eq!(given(&proj, &data, Visibility::Public), 0);
+    let real = proj.canonicalize().unwrap();
+    exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+    assert_eq!(given(&proj, &data, Visibility::Public), 1);
+}
+
 fn commit_all(dir: &Path) {
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "x"]);

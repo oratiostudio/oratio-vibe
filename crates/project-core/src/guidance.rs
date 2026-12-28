@@ -119,10 +119,11 @@ fn separate(main: &Path, folder: &Path) -> bool {
 enum Gate {
     /// The folder that asks: it is the checkout itself.
     Own,
-    /// The main checkout, for a worktree beside it.
-    Main(PathBuf),
-    /// Only the owner, with the share switch: there is no main checkout that git is sure to name, because the repository is bare, its
-    /// git folder stands elsewhere, or git did not answer. A checkout that says private may be somewhere, unheard.
+    /// The main checkout, for a worktree beside it. Its project file and GitHub are not `heard` where git did not answer, or says that
+    /// the checkout is another folder; then only a share of it opens the text.
+    Main { folder: PathBuf, heard: bool },
+    /// Only the owner, with the share switch: there is no main checkout that git is sure to name, because the repository is bare or
+    /// its git folder stands elsewhere. A checkout that says private may be somewhere, unheard.
     Share,
 }
 
@@ -134,32 +135,63 @@ struct Repo {
     gate: Gate,
 }
 
+fn bare(folder: &Path) -> Option<bool> {
+    Some(ask(folder, &["rev-parse", "--is-bare-repository"])? == "true")
+}
+
+/// The gate of a folder that asks for itself. Without git it is all there is; with a git that does not answer, only a share opens it.
+fn own_gate(folder: &Path) -> Gate {
+    let git = || {
+        let dot = folder.join(".git");
+        dot.is_file() || dot.join("HEAD").exists() || folder.join("HEAD").exists()
+    };
+    match bare(folder) {
+        Some(false) => Gate::Own,
+        None if !git() => Gate::Own,
+        _ => Gate::Share,
+    }
+}
+
+/// The gate of a worktree of the repository at `main`.
+fn worktree_gate(main: &Path) -> Gate {
+    let is_bare = bare(main);
+    if is_bare == Some(true) || !main.join(".git").exists() {
+        return Gate::Share;
+    }
+    // an empty answer is "not set", which a git that fails does not give
+    let set = &[
+        "config",
+        "--local",
+        "--default",
+        "",
+        "--get",
+        "core.worktree",
+    ];
+    let here = ask(main, set).is_some_and(|named| {
+        named.is_empty()
+            || std::fs::canonicalize(main.join(".git").join(named)).ok()
+                == std::fs::canonicalize(main).ok()
+    });
+    Gate::Main {
+        folder: main.to_path_buf(),
+        heard: is_bare.is_some() && here,
+    }
+}
+
 fn repo_of(project: &Path) -> Repo {
     let here = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
     let key = record::main_root(&here);
     let own = record::plain(&here);
     let main = Path::new(&key);
-    let bare = || ask(main, &["rev-parse", "--is-bare-repository"]);
-    let gate = if key == own {
-        // a folder without git, or one where git fails, is itself all there is
-        match bare().as_deref() {
-            Some("true") => Gate::Share,
-            _ => Gate::Own,
-        }
-    } else if listed(&key, &own) {
-        match main.join(".git").exists() && bare().as_deref() == Some("false") {
-            true => Gate::Main(main.to_path_buf()),
-            false => Gate::Share,
-        }
-    } else if separate(main, &here) {
-        Gate::Own
-    } else {
-        return Repo {
-            key: own,
-            gate: Gate::Own,
-        };
-    };
-    Repo { key, gate }
+    if key != own && listed(&key, &own) {
+        let gate = worktree_gate(main);
+        return Repo { key, gate };
+    }
+    let gate = own_gate(&here);
+    if key == own || separate(main, &here) {
+        return Repo { key, gate };
+    }
+    Repo { key: own, gate }
 }
 
 fn key(project: &Path) -> String {
@@ -377,9 +409,13 @@ fn repository_open(
     match gate {
         Gate::Own => true,
         Gate::Share => shared(folder),
-        Gate::Main(main) => {
+        Gate::Main {
+            folder: main,
+            heard,
+        } => {
             shared(main)
-                || visibility::combined(&manifest::read(main), github()) == Visibility::Public
+                || (*heard
+                    && visibility::combined(&manifest::read(main), github()) == Visibility::Public)
         }
     }
 }
