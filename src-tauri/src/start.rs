@@ -334,7 +334,8 @@ mod tests {
         );
         assert!(shown.prompt.starts_with(&shown.copied));
         assert!(!shown.copied.contains("Oratio-Run"));
-        assert!(given.starts_with("Pick up \"Q1\" (ROADMAP.md:3). Project brief"));
+        let task = for_shell("Pick up \"Q1\" (ROADMAP.md:3).", cfg!(windows));
+        assert!(given.starts_with(&format!("{task} Project brief")));
         assert!(given.contains("Purpose: Track llamas") && given.contains("get_brief"));
     }
 
