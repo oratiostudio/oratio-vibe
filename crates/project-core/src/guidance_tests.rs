@@ -339,51 +339,13 @@ fn bare_repository(name: &str) {
     assert!(for_output(&p(Visibility::Unknown), Some(&data))
         .notes
         .is_empty());
-    // what GitHub says is of the repository
-    assert_eq!(
-        for_output(&p(Visibility::Public), Some(&data)).notes.len(),
-        1
-    );
+    // a private checkout may be somewhere, so GitHub's word is not enough
+    assert!(for_output(&p(Visibility::Public), Some(&data))
+        .notes
+        .is_empty());
     let real = old.canonicalize().unwrap();
     exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
     assert_eq!((got(&old).notes.len(), got(&one).notes.len()), (1, 0));
-}
-
-#[test]
-fn a_worktree_of_a_submodule_asks_the_submodules_checkout() {
-    let (t, data, app) = fixture("public");
-    let store = t.path().join("store.git");
-    git(
-        &app,
-        &["init", "-q", "--separate-git-dir", store.to_str().unwrap()],
-    );
-    git(&app, &["add", "-A"]);
-    git(&app, &["commit", "-q", "-m", "x"]);
-    git(&app, &["config", "core.worktree", app.to_str().unwrap()]);
-    let wt = t.path().join("wt");
-    git(
-        &app,
-        &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "w"],
-    );
-    write(&data, &app, "llama", 1);
-    let got = |dir: &Path| for_agent(dir, Some(&data), false).notes.len();
-    assert_eq!((got(&app), got(&wt)), (1, 1));
-    assert!(text_open(&wt, &data, false));
-    let private = "schema = 1\nvisibility = \"private\"\n";
-    fs::write(app.join(".agentic/project.toml"), private).unwrap();
-    assert_eq!((got(&app), got(&wt)), (0, 0));
-    assert!(!text_open(&wt, &data, false));
-    // GitHub's word does not overrule the checkout's
-    let p = Project {
-        path: wt.to_string_lossy().into_owned(),
-        manifest: manifest::read(&wt),
-        github_visibility: Visibility::Public,
-        ..Project::default()
-    };
-    assert!(for_output(&p, Some(&data)).notes.is_empty());
-    let real = app.canonicalize().unwrap();
-    exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
-    assert_eq!((got(&app), got(&wt)), (1, 1));
 }
 
 /// What an agent in `wt` is given, where GitHub gives this answer.
@@ -397,49 +359,64 @@ fn given(wt: &Path, data: &Path, github: Visibility) -> usize {
     for_output(&p, Some(data)).notes.len()
 }
 
-const PRIVATE: &str = "schema = 1\nvisibility = \"private\"\n";
-
 #[test]
-fn a_checkout_of_a_repository_that_calls_itself_bare_closes_and_never_opens() {
+fn a_repository_that_calls_itself_bare_opens_nothing_by_a_file_left_in_it() {
     let (t, data, app) = fixture("public");
     git(&app, &["init", "-q"]);
     commit_all(&app);
     let wt = t.path().join("wt");
     worktree(&app, &wt);
     write(&data, &app, "llama", 1);
-    assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
+    for asks in [&app, &wt] {
+        assert_eq!(given(asks, &data, Visibility::Unknown), 1);
+    }
     git(&app, &["config", "core.bare", "true"]);
-    assert_eq!(given(&wt, &data, Visibility::Unknown), 0);
-    assert_eq!(given(&wt, &data, Visibility::Public), 1);
-    fs::write(app.join(".agentic/project.toml"), PRIVATE).unwrap();
-    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+    for asks in [&app, &wt] {
+        assert_eq!(given(asks, &data, Visibility::Public), 0);
+    }
 }
 
 #[test]
-fn a_git_folder_elsewhere_hears_the_checkout_it_names() {
-    let (t, data, app) = fixture("public");
-    let store = t.path().join("store.git");
-    let there = store.to_str().unwrap();
-    git(&app, &["init", "-q", "--separate-git-dir", there]);
+fn only_a_share_opens_the_notes_to_a_worktree_where_the_git_folder_stands_elsewhere() {
+    // as a submodule does, or without a word about the checkout
+    for says in [true, false] {
+        let (t, data, app) = fixture("public");
+        let store = t.path().join("store.git");
+        let there = store.to_str().unwrap();
+        git(&app, &["init", "-q", "--separate-git-dir", there]);
+        commit_all(&app);
+        if says {
+            git(&store, &["config", "core.worktree", app.to_str().unwrap()]);
+        }
+        let wt = t.path().join("wt");
+        worktree(&app, &wt);
+        write(&data, &wt, "llama", 1);
+        assert_eq!(given(&app, &data, Visibility::Unknown), usize::from(says));
+        assert_eq!(given(&wt, &data, Visibility::Public), 0);
+        let real = wt.canonicalize().unwrap();
+        exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+        assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
+        assert!(text_open(&wt, &data, false));
+    }
+}
+
+#[test]
+fn a_git_setting_about_another_folder_changes_nothing_for_an_ordinary_checkout() {
+    let (t, data, app) = fixture("private");
+    git(&app, &["init", "-q"]);
     commit_all(&app);
     let wt = t.path().join("wt");
     worktree(&app, &wt);
-    write(&data, &wt, "llama", 1);
-    // it does not say where the checkout is, so GitHub decides, or the owner
-    assert_eq!(given(&wt, &data, Visibility::Unknown), 0);
-    assert_eq!(given(&wt, &data, Visibility::Public), 1);
-    git(&store, &["config", "core.worktree", app.to_str().unwrap()]);
-    assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
-    fs::write(app.join(".agentic/project.toml"), PRIVATE).unwrap();
-    git(&store, &["config", "core.bare", "true"]);
-    assert_eq!(given(&wt, &data, Visibility::Public), 0);
-    // nor is a checkout that is gone taken for one that says nothing
-    fs::remove_dir_all(&app).unwrap();
-    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+    git(&app, &["config", "core.worktree", wt.to_str().unwrap()]);
+    fs::write(
+        wt.join(".agentic/project.toml"),
+        "schema = 1\nvisibility = \"public\"\n",
+    )
+    .unwrap();
+    write(&data, &app, "llama", 1);
     let real = wt.canonicalize().unwrap();
     exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
-    assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
-    assert!(text_open(&wt, &data, false));
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
 }
 
 fn commit_all(dir: &Path) {

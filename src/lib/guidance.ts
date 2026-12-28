@@ -56,4 +56,4 @@ export const SEEN_TEXT = "The app cannot tell whether an agent has read a note. 
 /** Whether agents get the text, in words. */
 export const notesReach = (open: boolean): string => open
   ? "Coding agents get the text of open notes."
-  : "Coding agents do not get the text: the repository is private, or not known to be public, and is not shared. They are told how many notes are open, and of which kind.";
+  : "Coding agents do not get the text: the repository is private, or not known to be public, and is not shared. A worktree of a private main checkout, of a bare repository or of a submodule needs a share even when it calls itself public. They are told how many notes are open, and of which kind.";
