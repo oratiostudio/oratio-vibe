@@ -101,19 +101,88 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
     }
 }
 
+/// Columns of white space, a tab counted as 4.
+fn width(space: &str) -> usize {
+    space.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum()
+}
+
+/// Whether a line without its indent is a rule across the page, such as "* * *".
+pub(crate) fn is_break(line: &str) -> bool {
+    let mut marks = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first @ ('-' | '*' | '_')) = marks.next() else {
+        return false;
+    };
+    let mut more = 0;
+    marks.all(|c| {
+        more += 1;
+        c == first
+    }) && more >= 2
+}
+
+/// The length of the list marker, with its space, that `line` starts with.
+fn list_mark(line: &str) -> Option<usize> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"^(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)").unwrap())
+        .find(line)
+        .map(|m| m.end())
+}
+
 /// The lines of a Markdown text that a reader sees, with their numbers: without code blocks and comments.
-fn shown(md: &str) -> Vec<(u32, String)> {
+pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
     let lines: Vec<&str> = md.lines().collect();
     let mut out = vec![];
-    let mut fence: Option<&str> = None;
+    // of the fence that opened the code block: its mark, length and indent, and the column of the list item it is in, or 0
+    let mut fence: Option<(char, usize, usize, usize)> = None;
     let mut comment = false;
+    // the column at which the text of the last list item starts
+    let mut list: Option<usize> = None;
+    let mut blank = false;
     for (n, line) in lines.iter().enumerate() {
         if !comment {
-            let t = line.trim_start();
-            let mark = ["```", "~~~"].into_iter().find(|m| t.starts_with(m));
+            let mut t = line.trim_start();
+            let mut indent = width(&line[..line.len() - t.len()]);
+            // a block in a list item ends with the item, closed or not
+            if fence.is_some_and(|(.., column)| !t.is_empty() && indent < column) {
+                fence = None;
+            }
+            // 4 columns further in than the text around it are literal code
+            let code = |list: Option<usize>| list.unwrap_or(0) + 4;
+            if fence.is_none() && !t.is_empty() {
+                let mut item = false;
+                // "- ```" opens a block within the item, and so does "- - ```"
+                while let Some(n) = list_mark(t).filter(|_| indent < code(list) && !is_break(t)) {
+                    item = true;
+                    indent += n;
+                    list = Some(indent);
+                    t = &t[n..];
+                }
+                let ends = blank || is_heading(t) || t.starts_with('>') || is_break(t);
+                if !item && ends && list.is_some_and(|column| indent < column) {
+                    list = None;
+                }
+            }
+            blank = t.is_empty();
+            let mark = ['`', '~'].into_iter().find_map(|c| {
+                let n = t.chars().take_while(|x| *x == c).count();
+                // "```npm i``` fails" is inline code, not a fence
+                (n >= 3 && (c == '~' || !t[n..].contains('`'))).then_some((c, n))
+            });
+            // one that neither opens nor closes is text
+            let mark = mark.filter(|_| match fence {
+                Some((.., open, _)) => indent <= open + 3,
+                None => indent < code(list),
+            });
             match (fence, mark) {
-                (Some(open), Some(m)) if open == m => fence = None,
-                (None, Some(m)) => fence = Some(m),
+                // a shorter one, or one with a word behind it, is part of the block
+                (Some((open, least, ..)), Some((c, n)))
+                    if c == open && n >= least && t[n..].trim().is_empty() =>
+                {
+                    fence = None
+                }
+                (None, Some((c, n))) => {
+                    list = list.filter(|column| indent >= *column);
+                    fence = Some((c, n, indent, list.unwrap_or(0)));
+                }
                 _ => {}
             }
             if fence.is_some() || mark.is_some() {
@@ -153,7 +222,7 @@ fn shown(md: &str) -> Vec<(u32, String)> {
 }
 
 /// "#12 is why" is a line of text that begins with a number.
-fn is_heading(line: &str) -> bool {
+pub(crate) fn is_heading(line: &str) -> bool {
     let after = line.trim_start_matches('#').chars().next();
     line.starts_with('#') && !after.is_some_and(|c| c.is_ascii_digit())
 }
@@ -213,7 +282,7 @@ fn is_front(heading: &str) -> bool {
 }
 
 /// How many lines at the start are fields between two rules, which are no text. A rule alone is none.
-fn front_matter(lines: &[(u32, String)]) -> usize {
+pub(crate) fn front_matter(lines: &[(u32, String)]) -> usize {
     static R: OnceLock<Regex> = OnceLock::new();
     let field = R.get_or_init(|| Regex::new(r"^[\w-]+\s*:").unwrap());
     let rule = |(_, l): &(u32, String)| l.trim() == "---";
@@ -633,6 +702,66 @@ mod tests {
         assert!(!has_entries(
             "# Risks\n\nWhat could go wrong.\n\n| ID | Risk |\n|---|---|\n<!--\n- a\n-->\n"
         ));
+    }
+
+    #[test]
+    fn a_code_block_ends_only_at_a_fence_like_the_one_that_opened_it() {
+        for inner in ["```", "````text", "~~~~"] {
+            let md = format!("````md\n{inner}\n## Purpose\nSample\n````\n## Users\nReaders\n");
+            assert_eq!(texts(&md), [None, some(6, "Readers"), None], "{inner}");
+        }
+    }
+
+    #[test]
+    fn inline_code_at_the_start_of_a_line_opens_no_block() {
+        let md = "## Purpose\n```npm i``` fails.\n## Users\nReaders\n";
+        assert_eq!(texts(md)[1], some(3, "Readers"));
+    }
+
+    #[test]
+    fn a_fence_on_a_list_item_opens_a_block_that_its_closing_fence_ends() {
+        // the block's lines stand where the item's text starts
+        for (open, column) in [("- ```", 2), ("1. ```bash", 3), ("* - ~~~", 4)] {
+            let close = if open.ends_with('~') { "~~~" } else { "```" };
+            let at = " ".repeat(column);
+            let md = format!("{open}\n{at}## Users\n{at}hidden\n{at}{close}\n## Purpose\nSell\n");
+            assert_eq!(texts(&md), [some(5, "Sell"), None, None], "{open}");
+        }
+    }
+
+    #[test]
+    fn a_fence_indented_four_spaces_is_code_unless_a_list_reaches_there() {
+        for md in [
+            "x\n\n    ```\n## Purpose\nSell\n",
+            "- a\n\nText.\n\n    ```\n## Purpose\nSell\n",
+            "```\n    ```\n## Users\nhidden\n```\n## Purpose\nSell\n",
+        ] {
+            assert_eq!(texts(md)[0].as_ref().unwrap().1, "Sell", "{md}");
+            assert_eq!(texts(md)[1], None, "{md}");
+        }
+        let md = "- a\n  - b\n\n    ```\n    ## Users\n    hidden\n    ```\n## Purpose\nSell\n";
+        assert_eq!(texts(md), [some(8, "Sell"), None, None]);
+    }
+
+    #[test]
+    fn a_block_in_a_list_item_that_is_not_closed_ends_with_the_item() {
+        for item in ["- ``` broke it", "- ~~~old~~~", "- a\n\n  ```"] {
+            let md = format!("{item}\n## Purpose\nSell\n```\n## Users\nhidden\n```\n");
+            assert_eq!(texts(&md)[0].as_ref().unwrap().1, "Sell", "{item}");
+            assert_eq!(texts(&md)[1], None, "{item}");
+        }
+    }
+
+    #[test]
+    fn code_far_inside_a_list_item_or_after_a_rule_opens_no_block() {
+        for above in [
+            "- a\n\n          ```",
+            "* * *\n\n    ```",
+            "- a\n> q\n\n    ```",
+        ] {
+            let md = format!("{above}\n## Purpose\nSell\n");
+            assert_eq!(texts(&md)[0].as_ref().unwrap().1, "Sell", "{above}");
+        }
     }
 
     #[test]

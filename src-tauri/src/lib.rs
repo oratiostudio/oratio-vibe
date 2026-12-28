@@ -2,6 +2,7 @@ mod launch;
 
 use launch::Launched;
 use project_core::brief::{self, Brief};
+use project_core::discovery::{self, Discovery};
 use project_core::export::{self, Format};
 use project_core::exposure;
 use project_core::guidance::{self, ItemRef, Kind, Note};
@@ -541,6 +542,13 @@ async fn brief_cmd(
         },
     })
     .await
+}
+
+/// The Discovery page, read from the project's `DISCOVERY.md` now (read-only, and only for this window).
+#[tauri::command]
+async fn discovery_cmd(project: String) -> Result<Discovery, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || discovery::read(&dir)).await
 }
 
 #[derive(Serialize)]
@@ -2280,6 +2288,7 @@ pub fn run() {
             preview_handoff_cmd,
             preview_prompt_cmd,
             brief_cmd,
+            discovery_cmd,
             notes_cmd,
             add_note_cmd,
             done_note_cmd,
@@ -2340,6 +2349,7 @@ mod tests {
             include_str!("launch.rs"),
             include_str!("../../crates/project-core/src/cleanup.rs"),
             include_str!("../../crates/project-core/src/brief.rs"),
+            include_str!("../../crates/project-core/src/discovery.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),
             include_str!("start.rs"),
