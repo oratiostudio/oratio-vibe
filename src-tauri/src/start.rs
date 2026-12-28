@@ -35,7 +35,7 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
 /// through `cmd.exe`, because which one is started is not known here. It finds nothing left to change in it.
 fn for_shell(text: &str, windows: bool) -> String {
     match windows {
-        true => launch::windows_prompt("", text.to_string()),
+        true => launch::windows_text(true, text),
         false => text.to_string(),
     }
 }
