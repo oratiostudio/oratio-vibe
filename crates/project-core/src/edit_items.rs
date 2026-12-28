@@ -558,21 +558,26 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             }
             let status = f.status(ix, &header);
             // the two cells that make up the text of the item, as in `parse_markdown`
-            // but not the one of its acceptance check
+            // but not the one of its acceptance check, for which the one that names the task stands in
             let is_check = |n: &usize| {
                 header
                     .get(*n)
                     .is_some_and(|h| crate::done_when::is_header(h))
             };
-            let mut of_text = all
+            let filled: Vec<_> = all
                 .into_iter()
                 .enumerate()
-                .filter(|(_, c)| {
-                    Some(c) != status.as_ref() && !matches!(line[c.clone()].trim(), "" | "—" | "-")
-                })
-                .take(2)
+                .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
+                .collect();
+            let (two, others) = filled.split_at(filled.len().min(2));
+            let task = parse::task_col(header.iter().map(String::as_str))
+                .filter(|_| two.iter().any(|(n, _)| is_check(n)));
+            let task = others.iter().filter(|(n, _)| Some(*n) == task);
+            let mut of_text = two
+                .iter()
+                .chain(task)
                 .filter(|(n, _)| !is_check(n))
-                .map(|(_, c)| c);
+                .map(|(_, c)| c.clone());
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()

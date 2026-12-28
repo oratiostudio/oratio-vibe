@@ -121,6 +121,18 @@ fn in_text(text: &str) -> Vec<Name> {
     out
 }
 
+/// What ends the last name of `text` where `rest` came after a bracket that is gone, so that `rest` does not become part of it. The list
+/// goes on after an "and".
+pub(crate) fn stop(text: &str, rest: &str) -> &'static str {
+    let ended = rest.trim_start().starts_with(['.', ';', ',', '(', ')']);
+    let more = rest.contains(char::is_alphanumeric) && !ended;
+    match more && in_text(text).last().is_some_and(|n| n.at.end == text.len()) {
+        true if joined().is_match(rest) => ",",
+        true => ";",
+        false => "",
+    }
+}
+
 /// The names in the "Depends on" cell of a table row.
 fn in_cell(cell: &str) -> Vec<Name> {
     static BRACKETS: OnceLock<Regex> = OnceLock::new();

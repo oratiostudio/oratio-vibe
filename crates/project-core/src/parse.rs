@@ -630,25 +630,35 @@ impl Checks {
         let is = |c: &usize| done_when::is_header(&cells[*c].0);
         Checks {
             cols: (0..cells.len()).filter(is).collect(),
-            task: cells.iter().position(|(c, _)| {
-                matches!(
-                    norm(c).trim(),
-                    "task"
-                        | "tasks"
-                        | "item"
-                        | "feature"
-                        | "story"
-                        | "ticket"
-                        | "work"
-                        | "title"
-                        | "name"
-                        | "description"
-                        | "what"
-                )
-            }),
+            task: task_col(cells.iter().map(|(c, _)| c.as_str())),
             width: cells.len(),
         }
     }
+}
+
+/// The column that names the task of a row.
+pub(crate) fn task_col<'a>(header: impl IntoIterator<Item = &'a str>) -> Option<usize> {
+    header.into_iter().position(|c| {
+        matches!(
+            norm(c).trim(),
+            "task"
+                | "tasks"
+                | "item"
+                | "feature"
+                | "story"
+                | "ticket"
+                | "work"
+                | "title"
+                | "name"
+                | "description"
+                | "what"
+        )
+    })
+}
+
+/// Whether a table cell says nothing.
+pub(crate) fn is_blank(cell: &str) -> bool {
+    matches!(cell.trim(), "" | "—" | "-")
 }
 
 /// Stands for the title of a row that says nothing but its acceptance check.
@@ -700,18 +710,31 @@ impl Body {
         // a check among the first cells does not take the place of the task
         if at.iter().any(|c| is_check(*c)) {
             let task = table.task.filter(|c| extra == 0 && !at.contains(c));
-            at.extend(task.filter(|c| *c < cells.len()));
+            let says = |c: &usize| cells.get(*c).is_some_and(|c| !is_blank(&c.0));
+            at.extend(task.filter(says));
         }
         let own = match at
             .iter()
             .any(|c| is_check(*c) || split[*c].0 != cells[*c].0)
         {
-            true => join(
-                at.iter()
-                    .filter(|c| !is_check(**c))
-                    .map(|c| split[*c].0.trim())
-                    .filter(|c| !c.is_empty()),
-            ),
+            true => {
+                let own = at.iter().filter(|c| !is_check(**c));
+                let own = own.map(|c| (split[*c].0.trim(), split[*c].0 != cells[*c].0));
+                let own: Vec<_> = own.filter(|(c, _)| !c.is_empty()).collect();
+                let mut out = String::new();
+                for (ix, (cell, cut)) in own.iter().enumerate() {
+                    out.push_str(cell);
+                    if let Some((next, _)) = own.get(ix + 1) {
+                        out.push_str(if *cut {
+                            crate::depends::stop(cell, next)
+                        } else {
+                            ""
+                        });
+                        out.push_str(" — ");
+                    }
+                }
+                out
+            }
             false => whole.clone(),
         };
         let cols = table.cols.iter().filter(|_| extra == 0);
@@ -944,12 +967,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         let parts: Vec<(usize, &str)> = cells
                             .iter()
                             .enumerate()
-                            .filter(|(ix, c)| {
-                                Some(*ix) != ix_status
-                                    && !c.trim().is_empty()
-                                    && c.trim() != "—"
-                                    && c.trim() != "-"
-                            })
+                            .filter(|(ix, c)| Some(*ix) != ix_status && !is_blank(c))
                             .map(|(ix, c)| (ix, c.as_str()))
                             .take(2)
                             .collect();

@@ -40,9 +40,36 @@ pub(crate) fn line_below(line: &str) -> Option<&str> {
     }
 }
 
+/// One line without Markdown's marks, but with those in a code span: they are part of a path or a command.
+fn plain_with_code(raw: &str) -> String {
+    const KEPT: [(char, char); 4] = [
+        ('*', '\u{1}'),
+        ('_', '\u{2}'),
+        ('[', '\u{3}'),
+        ('`', '\u{4}'),
+    ];
+    let (mut out, mut at) = (String::new(), 0);
+    while let Some(tick) = raw[at..].find('`').map(|i| at + i) {
+        out.push_str(&raw[at..tick]);
+        let run = raw[tick..].bytes().take_while(|c| *c == b'`').count();
+        if let Some(end) = span_end(raw.as_bytes(), tick) {
+            let kept = |c: char| KEPT.iter().find(|k| k.0 == c).map_or(c, |k| k.1);
+            out.push('`');
+            out.extend(raw[tick + run..end - run].chars().map(kept));
+            out.push('`');
+            at = end;
+        } else {
+            at = tick + run;
+        }
+    }
+    out.push_str(&raw[at..]);
+    let back = |c: char| KEPT.iter().find(|k| k.1 == c).map_or(c, |k| k.0);
+    plain(&out).chars().map(back).collect()
+}
+
 /// A check as it is shown, or `None` when nothing is said.
 pub(crate) fn said(raw: &str) -> Option<String> {
-    let check = plain(raw);
+    let check = plain_with_code(raw);
     crate::goals::said(&check)?;
     if check.chars().count() <= MAX_CHECK {
         return Some(check);
@@ -124,6 +151,7 @@ pub(crate) fn split(raw: &str) -> (String, Option<String>) {
         });
         // "A (done when: x), depends on B" leaves no space before the comma
         own.truncate(own.trim_end().len());
+        own.push_str(crate::depends::stop(&own, &raw[at.end..]));
         if raw[at.end..].starts_with(|c: char| c.is_alphanumeric() || c == '(') {
             own.push(' ');
         }
@@ -184,7 +212,7 @@ mod tests {
             (
                 "**A (done when: it `a)b` `` ` ( `` runs)** more",
                 "**A** more",
-                Some("it a)b  ( runs"),
+                Some("it a)b ` ( runs"),
             ),
             (
                 "A `(done when: quoted)` ``(done when: ` too)``",
@@ -273,6 +301,40 @@ mod tests {
             read("# Roadmap\n- a note\n  - [ ] Done when: it runs\n- [-] Withdrawn\n  - [ ] Done when: gone\n"),
             [("Done when: it runs".into(), None)]
         );
+    }
+
+    #[test]
+    fn a_check_keeps_the_marks_in_a_code_span() {
+        for (raw, want) in [
+            (
+                "**All** of `src/__tests__` and `src/**/*.ts`",
+                "All of src/__tests__ and src/**/*.ts",
+            ),
+            (
+                "`a[0](1)` as [the `x` page](https://e.org) says",
+                "a[0](1) as the x page says",
+            ),
+            ("a ` alone and __b__", "a alone and b"),
+        ] {
+            assert_eq!(said(raw).as_deref(), Some(want), "{raw}");
+        }
+    }
+
+    #[test]
+    fn what_a_row_waits_for_ends_where_its_check_was() {
+        let dry = "(done when: it is dry)";
+        for (row, waits) in [
+            (format!("- [ ] Paint, depends on Shed {dry} then gloss"), "Shed"),
+            (format!("- [ ] Paint, depends on Shed {dry} and Lamp"), "Shed Lamp"),
+            (format!("- [ ] Paint, depends on Shed {dry}, after Lamp"), "Shed Lamp"),
+            (format!("- [ ] Paint, depends on Shed {dry}"), "Shed"),
+            (format!("\n| Task | Cost | Status |\n|---|---|---|\n| Paint, depends on Shed {dry} | $90 | todo |"), "Shed"),
+        ] {
+            let all = rows(&format!("# Roadmap\n- [ ] Shed\n- [ ] Lamp\n{row}\n"));
+            let named = crate::depends::own_and_named(all[2].title()).1;
+            assert_eq!(named, waits, "{}", all[2].title());
+        }
+        assert_eq!(split("Write (done when: x) the docs").0, "Write the docs");
     }
 
     #[test]

@@ -134,7 +134,7 @@ struct Commit {
 /// The text a row is known by across versions: without the pull request mentions added on ticking.
 fn key(item: &Item) -> String {
     let mut out = String::new();
-    let mut rest = item.title();
+    let mut rest = item.text.as_str();
     // drop bracketed groups that cite a pull request
     while let Some(open) = rest.find('(') {
         let Some(len) = rest[open..].find(')') else {

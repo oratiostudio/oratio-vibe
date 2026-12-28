@@ -515,8 +515,9 @@ An item can say how you will know that it is done. The app reads it from the tra
 
 A check is at most 300 characters. The app shows it beside the item and not in its title, and its words say nothing about the item: "no P0
 is open" in a check gives no priority, and "blocked" there blocks nothing. It shows on the item's card and page and in the queue you
-approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval is refused when
-the check changed since you saw it. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
+approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval in the
+app is refused when the check changed since you saw it. The lead runner compares only the text of the row, so for it a check in a line below
+the row, or in a later column, is not part of what was approved. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
 none, and how it was tried. For a repository that is not public and not shared, the check is left out: a session is told the file and line to
 read it at. So is a prompt copied for a repository that is not checked out. **Add items** can write one for a new item.
 

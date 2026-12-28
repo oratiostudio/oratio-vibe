@@ -749,3 +749,30 @@ fn a_priority_is_never_written_into_or_read_from_a_check() {
         "- [ ] Fix (done when: no P0 is open) (P1)"
     );
 }
+
+#[test]
+fn a_priority_goes_to_the_task_that_stands_after_a_check() {
+    let head = "# Roadmap\n| ID | Done when | Task | Status |\n|---|---|---|---|\n";
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("{head}| A1 | it opens | P1 Export | todo |\n"),
+    )]);
+    let a = item(&t, "A1");
+    assert_eq!(
+        becomes(&t, &prio(&a, Some("P2"))),
+        "| A1 | it opens | P2 Export | todo |"
+    );
+    assert_eq!(
+        becomes(&t, &prio(&a, None)),
+        "| A1 | it opens | Export | todo |"
+    );
+    let head = "# Roadmap\n| Done when | Acceptance | Feature | Status |\n|---|---|---|---|\n";
+    let t = with(&[(
+        "ROADMAP.md",
+        &format!("{head}| P0 is gone | it opens | Hedge | todo |\n"),
+    )]);
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "opens"), Some("P2"))),
+        "| P0 is gone | it opens | Hedge (P2) | todo |"
+    );
+}
