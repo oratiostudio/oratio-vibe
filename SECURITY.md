@@ -164,7 +164,8 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Mermaid injection.** Repository names, link labels and item text are escaped before they reach a diagram, and diagrams use the `strict` level
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
-  never an instruction, the run hand-off and the prompts put item text and the project brief in delimited data blocks, and the server can write nothing but project drafts, which decide nothing, so an injected row can at
+  never an instruction, the run hand-off puts item text and the project brief in delimited data blocks (the prompt of a single item does so with the brief; the item's own text
+  is its task and stands outside them), and the server can write nothing but project drafts, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency

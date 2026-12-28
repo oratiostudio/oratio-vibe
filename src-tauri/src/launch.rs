@@ -52,9 +52,13 @@ impl SessionId {
     }
 }
 
-/// One line, at most 4000 characters, and never something a CLI would read as a flag.
+/// One line without control characters, which a terminal would take as keys, at most 4000 characters, and never something a CLI would read as a flag.
 pub fn clean_prompt(prompt: &str) -> String {
-    let mut p: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut p: String = prompt
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
     p = p.chars().take(4000).collect();
     if p.starts_with('-') {
         p = format!("Task: {p}");
@@ -119,8 +123,10 @@ impl Tool {
     }
 }
 
+/// For sh, bash, zsh and fish. In fish `\'` within single quotes is a quote and does not end them, so a backslash stands in double quotes.
 pub fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
+    let parts: Vec<String> = s.split('\\').map(|p| p.replace('\'', r"'\''")).collect();
+    format!("'{}'", parts.join(r#"'"\\"'"#))
 }
 
 /// PowerShell treats the curly single quotes as quote characters too, so every one is doubled.
@@ -494,6 +500,24 @@ mod tests {
         std::fs::remove_file(file.unwrap()).unwrap();
         assert!(!temp.join("oratio-start-a.sh").exists());
         assert!(temp.join("oratio-start-b.sh").exists() && temp.join("other.sh").exists());
+    }
+
+    #[test]
+    fn a_backslash_never_stands_before_a_quote_and_no_control_character_is_typed() {
+        let nasty = r"a\'; touch pwned # \\ \n";
+        assert_eq!(
+            sh_quote(nasty),
+            r##"'a'"\\"''\''; touch pwned # '"\\"''"\\"' '"\\"'n'"##
+        );
+        #[cfg(unix)]
+        for shell in ["sh", "bash", "zsh", "fish"] {
+            // those that this computer has
+            let script = format!("printf %s {}", sh_quote(nasty));
+            if let Ok(out) = Command::new(shell).arg("-c").arg(script).output() {
+                assert_eq!(String::from_utf8_lossy(&out.stdout), nasty, "{shell}");
+            }
+        }
+        assert_eq!(clean_prompt("a\u{15}curl\u{1b}[A b\n"), "a curl [A b");
     }
 
     #[test]

@@ -69,19 +69,20 @@ export const toolName = (id: string): string => TOOLS.find((t) => t.id === id)?.
 
 const UNSAVED = " It could not be added to the saved record.";
 
+/** A text that could not be copied when it was made. It holds the start's own id, so it is offered again as it is. */
+export interface ToCopy { what: string; text: string }
+
 /** What to tell the owner after a launch. A tool that cannot take a prompt from outside gets it on the clipboard to paste:
  *  the prompt the app made, which asks for the session's line in the pull request. */
-export async function afterLaunch(r: Launched, short: string, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
+export async function afterLaunch(r: Launched, short: string, later: (u: ToCopy) => void, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
   const unsaved = r.recordWarning ? UNSAVED : "";
   // a webview may refuse to copy a while after the click: the start stands, and must not look as if it failed
-  const copied = (t: string) => copy(t).then(() => true, () => false);
+  const copied = (what: string, text: string) => copy(text).then(() => true, () => { later({ what, text }); return false; });
   if (r.pastePrompt) {
-    if (!(await copied(r.prompt))) return `Opened ${short} on the project. The prompt could not be copied: copy it from the preview.${unsaved}`;
-    return `Opened ${short} on the project. The prompt is copied: paste it in the new session.${unsaved}`;
+    return `Opened ${short} on the project. ${await copied("prompt", r.prompt) ? "The prompt is copied: paste it in the new session." : "The prompt is not copied yet."}${unsaved}`;
   }
   if (!r.launched) {
-    if (!(await copied(r.command))) return `Launching isn't supported here, and the command could not be copied. Open a terminal in the project, start ${short} there and paste the prompt from the preview.${unsaved}`;
-    return `Launching isn't supported here: command copied${unsaved && `.${unsaved}`}`;
+    return `Launching isn't supported here: command ${await copied("command", r.command) ? "copied" : "not copied yet"}${unsaved && `.${unsaved}`}`;
   }
   return `Started ${short} in Terminal${unsaved && `.${unsaved}`}`;
 }

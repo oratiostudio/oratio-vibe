@@ -8,7 +8,7 @@ import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, PlusIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
-import { afterLaunch, toolFor, useTool } from "../lib/tool";
+import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
@@ -41,7 +41,7 @@ import { GuardrailsView } from "./GuardrailsView";
 import { SessionGuard } from "./SessionGuard";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
-import { AgentBadge, Pill, Ring, useCopy } from "./ui";
+import { AgentBadge, CopyLater, Pill, Ring, useCopy } from "./ui";
 
 export function ProjectView({ p, note, work = null, warnings = [], initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
   p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
@@ -64,6 +64,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
   }
   const [msg, setMsg] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
@@ -131,12 +132,12 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); setToCopy(null); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short, setToCopy)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>
         {!p.remoteOnly && <PromptPreview path={p.path} task={projectPrompt(p)} useGh={useGh} masked={masked} label="Plan next: preview exactly what the agent receives" />}
-        {msg && <Flash className="topflash">{msg}</Flash>}
+        {msg && <Flash className="topflash">{msg} <CopyLater u={toCopy} /></Flash>}
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}

@@ -20,8 +20,8 @@ import { priceRunnerRows } from "../lib/runnerUsage";
 import type { RunData } from "../lib/useRunData";
 import { carryClaims, compose, composedNote, recompose, rowKeys } from "../lib/follow";
 import { CostAlertNote, CostMarker } from "./CostPanel";
-import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
-import { Tag, useCopy } from "./ui";
+import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToCopy, type ToolId } from "../lib/tool";
+import { CopyLater, Tag, useCopy } from "./ui";
 import { FolderCheck } from "./FolderNote";
 import { useShareChanges } from "../lib/sharePrivate";
 import { SharePrivateSwitch } from "./SharePrivate";
@@ -229,7 +229,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // the approval stands even when it could not be added to the permanent record
   const [unsaved, setUnsaved] = useState<string | null>(null);
-  const [toCopy, setToCopy] = useState<{ what: string; text: string } | null>(null);
+  const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
@@ -398,7 +398,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
       </div>
       <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row. If that takes long, press Refresh."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
-      {toCopy && <p><Button leadingVisual={CopyIcon} onClick={() => c.copy("approved", toCopy.text)}>{c.done === "approved" ? "Copied ✓" : `Copy the ${toCopy.what}`}</Button></p>}
+      <CopyLater u={toCopy} />
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
       {p.queue.onHold.length > 0 && (

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Label } from "@primer/react";
+import { Button, Label } from "@primer/react";
+import { CopyIcon } from "@primer/octicons-react";
 import type { Counts, State } from "../lib/types";
+import type { ToCopy } from "../lib/tool";
 import { LANES, STATE_META } from "../lib/format";
 
 /** Progress ring: the number is always printed, colour is only reinforcement. */
@@ -84,6 +86,13 @@ export function GrowText({ oneLine, onText, ...rest }: { value: string; oneLine?
     return () => window.removeEventListener("resize", fit);
   }, [rest.value]);
   return <textarea ref={box} rows={oneLine ? 1 : 3} {...rest} onChange={(e) => onText(oneLine ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value)} />;
+}
+
+/** Offers a text again that could not be copied on its own. */
+export function CopyLater({ u }: { u: ToCopy | null }) {
+  const c = useCopy();
+  if (!u) return null;
+  return <Button leadingVisual={CopyIcon} onClick={() => c.copy("later", u.text).catch(() => {})}>{c.done === "later" ? "Copied ✓" : `Copy the ${u.what}`}</Button>;
 }
 
 export function useCopy() {
