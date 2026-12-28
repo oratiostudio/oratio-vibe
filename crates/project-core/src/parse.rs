@@ -661,7 +661,7 @@ pub(crate) fn is_only_an_id(cell: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = re(
         &R,
-        r"^\W*(?:(?:[A-Za-z]{1,5}-|[A-Z]{1,3})\d+(?:[.-]\d+)*[a-d]?)?\W*(?:P[0-3]\W*)?$",
+        r"^\W*(?:(?:[A-Za-z]{1,5}-|[A-Z]{1,3}|[a-z])?\d+(?:[.-][A-Z]?\d+)*[a-d]?)?\W*(?:P[0-3]\W*)?$",
     );
     let cell = clean(cell);
     !cell.chars().any(char::is_alphabetic) || r.is_match(&cell)
@@ -680,7 +680,7 @@ fn is_about(name: &str) -> bool {
 }
 
 /// A column that may say what a row is, where no other does.
-fn is_loose(name: &str) -> bool {
+pub(crate) fn is_loose(name: &str) -> bool {
     any(
         &norm(name),
         &[

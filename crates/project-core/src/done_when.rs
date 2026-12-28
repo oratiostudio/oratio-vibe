@@ -392,6 +392,16 @@ mod tests {
         let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
         assert_eq!(titles, ["AB-1.2 — Export as CSV", "[B2] (P1) — Print"]);
         assert!(got.iter().all(|i| i.state == crate::State::Todo));
+        for id in [
+            "1 (P1)", "#3 P2", "1a", "2b", "t1", "M1-T2", "us-1.2", "(1)", "1/3", "P1",
+        ] {
+            assert!(crate::parse::is_only_an_id(id), "{id}");
+        }
+        for word in [
+            "2FA", "i18n", "OAuth2", "K8s", "IPv6", "Print 2", "A1 Print",
+        ] {
+            assert!(!crate::parse::is_only_an_id(word), "{word}");
+        }
         // a word with a digit in it is no id
         let md = "# Roadmap\n| ID | Acceptance criteria | Notes | Summary | Status |\n|---|---|---|---|---|\n| 1) | LLAMA | soon | 2FA | todo |\n| – | LLAMA | soon | Print | todo |\n\n| Feature | Acceptance criteria | Evidence | Status |\n|---|---|---|---|\n| i18n | LLAMA | docs/lang.md | todo |\n\n| # | Done when | Milestone | Status |\n|---|---|---|---|\n| 1 | LLAMA | Foundation | todo |\n";
         let got = rows(md);

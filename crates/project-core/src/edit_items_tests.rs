@@ -786,6 +786,22 @@ fn a_priority_goes_to_the_task_that_stands_after_a_check() {
         becomes(&t, &prio(&item(&t, "it prints"), Some("P1"))),
         "| 2 | it prints | the export | Print (P1) | todo |"
     );
+    for (head, row, after) in [
+        (
+            "| # | Task | Done when | Status |\n|---|---|---|---|",
+            "| 1 | Print it | it prints | todo |",
+            "| 1 | Print it (P1) | it prints | todo |",
+        ),
+        (
+            "| ID | Done when | Milestone | Status |\n|---|---|---|---|",
+            "| A1 | Print it | Foundation | todo |",
+            "| A1 (P1) | Print it | Foundation | todo |",
+        ),
+    ] {
+        let t = with(&[("ROADMAP.md", &format!("# Roadmap\n{head}\n{row}\n"))]);
+        let it = item(&t, "Print it");
+        assert_eq!(becomes(&t, &prio(&it, Some("P1"))), after);
+    }
     // without a check, the first cell is what the row is
     let head = "# Roadmap\n| Feature | Owner | Status |\n|---|---|---|\n";
     let t = with(&[("ROADMAP.md", &format!("{head}| 2FA | Bo | todo |\n"))]);
