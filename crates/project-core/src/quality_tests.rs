@@ -86,7 +86,9 @@ fn a_line_that_is_not_ticked_wins_and_the_template_reads_back_as_nothing_done() 
         (Said::NotDone, Some("not after all"))
     );
 
-    let dir = with("QUALITY.md", &q.template);
+    let none = tempfile::tempdir().unwrap();
+    let whole = page(none.path(), Some("tool")).template;
+    let dir = with("QUALITY.md", &whole);
     let q = page(dir.path(), Some("tool"));
     assert!(q
         .checks
@@ -158,6 +160,7 @@ fn the_kind_is_the_survey_answer_in_the_record() {
         path: dir.path().to_string_lossy().into_owned(),
         ..Default::default()
     };
+    survey::accept(data.path(), &project, 1).unwrap();
     let say = |choice, text| {
         survey::answer(data.path(), &project, "kind", choice, text, &[], 1).unwrap();
         read(data.path(), &project).unwrap()
