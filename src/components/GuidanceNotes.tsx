@@ -26,7 +26,7 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
     let live = true;
     api.notes(p.path, useGh).then((n) => { if (live) { setPage(n); setErr(null); } }, (e) => { if (live) { setPage(null); setErr(String((e as Error)?.message ?? e)); } });
     return () => { live = false; };
-  }, [p.path, useGh, share, changes]);
+  }, [p, useGh, share, changes]);
   const write = async (f: () => Promise<void>) => {
     setBusy(true);
     setFailed(null);
@@ -47,7 +47,7 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
         <>
           <p className="pnote" role="status"><Label variant={page.open ? "success" : "attention"}>{page.open ? "Shared with agents" : "Withheld from agents"}</Label> {notesReach(page.open)}{!page.open && switchBelow && " The switch is under Project brief, below."}</p>
           {masked
-            ? <p className="pnote">🔒 {UNLOCK} to read and write notes. This hides them on this screen only.</p>
+            ? <p className="pnote">🔒 {UNLOCK} to read, write and finish notes. This hides them on this screen only.</p>
             : (
               <div className="noteform">
                 <FormControl>
@@ -64,7 +64,7 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
               </div>
             )}
           {failed !== null && <p className="pnote" role="alert">Not saved{!masked && `: ${failed}`}</p>}
-          <NotesList {...noteViews(page.notes, masked, item && noteItem(item))} busy={busy} onDone={(id) => write(() => api.doneNote(p.path, id))} onDelete={(id) => write(() => api.deleteNote(p.path, id))} />
+          <NotesList {...noteViews(page.notes, masked, item && noteItem(item))} locked={masked} busy={busy} onDone={(id) => write(() => api.doneNote(p.path, id))} onDelete={(id) => write(() => api.deleteNote(p.path, id))} />
           {!page.open && !switchBelow && <SharePrivateSwitch projectPath={p.path} visibility={visibilityOf(p)} />}
         </>
       )}
@@ -73,15 +73,17 @@ export function GuidanceNotes({ p, useGh, masked, item, switchBelow = false }: {
 }
 
 /** Plain elements only, so it renders in a test. */
-export function NotesList({ open, done, busy, onDone, onDelete }: { open: NoteView[]; done: NoteView[]; busy: boolean; onDone: (id: string) => void; onDelete: (id: string) => void }) {
+export function NotesList({ open, done, locked = false, busy, onDone, onDelete }: { open: NoteView[]; done: NoteView[]; /** The texts are hidden, so nothing is finished or deleted unseen. */ locked?: boolean; busy: boolean; onDone: (id: string) => void; onDelete: (id: string) => void }) {
   const row = (n: NoteView, finished: boolean) => (
     <li key={n.id}>
       <p><Label>{n.kind}</Label> <span className="notetext">{n.text}</span></p>
       <p className="muted small">{finished ? "Done" : "Written"} {ago(n.at)}{n.about && <> · <code>{n.about}</code></>}</p>
-      <p className="noteacts">
-        {!finished && <button type="button" className="linkbtn" disabled={busy} onClick={() => onDone(n.id)}>Done</button>}
-        <button type="button" className="linkbtn" disabled={busy} onClick={() => onDelete(n.id)}>Delete</button>
-      </p>
+      {!locked && (
+        <p className="noteacts">
+          {!finished && <button type="button" className="linkbtn" disabled={busy} onClick={() => onDone(n.id)}>Done</button>}
+          <button type="button" className="linkbtn" disabled={busy} onClick={() => onDelete(n.id)}>Delete</button>
+        </p>
+      )}
     </li>
   );
   return (

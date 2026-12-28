@@ -12,7 +12,7 @@ const about = { id: "Q1", file: "llama.md", line: 3 };
 const note = (id: string, more: Partial<Note> = {}): Note => ({ id, project: "/r/llama", kind: "correction", text: `${id} llama`, item: null, created: 100, done: null, ...more });
 const notes = [note("a", { kind: "stop", item: about }), note("b", { kind: "next" }), note("c", { done: 200, item: about })];
 const render = <P extends object>(c: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(c, props));
-const list = (masked: boolean, item?: typeof about) => render(NotesList, { ...noteViews(notes, masked, item), busy: false, onDone: () => {}, onDelete: () => {} });
+const list = (masked: boolean, item?: typeof about) => render(NotesList, { ...noteViews(notes, masked, item), locked: masked, busy: false, onDone: () => {}, onDelete: () => {} });
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const p = {
@@ -46,6 +46,7 @@ describe("guidance notes", () => {
   it("hides texts, items and files under Hide private", () => {
     expect(list(true)).not.toMatch(/llama|Q1/i);
     expect(list(true)).toContain("Private item");
+    expect(list(true)).not.toMatch(/>(Done|Delete)</);
   });
   it("does not claim that a note was read, and says when the text is withheld", () => {
     expect(SEEN_TEXT).toContain("cannot tell whether an agent has read");

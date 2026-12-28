@@ -96,13 +96,30 @@ fn listed(main: &str, folder: &str) -> bool {
         .any(|p| want.is_some() && real(p) == want)
 }
 
+/// Whether `folder` is the checkout of a git folder that stands elsewhere (`--separate-git-dir`, a submodule): git lists that git folder,
+/// not the checkout. A bare repository has no checkout.
+fn separate(main: &str, folder: &str) -> bool {
+    let main = Path::new(main);
+    let ask = |dir: &Path, args: &[&str]| git::run(dir, args).map(|out| out.trim().to_string());
+    let real = |p: std::path::PathBuf| std::fs::canonicalize(p).ok();
+    let dir = Path::new(folder);
+    let own = ask(dir, &["rev-parse", "--git-dir"]).ok();
+    let own = own.and_then(|g| real(dir.join(g)));
+    own.is_some()
+        && own == real(main.to_path_buf())
+        && ask(main, &["config", "--get", "core.bare"]).is_ok_and(|b| b == "false")
+        // a submodule's git folder says where its checkout is
+        && ask(main, &["config", "--get", "core.worktree"])
+            .map_or(true, |w| real(main.join(w)) == real(dir.to_path_buf()))
+}
+
 /// What names a project here: the main folder of the repository, so that a worktree has the same notes. A folder that only points at
-/// another repository, which does not list it as its worktree, is its own.
+/// another repository's checkout, which does not list it as its worktree, is its own.
 fn key(project: &Path) -> String {
     let here = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
     let main = record::main_root(&here);
     let own = record::plain(&here);
-    if main == own || listed(&main, &own) {
+    if main == own || listed(&main, &own) || separate(&main, &own) {
         main
     } else {
         own
@@ -150,10 +167,11 @@ fn open_of(data_dir: &Path, project: &Path) -> Result<Vec<Note>, String> {
     Ok(notes)
 }
 
-/// How many notes are open for each of `projects`.
+/// How many notes are open for each of `projects`. Folders of one repository share their notes, which count once, for the first.
 pub fn open_counts(data_dir: &Path, projects: &[&Path]) -> Result<Vec<usize>, String> {
     let mut notes = all(data_dir)?;
     notes.retain(|n| n.done.is_none());
+    let mut seen = std::collections::HashSet::new();
     Ok(projects
         .iter()
         .map(|p| {
@@ -161,7 +179,12 @@ pub fn open_counts(data_dir: &Path, projects: &[&Path]) -> Result<Vec<usize>, St
                 return 0;
             }
             let key = key(p);
-            notes.iter().filter(|n| n.project == key).count()
+            let open = notes.iter().filter(|n| n.project == key).count();
+            if seen.insert(key) {
+                open
+            } else {
+                0
+            }
         })
         .collect())
 }
@@ -348,10 +371,13 @@ fn counted(kinds: &[Kind]) -> String {
 }
 
 fn about(n: &Note) -> String {
-    // a GitHub issue has no line
+    // the row may have moved since, so its place is said as what it was; a GitHub issue has no line
     n.item.as_ref().map_or(String::new(), |i| match i.line {
-        0 => format!(" (about [{}] {})", i.id, i.file),
-        line => format!(" (about [{}] {}:{line})", i.id, i.file),
+        0 => format!(" (about [{}], {})", i.id, i.file),
+        line => format!(
+            " (about [{}], at {}:{line} when the note was written)",
+            i.id, i.file
+        ),
     })
 }
 

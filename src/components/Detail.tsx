@@ -89,7 +89,7 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
         let brief = true;
         const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return prompt; }) : prompt;
         const copied = await copyOrOffer("prompt", text, a.setToCopy, (t) => c.copy("prompt", t));
-        return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without the project brief, which could not be read"}.`;
+        return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without your open notes and the project brief, which could not be read"}.`;
       }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       <CopyLater u={a.toCopy} masked={masked} />
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}

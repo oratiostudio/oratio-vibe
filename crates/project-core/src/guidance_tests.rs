@@ -140,7 +140,7 @@ fn only_a_public_or_shared_project_gives_the_text_or_the_item() {
         let open = for_agent(&app, Some(&data), false);
         assert!(open
             .for_hand_off()
-            .contains("(about [Q7] ROADMAP.md:3): llama"));
+            .contains("(about [Q7], at ROADMAP.md:3 when the note was written): llama"));
     }
     let (_t, data, app) = fixture("public");
     write(&data, &app, "llama", 1);
@@ -158,7 +158,7 @@ fn an_item_without_a_line_is_named_by_its_place_only() {
     };
     add(&data, &app, Kind::Next, "x", Some(issue), 1).unwrap();
     let got = for_agent(&app, Some(&data), false).for_prompt(2000);
-    assert!(got.contains("(about [h] GitHub issue #12): x"), "{got}");
+    assert!(got.contains("(about [h], GitHub issue #12): x"), "{got}");
 }
 
 #[test]
@@ -225,4 +225,25 @@ fn a_worktree_has_the_notes_of_its_project_and_a_folder_that_only_points_there_d
     let pointer = format!("gitdir: {}\n", app.join(".git").display());
     fs::write(other.join(".git"), pointer).unwrap();
     assert_eq!(list(&data, &other).unwrap(), []);
+    // folders of one repository count their notes once
+    assert_eq!(open_counts(&data, &[&app, &wt]).unwrap(), [1, 0]);
+}
+
+#[test]
+fn a_checkout_with_its_git_folder_elsewhere_shares_its_notes_with_its_worktrees() {
+    let (t, data, app) = fixture("public");
+    let store = t.path().join("store.git");
+    git(
+        &app,
+        &["init", "-q", "--separate-git-dir", store.to_str().unwrap()],
+    );
+    git(&app, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    let wt = t.path().join("wt");
+    git(
+        &app,
+        &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "w"],
+    );
+    write(&data, &app, "llama", 1);
+    assert_eq!(texts(&list(&data, &wt).unwrap()), ["llama"]);
+    assert_eq!(texts(&list(&data, &app).unwrap()), ["llama"]);
 }
