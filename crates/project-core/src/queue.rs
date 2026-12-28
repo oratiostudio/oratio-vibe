@@ -219,7 +219,7 @@ pub fn job_slug(item_text: &str) -> Option<String> {
 /// The text of an item that the runner's branch for it takes its words from: the short one, without the cells of its goal, value and effort, or
 /// where a table row's first cells have too few words, all its cells.
 pub fn branch_text(it: &Item) -> &str {
-    let text = match it.source.marked {
+    let text = match it.source.unmarked.is_some() {
         true => it.title(),
         false => &it.text,
     };
@@ -246,7 +246,14 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
         let words = without_job_tag(rest);
         // a goal, a value or an effort can have been written into the row after the branch was made, and an older version took their words too
-        let mut texts = [branch_text(it), &it.text, it.title(), &it.source.name].into_iter();
+        let all = [
+            branch_text(it),
+            it.unmarked(),
+            &it.text,
+            it.title(),
+            &it.source.name,
+        ];
+        let mut texts = all.into_iter();
         return texts
             .any(|t| !t.is_empty() && (branch_words(t) == words || words_with_marks(t) == words));
     }
@@ -1066,6 +1073,32 @@ pub(crate) mod tests {
         let cell = |v| table(" Value |", "---|", &format!("Sell | {v} | fresh bread"));
         let branch = format!("queue/{}-j3a1", branch_words(branch_text(&cell("high"))));
         assert!(branch_names_item(&branch, &cell("medium")), "{branch}");
+        // a column that is put between the task and its check, too
+        let of = |rows: &str| {
+            crate::parse::parse_markdown(
+                "ROADMAP.md",
+                &format!("# Roadmap\n{rows}"),
+                &crate::parse::role_for("ROADMAP.md").unwrap(),
+            )
+            .remove(0)
+        };
+        let was = of(
+            "| Task | Done when | Status |\n|---|---|---|\n| Sell bread | tests pass | todo |\n",
+        );
+        let now = of("| Task | Value | Done when | Status |\n|---|---|---|---|\n| Sell bread | high | tests pass | todo |\n");
+        let branch = format!("queue/{}-j3a1", branch_words(branch_text(&was)));
+        assert!(branch_names_item(&branch, &now), "{branch}");
+        assert!(now.is_named(&was.text, std::slice::from_ref(&now)));
+        // a quoted mark is a word of the item, and a long text is cut after its marks are gone
+        assert_eq!(
+            read("- [ ] Read `(value: high)`\n").name(),
+            "Read (value: high)"
+        );
+        for n in [44, 47, 60] {
+            let long = "word ".repeat(n);
+            let marked = read(&format!("- [ ] {long}end (goal: G1) (value: high)\n"));
+            assert_eq!(marked.name(), read(&format!("- [ ] {long}end\n")).name());
+        }
         // the words of a mark are not those of the item
         assert!(!branch_names_item("claude/high-value", &high));
         assert!(branch_names_item("claude/sell-bread", &high));

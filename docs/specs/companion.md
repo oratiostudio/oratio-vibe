@@ -151,7 +151,8 @@ owners, due dates and milestones are (`crates/project-core/src/planning.rs`); an
 - **A mark hides nothing.** An item's text and hash are made as before, so an approval of a text that a mark was added to is out of date. Only where the first two
   cells of a table row are both marks, its text is of the next ones, or many rows would have the same. The title leaves out
   the cells of these three columns, so that they do not push out words such as "blocked by" or "depends on". Only a cell that holds nothing but the mark is
-  left out: other words there stay part of the row. A Goal column that is itself the name of the row is no mark. Branches, unfinished jobs of the lead runner, run logs and the check
+  left out: other words there stay part of the row. A Goal column in front of the others is the row's own id or name and no mark,
+  unless the table has an ID and a Task column too. Branches, unfinished jobs of the lead runner, run logs and the check
   for an item that is there already know the item by its words without marks, so writing or changing one starts nothing twice.
 - **The cut line is no item**, and the rows around it are read as if it were not there. A comment ends a table on GitHub, so a table has the row.
 - **Private as an item's text.** Under Hide private the words that could not be read are left out; ids and levels stay. In answers for a repository that is not

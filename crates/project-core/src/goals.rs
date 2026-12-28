@@ -337,12 +337,20 @@ pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal
             .find(|r| same(r) && r.line == i.line)
             .or_else(|| rows.iter().find(same));
         ids.extend(match row {
-            Some(r) => named_by(&with_goal(r, &planned), r.row_id.as_deref()),
+            Some(r) => goals_of(r, &planned),
             None => named_by(i.title(), row_id(i.title()).as_deref()),
         });
     }
     all.retain(|g| ids.contains(&g.id));
     all
+}
+
+/// The goals a row names. The one it is marked with counts also where the row has the same id itself.
+fn goals_of(it: &Item, planned: &BTreeMap<String, Planned>) -> BTreeSet<String> {
+    let mut ids = named_by(it.whole(), it.row_id.as_deref());
+    let goal = planned.get(&it.id).and_then(|p| p.goal.as_deref());
+    ids.extend(ids_in(goal.unwrap_or_default()));
+    ids
 }
 
 /// What a row says, with the goal of its column, which its text may not have.
@@ -384,7 +392,7 @@ pub fn tie(list: Vec<Goal>, items: &[Item], planned: &BTreeMap<String, Planned>)
         .collect();
     for it in items {
         let text = &with_goal(it, planned);
-        let ids = named_by(text, it.row_id.as_deref());
+        let ids = goals_of(it, planned);
         let cited: Vec<String> = g
             .list
             .iter()

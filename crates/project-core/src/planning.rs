@@ -142,7 +142,8 @@ fn level(field: &str, said: &str) -> Option<&'static str> {
     }
 }
 
-/// The field each column of a table holds. In a table where nothing else names a row, a "Goal" column does: it is then no mark on an item.
+/// The field each column of a table holds. A "Goal" column in front names the row, unless the table has a column for ids and one for the task:
+/// it is then no mark on an item.
 fn fields(header: &[String]) -> Vec<Option<&'static str>> {
     let names = |h: &String| {
         !is_only_an_id(h)
@@ -153,7 +154,8 @@ fn fields(header: &[String]) -> Vec<Option<&'static str>> {
             ]
             .contains(&norm(h).trim())
     };
-    let task = header.iter().any(|h| is_task(h));
+    let id = |h: &String| h.trim() == "#" || ["id", "no", "nr", "ref"].contains(&norm(h).trim());
+    let task = header.iter().any(|h| is_task(h)) && header.iter().any(id);
     let first = header.iter().position(names);
     let of = |(n, h): (usize, &String)| {
         field_of(h).filter(|f| *f != "goal" || task || first.is_some_and(|at| at < n))
@@ -198,11 +200,26 @@ pub(crate) fn marks(columns: &[Option<&'static str>], cells: &[(usize, &str)]) -
 /// A text without its `(goal: …)`, `(value: …)` and `(effort: …)`. One that is no goal id and no level stays: `(value: 30s)` can be what tells
 /// two rows apart.
 pub(crate) fn without_marks(text: &str) -> String {
+    without_marks_but(text, "")
+}
+
+/// What `line` has between backticks.
+fn quoted(line: &str) -> String {
+    let parts = line.split('`').skip(1).step_by(2);
+    parts.collect::<Vec<_>>().join(" ")
+}
+
+/// The same, but for those that `line`, the row as the file has it, only quotes.
+pub(crate) fn without_marks_but(text: &str, line: &str) -> String {
+    let quoted = quoted(line);
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| Regex::new(r"(?i)\s*\((goals?|value|effort):([^()]*)\)").unwrap());
-    let kept = |c: &regex::Captures| match field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2])) {
-        true => String::new(),
-        false => c[0].to_string(),
+    let kept = |c: &regex::Captures| {
+        let mark = field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2]));
+        match mark && !quoted.contains(c[0].trim()) {
+            true => String::new(),
+            false => c[0].to_string(),
+        }
     };
     r.replace_all(text, kept).trim().to_string()
 }
@@ -288,12 +305,7 @@ fn rough() -> &'static Regex {
 
 /// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
 fn tokens(planned: &mut Planned, r: &Regex, text: &str, line: &str) {
-    let quoted: String = line
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .collect::<Vec<_>>()
-        .join(" ");
+    let quoted = quoted(line);
     for c in r.captures_iter(text) {
         if !quoted.contains(&c[0]) {
             planned.put(field_of(&c[1]).unwrap_or_default(), c[2].trim());

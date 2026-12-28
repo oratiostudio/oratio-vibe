@@ -134,10 +134,7 @@ struct Commit {
 /// The text a row is known by across versions: without the pull request mentions added on ticking, and its goal, value and effort.
 fn key(item: &Item) -> String {
     let mut out = String::new();
-    let text = crate::planning::without_marks(match item.source.marked {
-        true => item.title(),
-        false => &item.text,
-    });
+    let text = crate::planning::without_marks(item.unmarked());
     let mut rest = text.as_str();
     // drop bracketed groups that cite a pull request
     while let Some(open) = rest.find('(') {

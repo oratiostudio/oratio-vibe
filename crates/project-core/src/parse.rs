@@ -1319,7 +1319,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         };
                         let whole = join(first.iter().map(|(_, c)| *c));
                         let mut body = Body::of_cells(whole, &own, ix_status, line, &checks);
-                        body.source.marked = marked > 0 && body.own != body.whole;
+                        let unmarked = join(own.iter().map(|(_, c)| *c));
+                        if marked > 0 && unmarked != body.whole {
+                            body.source.unmarked = Some(clean_with_full(&unmarked).0);
+                        }
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }
@@ -2138,7 +2141,7 @@ mod tests {
             "| high | small | Shed | todo |",
         );
         assert_eq!(
-            (it.text.as_str(), it.title(), it.source.marked),
+            (it.text.as_str(), it.title(), it.source.unmarked.is_some()),
             ("Shed", "Shed", false)
         );
         // the text and the hash of a file that had such a column are what they were

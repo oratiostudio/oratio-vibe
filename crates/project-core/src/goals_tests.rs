@@ -195,3 +195,30 @@ fn a_goal_column_ties_an_item_wherever_it_stands() {
     let goals = of_items(t.path(), &[approved]);
     assert_eq!((goals.len(), goals[0].id.as_str()), (1, "G2"));
 }
+
+#[test]
+fn a_goal_column_in_front_is_the_id_of_the_row_and_an_id_like_the_goals_loses_none() {
+    let role = crate::parse::role_for("ROADMAP.md").unwrap();
+    let read = |text: &str| {
+        let mut rows = crate::parse::parse_markdown("ROADMAP.md", text, &role);
+        for (n, i) in rows.iter_mut().enumerate() {
+            i.id = format!("i{n}");
+        }
+        rows
+    };
+    let rows = read("# Roadmap\n| Goal | Description | Status |\n|---|---|---|\n| G1 | Open fast | todo |\n| G2 | Private, depends on G1 | todo |\n");
+    assert_eq!(rows[0].row_id.as_deref(), Some("G1"));
+    let first = crate::queue::unfinished_dependency(&rows, &rows[1]);
+    assert_eq!(first.map(|i| i.id.as_str()), Some("i0"));
+
+    let text =
+        "# Roadmap\n| ID | Task | Goal | Status |\n|---|---|---|---|\n| G1 | Shed | G1 | todo |\n";
+    let rows = read(text);
+    let planned = crate::planning::read_from(&rows, |_| Some(text.to_string())).planned;
+    let t = tempfile::tempdir().unwrap();
+    std::fs::write(t.path().join("GOALS.md"), "- G1 Fast\n").unwrap();
+    assert_eq!(
+        tie(super::read(t.path()), &rows, &planned).cited["i0"],
+        ["G1"]
+    );
+}
