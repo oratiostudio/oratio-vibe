@@ -506,7 +506,6 @@ fn finish(p: &mut Project, roadmap_found: bool) {
 mod tests {
     use super::*;
     use crate::manifest::{LinkType, Manifest, ManifestLink, Role};
-    use std::os::unix::fs::PermissionsExt;
 
     /// A fake `gh` that answers from files and logs every call. `repos/<o>/<n>` answers `.private` from `<o>__<n>.private`;
     /// `repos/<o>/<n>/contents/<path>` answers from `<o>__<n>__<path with / as _>`. A missing file is a 404.
@@ -534,8 +533,7 @@ if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1;
 "#
             );
             let bin = dir.path().join("gh");
-            fs::write(&bin, script).unwrap();
-            fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+            crate::git::write_program(&bin, &script);
             Fake { dir, bin }
         }
         fn repo(&self, slug: &str, visibility: &str) {
