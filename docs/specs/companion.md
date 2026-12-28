@@ -1,6 +1,6 @@
 # Spec: the agent works from the owner's product intent
 
-Status: in progress. CA1 to CA4 were approved by the owner on 2026-12-27, as one queue. CA5 to CA17 are on the roadmap and not approved to
+Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA17 are on the roadmap and not approved to
 build. This spec covers CA1 to CA4 only.
 
 ## 1. Goal
