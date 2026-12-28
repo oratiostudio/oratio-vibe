@@ -19,6 +19,7 @@ pub mod decisions;
 mod depends;
 mod design_doc;
 pub mod discover;
+pub mod discovery;
 mod done_when;
 pub mod edit_items;
 pub mod events;

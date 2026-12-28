@@ -234,7 +234,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 
 ## Companion app, stage 2: shape, check and ship
 
-- [ ] CA5 Discovery page: target user, problem, evidence, riskiest assumption and the cheapest way to try it
+- [x] CA5 Discovery page: target user, problem, evidence, riskiest assumption and the cheapest way to try it
 - [ ] CA6 Edit direction: change goals, non-goals and item text in the app with a preview, depends on Decide on CA6
 - [ ] CA7 Priorities and first version: tie each item to a goal, rough value and effort, and a cut line for the first release
 - [ ] CA8 Design review: key user flows, screens of each change and the owner's approval, beside AR12 and AR13

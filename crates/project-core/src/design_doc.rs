@@ -102,7 +102,7 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
 }
 
 /// The lines of a Markdown text that a reader sees, with their numbers: without code blocks and comments.
-fn shown(md: &str) -> Vec<(u32, String)> {
+pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
     let lines: Vec<&str> = md.lines().collect();
     let mut out = vec![];
     let mut fence: Option<&str> = None;
@@ -153,7 +153,7 @@ fn shown(md: &str) -> Vec<(u32, String)> {
 }
 
 /// "#12 is why" is a line of text that begins with a number.
-fn is_heading(line: &str) -> bool {
+pub(crate) fn is_heading(line: &str) -> bool {
     let after = line.trim_start_matches('#').chars().next();
     line.starts_with('#') && !after.is_some_and(|c| c.is_ascii_digit())
 }
@@ -213,7 +213,7 @@ fn is_front(heading: &str) -> bool {
 }
 
 /// How many lines at the start are fields between two rules, which are no text. A rule alone is none.
-fn front_matter(lines: &[(u32, String)]) -> usize {
+pub(crate) fn front_matter(lines: &[(u32, String)]) -> usize {
     static R: OnceLock<Regex> = OnceLock::new();
     let field = R.get_or_init(|| Regex::new(r"^[\w-]+\s*:").unwrap());
     let rule = |(_, l): &(u32, String)| l.trim() == "---";

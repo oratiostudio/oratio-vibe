@@ -542,6 +542,9 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .briefparts h3 { margin: 0 0 6px; font-size: 14px; }
 .briefparts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .briefparts p { margin: 0; max-width: 80ch; }
+.briefparts p.dtext { white-space: pre-line; }
+.dtemplate { padding: 12px 20px; border-top: 1px solid var(--borderColor-default); }
+.dtemplate > summary { min-height: var(--target); cursor: pointer; }
 .panel > .sharebox { margin: 0; border-width: 1px 0 0; border-radius: 0; }
 .panel.notes { margin-bottom: 16px; }
 .noteform, .notelist { display: grid; gap: 10px; justify-items: start; padding: 12px 20px; border-top: 1px solid var(--borderColor-default); overflow-wrap: anywhere; }

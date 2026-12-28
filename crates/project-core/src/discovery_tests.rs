@@ -1,0 +1,146 @@
+use super::*;
+
+fn texts(md: &str) -> Vec<Option<String>> {
+    parse(md).into_iter().map(|e| e.text).collect()
+}
+fn some(s: &str) -> Option<String> {
+    Some(s.into())
+}
+
+#[test]
+fn each_part_is_the_text_below_its_heading() {
+    let md = "# Discovery\n\n## Target user\nBakers in **small** towns.\n## 2. The problem:\n- Orders get [lost](x.md)\n- On paper\n## Evidence\nThree bakers said so.\n## Riskiest assumption\nThey will use a phone.\n## Cheapest way to try it\nA shared sheet for a week.\n";
+    assert_eq!(
+        texts(md),
+        [
+            some("Bakers in small towns."),
+            some("- Orders get lost\n- On paper"),
+            some("Three bakers said so."),
+            some("They will use a phone."),
+            some("A shared sheet for a week."),
+        ]
+    );
+    let lines: Vec<_> = parse(md).iter().map(|e| e.line).collect();
+    assert_eq!(lines, [Some(3), Some(5), Some(8), Some(10), Some(12)]);
+}
+
+#[test]
+fn other_words_name_a_part_and_loose_ones_do_not() {
+    for (h, part) in [
+        ("Who it is for", Part::User),
+        ("Primary audience", Part::User),
+        ("Problem statement", Part::Problem),
+        ("Evidence so far", Part::Evidence),
+        ("Riskiest assumptions", Part::Assumption),
+        ("**Smallest test**", Part::Test),
+        ("How we will try it", Part::Test),
+    ] {
+        assert_eq!(named(h), Some(part), "{h}");
+    }
+    for h in [
+        "Test plan",
+        "API users",
+        "Known problems with sync",
+        "Users table",
+        "Try it",
+    ] {
+        assert_eq!(named(h), None, "{h}");
+    }
+}
+
+#[test]
+fn what_is_not_written_down_is_told_apart_from_a_missing_heading() {
+    let p = parse("## Problem\n<!-- say it -->\nTBD\n## Evidence\n### Interviews\n```\n## Target user\nx\n```\n");
+    assert_eq!((p[0].line, &p[0].text), (None, &None));
+    assert_eq!((p[1].line, &p[1].text), (Some(1), &None));
+    assert_eq!((p[2].line, &p[2].text), (Some(4), &None));
+}
+
+#[test]
+fn a_part_below_another_is_its_own_and_the_first_with_text_counts() {
+    let md = "## Problem\nSlow.\n### Evidence\nTimed it.\n#### Detail\nTwice.\n### Today\nPaper.\n## Problem\nSecond.\n## Users\n## Target user\nBakers.\n";
+    assert_eq!(
+        texts(md)[..3],
+        [
+            some("Bakers."),
+            some("Slow.\nToday:\nPaper."),
+            some("Timed it.\nDetail:\nTwice."),
+        ]
+    );
+    assert_eq!(parse(md)[0].line, Some(12));
+}
+
+#[test]
+fn a_long_part_is_cut_and_says_so() {
+    let md = format!("## Problem\n{}\n", "é".repeat(MAX_TEXT + 1));
+    let p = &parse(&md)[1];
+    assert!(p.cut && p.text.as_ref().unwrap().chars().count() == MAX_TEXT);
+    let md = format!("## Problem\n{}\n", "é".repeat(MAX_TEXT));
+    assert!(!parse(&md)[1].cut);
+}
+
+#[test]
+fn the_template_has_every_heading_and_no_answer() {
+    let p = parse(include_str!("discovery_template.md"));
+    assert!(p.iter().all(|e| e.line.is_some() && e.text.is_none()));
+}
+
+#[test]
+fn the_file_is_read_from_the_root_or_docs_and_its_absence_is_said() {
+    let t = tempfile::tempdir().unwrap();
+    let none = read(t.path());
+    assert_eq!(
+        (&none.file, none.unread, none.parts.len()),
+        (&None, None, 5)
+    );
+    std::fs::create_dir(t.path().join("docs")).unwrap();
+    std::fs::write(t.path().join("docs/DISCOVERY.md"), "## Problem\nDocs\n").unwrap();
+    assert_eq!(read(t.path()).file.as_deref(), Some("docs/DISCOVERY.md"));
+    std::fs::write(t.path().join("DISCOVERY.md"), "## Problem\nRoot\n").unwrap();
+    let d = read(t.path());
+    assert_eq!(d.file.as_deref(), Some("DISCOVERY.md"));
+    assert_eq!(d.parts[1].text.as_deref(), Some("Root"));
+}
+
+#[test]
+fn a_file_that_is_too_long_or_not_text_or_not_a_file_is_not_read() {
+    let t = tempfile::tempdir().unwrap();
+    let at = t.path().join("DISCOVERY.md");
+    std::fs::write(&at, "x".repeat(MAX_BYTES as usize + 1)).unwrap();
+    assert_eq!(read(t.path()).unread, Some(Unread::TooLong));
+    std::fs::write(&at, [0xff, 0xfe, 0x00]).unwrap();
+    assert_eq!(read(t.path()).unread, Some(Unread::Unreadable));
+    std::fs::remove_file(&at).unwrap();
+    std::fs::create_dir(&at).unwrap();
+    assert_eq!(read(t.path()).unread, Some(Unread::Unreadable));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_link_is_followed_wherever_it_leads() {
+    use std::os::unix::fs::symlink;
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(t.path().join("out.md"), "## Problem\nSecret\n").unwrap();
+    std::fs::write(root.join("in.md"), "## Problem\nSecret\n").unwrap();
+    let at = root.join("DISCOVERY.md");
+    for target in [
+        t.path().join("out.md"),
+        root.join("in.md"),
+        t.path().join("gone"),
+    ] {
+        symlink(target, &at).unwrap();
+        let d = read(&root);
+        assert_eq!(d.unread, Some(Unread::Link));
+        assert!(d.parts.iter().all(|e| e.text.is_none()));
+        std::fs::remove_file(&at).unwrap();
+    }
+    // a linked folder
+    let other = t.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    symlink(&other, root.join("docs")).unwrap();
+    assert_eq!(read(&root).file, None);
+    std::fs::write(other.join("DISCOVERY.md"), "## Problem\nSecret\n").unwrap();
+    assert_eq!(read(&root).unread, Some(Unread::Link));
+}
