@@ -262,6 +262,7 @@ fn names_variable(text: &str, exists: &dyn Fn(&str) -> bool) -> bool {
     let like_a_name = |n: &str| {
         n.len() > 1
             && n.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && !n.ends_with(['-', '.'])
             && !escape(n)
             && n.chars()
                 .all(|c| c.is_alphanumeric() || "_()-.".contains(c))
@@ -312,6 +313,15 @@ pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// An error when Windows would run `program` elsewhere than in `dir`: `cmd.exe` cannot work in a network folder, and goes
+/// to the Windows folder.
+pub fn check_windows_dir(program: &str, dir: &Path) -> Result<(), String> {
+    if is_batch(program) && strip_verbatim(&dir.to_string_lossy()).starts_with(r"\\") {
+        return Err("Windows cannot run this tool in a network folder, where the project is. It could if the tool were installed as an .exe.".into());
+    }
+    Ok(())
 }
 
 pub fn powershell_command(
@@ -475,6 +485,7 @@ pub fn launch(
         });
     }
     if cfg!(windows) {
+        check_windows_dir(program, dir)?;
         check_windows_args(program, &tool.args(session))
             .map_err(|e| format!("The session guard could not be passed on: {e}"))?;
         let command = powershell_command(dir, tool, program, session, prompt);
@@ -828,6 +839,15 @@ mod tests {
     }
 
     #[test]
+    fn a_cmd_file_is_not_started_in_a_network_folder() {
+        let check = |program: &str, dir: &str| check_windows_dir(program, Path::new(dir)).is_ok();
+        assert!(!check("copilot.cmd", r"\\?\UNC\srv\x\app"));
+        assert!(!check("copilot", r"\\srv\x\app"));
+        assert!(check("copilot.exe", r"\\srv\x\app"));
+        assert!(check("copilot.cmd", r"\\?\C:\app"));
+    }
+
+    #[test]
     fn a_variable_is_told_from_an_ordinary_percent_sign() {
         let set = |name: &str| ["1P", "my var"].contains(&name);
         for yes in [
@@ -851,6 +871,8 @@ mod tests {
             "50% or 60%",
             "%s and %d and %s",
             "20%-30%",
+            "%Y-%m-%d",
+            "%d.%d.%d",
             "%d%% in %s%s",
             "https://x/a%C3%A9b",
             "a%20b%20c.md",

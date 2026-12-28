@@ -6,7 +6,7 @@
 //! their `--help`, Codex and Antigravity (antigravity.google/docs/mcp) by their documentation.
 
 use crate::launch::{
-    check_windows_args, is_batch, posix_line, powershell_line, strip_verbatim, Tool,
+    check_windows_args, check_windows_dir, posix_line, powershell_line, strip_verbatim, Tool,
 };
 use crate::watch::Watch;
 use crate::{blocking, project_dir, tool_bin};
@@ -81,8 +81,8 @@ fn command(
     }
     // Claude Code adds a server for the folder it is run in; the others add it for the user.
     let dir = matches!(tool, Tool::Claude | Tool::ClaudeDesktop).then_some(project);
-    if powershell && is_batch(program) && dir.is_some_and(|d| plain(d).starts_with(r"\\")) {
-        return Err("Windows cannot start this tool in a network folder, where the project is, so no command can be made. Install the tool as an .exe.".into());
+    if let Some(dir) = dir.filter(|_| powershell) {
+        check_windows_dir(program, dir)?;
     }
     let line = if powershell {
         powershell_line
