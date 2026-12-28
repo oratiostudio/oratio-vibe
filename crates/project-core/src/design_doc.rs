@@ -101,29 +101,63 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
     }
 }
 
+/// Columns of white space, a tab counted as 4.
+fn width(space: &str) -> usize {
+    space.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum()
+}
+
+/// The length of the list marker, with its space, that `line` starts with.
+fn list_mark(line: &str) -> Option<usize> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"^(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)").unwrap())
+        .find(line)
+        .map(|m| m.end())
+}
+
 /// The lines of a Markdown text that a reader sees, with their numbers: without code blocks and comments.
 pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
     let lines: Vec<&str> = md.lines().collect();
     let mut out = vec![];
-    // the mark and length of the fence that opened the code block
-    let mut fence: Option<(char, usize)> = None;
+    // the mark, length and indent of the fence that opened the code block
+    let mut fence: Option<(char, usize, usize)> = None;
     let mut comment = false;
+    let (mut in_list, mut blank) = (false, false);
     for (n, line) in lines.iter().enumerate() {
         if !comment {
-            let t = line.trim_start();
+            let mut t = line.trim_start();
+            let mut indent = width(&line[..line.len() - t.len()]);
+            if fence.is_none() && !t.is_empty() {
+                // 4 spaces in are literal code, unless a list reaches there
+                let mut item = false;
+                // "- ```" opens a block within the item, and so does "- - ```"
+                while let Some(n) = list_mark(t).filter(|_| in_list || indent < 4) {
+                    (item, in_list) = (true, true);
+                    indent += n;
+                    t = &t[n..];
+                }
+                if !item && indent < 2 && (blank || is_heading(t)) {
+                    in_list = false;
+                }
+            }
+            blank = t.is_empty();
             let mark = ['`', '~'].into_iter().find_map(|c| {
                 let n = t.chars().take_while(|x| *x == c).count();
                 // "```npm i``` fails" is inline code, not a fence
                 (n >= 3 && (c == '~' || !t[n..].contains('`'))).then_some((c, n))
             });
+            // one that neither opens nor closes is text
+            let mark = mark.filter(|_| match fence {
+                Some((.., open)) => indent <= open + 3,
+                None => in_list || indent < 4,
+            });
             match (fence, mark) {
                 // a shorter one, or one with a word behind it, is part of the block
-                (Some((open, least)), Some((c, n)))
+                (Some((open, least, _)), Some((c, n)))
                     if c == open && n >= least && t[n..].trim().is_empty() =>
                 {
                     fence = None
                 }
-                (None, Some(m)) => fence = Some(m),
+                (None, Some((c, n))) => fence = Some((c, n, indent)),
                 _ => {}
             }
             if fence.is_some() || mark.is_some() {
@@ -657,6 +691,29 @@ mod tests {
     fn inline_code_at_the_start_of_a_line_opens_no_block() {
         let md = "## Purpose\n```npm i``` fails.\n## Users\nReaders\n";
         assert_eq!(texts(md)[1], some(3, "Readers"));
+    }
+
+    #[test]
+    fn a_fence_on_a_list_item_opens_a_block_that_its_closing_fence_ends() {
+        for open in ["- ```", "1. ```bash", "* - ~~~"] {
+            let close = if open.ends_with('~') { "~~~" } else { "```" };
+            let md = format!("{open}\n  ## Users\n  hidden\n  {close}\n## Purpose\nSell\n");
+            assert_eq!(texts(&md), [some(5, "Sell"), None, None], "{open}");
+        }
+    }
+
+    #[test]
+    fn a_fence_indented_four_spaces_is_code_unless_a_list_reaches_there() {
+        for md in [
+            "x\n\n    ```\n## Purpose\nSell\n",
+            "- a\n\nText.\n\n    ```\n## Purpose\nSell\n",
+            "```\n    ```\n## Users\nhidden\n```\n## Purpose\nSell\n",
+        ] {
+            assert_eq!(texts(md)[0].as_ref().unwrap().1, "Sell", "{md}");
+            assert_eq!(texts(md)[1], None, "{md}");
+        }
+        let md = "- a\n  - b\n\n    ```\n## Users\nhidden\n    ```\n## Purpose\nSell\n";
+        assert_eq!(texts(md), [some(8, "Sell"), None, None]);
     }
 
     #[test]

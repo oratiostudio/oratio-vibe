@@ -229,12 +229,33 @@ fn is_underlined(line: &str, next: &str) -> bool {
     rule && !other.is_match(line) && !line.trim().chars().all(|c| c == '-' || c == '=')
 }
 
-/// Whether a line of text says something: "- TBD." and an empty box do not.
+/// Whether the paragraph that ends `lines` began in a list or a quote: a line without a mark goes on with it, so a rule below is a rule.
+fn in_list_or_quote(lines: &[(u32, String)]) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let mark = R.get_or_init(|| Regex::new(r"^\s*(?:>|(?:[-*+]|\d+[.)])(?:\s|$))").unwrap());
+    let mut number = lines.last().map_or(0, |(n, _)| *n);
+    lines
+        .iter()
+        .rev()
+        .take_while(|(n, l)| {
+            let joined = *n == number && !l.trim().is_empty() && heading(l).is_none();
+            number = number.saturating_sub(1);
+            joined
+        })
+        .any(|(_, l)| mark.is_match(l))
+}
+
+/// Whether a line of text says something: "- TBD.", "> _TBD_" and an empty box do not.
 fn says(line: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
-    let mark =
-        R.get_or_init(|| Regex::new(r"^(?:(?:[-*+]|\d+[.)])(?:\s+|$))?(?:\[[ xX]?\])?").unwrap());
-    said(mark.replace(line, "").trim().trim_end_matches('.')).is_some()
+    let mark = R.get_or_init(|| {
+        Regex::new(r"^(?:>\s*)*(?:(?:[-*+]|\d+[.)])(?:\s+|$))?(?:\[[ xX]?\])?").unwrap()
+    });
+    said(
+        mark.replace(line, "")
+            .trim_matches([' ', '.', '*', '_', '~']),
+    )
+    .is_some()
 }
 
 /// The five parts of a discovery file. A section goes on to the next heading of the same or a higher level; a heading below it that names
@@ -285,7 +306,7 @@ fn parse(md: &str) -> Vec<Entry> {
                 .filter(|(n, _)| *n == lines[at].0 + 1)
                 .map_or("", |(_, l)| l.trim());
             // a heading that is underlined ends the part too
-            if head.is_none() && is_underlined(l, next) {
+            if head.is_none() && is_underlined(l, next) && !in_list_or_quote(&lines[..=at]) {
                 break;
             }
             // rules and the line below a table's header say nothing

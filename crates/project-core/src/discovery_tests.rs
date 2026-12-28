@@ -219,3 +219,32 @@ fn headings_and_empty_tables_show_no_marks_and_code_keeps_its_stars() {
         ]
     );
 }
+
+#[test]
+fn a_rule_below_a_lazy_line_of_a_list_or_quote_cuts_no_text() {
+    for above in [
+        "- a, who all\nsaid so",
+        "> a, who all\nsaid so",
+        "1. a\nb\nc",
+    ] {
+        let p = texts(&format!("## Problem\n{above}\n---\nMore.\n"));
+        assert!(p[1].as_ref().unwrap().ends_with("More."), "{above}: {p:?}");
+    }
+    // a paragraph of its own after a list is still a heading when underlined
+    let p = texts("## Problem\n- a\n\nNotes\n---\nMore.\n");
+    assert_eq!(p[1], some("- a"));
+}
+
+#[test]
+fn an_emphasised_or_quoted_placeholder_is_no_answer() {
+    for x in ["_TBD_", "*TBD*", "> TBD", ">", "- **tbd**.", "> > - _TBD_"] {
+        assert_eq!(texts(&format!("## Evidence\n{x}\n"))[2], None, "{x}");
+    }
+    assert!(texts("## Evidence\n> Said by Ann\n")[2].is_some());
+}
+
+#[test]
+fn a_fence_on_a_list_item_hides_no_later_part() {
+    let p = texts("## Problem\n- ```\n  x\n  ```\n## Evidence\nSeen.\n");
+    assert_eq!(p[2], some("Seen."));
+}
