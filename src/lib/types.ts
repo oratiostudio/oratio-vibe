@@ -42,7 +42,7 @@ export interface Project {
   /** Changes when one of the run logs does. */
   ledgerStamp?: string;
   worktreeDetail?: WorktreeInfo[];
-  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; /** `file:line` of a row that can wait for the owner to when that line was last committed, in seconds. */ changed?: Record<string, number>; /** Item id to what its row says of owner, date and milestone. */ planned?: Record<string, Planned>; /** What it should have before new work starts, as far as its files say. */ readiness?: Need[]; noTracker?: boolean;
+  manifest?: ManifestState; tracked?: TrackedItem[]; /** Decisions and risks written down in the project, closed ones included. */ log?: DecisionEntry[]; goals?: Goals; /** `file:line` of a row that can wait for the owner to when that line was last committed, in seconds. */ changed?: Record<string, number>; /** Item id to what its row says of owner, date, milestone, goal, value and effort. */ planned?: Record<string, Planned>; /** Tracker file to the line of its cut line for the first release. */ cuts?: Record<string, number>; /** What it should have before new work starts, as far as its files say. */ readiness?: Need[]; noTracker?: boolean;
   /** Read through gh for a repository that is not checked out: items and links only. `path` is `remote:owner/name`. */
   remoteOnly?: boolean; remoteVisibility?: Visibility;
   /** What GitHub said about a checked-out repository; "unknown" when it was not asked or could not confirm. */
@@ -50,7 +50,7 @@ export interface Project {
 }
 /** What the work is for. Texts are as private as an item's. */
 export interface Goal { id: string; text: string; /** null: not written down. */ check: string | null; file: string; line: number }
-export interface Planned { owner?: string; /** YYYY-MM-DD */ due?: string; milestone?: string; badDue?: string }
+export interface Planned { owner?: string; /** YYYY-MM-DD */ due?: string; milestone?: string; badDue?: string; /** As written; the goals it names are in `Goals`. */ goal?: string; value?: string; effort?: string; badValue?: string; badEffort?: string }
 export interface Goals { list: Goal[]; /** Item id to the goals its text names. */ cited: Record<string, string[]>; unknown: { item: string; goal: string }[] }
 /** A row of the project's own decision or risk log. Its texts are as private as an item's. */
 export interface DecisionEntry {

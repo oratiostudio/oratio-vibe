@@ -38,6 +38,7 @@ import { DiscoveryView } from "./DiscoveryView";
 import { GuidanceNotes } from "./GuidanceNotes";
 import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
+import { PrioritiesView } from "./PrioritiesView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
 import { GuardrailsView } from "./GuardrailsView";
@@ -172,6 +173,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "brief" && !p.remoteOnly && <GuidanceNotes key={`notes:${p.path}`} p={p} useGh={useGh} masked={masked} switchBelow />}
           {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} edit={canChange && edit.on ? edit : undefined} />}
+          {tab === "priorities" && <PrioritiesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}

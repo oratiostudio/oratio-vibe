@@ -244,9 +244,12 @@ pub struct Project {
     /// When the line of each row that can wait for the owner was last changed, in seconds, by `file:line` (see `ages`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub changed: std::collections::BTreeMap<String, i64>,
-    /// Owner, due date and milestone of the items whose rows say any, by `Item::id` (see `planning`).
+    /// Owner, due date, milestone, goal, value and effort of the items whose rows say any, by `Item::id` (see `planning`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub planned: std::collections::BTreeMap<String, crate::planning::Planned>,
+    /// The line of the cut line for the first release, by tracker file (see `planning`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cuts: std::collections::BTreeMap<String, u32>,
     /// What it should have before new work starts, as far as its files say (see `readiness`). Empty when it is not checked out.
     #[serde(default)]
     pub readiness: Vec<crate::readiness::Need>,

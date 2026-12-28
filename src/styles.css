@@ -554,6 +554,13 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .notetext { white-space: pre-wrap; }
 .noteacts { display: flex; gap: 12px; }
 .goalitems { margin: 0; padding-left: 18px; }
+.prios { padding: 12px 20px; overflow-x: auto; }
+.prios h3 { margin: 0 0 4px; font-size: inherit; }
+.prios table { width: 100%; border-collapse: collapse; }
+.prios th, .prios td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+.prios thead th { color: var(--fgColor-muted); font-size: 12px; }
+.prios tbody tr { border-top: 1px solid var(--borderColor-default); }
+.prios th:first-child { width: 50%; }
 .pickable .declog, .pickable .ld-export, .pickable .act { position: relative; z-index: 1; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }
 

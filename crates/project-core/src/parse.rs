@@ -3,6 +3,7 @@
 
 use crate::done_when;
 use crate::model::{Item, Kind, Source, State};
+use crate::planning;
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -625,10 +626,37 @@ pub(crate) fn status_cell(cells: &[String], ix: usize, width: usize) -> usize {
     }
 }
 
+/// Whether a line is the cut line for the first release: `<!-- cut line: first release -->`, or a table row that says only
+/// `Cut line: first release`. It is no item, and everything around it is read as if it were not there.
+pub fn is_cut_line(line: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(
+        &R,
+        r"(?i)^\s*(?:<!--\s*cut line:\s*first release\s*-->|\|[\s|]*[*_]*cut line:\s*first release[*_]*\s*\|[\s|]*)\s*$",
+    );
+    r.is_match(line)
+}
+
+/// The number of the first cut line, from 1. One in a code block is only quoted.
+pub(crate) fn cut_line(text: &str) -> Option<u32> {
+    let mut in_code = false;
+    for (n, line) in text.lines().enumerate() {
+        let t = line.trim_start();
+        if (t.starts_with("```") || t.starts_with("~~~")) && !is_code_in_text(line) {
+            in_code = !in_code;
+        } else if !in_code && is_cut_line(line) {
+            return Some(n as u32 + 1);
+        }
+    }
+    None
+}
+
 /// The columns of a table that hold an acceptance check, the one that names the task, and how many it has.
 #[derive(Default)]
 struct Checks {
     cols: Vec<usize>,
+    /// Those that hold a goal, a value or an effort.
+    marks: Vec<Option<&'static str>>,
     names: Vec<String>,
     width: usize,
 }
@@ -637,10 +665,13 @@ impl Checks {
     fn of(header: &str) -> Checks {
         let cells = done_when::cells(header);
         let is = |c: &usize| done_when::is_header(&cells[*c].0);
+        let cols = (0..cells.len()).filter(is).collect();
+        let names: Vec<String> = cells.into_iter().map(|(c, _)| c).collect();
         Checks {
-            cols: (0..cells.len()).filter(is).collect(),
-            width: cells.len(),
-            names: cells.into_iter().map(|(c, _)| c).collect(),
+            cols,
+            marks: planning::mark_columns(&names),
+            width: names.len(),
+            names,
         }
     }
 }
@@ -746,9 +777,15 @@ impl Body {
         }
     }
 
-    /// Of a table row. `text` are the cells of [`split_row`] that make up its text, each with its place in `line`; `status` is the place of
-    /// the one that says its state.
-    fn of_cells(text: &[(usize, &str)], status: Option<usize>, line: &str, table: &Checks) -> Body {
+    /// Of a table row. `whole` is its text; `text` are the cells of [`split_row`] that say what it is, each with its place in `line`;
+    /// `status` is the place of the one that says its state.
+    fn of_cells(
+        whole: String,
+        text: &[(usize, &str)],
+        status: Option<usize>,
+        line: &str,
+        table: &Checks,
+    ) -> Body {
         let cells = done_when::cells(line);
         // `split_row` makes several cells of one that has a `\|`
         let each = cells.iter().enumerate();
@@ -791,7 +828,6 @@ impl Body {
             .collect();
         let is_check = |at: usize| of_check[at] || tails.iter().any(|t| t.contains(&at));
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
-        let whole = join(text.iter().map(|(_, c)| *c));
         // a check among the first cells does not take the place of the task
         let instead = at.iter().any(|c| is_check(*c));
         let status = status.and_then(|n| of.get(n));
@@ -835,7 +871,7 @@ impl Body {
                 }
                 out
             }
-            false => whole.clone(),
+            false => join(text.iter().map(|(_, c)| *c)),
         };
         let cols = table.cols.iter().filter(|_| extra == 0);
         let column = cols
@@ -844,7 +880,13 @@ impl Body {
         // where cells are too many or a check was cut, the task can be in one that is taken for the check
         let unsure = extra > 0 || !tails.is_empty();
         let named = (0..cells.len()).filter(|n| Some(n) != status && (unsure || !is_check(*n)));
-        let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
+        let named = named.map(|n| (n, split[n].0.trim()));
+        let mut named: Vec<_> = named.filter(|(_, c)| !is_blank(c)).collect();
+        if extra == 0 {
+            let marks = planning::marks(&table.marks, &named);
+            named.retain(|(n, _)| !marks.contains(n));
+        }
+        let named = named.into_iter().map(|(_, c)| c);
         let source = Source {
             row: squash(line),
             task_elsewhere,
@@ -877,8 +919,12 @@ fn make(
     kind: Kind,
 ) -> Option<Item> {
     let (text, _) = clean_with_full(&body.whole);
-    // a parenthetical fragment is a wrapped continuation line, not a task
-    if text.chars().count() < 3 || text.starts_with('(') {
+    // a parenthetical fragment is a wrapped continuation line, not a task; a mark before the text is none
+    let fragment = || {
+        let own = planning::without_marks(&text);
+        own.is_empty() || own.starts_with('(')
+    };
+    if text.chars().count() < 3 || text.starts_with('(') && fragment() {
         return None;
     }
     let (mut title, full_text) = clean_with_full(&body.own);
@@ -1062,6 +1108,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     for (i, raw) in lines.iter().enumerate() {
         let line = *raw;
         let ln = i + 1;
+        if !in_code && is_cut_line(line) {
+            continue;
+        }
         let indent = indentation(line);
         goes_on = goes_on.filter(|at| {
             let row = lines[items[*at].line as usize - 1];
@@ -1221,14 +1270,22 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         state
                     };
                     if let Some(mut st) = state {
-                        let parts: Vec<(usize, &str)> = cells
+                        let filled: Vec<(usize, &str)> = cells
                             .iter()
                             .enumerate()
                             .filter(|(ix, c)| Some(*ix) != ix_status && !is_blank(c))
                             .map(|(ix, c)| (ix, c.as_str()))
-                            .take(2)
                             .collect();
-                        let body = Body::of_cells(&parts, ix_status, line, &checks);
+                        let whole = join(filled.iter().take(2).map(|(_, c)| *c));
+                        // the title is of the first two cells beside the marks, so that a mark takes the place of no words of the row
+                        let columns: &[_] = match checks.width == width {
+                            true => &checks.marks,
+                            false => &[],
+                        };
+                        let marks = planning::marks(columns, &filled);
+                        let own = filled.iter().filter(|(n, _)| !marks.contains(n));
+                        let own: Vec<_> = own.take(2).copied().collect();
+                        let body = Body::of_cells(whole, &own, ix_status, line, &checks);
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }
@@ -1323,7 +1380,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 let body = Body::of(&c[2]);
                 // a long bullet is prose, not a task; a ticket field belongs to the ticket above it
                 let most = if role.spec { 240 } else { 160 };
-                if body.own.chars().count() > most || is_field_label(&body.own) {
+                if planning::without_marks(&body.own).chars().count() > most
+                    || is_field_label(&body.own)
+                {
                     continue;
                 }
                 let own = leading_done(&body.own).filter(|_| st != State::Done);
@@ -1890,6 +1949,221 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(rows(&plain), rows(&more));
+    }
+
+    fn roadmap(md: &str) -> Vec<Item> {
+        let mut all = parse_markdown("ROADMAP.md", md, &role_for("ROADMAP.md").unwrap());
+        for (n, i) in all.iter_mut().enumerate() {
+            i.id = format!("i{n}");
+        }
+        all
+    }
+
+    /// What the queue, the holds and the claims go by.
+    fn judged(all: &[Item]) -> Vec<(String, State, Vec<u32>, Option<String>, Vec<String>, String)> {
+        let named = crate::depends::Named::new(all);
+        let one = |i: &Item| {
+            let waits = named.waits_for(i).into_iter().map(|o| o.title().into());
+            let title = planning::without_marks(i.title());
+            let refs = i.by_all_cells().refs;
+            (
+                title,
+                i.state,
+                refs,
+                i.row_id.clone(),
+                waits.collect(),
+                i.source.name.clone(),
+            )
+        };
+        all.iter().map(one).collect()
+    }
+
+    #[test]
+    fn a_goal_value_or_effort_column_hides_nothing_of_a_row() {
+        let rows = [
+            ["ID", "Task", "Notes", "Status"],
+            ["---", "---", "---", "---"],
+            ["A1", "Shed", "needs PR #7", "todo"],
+            ["", "Door", "blocked by the vendor", "todo"],
+            ["", "Roof P1", "depends on Shed", "todo"],
+            ["", "Lamp", "needs a lawyer", ""],
+            ["", "Gate", "open question", "todo"],
+        ];
+        let table = |mark: Option<(usize, &str, &str)>| {
+            let mut out = String::from("# Roadmap\n");
+            for (n, row) in rows.iter().enumerate() {
+                let mut row = row.map(String::from).to_vec();
+                if let Some((at, head, cell)) = mark {
+                    row.insert(at, [head, "---", cell][n.min(2)].into());
+                }
+                out.push_str(&format!("| {} |\n", row.join(" | ")));
+            }
+            roadmap(&out)
+        };
+        let plain = table(None);
+        assert_eq!(plain[1].state, State::Blocked);
+        assert_eq!(judged(&plain)[2].4, ["A1 — Shed"]);
+        for (head, cell) in [
+            ("Goal", "G1"),
+            ("Goals", "G1, G2 and GOAL-3"),
+            ("Value", "**High**"),
+            ("Effort", "xs"),
+        ] {
+            for at in 0..=4 {
+                let marked = table(Some((at, head, cell)));
+                assert_eq!(judged(&marked), judged(&plain), "{head} at {at}");
+                for (m, p) in marked.iter().zip(&plain) {
+                    // an approval goes by the hash of the text: either both stay, or neither does
+                    assert_eq!(m.hash == p.hash, m.text == p.text);
+                    // and the lead runner's by the whole row
+                    assert_ne!(m.source.row, p.source.row);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_mark_is_left_out_of_a_title() {
+        let one = |head: &str, row: &str| {
+            let line = "|---".repeat(head.matches('|').count() - 1);
+            roadmap(&format!("# Roadmap\n{head}\n{line}|\n{row}\n")).remove(0)
+        };
+        for (head, row, title) in [
+            // here the goal is what names the row
+            ("| Goal | Owner | Status |", "| M1 | Bo | todo |", "M1 — Bo"),
+            ("| # | Goal | Status |", "| 1 | G1 | todo |", "1 — G1"),
+            (
+                "| Value | Effort | Status |",
+                "| high | low | todo |",
+                "high — low",
+            ),
+            // words that can matter stay
+            (
+                "| Task | Value | Status |",
+                "| Shed | blocked by legal | todo |",
+                "Shed — blocked by legal",
+            ),
+            (
+                "| Task | Goal | Status |",
+                "| Shed | OQ-3 | todo |",
+                "Shed — OQ-3",
+            ),
+            (
+                "| Task | Goal | Status |",
+                "| Shed | P1 | todo |",
+                "Shed — P1",
+            ),
+            (
+                "| Task | Effort | Status |",
+                "| Shed | 2 days | todo |",
+                "Shed — 2 days",
+            ),
+            (
+                "| Epic | Goal | Notes | Status |",
+                "| Shed | G1 | dry | todo |",
+                "Shed — dry",
+            ),
+        ] {
+            assert_eq!(one(head, row).title(), title, "{head}");
+        }
+        assert_eq!(
+            one(
+                "| Task | Value | Status |",
+                "| Shed | blocked by legal | todo |"
+            )
+            .state,
+            State::Blocked
+        );
+        // the text and the hash of a file that had such a column are what they were
+        let it = one("| Task | Effort | Status |", "| Shed | S | todo |");
+        assert_eq!((it.text.as_str(), it.title()), ("Shed — S", "Shed"));
+        assert_eq!(it.hash, crate::queue::item_hash("Shed — S"));
+    }
+
+    #[test]
+    fn marks_in_the_text_change_neither_what_blocks_a_row_nor_whether_it_is_one() {
+        let long = "word ".repeat(31);
+        let rows = [
+            "A1 Shed".to_string(),
+            "Door, depends on Shed".into(),
+            "Roof, depends on A1, and after Lamp".into(),
+            "Lamp PR #7".into(),
+            "Gate blocked by legal P1".into(),
+            long.trim().into(),
+        ];
+        let marks = "(goal: G1) (Value: high) (effort: S)";
+        for bullet in ["- [ ]", "-"] {
+            let of = |f: &dyn Fn(&String) -> String| {
+                let all: Vec<_> = rows
+                    .iter()
+                    .map(|r| format!("{bullet} {}\n", f(r)))
+                    .collect();
+                roadmap(&format!("## Next\n{}", all.concat()))
+            };
+            let strip = |all: Vec<Item>| -> Vec<_> {
+                let all = judged(&all).into_iter();
+                all.map(|(t, s, r, id, w, _)| {
+                    let w: Vec<_> = w.iter().map(|w| planning::without_marks(w)).collect();
+                    (t, s, r, id, w)
+                })
+                .collect()
+            };
+            let plain = of(&|r| r.clone());
+            let marked = of(&|r| format!("{r} {marks}"));
+            assert_eq!(plain.len(), rows.len());
+            assert!(plain.iter().zip(&marked).all(|(p, m)| p.hash != m.hash));
+            assert_eq!(strip(marked), strip(plain));
+            // before the text it is still an item, and a mark alone is none
+            assert_eq!(of(&|r| format!("{marks} {r}")).len(), rows.len());
+            assert!(of(&|_| "(goal: G1)".into()).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_cut_line_is_no_item_and_everything_around_it_is_read_as_without_it() {
+        let list = "# Roadmap\n- [ ] One and\nmore\nCUT- [ ] Two\nCUT  Done when: it runs\nCUT  - [ ] Three, depends on One\n\n## Next\nCUT- Four\n";
+        let table = "# Roadmap\n| Task | Done when | Status |\nCUT|---|---|---|\n| One | a | todo |\nCUT| Two | b | |\n";
+        let read = |md: &str| -> Vec<_> {
+            let all = roadmap(md).into_iter();
+            all.map(|i| (i.text, i.hash, i.state, i.section, i.done_when, i.source))
+                .collect()
+        };
+        for (md, cuts) in [
+            (
+                list,
+                &[
+                    "<!-- cut line: first release -->",
+                    "  <!--Cut Line: First release-->  ",
+                ][..],
+            ),
+            (
+                table,
+                &[
+                    "<!-- cut line: first release -->",
+                    "| **Cut line: first release** | | |",
+                    "| Cut line: first release |",
+                ],
+            ),
+        ] {
+            for cut in cuts {
+                let with = md.replace("CUT", &format!("{cut}\n"));
+                assert_eq!(read(&with), read(&md.replace("CUT", "")), "{cut}");
+            }
+        }
+        assert_eq!(cut_line("a\n```\n<!-- cut line: first release -->\n```\n| Cut line: first release | |\n<!-- cut line: first release -->\n"), Some(5));
+        for no in [
+            "- [ ] Cut line: first release",
+            "| Cut line: first release | todo |",
+            "| Cut line | |",
+            "`<!-- cut line: first release -->`",
+            "<!-- cut line: second release -->",
+        ] {
+            assert!(!is_cut_line(no), "{no}");
+        }
+        assert_eq!(
+            roadmap("| Task | Status |\n|---|---|\n| Cut line: first release | todo |\n").len(),
+            1
+        );
     }
 
     #[test]

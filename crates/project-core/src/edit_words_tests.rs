@@ -620,3 +620,36 @@ fn the_record_names_what_changed_and_not_the_words() {
     );
     assert!(!said(true).join(" ").contains(".md"));
 }
+
+#[test]
+fn marks_of_a_priority_are_written_with_the_text_and_leave_the_checks_as_they_are() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "# Roadmap\n- [ ] A1 Shed (done when: it is dry)\n- [ ] Door, depends on Shed\n<!-- cut line: first release -->\n- [ ] Lamp (value: low)\n\n| ID | Value | Task | Notes | Status |\n|---|---|---|---|---|\n| B1 | high | Roof | P2 | todo |\n| Cut line: first release | | | | |\n| B2 | low | Gate | wide | todo |\n",
+    )]);
+    let e = edit(&t, "Shed", Part::Text, "A1 Shed (goal: G1) (value: high)");
+    assert!(new_text(&t, &e)
+        .unwrap()
+        .contains("- [ ] A1 Shed (goal: G1) (value: high) (done when: it is dry)\n"));
+    // what the others refuse, they refuse with a mark too
+    for (to, why) in [
+        ("A2 Shed (value: high)", "The id"),
+        ("A1 Shed P1 (value: high)", "priority"),
+        ("A1 Shed blocked by Bo (value: high)", "blocked"),
+        ("A1 Hut (value: high)", "Another item"),
+    ] {
+        let said = new_text(&t, &edit(&t, "A1 Shed", Part::Text, to)).unwrap_err();
+        assert!(said.contains(why), "{to}: {said}");
+    }
+    let e = edit(&t, "Lamp", Part::Text, "Lamp");
+    assert!(new_text(&t, &e).unwrap().contains("- [ ] Lamp\n"));
+    // the column does not take the place of the one that names the task
+    let e = edit(&t, "B1", Part::Text, "Flat roof");
+    assert!(new_text(&t, &e)
+        .unwrap()
+        .contains("| B1 | high | Flat roof | P2 | todo |"));
+    let e = edit(&t, "B2", Part::Text, "Wide gate");
+    assert!(new_text(&t, &e)
+        .unwrap()
+        .contains("| B2 | low | Wide gate | wide | todo |"));
+}

@@ -8,6 +8,10 @@ fn goals() -> Vec<Goal> {
     )
 }
 
+fn none() -> BTreeMap<String, Planned> {
+    BTreeMap::new()
+}
+
 fn items(md: &str) -> Vec<Item> {
     let mut v = parse_markdown("ROADMAP.md", md, &role_for("ROADMAP.md").unwrap());
     for (n, i) in v.iter_mut().enumerate() {
@@ -47,7 +51,7 @@ fn goals_come_from_a_table_or_a_list_and_need_an_id() {
 #[test]
 fn items_cite_a_goal_by_its_id_as_a_whole_word() {
     let it = items("- [x] Cache (G1)\n- [ ] Lock files for G1, G2.\n- [ ] G12 and G1-b and x/G2\n- [ ] Other\n- [ ] A1 Named, goal G2\n");
-    let g = tie(goals(), &it);
+    let g = tie(goals(), &it, &none());
     assert_eq!(g.cited["i0"], ["G1"]);
     assert_eq!(g.cited["i1"], ["G1", "G2"]);
     assert!(!g.cited.contains_key("i2") && !g.cited.contains_key("i3"));
@@ -59,6 +63,7 @@ fn a_goal_that_does_not_exist_is_reported_and_other_ids_are_not() {
     let g = tie(
         goals(),
         &items("- [ ] A1 For G9\n- [ ] A2 After A1, AO5 and P1\n- [ ] A3 goal X7\n"),
+        &none(),
     );
     let u: Vec<_> = g
         .unknown
@@ -70,6 +75,7 @@ fn a_goal_that_does_not_exist_is_reported_and_other_ids_are_not() {
     let g = tie(
         goals(),
         &items("- [ ] G7 Row for G9\n- [ ] G8 After G7, goal G5\n"),
+        &none(),
     );
     let u: Vec<_> = g.unknown.iter().map(|u| u.goal.as_str()).collect();
     assert_eq!(u, ["G5"]);
@@ -77,7 +83,10 @@ fn a_goal_that_does_not_exist_is_reported_and_other_ids_are_not() {
 
 #[test]
 fn a_project_without_goals_has_nothing_to_say() {
-    assert_eq!(tie(vec![], &items("- [ ] A1 goal G9\n")), Goals::default());
+    assert_eq!(
+        tie(vec![], &items("- [ ] A1 goal G9\n"), &none()),
+        Goals::default()
+    );
 }
 
 #[test]
@@ -85,6 +94,7 @@ fn a_long_row_is_read_to_its_end() {
     let g = tie(
         goals(),
         &items(&format!("- [ ] {} G2\n", "word ".repeat(80))),
+        &none(),
     );
     assert_eq!(g.cited["i0"], ["G2"]);
 }
@@ -153,4 +163,35 @@ fn a_hand_off_has_the_same_goals_as_the_page() {
     let mut gone = approved(&rows[0]);
     (gone.hash, gone.text) = ("x".into(), "A7 for G1…".into());
     assert!(ids(&[gone]).is_empty());
+}
+
+#[test]
+fn a_goal_column_ties_an_item_wherever_it_stands() {
+    let t = tempfile::tempdir().unwrap();
+    let write = |f: &str, s: &str| std::fs::write(t.path().join(f), s).unwrap();
+    write("GOALS.md", "- G1 Fast\n- G2 Private\n");
+    write("ROADMAP.md", "# Roadmap\n| Task | Goal | Notes | Owner | Status |\n|---|---|---|---|---|\n| Shed | G2 | dry | Bo | todo |\n| Door | G1, G9 | wide | Bo | todo |\n\n- [ ] Lamp (goal: G1)\n");
+    let mut rows = crate::scan::task_rows(t.path());
+    for (n, i) in rows.iter_mut().enumerate() {
+        i.id = format!("i{n}");
+    }
+    assert_eq!(rows[0].title(), "Shed — dry");
+    let planned = crate::planning::read(t.path(), &rows).planned;
+    let g = tie(read(t.path()), &rows, &planned);
+    let cited: Vec<_> = g.cited.values().map(|v| v.join(" ")).collect();
+    assert_eq!(cited, ["G2", "G1", "G1"]);
+    assert_eq!((g.unknown.len(), g.unknown[0].goal.as_str()), (1, "G9"));
+    // and the hand-off of an approved item has its goal
+    let approved = crate::handoff::ApprovedItem {
+        id: rows[0].id.clone(),
+        text: rows[0].text.clone(),
+        hash: rows[0].hash.clone(),
+        file: rows[0].file.clone(),
+        line: rows[0].line,
+        section: String::new(),
+        done_when: None,
+        bare: rows[0].bare.clone(),
+    };
+    let goals = of_items(t.path(), &[approved]);
+    assert_eq!((goals.len(), goals[0].id.as_str()), (1, "G2"));
 }

@@ -115,6 +115,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         log: vec![],
         goals: Default::default(),
         planned: Default::default(),
+        cuts: Default::default(),
         changed: Default::default(),
         readiness: vec![],
         no_tracker: false,
@@ -163,8 +164,9 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
     for (n, it) in p.items.iter_mut().enumerate() {
         it.id = format!("i{n}");
     }
-    p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items);
-    p.planned = crate::planning::read(&root, &p.items);
+    let plan = crate::planning::read(&root, &p.items);
+    (p.planned, p.cuts) = (plan.planned, plan.cuts);
+    p.goals = crate::goals::tie(std::mem::take(&mut p.goals.list), &p.items, &p.planned);
     for (n, it) in p.code_todos.iter_mut().enumerate() {
         it.id = format!("c{n}");
     }

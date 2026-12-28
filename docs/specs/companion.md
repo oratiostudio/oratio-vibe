@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
-Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 and CA6 are built too (sections 8
-and 9). This spec covers CA1 to CA6.
+Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA7 are built too (sections 8
+to 10). This spec covers CA1 to CA7.
 
 ## 1. Goal
 
@@ -132,8 +132,34 @@ switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-a
 - An approval of a run goes by the item's text (of a long one, its first 240 characters). The app tells the owner to approve again after a change.
 - Not in it: adding or taking out a goal, and what the product is for and who uses it.
 
-## 10. Not in this spec
+## 10. CA7: priorities and the first version
+
+Which goal an item is for, its rough value and effort, and what is in the first release, as the project's files say it. The marks are read where
+owners, due dates and milestones are (`crates/project-core/src/planning.rs`); an item is tied to its goal as before (`goals.rs`).
+
+| What | In a row | As a table column | Read as |
+|---|---|---|---|
+| Goal | `(goal: G1)`, or the id anywhere in the text as before | Goal, Goals | The ids of [goals](../../README.md#goals) |
+| Value | `(value: high)` | Value | high, medium, low (h, med, m, l) |
+| Effort | `(effort: small)` | Effort | small, medium, large (xs, s, med, m, l, xl; low and high) |
+| Cut line | `<!-- cut line: first release -->` on a line of its own | A row that says only `Cut line: first release` | The first one in a file. What stands above it is in the first release |
+
+- **Shown** in Plan, Priorities: the open items above the cut line, below it, and in files without one, each with goal, value, effort and what is missing: no goal,
+  an unknown goal, no value, no effort, a word that cannot be read. An item's page says the same. That no file has a cut line is said too.
+- **Nothing is ordered or decided by it.** The queue, the lead runner and P0 to P3 are as before.
+- **No new write.** The marks go into an item's text with the edit of section 9, or by hand. The cut line and the columns are written by hand.
+- **A mark hides nothing.** An item's text and hash are made as before, so an approval of a text that a mark was added to is out of date. The title leaves out
+  the cells of these three columns, so that they do not push out words such as "blocked by" or "depends on". Only a cell that holds nothing but the mark is
+  left out: other words there stay part of the row. A Goal column that is itself the name of the row is no mark. A branch that the lead runner made before the mark was written still claims the item.
+- **The cut line is no item**, and the rows around it are read as if it were not there. A comment ends a table on GitHub, so a table has the row.
+- **Private as an item's text.** Under Hide private the words that could not be read are left out; ids and levels stay. In answers for a repository that is not
+  shared all of it is left out but the place of the cut line. MCP has no field for it: what stands in an item's text goes out with that text.
+- **Limits.** In a table the marks in brackets are read from the cells that make up the title. Put them at the end of a text: one in front hides an id at the start.
+  Of a repository that is not checked out, the goal, value, effort and cut line are read, but not owners and dates, as before.
+
+## 11. Not in this spec
 
 - Fetching on a click (CA13).
+- Ordering the queue by value and effort, more than one release (CA12), and setting the cut line in the app.
 - Agents that write decisions, risks or answers back (CA9).
 - Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).

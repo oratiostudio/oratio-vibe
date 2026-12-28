@@ -1,8 +1,12 @@
 //! Who an item is for, when it is due and which milestone it belongs to, where a tracker says so
 //! (docs/specs/managed-program.md, 6.4): an "Owner", "Due" or "Milestone" table column, or `(owner: …)`,
 //! `(due: 2027-01-15)` or `(milestone: …)` in a row. A date is what was typed; nothing is forecast or guessed.
+//!
+//! In the same way a row says which goal it is for, and its rough value and effort (docs/specs/companion.md, section 10): `(goal: G1)`,
+//! `(value: high)`, `(effort: small)`, or a "Goal", "Value" or "Effort" column. A tracker can have a cut line for the first release
+//! (see [`crate::parse::is_cut_line`]).
 
-use crate::parse::{clean, norm, split_row};
+use crate::parse::{clean, cut_line, is_cut_line, is_only_an_id, is_task, norm, split_row};
 use crate::{Item, Kind};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -10,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// What one row says. `owner` and `milestone` are as private as an item's text.
+/// What one row says. `owner`, `milestone`, `goal` and what could not be read are as private as an item's text.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Planned {
@@ -24,6 +28,20 @@ pub struct Planned {
     /// What was written for the date when it is no date of that form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bad_due: Option<String>,
+    /// What was written for the goal: its id, or words that name none. [`crate::goals::tie`] looks it up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    /// `high`, `medium` or `low`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// `small`, `medium` or `large`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// What was written for the value or the effort when it is none of the words for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bad_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bad_effort: Option<String>,
 }
 
 const MAX_FIELD: usize = 80;
@@ -34,8 +52,28 @@ impl Planned {
         let Some(value) = crate::goals::said(value) else {
             return;
         };
-        let value: String = value.chars().take(MAX_FIELD).collect();
+        let cut = value.chars().count() > MAX_FIELD;
+        let mut value: String = value.chars().take(MAX_FIELD).collect();
         match field {
+            "goal" => {
+                // an id that was cut is not taken for another one
+                if cut {
+                    value.push('…');
+                }
+                self.goal.get_or_insert(value);
+            }
+            "value" | "effort" => {
+                let (good, bad) = match field {
+                    "value" => (&mut self.value, &mut self.bad_value),
+                    _ => (&mut self.effort, &mut self.bad_effort),
+                };
+                if good.is_none() && bad.is_none() {
+                    match level(field, &value) {
+                        Some(l) => *good = Some(l.into()),
+                        None => *bad = Some(value),
+                    }
+                }
+            }
             "owner" => _ = self.owner.get_or_insert(value),
             "milestone" => _ = self.milestone.get_or_insert(value),
             _ if self.due.is_none() && self.bad_due.is_none() => {
@@ -77,8 +115,84 @@ fn field_of(header: &str) -> Option<&'static str> {
         "owner" => Some("owner"),
         "due" | "due date" => Some("due"),
         "milestone" => Some("milestone"),
+        "goal" | "goals" => Some("goal"),
+        "value" => Some("value"),
+        "effort" => Some("effort"),
         _ => None,
     }
+}
+
+/// The one word for a rough value or effort, from the few that are read.
+fn level(field: &str, said: &str) -> Option<&'static str> {
+    let said = said.trim().to_lowercase();
+    match (field, said.as_str()) {
+        ("value", "high" | "h") => Some("high"),
+        ("value", "low" | "l") => Some("low"),
+        ("effort", "small" | "s" | "xs" | "low") => Some("small"),
+        ("effort", "large" | "l" | "xl" | "high") => Some("large"),
+        ("value" | "effort", "medium" | "med" | "m") => Some("medium"),
+        _ => None,
+    }
+}
+
+/// The field each column of a table holds. In a table where nothing else names a row, a "Goal" column does: it is then no mark on an item.
+fn fields(header: &[String]) -> Vec<Option<&'static str>> {
+    let names = |h: &String| {
+        !is_only_an_id(h)
+            && field_of(h).is_none()
+            && !crate::done_when::is_header(h)
+            && ![
+                "id", "no", "nr", "ref", "status", "state", "progress", "priority", "prio",
+            ]
+            .contains(&norm(h).trim())
+    };
+    let task = header.iter().any(|h| is_task(h));
+    let first = header.iter().position(names);
+    let of = |(n, h): (usize, &String)| {
+        field_of(h).filter(|f| *f != "goal" || task || first.is_some_and(|at| at < n))
+    };
+    header.iter().enumerate().map(of).collect()
+}
+
+/// The columns of a table whose cells can be marks: a goal, a value or an effort.
+pub(crate) fn mark_columns(header: &[String]) -> Vec<Option<&'static str>> {
+    let mark = |f: &&'static str| matches!(*f, "goal" | "value" | "effort");
+    let all = fields(header).into_iter();
+    all.map(|f| f.filter(mark)).collect()
+}
+
+/// Whether a cell of such a column says nothing but the mark. Any other words there stay part of the row: they can say that it is blocked.
+fn is_mark(field: &str, cell: &str) -> bool {
+    static IDS: OnceLock<Regex> = OnceLock::new();
+    let cell = clean(cell);
+    if field != "goal" {
+        return level(field, &cell).is_some();
+    }
+    let ids = IDS.get_or_init(|| {
+        let id = r"(?:[A-Z]{1,5}-\d{1,5}|[A-Z]{1,3}\d{1,5})";
+        Regex::new(&format!(r"^{id}(?:(?:\s*[,;/&+]\s*|\s+(?:and\s+)?){id})*$")).unwrap()
+    });
+    ids.is_match(&cell) && crate::org::priority_of(&cell).is_none() && !crate::queue::stops(&cell)
+}
+
+/// Which of these cells of a row, each with its column, are marks. None where the row has nothing else.
+pub(crate) fn marks(columns: &[Option<&'static str>], cells: &[(usize, &str)]) -> Vec<usize> {
+    let is = |(n, c): &&(usize, &str)| {
+        let field = columns.get(*n).copied().flatten();
+        field.is_some_and(|f| is_mark(f, c))
+    };
+    let found: Vec<usize> = cells.iter().filter(is).map(|(n, _)| *n).collect();
+    match found.len() < cells.len() {
+        true => found,
+        false => vec![],
+    }
+}
+
+/// A text without its `(goal: …)`, `(value: …)` and `(effort: …)`.
+pub(crate) fn without_marks(text: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| Regex::new(r"(?i)\s*\((?:goals?|value|effort):[^()]*\)").unwrap());
+    r.replace_all(text, "").trim().to_string()
 }
 
 /// The line under a table's header: `|---|`, `| - |` and `| :-: |` alike, as the row parser reads them.
@@ -112,6 +226,9 @@ fn columns(text: &str) -> Cells {
         if t.starts_with("```") || t.starts_with("~~~") {
             in_code = !in_code;
         }
+        if !in_code && is_cut_line(line) {
+            continue;
+        }
         if in_code || !t.starts_with('|') {
             at.clear();
             continue;
@@ -125,10 +242,10 @@ fn columns(text: &str) -> Cells {
             .is_some_and(|next| divider(&cells_of(next)))
         {
             width = cells.len();
-            at = cells
-                .iter()
+            at = fields(&cells)
+                .into_iter()
                 .enumerate()
-                .filter_map(|(c, h)| Some((c, field_of(h)?)))
+                .filter_map(|(c, f)| Some((c, f?)))
                 .collect();
             continue;
         }
@@ -150,7 +267,9 @@ fn columns(text: &str) -> Cells {
 /// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
 fn tokens(planned: &mut Planned, text: &str, line: &str) {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| Regex::new(r"(?i)\((owner|due|milestone):\s*([^()]+)\)").unwrap());
+    let r = R.get_or_init(|| {
+        Regex::new(r"(?i)\((owner|due|milestone|goals?|value|effort):\s*([^()]+)\)").unwrap()
+    });
     let quoted: String = line
         .split('`')
         .skip(1)
@@ -159,22 +278,39 @@ fn tokens(planned: &mut Planned, text: &str, line: &str) {
         .join(" ");
     for c in r.captures_iter(text) {
         if !quoted.contains(&c[0]) {
-            planned.put(&c[1].to_lowercase(), c[2].trim());
+            planned.put(field_of(&c[1]).unwrap_or_default(), c[2].trim());
         }
     }
 }
 
-/// What the rows of `items` say, by `Item::id`. A row that says nothing is left out. Only trackers are read: anyone can
-/// word the title of an issue.
-pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
+/// What the trackers of a project say beside its items.
+#[derive(Default)]
+pub struct Plan {
+    /// What the rows say, by `Item::id`. A row that says nothing is left out.
+    pub planned: BTreeMap<String, Planned>,
+    /// The line of the cut line, by file.
+    pub cuts: BTreeMap<String, u32>,
+}
+
+/// What the files of `items` say. Only trackers are read: anyone can word the title of an issue.
+pub fn read(root: &Path, items: &[Item]) -> Plan {
+    read_from(items, |file| {
+        crate::manifest::resolve_inside(root, file)
+            .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
+            .and_then(|f| std::fs::read_to_string(f).ok())
+    })
+}
+
+/// The same, with the text of a file from `text_of`.
+pub(crate) fn read_from(items: &[Item], text_of: impl Fn(&str) -> Option<String>) -> Plan {
     let mut files: HashMap<&str, (String, Cells)> = HashMap::new();
-    let mut out = BTreeMap::new();
+    let mut out = Plan::default();
     for it in items.iter().filter(|i| i.kind != Kind::Issue) {
         let (text, table) = files.entry(&it.file).or_insert_with(|| {
-            let text = crate::manifest::resolve_inside(root, &it.file)
-                .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
-                .and_then(|f| std::fs::read_to_string(f).ok())
-                .unwrap_or_default();
+            let text = text_of(&it.file).unwrap_or_default();
+            if let Some(line) = cut_line(&text) {
+                out.cuts.insert(it.file.clone(), line);
+            }
             let table = columns(&text);
             (text, table)
         });
@@ -185,7 +321,7 @@ pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
         let line = text.lines().nth((it.line as usize).saturating_sub(1));
         tokens(&mut planned, it.whole(), line.unwrap_or_default());
         if planned != Planned::default() {
-            out.insert(it.id.clone(), planned);
+            out.planned.insert(it.id.clone(), planned);
         }
     }
     out
@@ -203,7 +339,7 @@ mod tests {
         for (n, it) in items.iter_mut().enumerate() {
             it.id = format!("i{n}");
         }
-        let map = read(t.path(), &items);
+        let map = read(t.path(), &items).planned;
         items
             .iter()
             .map(|i| map.get(&i.id).cloned().unwrap_or_default())
@@ -248,6 +384,41 @@ mod tests {
         );
         assert_eq!(got[0].owner.as_deref(), Some("Ann"));
         assert_eq!(got[1], Planned::default());
+    }
+
+    #[test]
+    fn a_goal_a_value_and_an_effort_are_read() {
+        let said = |p: &Planned| {
+            let all = [&p.goal, &p.value, &p.effort, &p.bad_value, &p.bad_effort];
+            all.map(|f| f.clone().unwrap_or_default())
+        };
+        let text = "# Roadmap\n\n| Task | Status | Goal | Value | Effort |\n|---|---|---|---|---|\n| One | todo | G1 | H | xl |\n| Two (value: low) | todo | – | huge | |\n<!-- cut line: first release -->\n| Six | todo | G2 | low | m |\n\n- [ ] Three (goal: G1, G2) (value: Medium) (Effort: small) (value: low)\n- [ ] Four `(value: high)` (effort: 2 days)\n- [ ] Five\n";
+        let got: Vec<_> = read_text(text).iter().map(said).collect();
+        assert_eq!(
+            got,
+            [
+                ["G1", "high", "large", "", ""],
+                ["", "", "", "huge", ""],
+                ["G2", "low", "medium", "", ""],
+                ["G1, G2", "medium", "small", "", ""],
+                ["", "", "", "", "2 days"],
+                ["", "", "", "", ""],
+            ]
+        );
+        let items = parse_markdown("ROADMAP.md", text, &role_for("ROADMAP.md").unwrap());
+        let plan = read_from(&items, |_| Some(text.into()));
+        assert_eq!(plan.cuts, BTreeMap::from([("ROADMAP.md".to_string(), 7)]));
+        // where it names the row, it is not what the row is for
+        let own =
+            "# Roadmap\n\n| Goal | Owner | Status |\n|---|---|---|\n| Open fast | Ann | todo |\n";
+        assert_eq!(read_text(own)[0].goal, None);
+        // an id that was cut off is not another one
+        let long = format!("- [ ] Six (goal: {}G12)\n", "x".repeat(MAX_FIELD - 3) + " ");
+        let goal = read_text(&long)[0].goal.clone().unwrap();
+        assert!(
+            goal.ends_with("G1…") && crate::goals::ids_in(&goal).is_empty(),
+            "{goal}"
+        );
     }
 
     #[test]

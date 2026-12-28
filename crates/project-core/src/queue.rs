@@ -233,7 +233,14 @@ pub fn branch_words(text: &str) -> String {
 /// or the runner's `queue/` branch for exactly this item (see [`branch_words`]).
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
-        return branch_words(branch_text(it)) == without_job_tag(rest);
+        let words = without_job_tag(rest);
+        // a goal, a value or an effort can have been written into the row after the branch was made
+        let before = || {
+            let texts = [it.text.as_str(), it.title(), &it.source.name];
+            let mut texts = texts.map(crate::planning::without_marks).into_iter();
+            texts.any(|t| !t.is_empty() && branch_words(&t) == words)
+        };
+        return branch_words(branch_text(it)) == words || before();
     }
     let Some(rest) = AGENT_PREFIXES
         .iter()
@@ -615,6 +622,7 @@ pub(crate) mod tests {
             log: vec![],
             goals: Default::default(),
             planned: Default::default(),
+            cuts: Default::default(),
             changed: Default::default(),
             readiness: vec![],
             no_tracker: false,
@@ -996,6 +1004,46 @@ pub(crate) mod tests {
         let other = read("i1", "- [ ] Docs (done when: the import opens)");
         let branch = "queue/docs-done-when-the-export-opens-j1a1";
         assert!(branch_names_item(branch, &one) && !branch_names_item(branch, &other));
+    }
+
+    #[test]
+    fn a_branch_made_before_a_mark_was_written_still_holds_its_row() {
+        let read = |md: &str| {
+            let role = crate::parse::role_for("ROADMAP.md").unwrap();
+            crate::parse::parse_markdown("ROADMAP.md", md, &role).remove(0)
+        };
+        let table = |head: &str, line: &str, row: &str| {
+            read(&format!(
+                "| Task |{head} Notes | Status |\n|---|{line}---|---|\n| {row} | todo |\n"
+            ))
+        };
+        let marks = "(goal: G1) (value: medium) (effort: large)";
+        for (before, after) in [
+            (
+                read("- [ ] Sell bread\n"),
+                read(&format!("- [ ] Sell bread {marks}\n")),
+            ),
+            (
+                read("- [ ] Export\n"),
+                read(&format!("- [ ] Export {marks}\n")),
+            ),
+            (
+                table("", "", "Sell | fresh bread"),
+                table(" Value |", "---|", "Sell | medium | fresh bread"),
+            ),
+            (
+                table("", "", "Export | –"),
+                table(" Value |", "---|", "Export | medium | –"),
+            ),
+        ] {
+            let branch = format!("queue/{}-j3a1", branch_words(branch_text(&before)));
+            assert!(branch_names_item(&branch, &before), "{branch}");
+            assert!(branch_names_item(&branch, &after), "{branch}");
+            assert!(!branch_names_item(
+                &branch,
+                &read("- [ ] Sell cake (value: medium)\n")
+            ));
+        }
     }
 
     #[test]

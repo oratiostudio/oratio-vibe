@@ -12,6 +12,7 @@ use crate::landed::slug_of;
 use crate::model::{Item, Kind};
 use crate::org::priority_of;
 use crate::parse::{self, clean, norm, split_row, status_cell, status_col, status_state, FileRole};
+use crate::planning;
 use crate::program_lead::unseen;
 use crate::pull_view::plain_text;
 use crate::readiness::{holding, Need};
@@ -584,6 +585,13 @@ fn title_cells(f: &File, ix: usize) -> Result<(Vec<String>, Vec<(usize, Range<us
         .cloned()
         .enumerate()
         .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
+        .collect();
+    // nor a goal, a value or an effort: the first two beside those
+    let said: Vec<_> = filled.iter().map(|(n, c)| (*n, &line[c.clone()])).collect();
+    let marks = planning::marks(&planning::mark_columns(&header), &said);
+    let filled: Vec<_> = filled
+        .into_iter()
+        .filter(|(n, _)| !marks.contains(n))
         .collect();
     let (two, others) = filled.split_at(filled.len().min(2));
     let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
