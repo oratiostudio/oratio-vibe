@@ -5,6 +5,7 @@ use crate::guard;
 use crate::launch::{self, clean_prompt, Launched, SessionId, Tool};
 use project_core::brief::{self, MAX_PROMPT_FORM};
 use project_core::launches::{self, Launch};
+use project_core::planning;
 use serde::Serialize;
 use std::path::Path;
 
@@ -21,7 +22,12 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
     let brief = brief::for_agent(project, data_dir, use_gh);
     let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 1;
     // a row of a tracker must not pass for the start or the end of the brief
-    let task: String = brief::beside(&clean_prompt(task))
+    // a check is as private as the brief
+    let task = match brief.withheld {
+        true => planning::withhold_from_prompt(task),
+        false => task.to_string(),
+    };
+    let task: String = brief::beside(&clean_prompt(&task))
         .chars()
         .take(room)
         .collect();
@@ -360,6 +366,25 @@ mod tests {
             project_core::exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
             assert!(prompt().contains("Track llamas"));
             assert!(!preview(dir, None, false, "x").prompt.contains("llamas"));
+        }
+    }
+
+    #[test]
+    fn the_check_of_an_item_stays_out_of_the_prompt_of_a_private_project() {
+        let task = "Pick up \"Ship (done when: llamas)\". Its check, copied from the tracker: «llamas». In the pull request, say.";
+        let private = Some("schema = 1\nvisibility = \"private\"\n");
+        for (manifest, open) in [(None, false), (private, false), (PUBLIC, true)] {
+            let (t, p) = with_brief(manifest, "x");
+            let shown = preview(
+                Path::new(&p.path),
+                Some(&t.path().join("data")),
+                false,
+                task,
+            );
+            for prompt in [&shown.prompt, &shown.copied] {
+                assert_eq!(prompt.contains("llamas"), open, "{prompt}");
+                assert_eq!(prompt.contains("check is withheld"), !open, "{prompt}");
+            }
         }
     }
 

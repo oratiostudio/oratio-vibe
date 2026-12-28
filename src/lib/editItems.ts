@@ -32,6 +32,24 @@ export const isHeld = (g: Gate): boolean => g.left.length > 0 && !(g.aside && g.
 /** One item a line. A list or checkbox mark that was pasted along is not part of it. */
 export const itemLines = (text: string): string[] => text.split("\n").map((l) => l.replace(/^\s*(?:[-*+]\s+)?(?:\[ \]\s+)?/, "").trim()).filter(Boolean);
 
+/** A check that stays whole inside `(done when: …)`: one line, no backticks, and a bracket without its pair made square. */
+export function checkText(check: string): string {
+  const chars = [...check.replace(/`/g, "'").replace(/\s+/g, " ").trim()];
+  const open: number[] = [];
+  chars.forEach((c, i) => {
+    if (c === "(") open.push(i);
+    else if (c === ")" && open.pop() === undefined) chars[i] = "]";
+  });
+  for (const i of open) chars[i] = "[";
+  return chars.join("");
+}
+
+/** The one new item with its acceptance check. With more than one item nothing says whose it is, so none gets it. */
+export const checkedLines = (items: string[], check: string): string[] => {
+  const said = checkText(check);
+  return said && items.length === 1 ? [`${items[0]} (done when: ${said})`] : items;
+};
+
 /** The same lines, each saying what it waits for, in words that `depends.rs` reads. */
 export const waitingLines = (items: string[], names: string[]): string[] =>
   names.length ? items.map((i) => `${i.replace(/[\s.,;:]+$/, "")}, depends on ${names.join(", and after ")}`) : items;

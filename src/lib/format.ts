@@ -44,8 +44,38 @@ export function itemsIn(p: Project, s: State): Item[] {
   return p.items.filter((i) => i.state === s);
 }
 
+const TOKEN = "(done when:";
+
+/** `text` without its `(done when: …)`, for where the check is shown on its own or may not be shown. Brackets inside are counted, as in
+ * `planning.rs`. One that is cut off goes to the end. */
+export function withoutCheck(text: string): string {
+  const low = text.toLowerCase();
+  let out = "", from = 0;
+  for (let at = low.indexOf(TOKEN); at >= 0; at = low.indexOf(TOKEN, from)) {
+    let depth = 1, end = at + TOKEN.length;
+    for (; end < text.length && depth > 0; end++) {
+      if (text[end] === "`" && text.indexOf("`", end + 1) > 0) end = text.indexOf("`", end + 1);
+      else if (text[end] === "(") depth++;
+      else if (text[end] === ")") depth--;
+    }
+    out += text.slice(from, at);
+    from = depth > 0 ? text.length : end;
+    if (depth > 0 && text.endsWith("…")) out = `${out.trimEnd()}…`;
+  }
+  return from === 0 && out === "" ? text : (out + text.slice(from)).replace(/\s+/g, " ").trim();
+}
+
+/** The prompt of an item without its check, for when the app could not say whether it may leave. As `withhold_from_prompt`. */
+export const withoutChecks = (prompt: string): string =>
+  withoutCheck(prompt.replace(/Its check, copied from the tracker: «[^»]*»\.?/g, "Its check is withheld: read it in the tracker, at the file and line above."));
+
 export function taskPrompt(p: Project, it: Item): string {
-  return `Pick up this task in ${p.name}: "${it.text}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything.`;
+  const check = p.planned?.[it.id]?.doneWhen;
+  // the two marks are what the app takes the check out by, so the check itself has neither
+  const done = check
+    ? `Its check, copied from the tracker: «${check.replace(/[«»]/g, "'")}». In the pull request, add a part named "Done when": the check, and how you tried it.`
+    : `No acceptance check is written down for it: in the pull request, add a part named "Done when" with the check you used and how you tried it.`;
+  return `Pick up this task in ${p.name}: "${check ? withoutCheck(it.text) : it.text}" (${it.file}:${it.line}${it.section ? `, under ${it.section}` : ""}). Read that section first, check for in-flight claims or open pull requests that touch the same files, then propose a short plan before changing anything. ${done}`;
 }
 
 export function projectPrompt(p: Project): string {

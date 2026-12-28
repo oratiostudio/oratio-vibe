@@ -686,10 +686,13 @@ fn build_record(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let goals = project_core::goals::of_items(dir, &items);
+    let brief = brief();
+    let mut items = items;
+    project_core::planning::fill_checks(dir, &mut items, !brief.withheld);
     Ok(RunRecord {
         id: format!("{}-{secs}", slug(&name)),
         goals,
-        brief: Some(brief()),
+        brief: Some(brief),
         project: launch::strip_verbatim(&dir.to_string_lossy()),
         project_name: name,
         created: iso_utc(secs),
@@ -2338,6 +2341,7 @@ mod tests {
                 file: i.file,
                 line: i.line,
                 section: i.section,
+                done_when: None,
             })
             .collect();
         assert_eq!(shown.len(), 2);
@@ -2374,6 +2378,7 @@ mod tests {
                     file: i.file,
                     line: i.line,
                     section: i.section,
+                    done_when: None,
                 })
                 .collect()
         };
@@ -2486,6 +2491,7 @@ mod tests {
             file: file.into(),
             line: 1,
             section: String::new(),
+            done_when: None,
         }
     }
 
@@ -2611,6 +2617,81 @@ mod tests {
         assert!(brief < open.find("## Approved queue").unwrap());
         let closed = open.lines().filter(|l| *l == "QUEUE-DATA>>>").count();
         assert_eq!(closed, 3, "{open}");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_check_comes_from_the_tracker_and_stays_home_where_text_may_not_leave() {
+        let (proj, runs, base) = fixture("checks");
+        let data = base.join("data");
+        std::fs::create_dir_all(proj.join(".agentic")).unwrap();
+        std::fs::write(
+            proj.join("ROADMAP.md"),
+            "# Roadmap\n- [ ] Ship\n  Done when: llamas arrive\n",
+        )
+        .unwrap();
+        let sent = || {
+            let row = project_core::scan::task_rows(&proj).remove(0);
+            vec![ApprovedItem {
+                id: "i0".into(),
+                text: row.text,
+                hash: row.hash,
+                file: row.file,
+                line: row.line,
+                section: row.section,
+                done_when: Some("forged by the window".into()),
+            }]
+        };
+        let both = |vis: &str, secs: i64| {
+            let text = format!("schema = 1\nvisibility = \"{vis}\"\n");
+            std::fs::write(proj.join(".agentic/project.toml"), text).unwrap();
+            let limits = Limits::default;
+            let shown = preview_run(
+                &proj,
+                Some(&data),
+                sent(),
+                vec![],
+                limits(),
+                None,
+                false,
+                false,
+            )
+            .unwrap()
+            .handoff;
+            let brief = || brief::for_agent(&proj, Some(&data), false);
+            let record = prepare_run(
+                &proj,
+                brief,
+                &runs,
+                sent(),
+                vec![],
+                limits(),
+                None,
+                secs,
+                false,
+            )
+            .unwrap();
+            let written = std::fs::read_to_string(&record.handoff_file).unwrap();
+            for md in [&shown, &written] {
+                assert!(!md.contains("forged"), "{md}");
+            }
+            let line = |md: &str| {
+                md.lines()
+                    .find(|l| l.starts_with("   Done when:"))
+                    .map(String::from)
+            };
+            assert_eq!(line(&shown), line(&written));
+            written
+        };
+        for vis in ["unknown", "private"] {
+            let shut = both(vis, 1);
+            assert!(!shut.contains("llamas"), "{shut}");
+            assert!(
+                shut.contains("   Done when: withheld, read it at ROADMAP.md:2\n"),
+                "{shut}"
+            );
+        }
+        assert!(both("public", 2).contains("   Done when: llamas arrive\n"));
         std::fs::remove_dir_all(&base).ok();
     }
 

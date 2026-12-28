@@ -139,7 +139,9 @@ fn names_of(it: &Item) -> Vec<Name> {
     // the long form, without its marks: the short one may end before the name does
     let long = it.full_text.as_ref();
     let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
-    let mut out = in_text(long.as_deref().unwrap_or(&it.text));
+    let text = long.as_deref().unwrap_or(&it.text);
+    // what an acceptance check names is not waited for
+    let mut out = in_text(&crate::planning::blank_check(text));
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
 }

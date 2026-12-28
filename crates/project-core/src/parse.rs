@@ -521,6 +521,25 @@ pub(crate) fn is_separator(cells: &[String]) -> bool {
         })
 }
 
+/// Whether a line, without its indentation, is a row of a list.
+pub(crate) fn is_list_row(t: &str) -> bool {
+    let number = t.trim_start_matches(|c: char| c.is_ascii_digit());
+    let rest = match t.starts_with(['-', '*', '+']) {
+        true => &t[1..],
+        false if number.len() < t.len() => match number.strip_prefix(['.', ')']) {
+            Some(r) => r,
+            None => return false,
+        },
+        false => return false,
+    };
+    rest.starts_with(char::is_whitespace)
+}
+
+/// Whether a row says that it waits. The words of its acceptance check say nothing about that.
+fn says_blocked(body: &str) -> bool {
+    block_words(&norm(&crate::planning::blank_check(body)))
+}
+
 /// A stable id at the start of a row: `Q54`, `HD-131`, `OQ-3`. Priorities (`P0` to `P3`) are not ids.
 pub fn row_id(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -639,6 +658,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     // (status column, header line, header cell count, header names a task column)
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
     let mut waits_col = None;
+    let mut check_cols: Vec<usize> = Vec::new();
     let mut legend = false;
 
     let lines: Vec<&str> = text.lines().collect();
@@ -723,6 +743,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     // header row: look for a status-like column
                     let status_col = status_col(&cells);
                     legend = is_legend(&cells);
+                    check_cols = (0..cells.len())
+                        .filter(|c| crate::planning::is_check_header(&cells[*c]))
+                        .collect();
                     waits_col = crate::depends::column(&cells).filter(|c| Some(*c) != status_col);
                     // with a "Done when" column and no Status, nothing says whether a row is still to do
                     let unsaid = status_col.is_none() && cells.iter().any(|c| is_target(&norm(c)));
@@ -773,7 +796,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         state
                     };
                     if let Some(mut st) = state {
-                        let parts: Vec<&str> = cells
+                        let said: Vec<(usize, &str)> = cells
                             .iter()
                             .enumerate()
                             .filter(|(ix, c)| {
@@ -782,11 +805,19 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                     && c.trim() != "—"
                                     && c.trim() != "-"
                             })
-                            .map(|(_, c)| c.as_str())
+                            .map(|(ix, c)| (ix, c.as_str()))
+                            .collect();
+                        // the acceptance check is no part of the text, unless the row says nothing else
+                        let check = |ix: &usize| cells.len() == width && check_cols.contains(ix);
+                        let only = said.iter().all(|(ix, _)| check(ix));
+                        let parts: Vec<&str> = said
+                            .iter()
+                            .filter(|(ix, _)| only || !check(ix))
+                            .map(|(_, c)| *c)
                             .take(2)
                             .collect();
                         let body = parts.join(" — ");
-                        if st != State::Done && block_words(&norm(&body)) {
+                        if st != State::Done && says_blocked(&body) {
                             st = State::Blocked;
                         }
                         if let Some(mut it) = make(rel_path, ln, &section(), &body, st, Kind::Table)
@@ -806,6 +837,11 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
         table = None;
 
+        // the acceptance check of the row above, not an item of its own
+        if crate::planning::check_line(line).is_some() {
+            continue;
+        }
+
         if let Some(c) = cb.captures(line) {
             let mark = &c[2];
             let mut st = match mark {
@@ -816,7 +852,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             };
             let body = &c[3];
             if st != State::Done
-                && (block_words(&norm(body)) || cur_heading_state == Some(State::Blocked))
+                && (says_blocked(body) || cur_heading_state == Some(State::Blocked))
             {
                 st = State::Blocked;
             }
@@ -842,7 +878,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 let own = leading_done(body).filter(|_| st != State::Done);
                 if let Some(own) = own {
                     st = own;
-                } else if st != State::Done && block_words(&norm(body)) {
+                } else if st != State::Done && says_blocked(body) {
                     st = State::Blocked;
                 }
                 if let Some(it) = make(rel_path, ln, &section(), body, st, Kind::Bullet) {
@@ -1012,6 +1048,59 @@ mod tests {
         );
         assert_eq!(it[0].text, "1 — Core");
         assert_eq!(it[0].refs, Vec::<u32>::new());
+    }
+
+    #[test]
+    fn an_indented_done_when_line_is_no_item() {
+        let md = "# Roadmap\n## Next\n- [ ] Shed\n  - [ ] Done when: it stands\n - DONE WHEN: it stands\n  * [x] **Done when:** painted\n  1. done when : dry\n- Door\n done when: it shuts\n- [ ] Done when the roof holds: paint\n- Done when: at the top level\n";
+        let got: Vec<String> = parse_markdown("ROADMAP.md", md, &role())
+            .into_iter()
+            .map(|i| i.text)
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "Shed",
+                "Door",
+                "Done when the roof holds: paint",
+                "Done when: at the top level"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_words_of_a_check_block_nothing() {
+        let md = "# Roadmap\n## Next\n- [ ] A (done when: a blocked row says why)\n- B (done when: nothing is waiting on (anyone))\n- [ ] C is blocked (done when: it runs)\n\n| Task | Status |\n|---|---|\n| D (done when: the on hold mark shows) | todo |\n";
+        let got: Vec<State> = parse_markdown("ROADMAP.md", md, &role())
+            .iter()
+            .map(|i| i.state)
+            .collect();
+        use State::*;
+        assert_eq!(got, [Todo, Todo, Blocked, Todo]);
+    }
+
+    #[test]
+    fn a_check_column_is_no_part_of_the_text_unless_the_row_says_nothing_else() {
+        for head in [
+            "Done when",
+            "Acceptance",
+            "Acceptance check",
+            "**Acceptance criteria**",
+        ] {
+            let md = format!("| Task | {head} | Status |\n|---|---|---|\n| Shed | nobody is blocked | todo |\n| — | Only a check | todo |\n");
+            let got: Vec<(String, State)> = parse_markdown("PLAN.md", &md, &role())
+                .into_iter()
+                .map(|i| (i.text, i.state))
+                .collect();
+            assert_eq!(
+                got,
+                [
+                    ("Shed".into(), State::Todo),
+                    ("Only a check".into(), State::Todo)
+                ],
+                "{head}"
+            );
+        }
     }
 
     #[test]

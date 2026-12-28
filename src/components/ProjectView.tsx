@@ -235,13 +235,15 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
 
 function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean; showSource: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
-  const v = itemView(i, masked);
+  const check = masked ? undefined : p.planned?.[i.id]?.doneWhen;
+  const v = itemView(i, masked, check);
   return (
     <button className={`icard${on ? " on" : ""}`} data-item={i.id} title={v.section ? `${v.full}\n${v.section}` : v.full} onClick={() => onSel({ t: "item", id: i.id })}>
       <span className="itext">{v.tag && <span className="idtag">{v.tag}</span>} {v.rest}</span>
       {((showSource && v.short) || open.length > 0) && (
         <span className="imeta isec"><span>{showSource ? v.short : ""}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
       )}
+      {check && <span className="imeta" title={check}>Done when: {check}</span>}
       {wt && <span className="imeta wtline">{worktreeText(wt, masked)}</span>}
     </button>
   );

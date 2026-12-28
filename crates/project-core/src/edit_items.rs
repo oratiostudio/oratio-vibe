@@ -563,11 +563,23 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             }
             let status = f.status(ix, &header);
             // the two cells that make up the text of the item, as in `parse_markdown`
-            let mut of_text = all
+            let said: Vec<_> = all
                 .into_iter()
-                .filter(|c| {
+                .enumerate()
+                .filter(|(_, c)| {
                     Some(c) != status.as_ref() && !matches!(line[c.clone()].trim(), "" | "—" | "-")
                 })
+                .collect();
+            let check = |n: usize| {
+                header
+                    .get(n)
+                    .is_some_and(|h| crate::planning::is_check_header(h))
+            };
+            let only = said.iter().all(|(n, _)| check(*n));
+            let mut of_text = said
+                .into_iter()
+                .filter(|(n, _)| only || !check(*n))
+                .map(|(_, c)| c)
                 .take(2);
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| priority_of(&line[c.clone()]).is_some();
@@ -585,7 +597,9 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
     let text = &line[body.clone()];
     if priority_of(text).is_some() {
         let old = re(&OLD, MARK);
-        let m = old.find(text).unwrap();
+        // a priority that an acceptance check mentions is not the item's
+        let masked = crate::planning::blank_check(text);
+        let m = old.find(&masked).unwrap();
         static MANY: OnceLock<Regex> = OnceLock::new();
         let many = re(
             &MANY,

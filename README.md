@@ -500,6 +500,20 @@ The app starts nothing unattended and changes a project only on your click: the 
 [worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
 [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
 
+## Done when
+
+An item can say how you will know that it is done. The app reads it from the tracker, and the first of these that says something stands:
+
+- a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). The column is not part of the item's text;
+- `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, so `(done when: the export (CSV) opens)` is whole.
+  One that is never closed, or that starts between backticks, is not read;
+- an indented line below a list row that starts with `Done when:`, with or without a bullet. It is never an item of its own.
+
+A check is at most 300 characters. It shows on the item's card and page, goes into the hand-off file and the item's prompt, and is
+`doneWhen` in the MCP tools that return the item. The agent is asked to add a "Done when" part to its pull request: the check and how
+it was tried, or the check it used where none is written. For a repository that is not public and not shared, the check is left out:
+a session is told the file and line to read it at. **Add items** can write one for a new item.
+
 ## Project brief
 
 A session that starts with one task does not know what the product is for. **Brief**, under Plan, shows what the app tells it:
@@ -888,7 +902,7 @@ this computer, and what the app does about each:
 | Path | What can leave | Default and safeguard |
 | --- | --- | --- |
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
-| **The hand-off to an AI session** | The text of the items you approve, the [project brief](#project-brief), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
+| **The hand-off to an AI session** | The text of the items you approve, their ["Done when" checks](#done-when) (withheld for a private repository unless you share it), the [project brief](#project-brief), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
 | **The prompt of an item, branch, worktree or Plan next** | The task, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The brief's text is withheld for a private repository unless you share it. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
 | **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief, which also goes into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |

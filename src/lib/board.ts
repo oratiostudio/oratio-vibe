@@ -1,5 +1,5 @@
 import { shown } from "./org";
-import { worktreeLine } from "./format";
+import { withoutCheck, worktreeLine } from "./format";
 import type { Item, WorktreeInfo } from "./types";
 
 // An id like the core's `row_id` (`PX-03`, `Q54`), followed by a separator: a dash, colon, dot or bar.
@@ -14,14 +14,16 @@ export function splitId(text: string): { tag: string | null; rest: string } {
 /** The last heading of a section path such as "Roadmap › Phase 2". */
 export const shortSection = (section: string): string => section.split(" › ").pop() ?? section;
 
-/** What the board and the details may show of an item. `masked`: a private repository while Hide private is on. */
-export function itemView(i: Pick<Item, "text" | "section" | "file" | "rowId">, masked: boolean) {
+/** What the board and the details may show of an item. `masked`: a private repository while Hide private is on. `check`: its acceptance
+ * check, which is shown on its own and so not in the title too. */
+export function itemView(i: Pick<Item, "text" | "section" | "file" | "rowId">, masked: boolean, check?: string) {
   if (masked) {
     const full = shown({ text: i.text, private: true, rowId: i.rowId }, true);
     return { ...splitId(full), full, section: "", short: "" };
   }
   const section = i.section || i.file;
-  return { ...splitId(i.text), full: i.text, section, short: i.section ? shortSection(i.section) : i.file };
+  const text = check ? withoutCheck(i.text) : i.text;
+  return { ...splitId(text), full: text, section, short: i.section ? shortSection(i.section) : i.file };
 }
 
 /** Search by id, title and section, over what is on screen only, so a masked item cannot be found by its hidden words. */

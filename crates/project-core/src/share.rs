@@ -428,6 +428,7 @@ mod tests {
             crate::planning::Planned {
                 owner: Some("LLAMA".into()),
                 milestone: Some("LLAMA".into()),
+                done_when: Some("LLAMA".into()),
                 ..Default::default()
             },
         );

@@ -671,3 +671,25 @@ fn the_record_says_what_was_done_without_the_text() {
         &json!({ "by": "x", "what": "delete", "file": "", "line": 1, "row": null, "items": ["a"], "from": null, "to": null })
     ));
 }
+
+#[test]
+fn a_new_item_keeps_its_check_whatever_is_in_it() {
+    let t = with(&[("ROADMAP.md", "# Roadmap\n## Next\n- [ ] One\n")]);
+    // as the window writes it (`checkedLines`)
+    let check = "a [b] | c ] is not blocked, depends on One, [x](y) P0";
+    let item = format!("Two (done when: {check})");
+    let e = add_under("ROADMAP.md", 3, Some("Next"), &[&item]);
+    let made = preview(t.path(), &e, NOW).unwrap().new;
+    fs::write(t.path().join("ROADMAP.md"), made).unwrap();
+    let rows = crate::scan::task_rows(t.path());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].state, State::Todo);
+    let mut rows = rows;
+    rows[1].id = "two".into();
+    let got = crate::planning::read(t.path(), &rows);
+    assert_eq!(
+        got["two"].done_when.as_deref(),
+        Some("a [b] | c ] is not blocked, depends on One, x P0")
+    );
+    assert_eq!(crate::org::priority_of(&rows[1].text), None);
+}

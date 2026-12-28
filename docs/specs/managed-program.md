@@ -443,6 +443,9 @@ the MCP server's `whats_needed_from_owner` does not list them, and "Start with" 
 rows and repositories that are not checked out are not read for these fields. Plan has a "Milestones" view where a project has any of the fields. The
 fields are left out of output for a project whose text is withheld.
 
+An item's acceptance check is read the same way, and is shown on the item, not in the Milestones view:
+[companion.md, section 5](companion.md#5-ca2-done-when).
+
 ### 6.5 Step 11: add and edit items in the app
 
 **Sees.** Add an item, set its state or priority, answer a decision; a preview of the file change before saving.

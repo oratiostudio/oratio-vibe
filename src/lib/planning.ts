@@ -15,7 +15,9 @@ export function dueNote(due: string, today: string): string | null {
   return days <= SOON_DAYS ? `due ${due}` : null;
 }
 
-export const hasPlanned = (p: Project): boolean => Object.keys(p.planned ?? {}).length > 0;
+/** Whether a row says who, when or which milestone. An acceptance check alone is none of these. */
+const scheduled = (x: Planned): boolean => !!(x.owner || x.due || x.milestone || x.badDue);
+export const hasPlanned = (p: Project): boolean => Object.values(p.planned ?? {}).some(scheduled);
 
 export interface DueRow { item: Item; planned: Planned; note: string }
 
@@ -34,7 +36,7 @@ export function milestones(p: Project): Milestone[] {
   const by = new Map<string | null, Milestone>();
   for (const item of p.items) {
     const planned = p.planned?.[item.id];
-    if (!planned) continue;
+    if (!planned || !scheduled(planned)) continue;
     const name = planned.milestone ?? null;
     const m = by.get(name) ?? { name, rows: [], done: 0, due: null };
     m.rows.push({ item, planned });

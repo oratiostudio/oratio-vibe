@@ -1,16 +1,23 @@
 //! Who an item is for, when it is due and which milestone it belongs to, where a tracker says so
 //! (docs/specs/managed-program.md, 6.4): an "Owner", "Due" or "Milestone" table column, or `(owner: …)`,
 //! `(due: 2027-01-15)` or `(milestone: …)` in a row. A date is what was typed; nothing is forecast or guessed.
+//!
+//! Also its acceptance check (docs/specs/companion.md, section 5): a "Done when" column, `(done when: …)` in the row, or an
+//! indented line under a list row that starts with "Done when:". The first of these that says something stands. Brackets inside
+//! the token are counted, so `(done when: the export (CSV) opens)` is whole; one that is never closed is not read, and a token
+//! that starts between backticks is only quoted.
 
-use crate::parse::{clean, norm, split_row};
-use crate::{Item, Kind};
+use crate::handoff::ApprovedItem;
+use crate::parse::{clean, norm, plain, split_row};
+use crate::{Item, Kind, Project};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// What one row says. `owner` and `milestone` are as private as an item's text.
+/// What one row says. `owner`, `milestone` and `done_when` are as private as an item's text.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Planned {
@@ -24,17 +31,32 @@ pub struct Planned {
     /// What was written for the date when it is no date of that form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bad_due: Option<String>,
+    /// The acceptance check, in the words of the tracker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_when: Option<String>,
 }
 
 const MAX_FIELD: usize = 80;
+/// The longest acceptance check, in characters.
+pub const MAX_CHECK: usize = 300;
 
 impl Planned {
     /// The first value of a field stands: a column is read before the text of the row.
     fn put(&mut self, field: &str, value: &str) {
-        let Some(value) = crate::goals::said(value) else {
+        let Some(said) = crate::goals::said(value) else {
             return;
         };
-        let value: String = value.chars().take(MAX_FIELD).collect();
+        if field == CHECK {
+            // `value` is whole: a cell or a token is read as far as a check may go, and says when it was cut
+            let mut check: String = value.chars().take(MAX_CHECK).collect();
+            if check.len() < value.len() {
+                check.pop();
+                check.push('…');
+            }
+            self.done_when.get_or_insert(check);
+            return;
+        }
+        let value: String = said.chars().take(MAX_FIELD).collect();
         match field {
             "owner" => _ = self.owner.get_or_insert(value),
             "milestone" => _ = self.milestone.get_or_insert(value),
@@ -72,7 +94,199 @@ fn is_date(s: &str) -> bool {
     (1..=days).contains(&d)
 }
 
+const CHECK: &str = "done when";
+
+/// Whether a table column holds the acceptance check.
+pub(crate) fn is_check_header(header: &str) -> bool {
+    matches!(
+        norm(header).trim(),
+        "done when" | "acceptance" | "acceptance check" | "acceptance criteria"
+    )
+}
+
+const TOKEN: &[u8] = b"(done when:";
+
+/// One `(done when: …)` in a text: where it starts and, when its bracket is closed, the place after it.
+struct Token {
+    start: usize,
+    end: Option<usize>,
+}
+
+impl Token {
+    fn inside<'a>(&self, text: &'a str) -> Option<&'a str> {
+        Some(&text[self.start + TOKEN.len()..self.end? - 1])
+    }
+}
+
+/// The place after the code span that starts at `at`, when there is one.
+fn span_end(text: &str, at: usize) -> Option<usize> {
+    // `at` may be inside a character: only bytes are looked at
+    let rest = text.as_bytes()[at..].strip_prefix(b"`")?;
+    Some(at + rest.iter().position(|b| *b == b'`')? + 2)
+}
+
+/// Each token of `text`. With `quoting`, one that starts between backticks is only quoted and is left out.
+fn check_tokens(text: &str, quoting: bool) -> Vec<Token> {
+    let bytes = text.as_bytes();
+    let mut out = vec![];
+    let mut at = 0;
+    while at < bytes.len() {
+        if let Some(end) = span_end(text, at).filter(|_| quoting) {
+            at = end;
+            continue;
+        }
+        let here = bytes.get(at..at + TOKEN.len());
+        if !here.is_some_and(|s| s.eq_ignore_ascii_case(TOKEN)) {
+            at += 1;
+            continue;
+        }
+        let (mut i, mut depth, mut end) = (at + TOKEN.len(), 1, None);
+        while i < bytes.len() && end.is_none() {
+            if let Some(after) = span_end(text, i) {
+                i = after;
+                continue;
+            }
+            match bytes[i] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            i += 1;
+            if depth == 0 {
+                end = Some(i);
+            }
+        }
+        out.push(Token { start: at, end });
+        at = end.unwrap_or(bytes.len());
+    }
+    out
+}
+
+/// `text` with each acceptance check replaced by as many spaces, so that the words of a check are not taken for what the row says
+/// of its state, priority or dependencies. Places in the text stay where they were.
+pub(crate) fn blank_check(text: &str) -> Cow<'_, str> {
+    let tokens = check_tokens(text, true);
+    let mut out = Cow::Borrowed(text);
+    for t in tokens {
+        if let Some(end) = t.end {
+            out.to_mut()
+                .replace_range(t.start..end, &" ".repeat(end - t.start));
+        }
+    }
+    out
+}
+
+/// `text` without any acceptance check, for where it may not leave. Quoted ones and one that was cut off go too.
+pub fn without_check(text: &str) -> String {
+    let mut out = String::new();
+    let mut from = 0;
+    for t in check_tokens(text, false) {
+        out.push_str(&text[from..t.start]);
+        from = t.end.unwrap_or(text.len());
+    }
+    if from == 0 && out.is_empty() {
+        return text.to_string();
+    }
+    out.push_str(&text[from..]);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The prompt of an item (`taskPrompt` in the window) without its check, for a repository whose text is withheld. The window
+/// writes the check between `«` and `»` and takes both marks out of the check itself.
+pub fn withhold_from_prompt(prompt: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r =
+        R.get_or_init(|| Regex::new("Its check, copied from the tracker: «[^»]*»\\.?").unwrap());
+    let said = r.replace_all(
+        prompt,
+        "Its check is withheld: read it in the tracker, at the file and line above.",
+    );
+    without_check(&said)
+}
+
+/// The acceptance check of one of the items of `p`.
+pub fn check_of<'a>(p: &'a Project, it: &Item) -> Option<&'a str> {
+    // other lists of a project number their rows too
+    let own = p
+        .items
+        .iter()
+        .any(|x| x.id == it.id && x.file == it.file && x.line == it.line);
+    own.then(|| p.planned.get(&it.id)?.done_when.as_deref())?
+}
+
+/// Set the check of each approved item from the tracker, whatever was sent. Without `open` it is only said that there is one and
+/// where to read it.
+pub fn fill_checks(root: &Path, items: &mut [ApprovedItem], open: bool) {
+    let mut rows = crate::scan::task_rows(root);
+    for (n, r) in rows.iter_mut().enumerate() {
+        r.id = format!("i{n}");
+    }
+    let planned = read(root, &rows);
+    for a in items {
+        let same = |r: &&Item| r.file == a.file && r.hash == a.hash && r.section == a.section;
+        let row = rows
+            .iter()
+            .find(|r| same(r) && r.line == a.line)
+            .or_else(|| rows.iter().find(same));
+        let check = row.and_then(|r| planned.get(&r.id)?.done_when.clone());
+        a.done_when = match (check, row) {
+            (Some(c), _) if open => Some(c),
+            (Some(_), Some(r)) => Some(format!("withheld, read it at {}:{}", r.file, r.line)),
+            _ => None,
+        };
+    }
+}
+
+/// What the lines under the list row at `line` (from 1) give as its check. A line under a row nested in it is that row's.
+fn check_below(lines: &[&str], line: usize) -> Option<String> {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let own = indent(lines.get(line.checked_sub(1)?)?);
+    let mut nested: Option<usize> = None;
+    let mut in_code = false;
+    for l in &lines[line..] {
+        let t = l.trim_start();
+        if t.is_empty() {
+            continue;
+        }
+        let at = indent(l);
+        if at <= own {
+            break;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_code = !in_code;
+        }
+        if in_code {
+            continue;
+        }
+        if nested.is_some_and(|n| at <= n) {
+            nested = None;
+        }
+        if let Some(said) = check_line(l) {
+            let value = plain(said);
+            if nested.is_none() && crate::goals::said(&value).is_some() {
+                return Some(value);
+            }
+        } else if nested.is_none() && crate::parse::is_list_row(t) {
+            nested = Some(at);
+        }
+    }
+    None
+}
+
+/// What an indented "Done when:" line says, with or without a bullet or a checkbox. Such a line is no item.
+pub(crate) fn check_line(line: &str) -> Option<&str> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| {
+        Regex::new(r"(?i)^\s+(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX~/\-]\]\s+)?[*_]*done when[*_]*\s*:[*_]*\s*(.*)$")
+            .unwrap()
+    });
+    Some(r.captures(line)?.get(1)?.as_str())
+}
+
 fn field_of(header: &str) -> Option<&'static str> {
+    if is_check_header(header) {
+        return Some(CHECK);
+    }
     match norm(header).trim() {
         "owner" => Some("owner"),
         "due" | "due date" => Some("due"),
@@ -138,7 +352,16 @@ fn columns(text: &str) -> Cells {
         }
         let found: Vec<_> = at
             .iter()
-            .filter_map(|(c, f)| Some((*f, clean(cells.get(*c)?))))
+            .filter_map(|(c, f)| {
+                let cell = cells.get(*c)?;
+                // a check is longer than a cell is otherwise read
+                let value = if *f == CHECK {
+                    plain(cell)
+                } else {
+                    clean(cell)
+                };
+                Some((*f, value))
+            })
             .collect();
         if !found.is_empty() {
             out.insert(n as u32 + 1, found);
@@ -164,6 +387,21 @@ fn tokens(planned: &mut Planned, text: &str, line: &str) {
     }
 }
 
+/// The check written as a token in the row. A token does not reach from one table cell into the next.
+fn check_in_row(line: &str) -> Option<String> {
+    let parts = match line.trim_start().starts_with('|') {
+        true => cells_of(line),
+        false => vec![line.to_string()],
+    };
+    parts.iter().find_map(|part| {
+        check_tokens(part, true)
+            .iter()
+            .filter_map(|t| t.inside(part))
+            .map(plain)
+            .find(|v| crate::goals::said(v).is_some())
+    })
+}
+
 /// What the rows of `items` say, by `Item::id`. A row that says nothing is left out. Only trackers are read: anyone can
 /// word the title of an issue.
 pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
@@ -182,12 +420,25 @@ pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
         for (field, value) in table.get(&it.line).into_iter().flatten() {
             planned.put(field, value);
         }
-        let line = text.lines().nth((it.line as usize).saturating_sub(1));
+        let lines: Vec<&str> = text.lines().collect();
+        let line = lines
+            .get((it.line as usize).saturating_sub(1))
+            .copied()
+            .unwrap_or_default();
+        // what a check says, such as a date that it names, is not a field of the row
         tokens(
             &mut planned,
-            it.full_text.as_deref().unwrap_or(&it.text),
-            line.unwrap_or_default(),
+            &blank_check(it.full_text.as_deref().unwrap_or(&it.text)),
+            line,
         );
+        if let Some(check) = check_in_row(line) {
+            planned.put(CHECK, &check);
+        }
+        if matches!(it.kind, Kind::Checkbox | Kind::Bullet) {
+            if let Some(check) = check_below(&lines, it.line as usize) {
+                planned.put(CHECK, &check);
+            }
+        }
         if planned != Planned::default() {
             out.insert(it.id.clone(), planned);
         }
@@ -252,6 +503,126 @@ mod tests {
         );
         assert_eq!(got[0].owner.as_deref(), Some("Ann"));
         assert_eq!(got[1], Planned::default());
+    }
+
+    fn checks(text: &str) -> Vec<Option<String>> {
+        read_text(text).into_iter().map(|p| p.done_when).collect()
+    }
+
+    #[test]
+    fn a_check_is_read_from_a_column_the_row_or_the_line_below() {
+        for head in [
+            "Done when",
+            "Acceptance",
+            "Acceptance check",
+            "Acceptance criteria",
+        ] {
+            let md = format!("# Roadmap\n| Task | Status | {head} |\n|---|---|---|\n| One | todo | **`ls`** shows a \\| b |\n| Two | todo | - |\n| Six (done when: it is in the row) | todo | |\n");
+            assert_eq!(
+                checks(&md),
+                [
+                    Some("ls shows a | b".into()),
+                    None,
+                    Some("it is in the row".into())
+                ],
+                "{head}"
+            );
+        }
+        let md = "# Roadmap\n- [ ] Row A (Done When: the export (CSV) opens) (owner: Bo)\n- [ ] Row B (done when: `f(` is kept)\n- [ ] Row C\n\n  Done when: it works\n  Done when: not this one\n- [ ] Row D (done when: the row)\n  - Done when: the line\n- [ ] Row E\n  - [ ] Row F\n    Done when: of F\n- [ ] Row G\n  - a note\n    Done when: of the note\n  - Done when: of G\n- [ ] Row H\nDone when: not indented\n- [ ] Row I `(done when: quoted)`\n- [ ] Row J (done when: never closed\n- [ ] Row K (done when: TBD)\n  ```\n  Done when: in code\n  ```\n";
+        let got = checks(md);
+        let want = [
+            Some("the export (CSV) opens"),
+            Some("f( is kept"),
+            Some("it works"),
+            Some("the row"),
+            None,
+            Some("of F"),
+            Some("of G"),
+            None,
+            None,
+            None,
+            None,
+        ];
+        assert_eq!(got, want.map(|w| w.map(String::from)));
+        assert_eq!(read_text(md)[0].owner.as_deref(), Some("Bo"));
+    }
+
+    #[test]
+    fn a_check_is_cut_at_its_limit_also_past_where_the_text_is_cut() {
+        let long = "é".repeat(400);
+        let md = format!(
+            "# Roadmap\n- [ ] {} (done when: {long})\n",
+            "word ".repeat(60)
+        );
+        assert_eq!(
+            checks(&md),
+            [Some(format!("{}…", "é".repeat(MAX_CHECK - 1)))]
+        );
+    }
+
+    #[test]
+    fn what_a_check_names_is_not_a_field_of_the_row() {
+        let got =
+            read_text("# Roadmap\n- [ ] A (done when: rows show (due: 2027-01-01) (owner: x))\n");
+        assert_eq!(
+            got[0],
+            Planned {
+                done_when: Some("rows show (due: 2027-01-01) (owner: x)".into()),
+                ..Planned::default()
+            }
+        );
+        assert_eq!(
+            crate::org::priority_of("A (done when: no P0 is open)"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_withheld_text_loses_every_check() {
+        assert_eq!(
+            without_check("A (done when: x (y)) B `(done when: z)`"),
+            "A B ``"
+        );
+        assert_eq!(without_check("A (done when: cut off…"), "A");
+        assert_eq!(without_check("plain  text"), "plain  text");
+        let prompt = "Do \"A (done when: LLAMA)\". Its check, copied from the tracker: «LLAMA (x) \"». In the pull request, say.";
+        let said = withhold_from_prompt(prompt);
+        assert!(!said.contains("LLAMA"), "{said}");
+        assert!(
+            said.contains("Its check is withheld") && said.ends_with("In the pull request, say.")
+        );
+    }
+
+    #[test]
+    fn approved_items_get_their_check_from_the_tracker_only() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(
+            t.path().join("ROADMAP.md"),
+            "# Roadmap\n- [ ] One\n  Done when: LLAMA\n- [ ] Two\n",
+        )
+        .unwrap();
+        let items: Vec<ApprovedItem> = crate::scan::task_rows(t.path())
+            .into_iter()
+            .map(|i| ApprovedItem {
+                id: i.id,
+                text: i.text,
+                hash: i.hash,
+                file: i.file,
+                line: i.line,
+                section: i.section,
+                done_when: Some("forged".into()),
+            })
+            .collect();
+        let filled = |open: bool| {
+            let mut items = items.clone();
+            fill_checks(t.path(), &mut items, open);
+            items.into_iter().map(|i| i.done_when).collect::<Vec<_>>()
+        };
+        assert_eq!(filled(true), [Some("LLAMA".into()), None]);
+        assert_eq!(
+            filled(false),
+            [Some("withheld, read it at ROADMAP.md:2".into()), None]
+        );
     }
 
     #[test]

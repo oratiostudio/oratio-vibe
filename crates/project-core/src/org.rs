@@ -28,6 +28,8 @@ pub struct Row {
     pub private: bool,
     /// `None` for a private or unknown-visibility repository.
     pub text: Option<String>,
+    /// The item's acceptance check, withheld with its text.
+    pub done_when: Option<String>,
     #[serde(rename = "where")]
     pub at: String,
     pub hash: String,
@@ -53,8 +55,9 @@ fn open(p: &Project) -> bool {
 
 pub fn priority_of(text: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
+    let text = crate::planning::blank_check(text);
     R.get_or_init(|| Regex::new(r"\bP[0-3]\b").unwrap())
-        .find(text)
+        .find(&text)
         .map(|m| m.as_str().to_string())
 }
 
@@ -65,6 +68,9 @@ pub fn row(p: &Project, it: &Item) -> Row {
         project: p.name.clone(),
         private: !is_public(p),
         text: open.then(|| it.text.clone()),
+        done_when: crate::planning::check_of(p, it)
+            .filter(|_| open)
+            .map(str::to_string),
         at: format!("{}:{}", it.file, it.line),
         hash: it.hash.clone(),
         row_id: it.row_id.clone(),
