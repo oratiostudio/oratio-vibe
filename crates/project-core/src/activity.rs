@@ -959,6 +959,8 @@ mod tests {
             row_id: None,
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 

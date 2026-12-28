@@ -1,3 +1,4 @@
+import { titleOf } from "./format";
 import type { Ledger, OnHold, PriceTable, Programme, Project, RunRecord } from "./types";
 import { ledgerTotals, plusRunner } from "./run";
 import { mergeRunner } from "./runnerUsage";
@@ -63,7 +64,7 @@ export function rollup(
       shared.set(theirs.path, s);
     }
     for (const it of p.items.filter((i) => i.state === "blocked" && i.kind !== "codeTodo")) {
-      log.push({ project: p.name, path, kind: "blocked", text: it.text, ageSecs: null, source: "roadmap" });
+      log.push({ project: p.name, path, kind: "blocked", text: titleOf(it), ageSecs: null, source: "roadmap" });
     }
     if (costOn(path)) {
       costProjects++;

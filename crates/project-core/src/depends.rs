@@ -121,6 +121,18 @@ fn in_text(text: &str) -> Vec<Name> {
     out
 }
 
+/// What ends the last name of `text` where `rest` came after a bracket that is gone, so that `rest` does not become part of it. The list
+/// goes on after an "and".
+pub(crate) fn stop(text: &str, rest: &str) -> &'static str {
+    let ended = rest.trim_start().starts_with(['.', ';', ',', '(', ')']);
+    let more = rest.contains(char::is_alphanumeric) && !ended;
+    match more && in_text(text).last().is_some_and(|n| n.at.end == text.len()) {
+        true if joined().is_match(rest) => ",",
+        true => ";",
+        false => "",
+    }
+}
+
 /// The names in the "Depends on" cell of a table row.
 fn in_cell(cell: &str) -> Vec<Name> {
     static BRACKETS: OnceLock<Regex> = OnceLock::new();
@@ -139,7 +151,7 @@ fn names_of(it: &Item) -> Vec<Name> {
     // the long form, without its marks: the short one may end before the name does
     let long = it.full_text.as_ref();
     let long = long.map(|t| t.replace("**", "").replace("__", "").replace('`', ""));
-    let mut out = in_text(long.as_deref().unwrap_or(&it.text));
+    let mut out = in_text(long.as_deref().unwrap_or(it.title()));
     out.extend(it.depends.as_deref().map(in_cell).unwrap_or_default());
     out
 }
@@ -178,11 +190,11 @@ fn pattern(want: &str, at_start: bool) -> String {
 /// count: rows that wait for the same item would name each other. A title may itself hold the words "depends on".
 pub(crate) fn is_called(it: &Item, want: &str) -> bool {
     let want = pattern(want, false);
-    if !norm(&it.text).contains(&want) {
+    if !norm(it.title()).contains(&want) {
         return false;
     }
-    let own = in_text(&it.text);
-    let (rest, _) = own_and_named(&it.text);
+    let own = in_text(it.title());
+    let (rest, _) = own_and_named(it.title());
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))
 }
@@ -209,7 +221,7 @@ impl<'a> Named<'a> {
         Named {
             items: own
                 .map(|i| {
-                    let text = norm(&i.text);
+                    let text = norm(i.title());
                     let title = title(i, &text);
                     (i, text, title)
                 })
@@ -313,10 +325,13 @@ impl<'a> Named<'a> {
     pub fn name_for(&self, it: &Item, taken: &BTreeSet<String>) -> Option<String> {
         static P: OnceLock<Regex> = OnceLock::new();
         let p = P.get_or_init(|| Regex::new(r"^[\s:.—–-]*\(?P[0-3]\b\)?[:,.]?\s*").unwrap());
-        let title = it.row_id.as_deref().and_then(|id| it.text.strip_prefix(id));
-        let title = title.unwrap_or(&it.text);
+        let title = it
+            .row_id
+            .as_deref()
+            .and_then(|id| it.title().strip_prefix(id));
+        let title = title.unwrap_or(it.title());
         // without its own priority in front, and then without its id too: that is how a title starts
-        let text = p.find(title).map_or(&it.text[..], |m| &title[m.end()..]);
+        let text = p.find(title).map_or(it.title(), |m| &title[m.end()..]);
         let head = text.split(['.', ';', ',', '(', ')', ':', '…']).next();
         let head = head.unwrap_or("").trim();
         let mut short = String::new();
@@ -351,6 +366,7 @@ impl<'a> Named<'a> {
             text: row,
             full_text: None,
             depends: None,
+            bare: None,
             ..it.clone()
         };
         let p = pattern(want, true);

@@ -257,14 +257,9 @@ impl<'a> File<'a> {
 
     /// Whether the text of a list row goes on in the next line.
     fn goes_on(&self, ix: usize) -> bool {
-        static NEW: OnceLock<Regex> = OnceLock::new();
-        let new = re(
-            &NEW,
-            r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||```|~~~|<!--|>)",
-        );
         self.lines
             .get(ix + 1)
-            .is_some_and(|l| !l.trim().is_empty() && !new.is_match(l))
+            .is_some_and(|l| crate::parse::is_more_text(l))
     }
 
     /// The line after everything that belongs to a list row: its other lines and what is nested in it.
@@ -333,10 +328,11 @@ fn tick() -> &'static Regex {
 }
 
 /// One row, wherever it moved in the file.
-type Said<'a> = (&'a str, State, Kind);
+type Said<'a> = (&'a str, &'a str, Option<&'a str>, State, Kind);
 
 fn said(it: &Item) -> Said<'_> {
-    (&it.text, it.state, it.kind)
+    let check = it.done_when.as_deref();
+    (&it.text, it.title(), check, it.state, it.kind)
 }
 
 /// The items as they would be read, once every row but the one at `line` is seen to be as it was.
@@ -487,7 +483,7 @@ fn priority_cell(f: &File, ix: usize) -> Option<(Range<usize>, Option<String>)> 
 fn priority_now(f: &File, it: &Item) -> Option<String> {
     match priority_cell(f, it.line as usize - 1) {
         Some((_, said)) => said,
-        None => priority_of(&it.text),
+        None => priority_of(it.title()),
     }
 }
 
@@ -563,15 +559,41 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             }
             let status = f.status(ix, &header);
             // the two cells that make up the text of the item, as in `parse_markdown`
-            let mut of_text = all
+            // but not the one of its acceptance check, for which the one that names the task stands in
+            let is_check = |n: &usize| {
+                header
+                    .get(*n)
+                    .is_some_and(|h| crate::done_when::is_header(h))
+            };
+            let filled: Vec<_> = all
                 .into_iter()
-                .filter(|c| {
-                    Some(c) != status.as_ref() && !matches!(line[c.clone()].trim(), "" | "—" | "-")
-                })
-                .take(2);
+                .enumerate()
+                .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
+                .collect();
+            let (two, others) = filled.split_at(filled.len().min(2));
+            let said = |cells: &[(usize, Range<usize>)]| -> Vec<(usize, &str)> {
+                let cells = cells.iter().filter(|(n, _)| !is_check(n));
+                cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
+            };
+            let task = two
+                .iter()
+                .any(|(n, _)| is_check(n))
+                .then(|| parse::stand_in(&header, &said(two), &said(others)))
+                .flatten()
+                // a mark in it would name another milestone
+                .filter(|n| !parse::is_loose(&header[*n]));
+            let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
+            let mut of_text = two
+                .iter()
+                .chain(standing_in)
+                .filter(|(n, _)| !is_check(n))
+                .map(|(_, c)| c.clone());
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
-            let holds = |c: &Range<usize>| priority_of(&line[c.clone()]).is_some();
-            let id = parse::row_id(&clean(&line[first.clone()])).is_some();
+            let holds = |c: &Range<usize>| {
+                priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
+            };
+            let named = &line[first.clone()];
+            let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
             let cell = match second {
                 Some(s) if !holds(&first) && (holds(&s) || id) => s,
                 _ => first,
@@ -583,15 +605,17 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
         _ => return Err(ELSEWHERE.into()),
     };
     let text = &line[body.clone()];
-    if priority_of(text).is_some() {
+    // a priority that an acceptance check mentions is not the item's
+    let masked = crate::done_when::blank(text);
+    if priority_of(&masked).is_some() {
         let old = re(&OLD, MARK);
-        let m = old.find(text).unwrap();
+        let m = old.find(&masked).unwrap();
         static MANY: OnceLock<Regex> = OnceLock::new();
         let many = re(
             &MANY,
             r"\bP[0-3]\s*(?:[/,&+–—-]|\b(?:or|and|to)\b)\s*P[0-3]\b",
         );
-        if many.is_match(text) || !stands_apart(&text[..m.start()], &text[m.end()..]) {
+        if many.is_match(&masked) || !stands_apart(&masked[..m.start()], &masked[m.end()..]) {
             return Err(IN_TEXT.into());
         }
         let at = body.start + m.start()..body.start + m.end();
@@ -948,9 +972,11 @@ fn plan_add(
         .map(|t| one_line(t, "An item"))
         .collect::<Result<Vec<_>, _>>()?;
     let before = parse::parse_markdown(f.name, f.text, role);
+    // the same work with another acceptance check is the same item
+    let title = |t: &str| clean(&crate::done_when::split(t).0);
     for (n, t) in items.iter().enumerate() {
-        let text = clean(t);
-        if before.iter().any(|i| i.text == text) || items[..n].iter().any(|o| clean(o) == text) {
+        let text = title(t);
+        if before.iter().any(|i| i.title() == text) || items[..n].iter().any(|o| title(o) == text) {
             return Err(format!("This item is in the list already: {text}"));
         }
     }
@@ -1118,7 +1144,7 @@ pub fn can_wait_for(root: &Path) -> Vec<Before> {
     work.filter(|(i, _)| i.state != State::Done)
         .filter_map(|(i, _)| {
             let name = named.name_for(i, &goals)?;
-            let text = i.text.clone();
+            let text = i.title().to_string();
             Some(Before { text, name })
         })
         .collect()

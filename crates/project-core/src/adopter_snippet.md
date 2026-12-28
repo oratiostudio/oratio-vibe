@@ -8,6 +8,9 @@ files below accurate and the tool shows the true state. Follow these rules in an
 - Progress lives in plain Markdown files at the repository root, such as `ROADMAP.md`, `BACKLOG.md`, `TODO.md` and
   `IN_FLIGHT.md`. Mark each row `- [ ]` not started, `- [~]` in progress or `- [x]` done. A table row or a bullet under a
   heading such as "Backlog" counts too.
+- A row's "Done when" check (a column, `(done when: …)` in the row, or an indented `Done when:` line below it) is its
+  acceptance criterion. The pull request says, under "Done when", how it was tried, or which check you used if none is
+  written.
 - Give a row a stable id at the start (`Q54`, `HD-131`) and never reuse or renumber it. Other rows and other repositories
   cite it by that id.
 - Other tracker files (owner tasks, a decision log, a release checklist) are listed in `.agentic/project.toml` with a kind:

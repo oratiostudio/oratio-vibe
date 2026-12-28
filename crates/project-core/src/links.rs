@@ -282,7 +282,7 @@ pub fn build(projects: &[Project]) -> LinkReport {
                 line: it.line,
                 note,
             };
-            for c in repo_ref.captures_iter(&it.text) {
+            for c in repo_ref.captures_iter(it.title()) {
                 let target = c[1].to_string();
                 if looks_like_file(target.split('/').nth(1).unwrap_or("")) {
                     continue;
@@ -318,7 +318,7 @@ pub fn build(projects: &[Project]) -> LinkReport {
                     );
                 }
             }
-            for c in id_any.captures_iter(&it.text) {
+            for c in id_any.captures_iter(it.title()) {
                 let Some(owner) = owners.get(&(org.clone(), c[1].to_string())) else {
                     continue;
                 };
@@ -400,6 +400,8 @@ mod tests {
             row_id: row_id.map(String::from),
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 
@@ -457,6 +459,31 @@ mod tests {
         assert_eq!(warned(Internal, Internal), None);
         assert_eq!(warned(Private, Private), None);
         assert_eq!(warned(Public, Public), None);
+    }
+
+    #[test]
+    fn what_a_check_names_is_no_link() {
+        let mut api = proj("api", "acme", Visibility::Public, vec![]);
+        let row = item("Q54 sign it", Some("Q54"));
+        api.tracked.push(TrackedItem {
+            kind: TrackerKind::Owner,
+            item: row,
+        });
+        let links = |own: Item| {
+            let mut web = proj("web", "acme", Visibility::Public, vec![]);
+            web.items.push(own);
+            build(&[web, api.clone()]).links.len()
+        };
+        let text = "Ship (done when: Q54 and acme/api#4 are closed)";
+        assert_eq!(links(item(text, None)), 1);
+        let bare = Some("Ship".into());
+        assert_eq!(
+            links(Item {
+                bare,
+                ..item(text, None)
+            }),
+            0
+        );
     }
 
     #[test]

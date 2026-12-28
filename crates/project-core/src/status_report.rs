@@ -97,9 +97,9 @@ fn part(o: &mut String, title: &str, p: Part) {
 
 /// A row by its id and place, with its text when that is open.
 fn item(i: &Item) -> String {
-    let id = i.row_id.as_deref().filter(|id| !i.text.starts_with(id));
+    let id = i.row_id.as_deref().filter(|id| !i.title().starts_with(id));
     let id = id.map(|id| format!("{id}: ")).unwrap_or_default();
-    format!("{id}{} ({}:{})", i.text, i.file, i.line)
+    format!("{id}{} ({}:{})", i.title(), i.file, i.line)
 }
 
 fn entry(e: &LogEntry) -> String {

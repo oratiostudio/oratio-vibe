@@ -1,6 +1,6 @@
 import { blocked, blockerOf, groupByOrg, isPrivate, needsYou, shown, visibilityOf, type OrgRow } from "./org";
 import type { Project } from "./types";
-import { wtName } from "./format";
+import { titleOf, wtName } from "./format";
 import { dueRows, todayOf } from "./planning";
 import { jobsOf, jobText, unknownSessions, waitsForDecision, workRead, type Work } from "./work";
 
@@ -59,7 +59,7 @@ export function homeNeeds(projects: Project[], work: Work | null = null, today: 
   for (const p of projects) {
     for (const { item, planned, note } of dueRows(p, today).filter((r) => !there.has(`${p.path}\n${r.item.id}`))) {
       when.set(`${p.path}\n${item.id}`, planned.due!);
-      out.dates.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: item.text, rowId: item.rowId, id: item.id, file: item.file, line: item.line, blocks: [], note: planned.owner ? `${note}, owner ${planned.owner}` : note });
+      out.dates.push({ project: p.name, path: p.path, private: isPrivate(p), visibility: visibilityOf(p), text: titleOf(item), rowId: item.rowId, id: item.id, file: item.file, line: item.line, blocks: [], note: planned.owner ? `${note}, owner ${planned.owner}` : note });
     }
   }
   for (const p of projects) {

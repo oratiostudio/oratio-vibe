@@ -498,6 +498,8 @@ fn run_record(project: &str, id: &str) -> RunRecord {
             file: "ROADMAP.md".into(),
             line: 3,
             section: String::new(),
+            done_when: None,
+            bare: None,
         }],
         on_hold: vec![HeldItem {
             id: "i1".into(),

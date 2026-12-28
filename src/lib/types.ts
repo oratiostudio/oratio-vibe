@@ -6,8 +6,12 @@ export type Kind = "checkbox" | "table" | "bullet" | "codeTodo" | "issue" | "spe
 export interface Item {
   id: string; text: string; state: State; kind: Kind; file: string; line: number;
   section: string; refs: number[]; tag: string | null; hash: string; rowId?: string | null;
-  /** The whole row, only when `text` was shortened. Never shown for a masked item. */
+  /** The whole row without its acceptance check, only when that was shortened. Never shown for a masked item. */
   fullText?: string | null;
+  /** `text` without its acceptance check, only where it holds one. Show an item by `titleOf`: `text` is what its hash and an approval go by. */
+  bare?: string;
+  /** The acceptance check. As private as `text`. */
+  doneWhen?: string;
 }
 export type TrackerKind = "roadmap" | "owner" | "decisions" | "in-flight" | "procedure";
 export interface TrackedItem { kind: TrackerKind; item: Item }
@@ -82,7 +86,7 @@ export interface QueueEntry { id: string; hash: string }
 export interface OnHold { id: string; reason: string; stale?: boolean }
 /** `waits`: the ids of the unfinished items that each item waits for. */
 export interface Queue { ready: QueueEntry[]; onHold: OnHold[]; waits?: Record<string, string[]> }
-export interface ApprovedItem { id: string; text: string; hash: string; file: string; line: number; section: string }
+export interface ApprovedItem { id: string; text: string; hash: string; file: string; line: number; section: string; bare?: string; /** The check that the owner saw. An approval is refused when the tracker says another. */ doneWhen?: string }
 export interface HeldItem { id: string; text: string; reason: string }
 export interface Limits { perItemMinutes: number | null; perItemUsd: number | null; runMinutes: number | null; runUsd: number | null; perItemTokens?: number | null; runTokens?: number | null }
 /** Where a figure came from: measured by the app, reported by a session or the owner, or estimated. */

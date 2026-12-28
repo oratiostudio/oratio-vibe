@@ -58,9 +58,11 @@ Do not add items to the approved queue during the run. If something new becomes 
    inter-process calls, new dependencies, and CI or workflow permissions. Fix real defects. For a finding you decline,
    write one line saying why. Never write review results you did not get.
 6. **Check against the criteria.** Each acceptance criterion maps to a passing test or concrete evidence. If helper agents
-   built part of it, run the checks yourself rather than trusting their report.
+   built part of it, run the checks yourself rather than trusting their report. An item's "Done when" check is its
+   acceptance criterion.
 7. **Open the pull request.** Use a short imperative title and a body with: what changed, why, how it was tested, the review
-   results, anything a person must do, and the risks and how to roll back.
+   results, anything a person must do, and the risks and how to roll back. Give it a part named "Done when": the item's
+   check (for an item without one, the check you used) and how you tried it.
 8. **Watch it.** Follow the checks. Fix real failures and answer review comments with commits. Do not retry or skip a
    failing check to get green, and confirm a failure also happens on the default branch before calling it unrelated.
 9. **Merge policy. (edit)** Default: **do not merge.** Leave the pull request open and mark the item `in review` for the

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { UNLOCK } from "../lib/board";
 import { pages } from "../lib/cache";
-import { ago } from "../lib/format";
+import { ago, titleOf } from "../lib/format";
 import { checksOf, howText, landedMasked, withFiles } from "../lib/landed";
 import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { localDay, problemTexts } from "../lib/record";
@@ -228,7 +228,7 @@ function Pick({ pick, items, branch, masked, busy, notes, onNote, onDecide, onIt
               const item = itemOf(items, id);
               const name = id.startsWith("#") ? "An item without an id" : id;
               if (!item) return <li key={id}>{name} <span className="muted">(not in the task list now)</span></li>;
-              return <li key={id}><button type="button" className="linkbtn" onClick={() => onItem(item.id)}>{masked ? `${name}: ${HIDDEN_TEXT}` : item.text}</button></li>;
+              return <li key={id}><button type="button" className="linkbtn" onClick={() => onItem(item.id)}>{masked ? `${name}: ${HIDDEN_TEXT}` : titleOf(item)}</button></li>;
             })}</ul>}</dd>
             <dt>What changed?</dt>
             <dd>

@@ -227,12 +227,12 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     else {
         return false;
     };
-    let (bw, item_words) = (words(rest), words(&it.text));
+    let (bw, item_words) = (words(rest), words(it.title()));
     if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
         return false;
     }
     // a branch for what this row waits for is not work on this row
-    let (own, named) = crate::depends::own_and_named(&it.text);
+    let (own, named) = crate::depends::own_and_named(it.title());
     let (own, named) = (words(&own), words(&named));
     bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
@@ -289,10 +289,10 @@ fn build_queue_full(
             if it.state == State::Blocked {
                 return Some("marked blocked".to_string());
             }
-            if open_question().is_match(&it.text) {
+            if open_question().is_match(it.title()) {
                 return Some("cites an open question".to_string());
             }
-            let n = norm(&it.text);
+            let n = norm(it.title());
             if let Some(ph) = person_phrases.iter().find(|ph| has(&n, norm(ph).trim())) {
                 return Some(format!("needs a person or an account ({ph})"));
             }
@@ -337,7 +337,7 @@ fn build_queue_full(
         for ix in 0..cand.len() {
             if hold[ix].is_none() {
                 if let Some(t) = deps[ix].iter().find(|t| hold[**t].is_some()) {
-                    let why = format!("depends on a held item: {}", short(&cand[*t].text));
+                    let why = format!("depends on a held item: {}", short(cand[*t].title()));
                     hold[ix] = Some(why);
                     changed = true;
                 }
@@ -416,7 +416,7 @@ pub fn cross_project_holds(p: &Project, others: &[Project]) -> Vec<OnHold> {
             out.push(OnHold {
                 id: it.id.clone(),
                 stale: false,
-                reason: format!("depends on {}: {}", other.name, short(&t.text)),
+                reason: format!("depends on {}: {}", other.name, short(t.title())),
             });
         }
     }
@@ -444,29 +444,40 @@ const SKIP_DIRS: &[&str] = &[
     "Pods",
 ];
 
-/// The approved rows that are no longer unfinished rows with the same text under the same heading of the same file. Their line
+/// The approved rows that are no longer unfinished rows with the same text, title and acceptance check under the same heading of the same file. Their line
 /// may differ, except where several rows are equal: then only the line says which one was approved.
 pub fn changed_rows<'a>(
     now: &[Item],
     approved: &'a [crate::handoff::ApprovedItem],
 ) -> Vec<&'a crate::handoff::ApprovedItem> {
-    let mut rows: HashMap<(&str, &str, &str, &str), Vec<&Item>> = HashMap::new();
+    // the title can hold words that are not in the text: those after a long check, or of a cell further on
+    type Row<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        (&'a str, &'a str),
+        Option<&'a str>,
+    );
+    let mut rows: HashMap<Row, Vec<&Item>> = HashMap::new();
     for i in now {
-        rows.entry((&i.file, &i.section, &i.hash, &i.text))
+        let check = i.done_when.as_deref();
+        rows.entry((&i.file, &i.section, &i.hash, (&i.text, i.title()), check))
             .or_default()
             .push(i);
     }
-    let mut times: HashMap<(&str, &str, &str, &str), usize> = HashMap::new();
+    let row = |a: &'a crate::handoff::ApprovedItem| -> Row<'a> {
+        let check = a.done_when.as_deref();
+        (&a.file, &a.section, &a.hash, (&a.text, a.title()), check)
+    };
+    let mut times: HashMap<Row, usize> = HashMap::new();
     for a in approved {
-        *times
-            .entry((&a.file, &a.section, &a.hash, &a.text))
-            .or_default() += 1;
+        *times.entry(row(a)).or_default() += 1;
     }
     let unfinished = |i: &Item| matches!(i.state, State::Todo | State::Partial);
     approved
         .iter()
         .filter(|a| {
-            let key = (&*a.file, &*a.section, &*a.hash, &*a.text);
+            let key = row(a);
             match rows.get(&key).map(Vec::as_slice) {
                 Some([only]) => !(unfinished(only) && times[&key] == 1),
                 Some(equal) => !equal.iter().any(|i| i.line == a.line && unfinished(i)),
@@ -548,6 +559,8 @@ pub(crate) mod tests {
             row_id: None,
             full_text: None,
             depends: None,
+            bare: None,
+            done_when: None,
         }
     }
 
@@ -899,6 +912,128 @@ pub(crate) mod tests {
             ),
         ]));
         assert_eq!(ids(&q), vec!["i0", "i1"]);
+    }
+
+    /// A row as a tracker has it.
+    fn read(id: &str, line: &str) -> Item {
+        let role = crate::parse::role_for("ROADMAP.md").unwrap();
+        let md = format!("# Roadmap\n{line}\n");
+        let it = crate::parse::parse_markdown("ROADMAP.md", &md, &role).remove(0);
+        Item {
+            id: id.into(),
+            ..it
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_check_hold_claim_and_wait_for_nothing() {
+        let checks = [
+            "a manual check shows the file opens",
+            "the open question is closed",
+            "OQ-3 is closed",
+            "it depends on Second",
+            "a lawyer agrees",
+        ];
+        for check in checks {
+            let mut p = project(vec![
+                read("i0", &format!("- [ ] First (done when: {check})")),
+                read("i1", "- [ ] Second"),
+            ]);
+            p.branches = vec![branch("claude/manual-check")];
+            let q = build_queue(&p);
+            assert_eq!(ids(&q), ["i0", "i1"], "{check}: {:?}", q.on_hold);
+        }
+    }
+
+    #[test]
+    fn a_hold_quotes_a_title_and_never_a_check() {
+        let waits = read("i1", "- [ ] Paint, depends on Shed");
+        let p = project(vec![
+            read("i0", "- [ ] Shed, open question (done when: LLAMA)"),
+            waits,
+        ]);
+        let q = build_queue(&p);
+        assert_eq!(
+            q.on_hold[1].reason,
+            "depends on a held item: Shed, open question"
+        );
+        // nor that of another project, which can be a private one
+        let mut api = project(vec![read(
+            "i0",
+            "- [ ] Ship the endpoint (done when: LLAMA)",
+        )]);
+        (api.path, api.name) = ("/r/api".into(), "api".into());
+        let p = project(vec![read(
+            "i0",
+            "- [ ] Page, depends on api: Ship the endpoint",
+        )]);
+        let held = cross_project_holds(&p, &[api]);
+        assert_eq!(held[0].reason, "depends on api: Ship the endpoint");
+    }
+
+    #[test]
+    fn a_job_is_named_after_the_whole_row_as_before() {
+        let one = read("i0", "- [ ] Docs (done when: the export opens)");
+        assert_eq!(
+            job_slug(&one.text).as_deref(),
+            Some("docs-done-when-the-export-opens")
+        );
+        let other = read("i1", "- [ ] Docs (done when: the import opens)");
+        let branch = "queue/docs-done-when-the-export-opens-j1a1";
+        assert!(branch_names_item(branch, &one) && !branch_names_item(branch, &other));
+    }
+
+    #[test]
+    fn an_approval_of_another_check_is_out_of_date() {
+        let row = |check: &str| read("i0", &format!("- [ ] Ship\n  Done when: {check}"));
+        let seen = row("it runs");
+        let approved = |i: &Item| crate::handoff::ApprovedItem {
+            id: i.id.clone(),
+            text: i.text.clone(),
+            hash: i.hash.clone(),
+            file: i.file.clone(),
+            line: i.line,
+            section: i.section.clone(),
+            done_when: i.done_when.clone(),
+            bare: i.bare.clone(),
+        };
+        let sent = [approved(&seen)];
+        assert!(changed_rows(std::slice::from_ref(&seen), &sent).is_empty());
+        for now in [row("it flies"), row(""), read("i0", "- [ ] Ship")] {
+            assert_eq!(now.hash, seen.hash);
+            assert_eq!(changed_rows(&[now], &sent).len(), 1);
+        }
+        // words that the text, cut or not, does not hold: those after a long check, and of a cell further on
+        let long = "it runs ".repeat(35);
+        let staging = |on: &str| {
+            read(
+                "i0",
+                &format!("- [ ] Move (done when: {long}) on {on} only"),
+            )
+        };
+        let table = |task: &str| {
+            let md = format!("| ID | Done when | Task | Status |\n|---|---|---|---|\n| A1 | it runs | {task} | todo |");
+            read("i0", &md)
+        };
+        for (seen, now) in [
+            (staging("staging"), staging("production")),
+            (table("Export"), table("Delete all")),
+        ] {
+            assert_eq!((&now.hash, &now.done_when), (&seen.hash, &seen.done_when));
+            let sent = [approved(&seen)];
+            assert!(changed_rows(&[seen], &sent).is_empty());
+            assert_eq!(changed_rows(&[now], &sent).len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_ledger_row_names_an_item_only_by_a_title_of_its_own() {
+        let one = read("i0", "- [ ] Docs (done when: the export opens)");
+        let other = read("i1", "- [ ] Docs (done when: the import opens)");
+        let named = |all: &[Item]| one.is_named("Docs", all);
+        assert!(named(std::slice::from_ref(&one)));
+        assert!(!named(&[one.clone(), other]));
+        assert!(one.is_named(&one.text, &[]));
     }
 
     #[test]

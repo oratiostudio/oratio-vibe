@@ -361,11 +361,13 @@ fn open_worktree_in_vscode(project: String, worktree: String) -> Result<String, 
 
 /// Start the chosen AI tool in one worktree's folder. `item` is the row the prompt is about, for the record.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one flat argument per field the UI sends
 async fn open_worktree_in_claude(
     app: tauri::AppHandle,
     project: String,
     worktree: String,
     prompt: String,
+    check: Option<String>,
     item: Option<String>,
     tool: Option<String>,
     use_gh: bool,
@@ -376,6 +378,7 @@ async fn open_worktree_in_claude(
         let given = Given {
             project: &project_dir(&project)?,
             task: &prompt,
+            check: check.as_deref(),
             use_gh,
         };
         start_session(&app, &dir, "worktree", given, item, tool.as_deref())
@@ -387,6 +390,8 @@ async fn open_worktree_in_claude(
 struct Given<'a> {
     project: &'a Path,
     task: &'a str,
+    /// The acceptance check of the item that the task is about.
+    check: Option<&'a str>,
     use_gh: bool,
 }
 
@@ -413,6 +418,7 @@ fn start_session(
         data.as_deref().ok(),
         given.use_gh,
         given.task,
+        given.check,
     );
     start::start(
         data.as_deref().map_err(Clone::clone),
@@ -495,11 +501,12 @@ async fn preview_prompt_cmd(
     app: tauri::AppHandle,
     project: String,
     prompt: String,
+    check: Option<String>,
     use_gh: bool,
 ) -> Result<start::PromptPreview, String> {
     let dir = project_dir(&project)?;
     let data = data_dir(&app).ok();
-    blocking(move || start::preview(&dir, data.as_deref(), use_gh, &prompt)).await
+    blocking(move || start::preview(&dir, data.as_deref(), use_gh, &prompt, check.as_deref())).await
 }
 
 #[derive(Serialize)]
@@ -598,6 +605,7 @@ async fn open_in_claude(
     app: tauri::AppHandle,
     project: String,
     prompt: String,
+    check: Option<String>,
     item: Option<String>,
     tool: Option<String>,
     use_gh: bool,
@@ -608,6 +616,7 @@ async fn open_in_claude(
         let given = Given {
             project: &dir,
             task: &prompt,
+            check: check.as_deref(),
             use_gh,
         };
         start_session(&app, &dir, from, given, item, tool.as_deref())
@@ -863,6 +872,8 @@ fn preview_run(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    let mut items = items;
+    project_core::handoff::from_tracker(&project_core::scan::task_rows(dir), &mut items);
     let mut record = build_record(
         dir,
         || brief::for_agent(dir, data, use_gh),
@@ -911,12 +922,17 @@ fn newest_run(runs: &Path, want: &str) -> Option<RunRecord> {
 }
 
 /// The task files are read again here, not taken from what the window showed: a row that was edited, finished, put on hold or
-/// removed since then was not what the owner approved.
-fn refuse_changed(dir: &Path, items: &[ApprovedItem]) -> Result<(), String> {
+/// removed since then was not what the owner approved. Gives the items with the check and the title of the rows it compared, which is
+/// what the session gets: the files are not read for them once more.
+fn refuse_changed(dir: &Path, items: &[ApprovedItem]) -> Result<Vec<ApprovedItem>, String> {
     let now = project_core::scan::task_rows(dir);
     let changed = project_core::queue::changed_rows(&now, items).len();
     match changed {
-        0 => Ok(()),
+        0 => {
+            let mut items = items.to_vec();
+            project_core::handoff::from_tracker(&now, &mut items);
+            Ok(items)
+        }
         1 => Err("Nothing was approved: 1 of these rows changed in its file since it was shown. Look at the list again, then approve.".into()),
         n => Err(format!("Nothing was approved: {n} of these rows changed in their files since they were shown. Look at the list again, then approve.")),
     }
@@ -941,7 +957,7 @@ async fn approve_run(
 ) -> Result<Approved, String> {
     blocking(move || {
         let dir = project_dir(&project)?;
-        refuse_changed(&dir, &items)?;
+        let items = refuse_changed(&dir, &items)?;
         let (t, program) = tool_bin(tool.as_deref())?;
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2407,6 +2423,8 @@ mod tests {
                 file: i.file,
                 line: i.line,
                 section: i.section,
+                done_when: None,
+                bare: None,
             })
             .collect();
         assert_eq!(shown.len(), 2);
@@ -2443,6 +2461,8 @@ mod tests {
                     file: i.file,
                     line: i.line,
                     section: i.section,
+                    done_when: None,
+                    bare: None,
                 })
                 .collect()
         };
@@ -2555,6 +2575,8 @@ mod tests {
             file: file.into(),
             line: 1,
             section: String::new(),
+            done_when: None,
+            bare: None,
         }
     }
 
@@ -2742,6 +2764,136 @@ mod tests {
         assert!(brief < open.find("## Approved queue").unwrap());
         let closed = open.lines().filter(|l| *l == "QUEUE-DATA>>>").count();
         assert_eq!(closed, 3, "{open}");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_check_comes_from_the_tracker_and_stays_home_where_text_may_not_leave() {
+        let (proj, runs, base) = fixture("checks");
+        let data = base.join("data");
+        std::fs::create_dir_all(proj.join(".agentic")).unwrap();
+        std::fs::write(
+            proj.join("ROADMAP.md"),
+            "# Roadmap\n- [ ] Ship\n  Done when: llamas arrive\n",
+        )
+        .unwrap();
+        let sent = || {
+            let row = project_core::scan::task_rows(&proj).remove(0);
+            vec![ApprovedItem {
+                id: "i0".into(),
+                text: row.text,
+                hash: row.hash,
+                file: row.file,
+                line: row.line,
+                section: row.section,
+                done_when: Some("forged by the window".into()),
+                bare: row.bare,
+            }]
+        };
+        let both = |vis: &str, secs: i64| {
+            let text = format!("schema = 1\nvisibility = \"{vis}\"\n");
+            std::fs::write(proj.join(".agentic/project.toml"), text).unwrap();
+            let limits = Limits::default;
+            let shown = preview_run(
+                &proj,
+                Some(&data),
+                sent(),
+                vec![],
+                limits(),
+                None,
+                false,
+                false,
+            )
+            .unwrap()
+            .handoff;
+            assert!(refuse_changed(&proj, &sent()).is_err(), "forged");
+            let mut seen = sent();
+            seen[0].done_when = Some("llamas arrive".into());
+            seen[0].bare = Some("forged by the window".into());
+            assert!(refuse_changed(&proj, &seen).is_err(), "forged");
+            seen[0].bare = None;
+            let approved = refuse_changed(&proj, &seen).unwrap();
+            // a change after the comparison is not what was approved
+            let shown_file = std::fs::read_to_string(proj.join("ROADMAP.md")).unwrap();
+            let changed = shown_file.replace("llamas", "alpacas");
+            std::fs::write(proj.join("ROADMAP.md"), changed).unwrap();
+            let brief = || brief::for_agent(&proj, Some(&data), false);
+            let record = prepare_run(
+                &proj,
+                brief,
+                Default::default,
+                &runs,
+                approved,
+                vec![],
+                limits(),
+                None,
+                secs,
+                false,
+            )
+            .unwrap();
+            std::fs::write(proj.join("ROADMAP.md"), shown_file).unwrap();
+            let written = std::fs::read_to_string(&record.handoff_file).unwrap();
+            for md in [&shown, &written] {
+                assert!(!md.contains("forged") && !md.contains("alpacas"), "{md}");
+            }
+            let line = |md: &str| {
+                md.lines()
+                    .find(|l| l.starts_with("   Done when:"))
+                    .map(String::from)
+            };
+            assert_eq!(line(&shown), line(&written));
+            written
+        };
+        for vis in ["unknown", "private"] {
+            let shut = both(vis, 1);
+            assert!(!shut.contains("llamas"), "{shut}");
+            assert!(
+                shut.contains("   Done when: withheld, read it at ROADMAP.md:2\n"),
+                "{shut}"
+            );
+        }
+        // a cell and a token, and a row that changed since the window read it
+        let row = "| Shed (done when: llamas stand) | llamas sleep | $90 | todo |";
+        let table = "# Roadmap\n| Task | Done when | Cost | Status |\n|---|---|---|---|\n";
+        std::fs::write(proj.join("ROADMAP.md"), format!("{table}{row}\n")).unwrap();
+        for now in [row.to_string(), row.replace("sleep", "wake")] {
+            let old = sent();
+            std::fs::write(proj.join("ROADMAP.md"), format!("{table}{now}\n")).unwrap();
+            let shut = preview_run(
+                &proj,
+                Some(&data),
+                old,
+                vec![],
+                Limits::default(),
+                None,
+                false,
+                false,
+            );
+            let shut = shut.unwrap().handoff;
+            assert!(!shut.contains("llamas") && !shut.contains("$90"), "{shut}");
+            assert!(shut.contains("[i0] Shed |"), "{shut}");
+            assert!(
+                shut.contains("withheld, read it at ROADMAP.md:4\n"),
+                "{shut}"
+            );
+        }
+        std::fs::write(
+            proj.join("ROADMAP.md"),
+            "# Roadmap\n- [ ] Ship\n  Done when: llamas arrive\n",
+        )
+        .unwrap();
+        assert!(both("public", 2).contains("   Done when: llamas arrive\n"));
+        // what the window showed was not what the tracker says, so nothing is approved
+        let mut items = sent();
+        assert!(refuse_changed(&proj, &items).is_err());
+        items[0].done_when = Some("llamas arrive".into());
+        refuse_changed(&proj, &items).unwrap();
+        std::fs::write(
+            proj.join("ROADMAP.md"),
+            "# Roadmap\n- [ ] Ship\n  Done when: alpacas arrive\n",
+        )
+        .unwrap();
+        assert!(refuse_changed(&proj, &items).is_err());
         std::fs::remove_dir_all(&base).ok();
     }
 

@@ -578,3 +578,12 @@ fn following_renames_in_the_git_config_changes_nothing() {
     assert_eq!(got.status, "ok");
     assert_eq!(got.points.len(), 1);
 }
+
+#[test]
+fn rows_with_one_title_and_other_checks_are_ticked_apart() {
+    let role = parse::role_for("ROADMAP.md").unwrap();
+    let md = "# Roadmap\n- [x] Docs (done when: the export opens)\n- [ ] Docs (done when: the import opens)\n";
+    let rows = parse::parse_markdown("ROADMAP.md", md, &role);
+    assert_eq!(rows[0].title(), rows[1].title());
+    assert!(ticked_in(&rows, &rows[0]) && !ticked_in(&rows, &rows[1]));
+}

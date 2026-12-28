@@ -501,6 +501,26 @@ The app starts nothing unattended and changes a project only on your click: the 
 [worktree-core](https://github.com/oratiostudio/worktree-explorer)'s checks (see below); broader pruning is still
 [worktree-explorer](https://github.com/oratiostudio/worktree-explorer)'s job. Design notes: [docs/RUNNER_DESIGN.md](docs/RUNNER_DESIGN.md).
 
+## Done when
+
+An item can say how you will know that it is done. The app reads it from the tracker, and the first of these that says something stands:
+
+- a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). In a row with more cells than its
+  table, nothing says which one is the check, so none is read;
+- `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, but not those between backticks, so
+  `(done when: the export (CSV) opens)` is whole. One that is never closed goes to the end of its line or cell and ends in "…". One that
+  starts between backticks is only quoted;
+- a line that starts with `Done when:`, with or without a bullet, indented below a list row. Only that line is read. It belongs to the
+  row it is nested in and is no item of its own; a checkbox that is nested in no item is an item like any other.
+
+A check is at most 300 characters. The app shows it beside the item and not in its title, and its words say nothing about the item: "no P0
+is open" in a check gives no priority, and "blocked" there blocks nothing. It shows on the item's card and page and in the queue you
+approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval in the
+app is refused when the check changed since you saw it. The lead runner compares only the text of the row, so for it a check in a line below
+the row, or in a later column, is not part of what was approved. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
+none, and how it was tried. For a repository that is not public and not shared, the check is left out: a session is told the file and line to
+read it at. So is a prompt copied for a repository that is not checked out. **Add items** can write one for a new item.
+
 ## Project brief
 
 A session that starts with one task does not know what the product is for. **Brief**, under Plan, shows what the app tells it:
@@ -913,8 +933,8 @@ this computer, and what the app does about each:
 | Path | What can leave | Default and safeguard |
 | --- | --- | --- |
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
-| **The hand-off to an AI session** | The text of the items you approve, the [project brief](#project-brief), your open [guidance notes](#guidance-notes), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
-| **The prompt of an item, branch, worktree or Plan next** | The task, your open guidance notes, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The text of the notes and of the brief is withheld for a private repository unless you share it. |
+| **The hand-off to an AI session** | The text of the items you approve, their ["Done when" checks](#done-when) (withheld for a private repository unless you share it), the [project brief](#project-brief), your open [guidance notes](#guidance-notes), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
+| **The prompt of an item, branch, worktree or Plan next** | The task, an item's "Done when" check, your open guidance notes, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The check and the text of the notes and of the brief are withheld for a private repository unless you share it. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
 | **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief and guidance notes, which also go into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
