@@ -1063,8 +1063,11 @@ fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() 
         check((kind, &[cursor, helped]), (kind, &[grok]), &[helped, grok]);
     }
     // weaker signs of Cursor's own do not keep the wrong one
-    let (old, new) = (("pull", &[cursor][..]), ("pull", &[grok, helped][..]));
-    check(old, new, &[grok, helped]);
+    for kind in ["pull", "unknown"] {
+        let (old, new) = ((kind, &[cursor][..]), (kind, &[branch, grok][..]));
+        check(old, new, &[branch, grok]);
+    }
+    check(("unknown", &[cursor]), ("pull", &[grok]), &[grok]);
     let fewer = Facts {
         commits: 2,
         ..of("pull", &[cursor])
@@ -1073,6 +1076,7 @@ fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() 
     assert_eq!(kept, [sign(cursor), sign(grok)]);
     // git alone does not take back what GitHub said
     check(("pull", &[cursor]), ("unknown", &[grok]), &[cursor]);
+    check(("pull", &[cursor]), ("direct", &[grok]), &[cursor, grok]);
     // both signed it, or this version saved both already, or it was told by something else
     check(
         ("pull", &[cursor]),

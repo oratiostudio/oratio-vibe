@@ -653,21 +653,23 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
             next.models.push(m.clone());
         }
     }
-    // Grok Build signs with Cursor's address, which older versions of this app saved as Cursor. What git alone says is
-    // enough to put right only what git alone said.
-    // It is left alone when this read holds that sign too, or fewer commits, one of which may have had it.
+    // Grok Build signs with Cursor's address, which older versions of this app saved as Cursor. That sign is replaced once,
+    // unless this read holds it too, or saw less than the one before: another way of landing, or fewer commits.
     let wrong = |a: &Sign| a.agent == "cursor" && a.role == "authored" && a.confidence == "high";
     let grok = |f: &Facts| f.agents.iter().any(|a| a.agent == "grok");
     if grok(new)
         && !grok(old)
         && !new.agents.iter().any(wrong)
         && new.commits >= old.commits
-        && (new.how.kind != "unknown" || old.how.kind == "unknown")
-        && next.agents.iter().any(wrong)
+        && (new.how.kind == old.how.kind || old.how.kind == "unknown")
+        && old.agents.iter().any(wrong)
     {
         next.agents.retain(|a| !wrong(a));
-        next.agents
-            .extend(new.agents.iter().filter(|a| a.agent == "grok").cloned());
+        for a in &new.agents {
+            if matches!(a.agent.as_str(), "grok" | "cursor") && !next.agents.contains(a) {
+                next.agents.push(a.clone());
+            }
+        }
     }
     // nothing is known of how it landed: what git alone says never replaces anything
     if new.how.kind == "unknown" {
