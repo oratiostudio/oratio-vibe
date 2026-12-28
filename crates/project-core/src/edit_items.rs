@@ -278,11 +278,16 @@ impl<'a> File<'a> {
 
     /// The header row of the table that a line is in, and the rows of that table.
     fn table(&self, ix: usize) -> Option<(Vec<String>, Range<usize>)> {
-        let is = |i: usize| self.lines[i].trim_start().starts_with('|');
-        if !is(ix) {
+        let row = |i: usize| self.lines[i].trim_start().starts_with('|');
+        // as the parser reads it: over the cut line, unless a table is written anew below it
+        let is = |i: usize| {
+            row(i) || parse::is_cut_line(self.lines[i]) && !parse::starts_table(&self.lines, i + 1)
+        };
+        if !row(ix) {
             return None;
         }
-        let first = (0..=ix).rev().take_while(|i| is(*i)).last()?;
+        let first = (0..=ix).rev().take_while(|i| is(*i));
+        let first = first.filter(|i| row(*i)).last()?;
         let end = (ix..self.lines.len()).find(|i| !is(*i));
         Some((
             split_row(self.lines[first]),

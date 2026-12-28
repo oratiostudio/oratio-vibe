@@ -125,7 +125,8 @@ impl Item {
     /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
         let named = |i: &Item| row == i.text || row == i.title();
-        let before = |i: &Item| named(i) || row == i.name();
+        let was = crate::planning::without_marks(row);
+        let before = |i: &Item| named(i) || was == i.name();
         let only = |is: &dyn Fn(&Item) -> bool| {
             let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && is(i);
             is(self) && !all.iter().any(other)

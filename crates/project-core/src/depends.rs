@@ -190,11 +190,13 @@ fn pattern(want: &str, at_start: bool) -> String {
 /// count: rows that wait for the same item would name each other. A title may itself hold the words "depends on".
 pub(crate) fn is_called(it: &Item, want: &str) -> bool {
     let want = pattern(want, false);
-    if !norm(it.title()).contains(&want) {
+    // "goal G1" is no name of a row that is marked with it
+    let name = it.name();
+    if !norm(&name).contains(&want) {
         return false;
     }
-    let own = in_text(it.title());
-    let (rest, _) = own_and_named(it.title());
+    let own = in_text(&name);
+    let (rest, _) = own_and_named(&name);
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))
 }
@@ -221,7 +223,7 @@ impl<'a> Named<'a> {
         Named {
             items: own
                 .map(|i| {
-                    let text = norm(i.title());
+                    let text = norm(&i.name());
                     let title = title(i, &text);
                     (i, text, title)
                 })

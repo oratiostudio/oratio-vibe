@@ -764,9 +764,21 @@ pub(crate) fn resume_from(
         return refuse("a further turn needs a job that is building");
     }
     git_is_new_enough(data_dir, origin.protocol)?;
-    let (slug, branch) = attempt_names(job, item_text)?;
+    let (mut slug, mut branch) = attempt_names(job, item_text)?;
     let clones = place(data_dir, "runner-clones", &job.repository)?;
-    let path = place(data_dir, "runner-worktrees", &job.repository)?.join(&slug);
+    let trees = place(data_dir, "runner-worktrees", &job.repository)?;
+    if !trees.join(&slug).exists() {
+        // a version before took other words of the item: the attempt's only worktree is the one
+        let tag = format!("-j{}a{}", job.id, job.attempts);
+        let names = std::fs::read_dir(&trees).into_iter().flatten().flatten();
+        let names = names.filter_map(|e| e.file_name().into_string().ok());
+        let mut made = names.filter(|n| n.ends_with(&tag) && is_of_job(n, job.id));
+        if let (Some(name), None) = (made.next(), made.next()) {
+            branch = format!("{PREFIX}{name}");
+            slug = name;
+        }
+    }
+    let path = trees.join(&slug);
     let clone = open_clone(&clones, &clone_name(job.id))?;
     check_worktree(&clone, &path, origin)?;
     let (default_branch, head) = update(&clone, origin)?;

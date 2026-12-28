@@ -1077,6 +1077,18 @@ pub(crate) mod tests {
             i.id = format!("i{n}");
         }
         assert!(all[0].is_named("Sell bread", &all[..1]));
+        assert!(all[0].is_named("Sell bread (value: low)", &all[..1]));
+        // a bracket that is no level tells rows apart, and a goal is no name of the row that is for it
+        assert!(!branch_names_item(
+            "queue/set-the-timeout-value-30s-j3a1",
+            &read("- [ ] Set the timeout (value: 60s)\n")
+        ));
+        let rows = crate::parse::parse_markdown(
+            "ROADMAP.md",
+            "# Roadmap\n- [ ] Cache the scan (goal: G1)\n- [ ] Announce, depends on goal G1\n",
+            &crate::parse::role_for("ROADMAP.md").unwrap(),
+        );
+        assert!(unfinished_dependency(&rows, &rows[1]).is_none());
         assert!(!all[0].is_named("Sell bread", &all), "two are called that");
         assert!(all[0].is_named("Sell bread (value: high)", &all));
     }

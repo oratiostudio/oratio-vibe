@@ -587,3 +587,30 @@ fn rows_with_one_title_and_other_checks_are_ticked_apart() {
     assert_eq!(rows[0].title(), rows[1].title());
     assert!(ticked_in(&rows, &rows[0]) && !ticked_in(&rows, &rows[1]));
 }
+
+#[test]
+fn another_goal_value_or_effort_keeps_the_date_of_a_finished_row() {
+    let t = repo();
+    let r = t.path();
+    let table = |head: &str, line: &str, cell: &str| {
+        format!("- [x] Cache the scan\n\n| Task |{head} Notes | Status |\n|---|{line}---|---|\n| Sell bread |{cell} fresh | done |\n")
+    };
+    commit(
+        r,
+        T0,
+        &table("", "", "")
+            .replace("[x]", "[ ]")
+            .replace("done", "todo"),
+        "a",
+    );
+    commit(r, T0 + DAY, &table("", "", ""), "tick");
+    let marked = |goal: &str| {
+        table(" Goal |", "---|", &format!(" {goal} |"))
+            .replace("scan", &format!("scan (goal: {goal})"))
+    };
+    commit(r, T0 + 5 * DAY, &marked("G1"), "goal");
+    commit(r, T0 + 9 * DAY, &marked("G2"), "another goal");
+    let got = read(&scan(r), &activity(vec![]));
+    assert_eq!(got.done.len(), 2);
+    assert!(got.done.iter().all(|d| d.done_at == Some(T0 + DAY)));
+}

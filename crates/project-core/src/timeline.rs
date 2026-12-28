@@ -131,10 +131,14 @@ struct Commit {
     changed: Vec<(String, bool)>,
 }
 
-/// The text a row is known by across versions: without the pull request mentions added on ticking.
+/// The text a row is known by across versions: without the pull request mentions added on ticking, and its goal, value and effort.
 fn key(item: &Item) -> String {
     let mut out = String::new();
-    let mut rest = item.text.as_str();
+    let text = crate::planning::without_marks(match item.source.marked {
+        true => item.title(),
+        false => &item.text,
+    });
+    let mut rest = text.as_str();
     // drop bracketed groups that cite a pull request
     while let Some(open) = rest.find('(') {
         let Some(len) = rest[open..].find(')') else {

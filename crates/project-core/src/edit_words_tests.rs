@@ -681,3 +681,21 @@ fn a_mark_makes_no_other_item_and_a_cut_line_gives_no_word_for_a_state() {
         .unwrap()
         .contains("| Roof | high | todo |"));
 }
+
+#[test]
+fn a_row_below_a_cut_line_in_a_table_is_edited_by_the_header_of_its_table() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "# Roadmap\n| Task | Priority | Status |\n|---|---|---|\n| Shed | P2 | done |\n<!-- cut line: first release -->\n| Gate | - | todo |\n",
+    )]);
+    let i = item(&t, "Gate");
+    let state = Edit::State {
+        file: i.file,
+        line: i.line,
+        hash: i.hash,
+        to: State::Done,
+    };
+    assert!(new_text(&t, &state)
+        .unwrap()
+        .contains("| Gate | - | done |"));
+}

@@ -195,15 +195,20 @@ pub(crate) fn marks(columns: &[Option<&'static str>], cells: &[(usize, &str)]) -
     }
 }
 
-/// A text without its `(goal: …)`, `(value: …)` and `(effort: …)`.
+/// A text without its `(goal: …)`, `(value: …)` and `(effort: …)`. One that is no goal id and no level stays: `(value: 30s)` can be what tells
+/// two rows apart.
 pub(crate) fn without_marks(text: &str) -> String {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| Regex::new(r"(?i)\s*\((?:goals?|value|effort):[^()]*\)").unwrap());
-    r.replace_all(text, "").trim().to_string()
+    let r = R.get_or_init(|| Regex::new(r"(?i)\s*\((goals?|value|effort):([^()]*)\)").unwrap());
+    let kept = |c: &regex::Captures| match field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2])) {
+        true => String::new(),
+        false => c[0].to_string(),
+    };
+    r.replace_all(text, kept).trim().to_string()
 }
 
 /// The line under a table's header: `|---|`, `| - |` and `| :-: |` alike, as the row parser reads them.
-fn divider(cells: &[String]) -> bool {
+pub(crate) fn divider(cells: &[String]) -> bool {
     !cells.is_empty()
         && cells.iter().all(|c| {
             let c = c.trim();

@@ -637,6 +637,15 @@ pub fn is_cut_line(line: &str) -> bool {
     r.is_match(line)
 }
 
+/// Whether a table's header stands here, with the line under it: below a comment, a table can be written anew.
+pub(crate) fn starts_table(lines: &[&str], at: usize) -> bool {
+    let divides = |i: usize| {
+        let row = lines.get(i).filter(|l| l.trim_start().starts_with('|'));
+        row.map(|l| planning::divider(&split_row(l)))
+    };
+    divides(at) == Some(false) && divides(at + 1) == Some(true)
+}
+
 /// The number of the first cut line, from 1. One in a code block is only quoted.
 pub(crate) fn cut_line(text: &str) -> Option<u32> {
     let mut in_code = false;
@@ -1127,7 +1136,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         let ln = i + 1;
         let line = match !in_code && is_cut_line(line) {
             // a table goes on after it, and a list as after an empty line
-            true if table.is_some() || line.trim_start().starts_with('|') => continue,
+            true if table.is_some() && !starts_table(&lines, i + 1) => continue,
+            true if line.trim_start().starts_with('|') => continue,
             true => "",
             false => line,
         };
@@ -2207,6 +2217,16 @@ mod tests {
                 assert_eq!(read(&with), read(&md.replace("CUT", "")), "{cut}");
             }
         }
+        // a table that is written anew below it has its own header
+        let md = "# Roadmap\n| Task | Status |\n|---|---|\n| One | todo |\n<!-- cut line: first release -->\n| Status | Task |\n|---|---|\n| done | Two |\n";
+        let got: Vec<_> = roadmap(md).into_iter().map(|i| (i.text, i.state)).collect();
+        assert_eq!(
+            got,
+            [
+                ("One".to_string(), State::Todo),
+                ("Two".to_string(), State::Done)
+            ]
+        );
         // what is written right below it belongs to no row
         let md = "# Roadmap\n- [ ] One\n  Done when: it runs\n<!-- cut line: first release -->\nAll this is blocked by legal.\n";
         let it = roadmap(md).remove(0);
