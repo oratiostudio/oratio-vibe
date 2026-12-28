@@ -73,11 +73,23 @@ impl Item {
         self.full_text.as_deref().unwrap_or(self.title())
     }
 
-    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. A title that several have
-    /// names none of them.
+    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that several have
+    /// name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
-        let one = || all.iter().filter(|i| i.title() == row).count() == 1;
-        row == self.text || (row == self.title() && one())
+        let named = |i: &Item| row == i.text || row == i.title();
+        named(self) && all.iter().filter(|i| named(i)).count() == 1
+    }
+
+    /// Whether the title holds words that `text` does not: the task stands in a later column than the acceptance check. Who is shown only
+    /// `text` has not seen what the row is.
+    pub fn is_named_elsewhere(&self) -> bool {
+        let words = |s: &'_ str| -> Vec<String> {
+            let words = s.split(|c: char| !c.is_alphanumeric());
+            words.filter(|w| !w.is_empty()).map(String::from).collect()
+        };
+        let text = words(&self.text);
+        let mut left = text.iter();
+        !words(self.title()).iter().all(|w| left.any(|t| t == w))
     }
 }
 

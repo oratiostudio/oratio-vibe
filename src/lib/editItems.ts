@@ -54,9 +54,22 @@ export const checkedLines = (items: string[], check: string): string[] => {
 export const waitingLines = (items: string[], names: string[]): string[] =>
   names.length ? items.map((i) => `${i.replace(/[\s.,;:]+$/, "")}, depends on ${names.join(", and after ")}`) : items;
 
+/** A line without its code spans. As in `done_when.rs`, a span ends at the next run of as many backticks as it began with. */
+function withoutCode(line: string): string {
+  const runs = [...line.matchAll(/`+/g)];
+  let out = "", at = 0;
+  for (const [n, run] of runs.entries()) {
+    if (run.index < at) continue;
+    const end = runs.slice(n + 1).find((r) => r[0].length === run[0].length);
+    out += line.slice(at, run.index);
+    at = (end ?? run).index + run[0].length;
+  }
+  return out + line.slice(at);
+}
+
 /** The acceptance checks in a line, and whether the last one goes on to its end. Those in backticks are only quoted. */
 function checksIn(line: string): { count: number; open: boolean } {
-  const [, ...said] = line.replace(/(`+)[^`]*\1/g, "").split(/\(done when:/i);
+  const [, ...said] = withoutCode(line).split(/\(done when:/i);
   let depth = 0;
   for (const [n, part] of said.entries()) {
     if (n === 0 || depth === 0) depth = 1; else depth++;

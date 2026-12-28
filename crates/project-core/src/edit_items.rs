@@ -575,27 +575,30 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 let cells = cells.iter().filter(|(n, _)| !is_check(n));
                 cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
             };
-            let task = two
-                .iter()
-                .any(|(n, _)| is_check(n))
-                .then(|| parse::stand_in(&header, &said(two), &said(others)))
-                .flatten()
-                // a mark in it would name another milestone
-                .filter(|n| !parse::is_loose(&header[*n]));
+            let mut checks = two.iter().filter(|(n, _)| is_check(n)).peekable();
+            let task = (checks.peek().is_some()
+                && !checks.any(|(_, c)| crate::done_when::is_cut(&line[c.clone()])))
+            .then(|| parse::stand_in(&header, &said(two), &said(others)))
+            .flatten();
             let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
             let mut of_text = two
                 .iter()
                 .chain(standing_in)
                 .filter(|(n, _)| !is_check(n))
-                .map(|(_, c)| c.clone());
-            let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
+                .cloned();
+            let ((_, first), second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
             };
             let named = &line[first.clone()];
             let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
             let cell = match second {
-                Some(s) if !holds(&first) && (holds(&s) || id) => s,
+                // only where that column names the task: the mark says nothing about an owner or a milestone
+                Some((n, s))
+                    if !holds(&first) && (holds(&s) || (id && parse::is_task(&header[n]))) =>
+                {
+                    s
+                }
                 _ => first,
             };
             let old = &line[cell.clone()];

@@ -506,7 +506,9 @@ The app starts nothing unattended and changes a project only on your click: the 
 An item can say how you will know that it is done. The app reads it from the tracker, and the first of these that says something stands:
 
 - a table column "Done when" (also "Acceptance", "Acceptance check" or "Acceptance criteria"). In a row with more cells than its
-  table, nothing says which one is the check, so none is read;
+  table, nothing says which one is the check, so none is read. Where the check stands in the first two columns, the row is named by its
+  id and a later column of a known name: Task, Item, Feature, Story, User story, Ticket, Work, Title, Name, Description, Summary,
+  Deliverable or What. Other columns, such as Notes or Sprint, do not name it;
 - `(done when: …)` in the row, as `(due: …)` is written. Brackets inside are counted, but not those between backticks, so
   `(done when: the export (CSV) opens)` is whole. One that is never closed goes to the end of its line or cell and ends in "…". One that
   starts between backticks is only quoted;
@@ -517,7 +519,8 @@ A check is at most 300 characters. The app shows it beside the item and not in i
 is open" in a check gives no priority, and "blocked" there blocks nothing. It shows on the item's card and page and in the queue you
 approve, goes into the hand-off file and the item's prompt, and is `doneWhen` in the MCP tools that return the item. An approval in the
 app is refused when the check changed since you saw it. The lead runner compares only the text of the row, so for it a check in a line below
-the row, or in a later column, is not part of what was approved. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
+the row, or in a later column, is not part of what was approved. It does not take a row whose task stands in a later column than the check,
+because that text is not in what you approve. The agent is asked to add a "Done when" part to its pull request: the check, or the one it used where the item has
 none, and how it was tried. For a repository that is not public and not shared, the check is left out: a session is told the file and line to
 read it at. So is a prompt copied for a repository that is not checked out. **Add items** can write one for a new item.
 

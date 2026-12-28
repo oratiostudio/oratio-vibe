@@ -162,7 +162,7 @@ fn candidate(read: &Read, item: &Item) -> Candidate {
         text: shown(&item.text, ROW_CHARS),
         line: item.line,
         section: shown(&item.section, 200),
-        digest: showable(&item.text)
+        digest: (showable(&item.text) && !item.is_named_elsewhere())
             .then(|| digest(&read.repository, &read.file, &item.text, &read.prompt)),
     }
 }
@@ -249,7 +249,7 @@ pub fn explain(refusal: Refusal) -> &'static str {
         }
         Refusal::Changed => {
             "there is no such unfinished item as it was shown (it may have changed, or be longer \
-             than 240 characters or unsafe to show)"
+             than 240 characters or unsafe to show, or its task stands in a later column than its check)"
         }
         Refusal::Duplicate => "the item already has a job that is not done",
         Refusal::Unsupported | Refusal::Unavailable | Refusal::NotPossible => {
@@ -540,6 +540,29 @@ pub(crate) mod tests {
             confirm(d.path(), &hub, "i0", &forged),
             Err(Refusal::Changed)
         );
+    }
+
+    #[test]
+    fn a_row_whose_task_is_not_in_the_text_that_is_shown_cannot_be_approved() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let table = |head: &str, row: &str| {
+            *hub.tracker.borrow_mut() = format!("{head}\n|---|---|---|---|\n{row}\n");
+            let item = list(d.path(), &hub).items.remove(0);
+            (item.text, item.digest.is_some())
+        };
+        let later = "| ID | Done when | Task | Status |";
+        assert_eq!(
+            table(later, "| A1 | it runs | Export | todo |"),
+            ("A1 — it runs".to_string(), false)
+        );
+        let first = "| ID | Task | Done when | Status |";
+        assert_eq!(
+            table(first, "| A1 | Export | it runs | todo |"),
+            ("A1 — Export".to_string(), true)
+        );
+        *hub.tracker.borrow_mut() = "- [ ] Export (done when: it runs), then rest\n".to_string();
+        assert!(list(d.path(), &hub).items[0].digest.is_some());
     }
 
     #[test]

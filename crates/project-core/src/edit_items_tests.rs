@@ -810,3 +810,47 @@ fn a_priority_goes_to_the_task_that_stands_after_a_check() {
         "| 2FA (P1) | Bo | todo |"
     );
 }
+
+#[test]
+fn a_priority_is_written_beside_the_id_where_the_next_column_is_not_the_task() {
+    let row = |head: &str, row: &str| {
+        let line = "|---".repeat(head.matches('|').count() - 1);
+        with(&[(
+            "ROADMAP.md",
+            &format!("# Roadmap\n{head}\n{line}|\n{row}\n"),
+        )])
+    };
+    for id in ["1", "A1"] {
+        for column in ["Owner", "Depends on", "Milestone", "Component"] {
+            let t = row(
+                &format!("| # | {column} | Task | Status |"),
+                &format!("| {id} | Bo | Print | todo |"),
+            );
+            assert_eq!(
+                becomes(&t, &prio(&item(&t, "Bo"), Some("P1"))),
+                format!("| {id} (P1) | Bo | Print | todo |"),
+                "{column}"
+            );
+        }
+    }
+    // a priority in a remark is not the row's: it is not shown, and one can be set and taken away
+    let head = "| # | Done when | Notes | Status |";
+    let t = row(head, "| 1 | it prints | P1, see mail | todo |");
+    let it = item(&t, "it prints");
+    assert_eq!(it.title(), "1");
+    assert_eq!(
+        becomes(&t, &prio(&it, Some("P2"))),
+        "| 1 (P2) | it prints | P1, see mail | todo |"
+    );
+    let t = row(head, "| 1 (P2) | it prints | P1, see mail | todo |");
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "it prints"), None)),
+        "| 1 | it prints | P1, see mail | todo |"
+    );
+    // a row keeps its name
+    let t = row(
+        "| # | Done when | Task | Status |",
+        "| 1/3 (P1) | it prints | Print | todo |",
+    );
+    assert_eq!(item(&t, "it prints").title(), "1/3 (P1) — Print");
+}
