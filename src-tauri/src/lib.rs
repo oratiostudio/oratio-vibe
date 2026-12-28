@@ -919,6 +919,8 @@ async fn approve_run(
             ..Launch::default()
         };
         let opened = if start {
+            // Not through `start::for_shell`: of this text only the two paths can hold a `%`, and a path with another sign in its place
+            // is one the agent cannot open.
             let given = launch::clean_prompt(&prompt);
             start::start(
                 data(),

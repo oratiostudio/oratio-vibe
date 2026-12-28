@@ -208,13 +208,9 @@ pub fn read(root: &Path) -> Brief {
     for file in designs {
         match readiness::text(root, &file) {
             Some(md) => {
-                // a heading that can be about it, or about something else
-                loose.extend(design_doc::unclear(&md));
-                docs.push((
-                    uncovered(&md).len(),
-                    file.clone(),
-                    design_doc::sections(&md),
-                ));
+                let said = design_doc::read(&md);
+                loose.extend(said.unclear);
+                docs.push((uncovered(&md).len(), file.clone(), said.sections));
                 sources.push(file);
             }
             None if resolve_inside(root, &file).is_some() => unread.push(file),

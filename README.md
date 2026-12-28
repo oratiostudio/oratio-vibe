@@ -510,7 +510,7 @@ A session that starts with one task does not know what the product is for. **Bri
 | Goals and their success checks | The goals files ([Goals](#goals)) |
 | Open decisions and open risks | The decision and risk logs ([Decisions and risks](#decisions-and-risks)); closed ones are left out |
 
-A part that is not written down is named as missing, never guessed. To change the brief, change the files: the app keeps no copy to edit.
+A part that is not written down is named as missing. Where the document has text but no heading that clearly names the part, the brief says that it could not be told, and which file to read. To change the brief, change the files: the app keeps no copy to edit.
 
 - **Hand to agent** writes it in full into the hand-off file, before the queue. The approved run's record keeps it, so that the file can be written again as it was.
 - **An item, a branch, a worktree and Plan next** carry a short form in the prompt: the task comes first, then the brief, then the request for the

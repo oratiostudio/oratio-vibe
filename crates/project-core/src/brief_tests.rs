@@ -309,6 +309,23 @@ fn hostile_text_cannot_leave_the_data_block() {
 }
 
 #[test]
+fn a_document_without_a_known_heading_is_named_and_not_called_missing() {
+    let f = Fix::new(&[(".agentic/project.toml", PUBLIC)]);
+    for text in [
+        "Shop sells used books.\n",
+        "Purpose\n-------\nSell used books.\n",
+    ] {
+        f.put("DESIGN.md", text);
+        let b = f.agent();
+        assert_eq!(b.not_checked, [Part::Purpose, Part::Users, Part::NotFor]);
+        assert_eq!(b.missing, [Part::Goals, Part::Decisions, Part::Risks]);
+        for out in [b.for_hand_off(), b.for_prompt(MAX_PROMPT_FORM)] {
+            assert!(out.contains("DESIGN.md") && !out.contains("nothing to pass on"));
+        }
+    }
+}
+
+#[test]
 fn only_what_looks_like_a_mark_is_changed() {
     let task = "docs/queue-data.md:12 `<!-- x -->` in brief-data.ts >>> a";
     assert_eq!(beside(task), task);

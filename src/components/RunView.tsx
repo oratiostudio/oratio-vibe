@@ -20,7 +20,7 @@ import { priceRunnerRows } from "../lib/runnerUsage";
 import type { RunData } from "../lib/useRunData";
 import { carryClaims, compose, composedNote, recompose, rowKeys } from "../lib/follow";
 import { CostAlertNote, CostMarker } from "./CostPanel";
-import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToCopy, type ToolId } from "../lib/tool";
+import { copyOrOffer, setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToCopy, type ToolId } from "../lib/tool";
 import { CopyLater, Tag, useCopy } from "./ui";
 import { FolderCheck } from "./FolderNote";
 import { useShareChanges } from "../lib/sharePrivate";
@@ -255,9 +255,10 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
       const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path), useGh);
       setUnsaved(r.recordWarning ?? null);
       // a webview may refuse to copy a while after the click: the approval stands all the same, so it must not look as if it failed
-      const copy = (what: string, text: string, ok: string) => navigator.clipboard.writeText(text).then(
-        () => setMsg({ ok: true, text: ok }),
-        () => { setMsg({ ok: true, text: `Approved ${a.length} items. The ${what} is not copied yet.` }); setToCopy({ what, text }); });
+      const copy = async (what: string, text: string, ok: string) => {
+        const copied = await copyOrOffer(what, text, setToCopy, async (t) => navigator.clipboard.writeText(await t));
+        setMsg({ ok: true, text: copied ? ok : `Approved ${a.length} items. The ${what} is not copied yet.` });
+      };
       if (start) {
         if (r.pastePrompt) await copy("prompt", r.prompt, `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.`);
         else if (!r.launched) await copy("command", r.command, "No terminal could be started here: the command is copied. Paste it in a terminal.");

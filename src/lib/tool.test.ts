@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { afterLaunch, DEFAULT_TOOL, GLOBAL_KEY, PROJECT_KEY, globalTool, isTool, projectTool, setGlobalTool, setProjectTool, toolFor } from "./tool";
+import { afterLaunch, copyOrOffer, DEFAULT_TOOL, GLOBAL_KEY, PROJECT_KEY, globalTool, isTool, projectTool, setGlobalTool, setProjectTool, toolFor } from "./tool";
 
 /** A Map-backed stand-in for the browser's storage and window, since the tests run in Node. */
 beforeEach(() => {
@@ -68,6 +68,14 @@ describe("after a launch", () => {
     expect(await afterLaunch(r({ pastePrompt: true }), "Claude desktop", later, refuse)).toMatch(/^Opened Claude desktop .*not copied yet/);
     expect(await afterLaunch(r({ launched: false }), "Codex", later, refuse)).toContain("command not copied yet");
     expect(later.mock.calls).toEqual([[{ what: "prompt", text: "the prompt" }], [{ what: "command", text: "cmd" }]]);
+  });
+  it("keeps a prompt that is read late and refused, to offer it again", async () => {
+    const later = vi.fn();
+    expect(await copyOrOffer("prompt", Promise.resolve("task and brief"), later, async (t) => { await t; throw new Error("NotAllowedError"); })).toBe(false);
+    expect(later.mock.calls).toEqual([[{ what: "prompt", text: "task and brief" }]]);
+    later.mockClear();
+    expect(await copyOrOffer("prompt", "x", later, async () => {})).toBe(true);
+    expect(later).not.toHaveBeenCalled();
   });
   it("says that a start was not recorded, without the reason, which can name a folder", async () => {
     for (const o of [{}, { launched: false }, { pastePrompt: true }]) {

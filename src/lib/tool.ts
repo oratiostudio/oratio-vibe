@@ -72,12 +72,17 @@ const UNSAVED = " It could not be added to the saved record.";
 /** A text that could not be copied when it was made. It holds the start's own id, so it is offered again as it is. */
 export interface ToCopy { what: string; text: string }
 
+/** Copies a text, or, where a webview refuses because the click is a while past, hands it to `later` to be offered again. False when refused. */
+export async function copyOrOffer(what: string, text: string | Promise<string>, later: (u: ToCopy) => void, copy: (t: string | Promise<string>) => Promise<void>): Promise<boolean> {
+  try { await copy(text); return true; } catch { later({ what, text: await text }); return false; }
+}
+
 /** What to tell the owner after a launch. A tool that cannot take a prompt from outside gets it on the clipboard to paste:
  *  the prompt the app made, which asks for the session's line in the pull request. */
 export async function afterLaunch(r: Launched, short: string, later: (u: ToCopy) => void, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
   const unsaved = r.recordWarning ? UNSAVED : "";
   // a webview may refuse to copy a while after the click: the start stands, and must not look as if it failed
-  const copied = (what: string, text: string) => copy(text).then(() => true, () => { later({ what, text }); return false; });
+  const copied = (what: string, text: string) => copyOrOffer(what, text, later, async (t) => copy(await t));
   if (r.pastePrompt) {
     return `Opened ${short} on the project. ${await copied("prompt", r.prompt) ? "The prompt is copied: paste it in the new session." : "The prompt is not copied yet."}${unsaved}`;
   }

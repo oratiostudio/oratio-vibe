@@ -5,7 +5,7 @@ import { api, isDesktop } from "../lib/api";
 import { recordId } from "../lib/launches";
 import { ago, projectPrompt, STATE_META, taskPrompt, verdictOf, wtName } from "../lib/format";
 import type { Item, Project, Sel, WorktreeInfo } from "../lib/types";
-import { afterLaunch, toolFor, toolInfo, useTool, type ToCopy } from "../lib/tool";
+import { afterLaunch, copyOrOffer, toolFor, toolInfo, useTool, type ToCopy } from "../lib/tool";
 import { CopyLater, Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
@@ -86,8 +86,9 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
       <Button leadingVisual={CopyIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
         // the text a start would send, with the project brief; a browser, or a project that is not checked out, has only the task
         let brief = true;
-        await c.copy("prompt", isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return prompt; }) : prompt);
-        return brief ? "The prompt is copied." : "The prompt is copied, without the project brief, which could not be read.";
+        const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return prompt; }) : prompt;
+        const copied = await copyOrOffer("prompt", text, a.setToCopy, (t) => c.copy("prompt", t));
+        return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without the project brief, which could not be read"}.`;
       }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       <CopyLater u={a.toCopy} masked={masked} />
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
