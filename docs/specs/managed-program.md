@@ -470,7 +470,8 @@ its state is left to the owner. Table rows get the words their table uses. A pri
 end of the text as "(P1)"; where the text goes on in the next line or is long, after the id or to the start. A P1 in the middle of a sentence is left alone. Saving needs
 the digest of the previewed change; a file that changed is refused. Each save is one `itemEdit` line of the record and shows in the audit export. New items
 wait for what the project requires ([guided start](guided-start.md), section 6). New items can be given others to wait for (2026-12-25): the app
-adds "depends on …" to each line, with a name that was tried and means that item alone. Risks and goals cannot be changed from the app yet.
+adds "depends on …" to each line, with a name that was tried and means that item alone. Item text and goals can be changed since CA6
+([companion.md, section 9](companion.md#9-ca6-edit-direction)). Risks cannot be changed from the app yet.
 
 ## 7. Step 12: simpler navigation
 

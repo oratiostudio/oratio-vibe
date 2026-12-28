@@ -31,7 +31,7 @@ Add or update a test for every behaviour you change.
   writes to a repository. The documented exceptions are the click-gated writes in `starter.rs` and `adopter.rs` (see `AGENTS.md`) and `claude agents --json` in `crates/project-core/src/sessions.rs` (fixed arguments, a time limit,
   each session's folder, name, id, start time, state, what it waits for and process id, no transcript or output), which feeds the sessions on Home, project cards and Hand to agent;
   and `claude -p` in `crates/project-core/src/program_lead.rs`, once per click, only when the owner has turned the program lead on (see `AGENTS.md`).
-  The files of a new project and changes to items are planned in `project-core` and written only by `src-tauri/src/project_files.rs`, on the owner's click (see `AGENTS.md`).
+  The files of a new project and changes to items, goals and what the product will not do are planned in `project-core` and written only by `src-tauri/src/project_files.rs`, on the owner's click (see `AGENTS.md`).
 - **In the app, the only programs opened for you are the launchers** in `src-tauri/src/lib.rs` and `launch.rs` (open VS Code, start
   the chosen coding tool from a fixed list in a terminal, open the Claude Code desktop app, open a `https://github.com/` link). A launcher must validate its input, quote everything it passes to a shell, and have a test.
 - The CLI and the MCP server are thin front ends over `crates/project-core`. MCP tools stay read-only, but for the three that save project drafts.

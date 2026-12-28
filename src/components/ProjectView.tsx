@@ -170,8 +170,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
           {tab === "discovery" && <DiscoveryView key={p.path} p={p} masked={masked} />}
           {tab === "brief" && !p.remoteOnly && <GuidanceNotes key={`notes:${p.path}`} p={p} useGh={useGh} masked={masked} switchBelow />}
-          {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} />}
-          {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
+          {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} edit={canChange && edit.on ? edit : undefined} />}
+          {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}

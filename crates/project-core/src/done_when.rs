@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 /// The longest acceptance check, in characters.
 pub const MAX_CHECK: usize = 300;
 
-const TOKEN: &[u8] = b"(done when:";
+pub(crate) const TOKEN: &[u8] = b"(done when:";
 
 /// Whether a table column holds the acceptance check.
 pub(crate) fn is_header(header: &str) -> bool {
@@ -95,7 +95,7 @@ fn span_end(b: &[u8], at: usize) -> Option<usize> {
 }
 
 /// Where each `(done when: …)` of a raw text is, and whether it is closed.
-fn tokens(text: &str) -> Vec<(Range<usize>, bool)> {
+pub(crate) fn tokens(text: &str) -> Vec<(Range<usize>, bool)> {
     let b = text.as_bytes();
     let mut out = vec![];
     // the token that is open: where it starts, and how many brackets are

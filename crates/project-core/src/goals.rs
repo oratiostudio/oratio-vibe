@@ -6,6 +6,7 @@ use crate::Item;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -66,6 +67,14 @@ pub(crate) fn said(s: &str) -> Option<String> {
 
 /// "Faster start. Success check: under a second" as outcome and check.
 fn split_check(body: &str) -> (String, Option<String>) {
+    match check_mark(body) {
+        Some(m) => (body[..m.start].into(), said(&body[m.end..])),
+        None => (body.into(), None),
+    }
+}
+
+/// Where the words "Success check:" are in a list row, with what parts them from the outcome.
+fn check_mark(body: &str) -> Option<Range<usize>> {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = R.get_or_init(|| {
         // "a health check: every service" is an outcome: a word alone needs a stop, a dash or bold before it
@@ -77,10 +86,42 @@ fn split_check(body: &str) -> (String, Option<String>) {
         ))
         .unwrap()
     });
-    match r.find(body) {
-        Some(m) if m.start() > 0 => (body[..m.start()].into(), said(&body[m.end()..])),
-        _ => (body.into(), None),
-    }
+    r.find(body).map(|m| m.range()).filter(|m| m.start > 0)
+}
+
+/// A list row: its mark, and what it says.
+fn list_row() -> &'static Regex {
+    static ROW: OnceLock<Regex> = OnceLock::new();
+    ROW.get_or_init(|| {
+        Regex::new(r"^ ?(?:[-*+]|\d+[.)])\s+(?:\[([ xX~/\-])\]\s+)?(.*\S)\s*$").unwrap()
+    })
+}
+
+/// Where a list row has what it says, and in it the words "Success check:".
+pub(crate) fn in_list_row(line: &str) -> Option<(Range<usize>, Option<Range<usize>>)> {
+    let body = list_row().captures(line)?.get(2)?.range();
+    let mark = check_mark(&line[body.clone()]);
+    let mark = mark.map(|m| body.start + m.start..body.start + m.end);
+    Some((body, mark))
+}
+
+/// (id, outcome, check) columns and the width.
+type Columns = (Option<usize>, usize, Option<usize>, usize);
+
+/// The columns of a table with this header, or `None` for one without goals.
+pub(crate) fn columns(cells: &[String]) -> Option<Columns> {
+    let n: Vec<String> = cells.iter().map(|c| norm(c)).collect();
+    let is = |words: &[&str]| {
+        n.iter()
+            .position(|h| words.iter().any(|w| *h == format!(" {w} ")))
+    };
+    // the plainest name wins: "Goal" beside "Outcome" holds the ids
+    let outcomes = ["outcome", "objective", "description", "what", "goal"];
+    let text = outcomes.iter().find_map(|w| is(&[w]));
+    let id = is(&["id", "goal id", "no", "ref"])
+        .or_else(|| cells.iter().position(|c| c == "#"))
+        .or_else(|| is(&["goal"]).filter(|g| Some(*g) != text));
+    text.map(|t| (id, t, is(&CHECKS), cells.len()))
 }
 
 /// Every goal of a goals file that has an id: table rows by the names of the columns, and list rows that begin with an id.
@@ -89,11 +130,7 @@ pub fn parse(file: &str, text: &str) -> Vec<Goal> {
 }
 
 /// As [`parse`], and how many rows have no id, so that it cannot be told whether they are goals.
-fn parse_all(file: &str, text: &str) -> (Vec<Goal>, usize) {
-    static ROW: OnceLock<Regex> = OnceLock::new();
-    let row = ROW.get_or_init(|| {
-        Regex::new(r"^ ?(?:[-*+]|\d+[.)])\s+(?:\[([ xX~/\-])\]\s+)?(.*\S)\s*$").unwrap()
-    });
+pub(crate) fn parse_all(file: &str, text: &str) -> (Vec<Goal>, usize) {
     let mut out: Vec<Goal> = vec![];
     let mut unnamed = 0;
     let mut add = |id: Option<String>, text: Option<String>, check: Option<String>, line: usize| {
@@ -116,8 +153,7 @@ fn parse_all(file: &str, text: &str) -> (Vec<Goal>, usize) {
             });
         }
     };
-    // (id, outcome, check) columns and the width; `Some(None)` is a table without goals
-    type Columns = (Option<usize>, usize, Option<usize>, usize);
+    // `Some(None)` is a table without goals
     let mut table: Option<Option<Columns>> = None;
     let (mut in_code, mut in_comment) = (false, false);
     for (i, line) in text.lines().enumerate() {
@@ -140,20 +176,7 @@ fn parse_all(file: &str, text: &str) -> (Vec<Goal>, usize) {
                 .map(|c| c.replace('\u{1}', "|"))
                 .collect();
             match table {
-                None => {
-                    let n: Vec<String> = cells.iter().map(|c| norm(c)).collect();
-                    let is = |words: &[&str]| {
-                        n.iter()
-                            .position(|h| words.iter().any(|w| *h == format!(" {w} ")))
-                    };
-                    // the plainest name wins: "Goal" beside "Outcome" holds the ids
-                    let outcomes = ["outcome", "objective", "description", "what", "goal"];
-                    let text = outcomes.iter().find_map(|w| is(&[w]));
-                    let id = is(&["id", "goal id", "no", "ref"])
-                        .or_else(|| cells.iter().position(|c| c == "#"))
-                        .or_else(|| is(&["goal"]).filter(|g| Some(*g) != text));
-                    table = Some(text.map(|t| (id, t, is(&CHECKS), cells.len())));
-                }
+                None => table = Some(columns(&cells)),
                 Some(Some((id, outcome, check, width)))
                     if !is_separator(&cells) && cells.len() <= width =>
                 {
@@ -168,7 +191,7 @@ fn parse_all(file: &str, text: &str) -> (Vec<Goal>, usize) {
             continue;
         }
         table = None;
-        let Some(c) = row.captures(line) else {
+        let Some(c) = list_row().captures(line) else {
             continue;
         };
         if c.get(1).is_some_and(|m| m.as_str() == "-") {

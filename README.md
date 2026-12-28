@@ -333,14 +333,17 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 
 **Edit items**, on a project's board, is off until you turn it on for that project. With it on, in the desktop app:
 
-- **Change an item.** Open its card and pick another state or priority. **Answer a decision** under Plan, Decisions and risks. **Add items** on the
+- **Change an item.** Open its card and pick another state or priority, or press **Change the text** or **Change the check** (its "Done when"). **Answer a decision** under Plan, Decisions and risks. **Add items** on the
   board, from Fill the gaps, or from what an AI tool suggested: one on each line, in the file and section you pick.
+- **Change the direction.** Under Plan: a goal or its success check in **Goals**, and what the project will not do in **Brief**. Adding or taking out a goal, and what it is for
+  and who uses it, are changed in the file.
 - **New items can wait for others.** Under **Wait for**, pick unfinished items that have to be done first. `depends on …` is then written at the
   end of each new line. An item is left out of that list when no short name would mean it alone.
 - **You see the change first**: the lines that go and the lines that come, in their file. Nothing is written until you press **Save the change**.
 - **One change at a time, and only that.** The rest of the file stays as it was. If the file changed since the preview, or another item would read
   differently afterwards, nothing is written and the app says why. An answer in a list gets the date and "the owner"; in a table they go into its date and by columns, where it has them.
-- The state of checkboxes and of rows in a table with a Status column can be changed, the priority of rows in other tables too. What the app cannot write so that it reads it back the same, it leaves to you. "Blocked" comes
+- The state of checkboxes and of rows in a table with a Status column can be changed, the priority of rows in other tables too. What the app cannot write so that it reads it back the same, it leaves to you: for example a text that goes on over more than one line.
+  New words cannot change an item's id, state or priority, or what other items of the project wait for. A row in another project that names the item by its text (`depends on Shop: Sell bread`) is not checked: change it too, or it no longer waits. An approval of a run goes by an item's words: approve again after you change them. "Blocked" comes
   from an item's words, so it is changed in the file. Issues, specs and code TODOs are not changed here.
 - **Nothing is committed or sent to GitHub.** You commit the change yourself. Each save is noted in the
   [saved record](#the-saved-record-and-the-audit-export).
@@ -382,7 +385,7 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, your spot checks with their notes, and which items you
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, your spot checks with their notes, and which items, goals and sections you
   changed or added from the app (file, line, id and what was set, not the text):
   no prompts, descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
@@ -534,7 +537,7 @@ A session that starts with one task does not know what the product is for. **Bri
 | Goals and their success checks | The goals files ([Goals](#goals)) |
 | Open decisions and open risks | The decision and risk logs ([Decisions and risks](#decisions-and-risks)); closed ones are left out |
 
-A part that is not written down is named as missing. Where the document has text but no heading that clearly names the part, the brief says that it could not be told, and which file to read. To change the brief, change the files: the app keeps no copy to edit.
+A part that is not written down is named as missing. Where the document has text but no heading that clearly names the part, the brief says that it could not be told, and which file to read. To change the brief, change the files: the app keeps no copy to edit. With [Edit items](#change-and-add-items) on, you can change goals and what the project will not do from the app, which writes them into those files.
 
 - **Hand to agent** writes it in full into the hand-off file, before the queue. The approved run's record keeps it, so that the file can be written again as it was.
 - **An item, a branch, a worktree and Plan next** carry a short form in the prompt: the task comes first, then the brief, then the request for the

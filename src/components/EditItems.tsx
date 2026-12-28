@@ -1,7 +1,7 @@
 import { Button, Flash, Select } from "@primer/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isDesktop } from "../lib/api";
-import { checkedLines, firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, placeKeys, placeText, savedText, waitingLines, type AddItemsInfo, type Before, type Change, type Edit, type Gate, type ItemRow, type SavedEdit } from "../lib/editItems";
+import { checkedLines, firstPlace, HOLD, isHeld, itemLines, itemsProblem, MAX_ITEM_TEXT, MAX_SECTION, MAX_WORDS, placeKeys, placeText, savedText, waitingLines, wordsProblem, type AddItemsInfo, type Before, type Change, type Edit, type Gate, type ItemRow, type SavedEdit, type WordPart } from "../lib/editItems";
 import { STATE_META } from "../lib/format";
 import { MAX_ANSWER } from "../lib/survey";
 import type { DecisionEntry, Item, Project, State } from "../lib/types";
@@ -32,7 +32,7 @@ export function useEditing(path: string, useGh: boolean, onSaved: () => void): E
 export function EditSwitch({ name, edit }: { name: string; edit: Pick<Editing, "on" | "set" | "error"> }) {
   return (
     <>
-      <label className="ai-switch"><input type="checkbox" checked={edit.on} disabled={!isDesktop} onChange={(e) => void edit.set(e.target.checked)} /> <span><b>Edit items</b><span className="hsub">Lets you change and add items of {name} here. You see every change to a file before it is saved, and nothing is committed or sent to GitHub.</span></span></label>
+      <label className="ai-switch"><input type="checkbox" checked={edit.on} disabled={!isDesktop} onChange={(e) => void edit.set(e.target.checked)} /> <span><b>Edit items</b><span className="hsub">Lets you change and add items of {name} here, and change its goals and what it will not do. You see every change to a file before it is saved, and nothing is committed or sent to GitHub.</span></span></label>
       {edit.error && <Flash variant="danger"><span role="alert">{edit.error}</span></Flash>}
     </>
   );
@@ -127,7 +127,91 @@ export function ItemEdit({ p, it, edit }: { p: Project; it: Item; edit: Editing 
       {row && <ItemChoices row={row} chosen={c.plan?.edit} busy={c.saving} onState={(to) => void c.show({ type: "state", ...at, to })} onPriority={(to) => void c.show({ type: "priority", ...at, to })} onKeep={c.drop} />}
       <p className="sr" role="status">{c.plan ? "The change is shown below. It is not saved yet." : ""}</p>
       <Confirm c={c} onCancel={() => box.current?.focus()} />
+      {(["text", "check"] as const).map((part) => (
+        <ChangeWords key={part} project={p.path} edit={edit} {...ITEM_WORDS[part]} off={row?.[part] === null} wait={!row}
+          read={async () => ({ was: known((await api.itemRow(p.path, it))[part]) })} make={({ was }, to) => ({ type: "words", ...at, part, was, to })} />
+      ))}
+      {!it.rowId && row && <p className="hsub">This item has no id, such as A1. Notes that you wrote on it do not follow it when its words change.</p>}
     </section>
+  );
+}
+
+const known = (words: string | null, why = "This can only be changed in the file.") => { if (words === null) throw new Error(why); return words; };
+
+const ITEM_WORDS: Record<WordPart, WordsKind> = {
+  text: { button: "Change the text", label: "Text", hint: "An id at the start stays as it is. Rows of other projects that name this item by its text are not checked. If you approved a run with the old words, approve it again.", max: MAX_WORDS },
+  check: { button: "Change the check", label: "Done when", hint: "How you will know that it works. Leave it empty to take the check away.", max: MAX_ITEM_TEXT, optional: true },
+};
+const GOAL_WORDS: Record<WordPart, WordsKind> = {
+  text: { button: "Change the goal", label: "Goal", hint: "Its id stays, so the items that name it still do.", max: MAX_WORDS },
+  check: { button: "Change the check", label: "Success check", hint: "How you will know that it is reached. Leave it empty to take the check away.", max: MAX_WORDS, optional: true },
+};
+
+/** The words of one goal, under Plan, Goals. */
+export function GoalEdit({ p, goal, edit }: { p: Pick<Project, "path">; goal: { id: string; file: string; line: number }; edit: Editing }) {
+  const at = { file: goal.file, line: goal.line, id: goal.id };
+  return (
+    <div className="iwords">
+      {(["text", "check"] as const).map((part) => (
+        <ChangeWords key={part} project={p.path} edit={edit} {...GOAL_WORDS[part]} of={goal.id}
+          read={async () => ({ was: known((await api.goalWords(p.path, at))[part], part === "check" ? "This table has no column for the success check. Add one in the file, such as Success check." : undefined) })}
+          make={({ was }, to) => ({ type: "goal", ...at, part, was, to })} />
+      ))}
+    </div>
+  );
+}
+
+/** What the product will not do, under Plan, Brief. */
+export function NotForEdit({ p, edit }: { p: Pick<Project, "path">; edit: Editing }) {
+  return (
+    <ChangeWords project={p.path} edit={edit} button="Change this" label="What it will not do" of="What it will not do" rows={6} max={MAX_SECTION}
+      hint="The whole section below its heading, as the file has it."
+      read={async () => { const { file, text } = await api.notForWords(p.path); return { was: text, file }; }} make={({ was, file = "" }, to) => ({ type: "notFor", file, was, to })} />
+  );
+}
+
+interface WordsKind { button: string; label: string; hint: string; max: number; /** They can be taken away. */ optional?: boolean; rows?: number }
+/** The words as the file has them, and which one it is where the caller does not know. */
+interface Read { was: string; file?: string }
+
+/** One change of words: read them from the file, write others, see the change, save it. */
+export function ChangeWords({ project, edit, button, label, hint, max, optional = false, rows = 3, of, off, wait, read, make }: WordsKind & { project: string; edit: Editing; /** Whose words, for a button that is there more than once. */ of?: string; /** The app cannot change them. */ off?: boolean; /** Not known yet. */ wait?: boolean; read: () => Promise<Read>; /** With the place where the words are now, which can be another one than when they were read. */ make: (r: Read, to: string) => Edit }) {
+  const [open, setOpen] = useState<(Read & { to: string }) | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const c = useChange(project, edit, () => setOpen(null));
+  const box = useRef<HTMLDivElement>(null);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  // the button that saved is gone
+  useEffect(() => { if (c.ended) box.current?.focus(); }, [c.ended]);
+  const start = () => { setFailed(null); read().then((r) => { if (live.current) { c.drop(); setOpen({ ...r, to: r.was }); } }, (e) => { if (live.current) setFailed(message(e)); }); };
+  const shut = () => { c.drop(); setOpen(null); box.current?.focus(); };
+  if (!open) return (
+    <div ref={box} tabIndex={-1} className="ianswer">
+      {c.saved && <SavedNote saved={c.saved} />}
+      {off ? <p className="hsub">{label}: can only be changed in the file.</p> : <Button aria-label={of && `${button}: ${of}`} disabled={wait} onClick={start}>{button}</Button>}
+      {failed && <Flash variant="danger"><span role="alert">{failed}</span></Flash>}
+    </div>
+  );
+  const problem = wordsProblem(open.to, open.was, max, optional);
+  return (
+    <div className="ianswer" ref={box} tabIndex={-1}>
+      <form className="survey-own" onSubmit={(ev) => { ev.preventDefault(); if (!problem && !c.busy) void c.show(make(open, open.to)); }}>
+        <WordsField label={label} hint={hint} rows={rows} to={open.to} readOnly={c.saving} problem={open.to === open.was ? null : problem} onTo={(to) => { setOpen({ ...open, to }); c.drop(); }} />
+        {!c.plan && <div className="survey-acts"><Button type="submit" variant="primary" disabled={!!problem || c.busy}>Show the change</Button><Button type="button" onClick={shut}>Cancel</Button></div>}
+      </form>
+      <Confirm c={c} focus onCancel={shut} />
+    </div>
+  );
+}
+
+export function WordsField({ label, hint, rows, to, readOnly, problem, onTo }: { label: string; hint: string; rows: number; to: string; readOnly?: boolean; problem: string | null; onTo: (to: string) => void }) {
+  return (
+    <>
+      <label><span>{label}</span><textarea rows={rows} autoFocus readOnly={readOnly} value={to} onChange={(e) => onTo(e.target.value)} /></label>
+      <span className="hsub">{hint}</span>
+      {problem && <span role="alert">⚠ {problem}</span>}
+    </>
   );
 }
 

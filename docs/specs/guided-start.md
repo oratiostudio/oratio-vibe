@@ -201,4 +201,6 @@ Approved by the owner later on 2026-12-24, and now in AGENTS.md: one more docume
 > read, leaves every other byte as it was, is noted in the permanent record and has a test; it never commits or pushes. The MCP
 > server may write project drafts, and nothing else, to the app's data folder while the owner's switch for it is on.
 
+On 2026-12-27 the owner widened (b) to goals, what the product will not do and an item's text ([companion.md, section 9](companion.md#9-ca6-edit-direction)).
+
 SECURITY.md and the README were changed to match in the pull request of GS6 (PR #152).

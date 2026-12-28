@@ -55,7 +55,7 @@ pub fn share_file(data_dir: &Path) -> PathBuf {
     data_dir.join("share-private-items.json")
 }
 
-/// Project folders where the owner turned on "Edit items": the app may then change one row, or add rows, in a tracker file of the
+/// Project folders where the owner turned on "Edit items": the app may then change one row, or add rows, in a tracker file, or change a goal or what it will not do in a file of the
 /// project, each on a click after a preview. Same rules as the cost list, and a separate file.
 pub fn edit_items_file(data_dir: &Path) -> PathBuf {
     data_dir.join("edit-items.json")

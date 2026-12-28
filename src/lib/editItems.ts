@@ -1,4 +1,4 @@
-/** Changing and adding work items in a tracker file (docs/specs/managed-program.md, section 6.5). The words and choices; `edit_items.rs` plans, `project_files.rs` writes. */
+/** Changing and adding work items in a tracker file (docs/specs/managed-program.md, section 6.5), and changing goals and what the product will not do (docs/specs/companion.md, section 9). The words and choices; `edit_items.rs` plans, `project_files.rs` writes. */
 import { needsOf, type Need } from "./readiness";
 import type { Item, State } from "./types";
 
@@ -7,11 +7,20 @@ export type Edit =
   | ({ type: "state"; hash: string; to: State } & At)
   | ({ type: "priority"; hash: string; to: string | null } & At)
   | ({ type: "answer"; text: string; answer: string } & At)
-  | { type: "add"; file: string; after: number; section: string | null; items: string[] };
+  | { type: "add"; file: string; after: number; section: string | null; items: string[] }
+  // `was`: the words as they were read, so that a change made in the file meanwhile is seen
+  | ({ type: "words"; hash: string; part: WordPart; was: string; to: string } & At)
+  | ({ type: "goal"; id: string; part: WordPart; was: string; to: string } & At)
+  | { type: "notFor"; file: string; was: string; to: string };
+export type WordPart = "text" | "check";
+/** As the file has them. null: only to be changed in the file. A check that is not written down is empty. */
+export interface Words { text: string | null; check: string | null }
+/** What the product will not do. */
+export interface NotForWords { file: string; text: string }
 /** What would change, as shown before it is saved. */
 export interface Change { file: string; /** From 1. */ line: number; above: string[]; removed: string[]; added: string[]; below: string[]; digest: string }
 /** The states and priorities it can be given; `null` takes the priority away. */
-export interface ItemRow { state: State; states: State[]; priority: string | null; priorities: (string | null)[] }
+export interface ItemRow extends Words { state: State; states: State[]; priority: string | null; priorities: (string | null)[] }
 /** `section`: null is the end of the file. */
 export interface Place { file: string; after: number; section: string | null; open: number }
 export interface Gate { /** What is required and not met. */ left: string[]; aside: { why: string; at: string } | null; /** It has items already, so the hold can be set aside. */ underWay: boolean }
@@ -25,6 +34,8 @@ export const HOLD = "newItems";
 /** As in `edit_items.rs`. */
 export const MAX_ITEMS = 50;
 export const MAX_ITEM_TEXT = 300;
+export const MAX_WORDS = 2000;
+export const MAX_SECTION = 4000;
 
 export const canEdit = (i: Pick<Item, "kind">): boolean => i.kind === "checkbox" || i.kind === "table";
 export const isHeld = (g: Gate): boolean => g.left.length > 0 && !(g.aside && g.underWay);
@@ -86,6 +97,13 @@ export function itemsProblem(items: string[]): string | null {
   if (checks.some((c) => c.count > 1)) return "An item can have one acceptance check. Write it in the line or in the field, not in both.";
   const long = items.filter((i) => [...i].length > MAX_ITEM_TEXT).length;
   return long ? `${long === 1 ? "One item is" : `${long} items are`} longer than ${MAX_ITEM_TEXT} characters.` : null;
+}
+
+/** Why the new words cannot be shown as a change, or null. `optional`: they can be taken away. */
+export function wordsProblem(to: string, was: string, max: number, optional: boolean): string | null {
+  if (!to.trim()) return optional && was ? null : "Write what it should say.";
+  if (to.trim() === was.trim()) return "Nothing is changed yet.";
+  return [...to.trim()].length > max ? `At most ${max} characters can be saved.` : null;
 }
 
 export const placeText = (p: Place): string => `${p.file}, ${p.section === null ? "at the end" : `under "${p.section}"`}${p.open ? ` (${p.open} open)` : ""}`;
