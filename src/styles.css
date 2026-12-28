@@ -543,6 +543,11 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .briefparts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .briefparts p { margin: 0; max-width: 80ch; }
 .briefparts p.dtext { white-space: pre-wrap; }
+.dflow { margin-top: 12px; }
+.dflow h4 { margin: 0 0 4px; font-size: 14px; }
+.dflow ol { margin: 4px 0; padding-left: 24px; }
+.dscreen { margin: 14px 0; }
+.dscreen img { display: block; max-width: 100%; height: auto; border: 1px solid var(--borderColor-default); }
 .dtemplate { padding: 12px 20px; border-top: 1px solid var(--borderColor-default); }
 .dtemplate > summary { min-height: var(--target); cursor: pointer; }
 .panel > .sharebox { margin: 0; border-width: 1px 0 0; border-radius: 0; }

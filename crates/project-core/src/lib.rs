@@ -18,6 +18,7 @@ pub mod compare;
 pub mod decisions;
 mod depends;
 mod design_doc;
+pub mod design_review;
 pub mod discover;
 pub mod discovery;
 mod done_when;
