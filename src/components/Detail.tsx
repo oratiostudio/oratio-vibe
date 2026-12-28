@@ -10,6 +10,7 @@ import { CopyLater, Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
 import { PromptPreview } from "./PromptPreview";
+import { GuidanceNotes } from "./GuidanceNotes";
 import { Waiting } from "./Waiting";
 import { ItemEdit, type Editing } from "./EditItems";
 import { canEdit, earlyText } from "../lib/editItems";
@@ -88,7 +89,7 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
         let brief = true;
         const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return prompt; }) : prompt;
         const copied = await copyOrOffer("prompt", text, a.setToCopy, (t) => c.copy("prompt", t));
-        return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without the project brief, which could not be read"}.`;
+        return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without your open notes and the project brief, which could not be read"}.`;
       }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       <CopyLater u={a.toCopy} masked={masked} />
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
@@ -161,7 +162,7 @@ const FOUND_AS: Record<Item["kind"], string> = {
   issue: "A GitHub issue (read-only, not in run queues)", spec: "The Status line of a spec file",
 };
 
-function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
+function ItemDetail({ p, useGh, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
   const c = useCopy();
   const v = itemView(it, masked);
   // A masked item is drawn from its masked view alone: never from the text, the long form, the section or the file.
@@ -182,6 +183,7 @@ function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit
         {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
         {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
         {edit && !masked && canEdit(it) && <ItemEdit key={`${it.file}:${it.line}`} p={p} it={it} edit={edit} />}
+        {!p.remoteOnly && <GuidanceNotes p={p} useGh={useGh} masked={masked} item={it} />}
       </div>
       <aside className="dside" aria-label="About this item">
         {!masked && it.section && (

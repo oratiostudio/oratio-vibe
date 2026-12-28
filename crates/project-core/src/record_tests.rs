@@ -516,6 +516,7 @@ fn run_record(project: &str, id: &str) -> RunRecord {
         oratio_run: None,
         planned: None,
         actual: None,
+        notes: None,
         price_table: None,
     }
 }

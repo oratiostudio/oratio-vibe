@@ -12,6 +12,7 @@ import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
 import type { Ask } from "./cache";
 import type { BriefPage } from "./brief";
+import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Item, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
@@ -78,6 +79,11 @@ export const api = {
   },
   openInVscode: (project: string, file?: string, line?: number): Promise<string> =>
     isDesktop ? invoke<string>("open_in_vscode", { project, file: file ?? null, line: line ?? null }) : needsDesktop("Open in VS Code"),
+  /** The owner's guidance notes for a project, and whether agents get their text. */
+  notes: (project: string, useGh: boolean): Promise<NotesPage> => (isDesktop ? invoke<NotesPage>("notes_cmd", { project, useGh }) : needsDesktop("Notes")),
+  addNote: (project: string, kind: NoteKind, text: string, item: NoteItem | null): Promise<void> => (isDesktop ? invoke<void>("add_note_cmd", { project, kind, text, item }) : needsDesktop("Writing a note")),
+  doneNote: (project: string, id: string): Promise<void> => (isDesktop ? invoke<void>("done_note_cmd", { project, id }) : needsDesktop("Finishing a note")),
+  deleteNote: (project: string, id: string): Promise<void> => (isDesktop ? invoke<void>("delete_note_cmd", { project, id }) : needsDesktop("Deleting a note")),
   /** The project brief with its text, and whether agents get it. */
   brief: (project: Project, useGh: boolean): Promise<BriefPage> => (isDesktop ? invoke<BriefPage>("brief_cmd", { project, useGh }) : needsDesktop("The project brief")),
   /** What `openInClaude` and `openWorktreeInClaude` would give the tool for this prompt, and what to copy instead. Starts nothing. */

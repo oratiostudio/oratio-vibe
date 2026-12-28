@@ -120,6 +120,7 @@ mod tests {
             oratio_run: None,
             planned: None,
             actual: None,
+            notes: None,
             price_table: None,
         }
     }
