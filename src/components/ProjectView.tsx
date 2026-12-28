@@ -63,6 +63,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
     if (sel?.t === "item") { const id = followItem(seen, p, sel.id); if (id !== sel.id) setSel({ t: "item", id }); }
   }
   const [msg, setMsg] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
@@ -130,7 +131,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>

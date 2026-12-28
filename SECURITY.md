@@ -71,7 +71,8 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   neutralised. The prompt of an item, a branch, a worktree or Plan next carries a short form of the brief between marks of its own, made and cleaned by
   `crates/project-core/src/brief.rs`; the preview and the start use the same function. On macOS a command
   longer than 1000 bytes is not typed into Terminal but run from a new file in the user's temporary folder that only the user can read, and
-  that deletes itself before it starts the tool. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
+  that deletes itself before it starts the tool; one that was never run is
+  removed at a later start of that kind. The quoting for the macOS, Windows (PowerShell `-EncodedCommand`) and Linux launchers is unit-tested, and one
   test runs the generated command in a real shell to check a hostile prompt arrives as one untouched argument. The app starts
   no unattended session, and no tool of its MCP server can start one or approve a run.
 - Every start from the app goes through `src-tauri/src/start.rs` and adds one line to the project's permanent record in the app's data

@@ -124,18 +124,22 @@ pub struct GoalRow {
     pub line: u32,
 }
 
-/// One line without anything that cannot be seen in the preview, closes a data block or starts a comment, and whether it was cut.
-fn line(s: &str, most: usize) -> (String, bool) {
+/// One line without anything that cannot be seen in the preview, closes a data block or starts a comment.
+pub fn no_marks(s: &str) -> String {
     static MARK: OnceLock<Regex> = OnceLock::new();
     let mark = MARK.get_or_init(|| Regex::new(r"(?i)(queue|brief)-data").unwrap());
     let seen: String = s.chars().filter(|c| !unseen(*c)).collect();
     let one = sanitize(&seen);
-    let safe = mark
-        .replace_all(&one, "${1}_DATA")
+    mark.replace_all(&one, "${1}_DATA")
         .replace("<!--", "< !--")
         .replace("-->", "-- >")
         .replace("<<<", "< < <")
-        .replace(">>>", "> > >");
+        .replace(">>>", "> > >")
+}
+
+/// The same, up to a length, and whether it was cut.
+fn line(s: &str, most: usize) -> (String, bool) {
+    let safe = no_marks(s);
     let cut = safe.chars().count() > most;
     if !cut {
         return (safe, false);

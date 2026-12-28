@@ -761,7 +761,7 @@ A list row works too: `- G1 Opens fast. Success check: under one second`. A goal
 - **Plan**, **Goals** then shows each goal with its success check, the items that name it and how many are done, and the unfinished items that name
   none. A goal id that is not in the list is reported. Without goals the view is not there.
 - The bar counts items. It does not say that the work serves the goal, or that the goal is reached.
-- Goals are not work: they stay out of progress, the queue and "Needs you". The hand-off of an approved run includes the goals its items name.
+- Goals are not work: they stay out of progress, the queue and "Needs you". The hand-off of an approved run includes the goals its items name; where the [project brief](#project-brief) is withheld, only their ids and places.
 - Text is hidden like item text. For a repository read through GitHub without a clone, only a file that the manifest lists is read.
 
 ### Decisions and risks

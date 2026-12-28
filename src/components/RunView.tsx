@@ -274,8 +274,10 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
     let live = true;
     const { items: a, onHold } = buildApproval(p, order, included);
     if (a.length === 0) { setPreview("Select at least one item to see what the session would receive."); return; }
-    api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney, useGh).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e)));
-    return () => { live = false; };
+    // never an earlier text as if it were this one; a pause, so that not every key typed in a limit reads the files again
+    setPreview(null);
+    const wait = setTimeout(() => api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney, useGh).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e))), 300);
+    return () => { live = false; clearTimeout(wait); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewOpen, masked, order, included, lim, sendMoney, useGh, share, p]);
 
@@ -373,6 +375,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
       <details className="starter" onToggle={(e) => setPreviewOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>Preview exactly what the session receives</summary>
         {masked && <p className="muted small">🔒 {UNLOCK} to see what the session receives. Approving still sends the real item text.</p>}
+        {!masked && preview === null && <p className="muted small" role="status">Reading…</p>}
         {!masked && typeof preview === "string" && <p className="muted small">{preview}</p>}
         {!masked && preview && typeof preview !== "string" && (
           <>

@@ -242,7 +242,18 @@ pub fn render_handoff(r: &RunRecord, share_money: bool) -> String {
         o.push_str(&format!(
             "{CLOSE}\n\n## Goals the items name\n\nWhat the work is for. The approved items are the work; a goal adds none.\n\n{OPEN}\n"
         ));
+        // a goal of a brief that is withheld is named by its place, as the brief's files are
+        let withheld = r.brief.as_ref().is_some_and(|b| b.withheld);
         for g in &r.goals {
+            if withheld {
+                o.push_str(&format!(
+                    "- [{}] {}:{}\n",
+                    sanitize(&g.id),
+                    sanitize(&g.file),
+                    g.line
+                ));
+                continue;
+            }
             let check = g.check.as_deref().unwrap_or("not written down");
             o.push_str(&format!(
                 "- [{}] {} | success check: {}\n",
@@ -527,5 +538,12 @@ mod tests {
         );
         let count = |s: &str| md.lines().filter(|l| l.trim() == s).count();
         assert_eq!((count(OPEN), count(CLOSE)), (3, 3));
+        // where the brief is withheld, so is the text of its goals
+        r.brief = Some(crate::brief::Brief {
+            withheld: true,
+            ..Default::default()
+        });
+        let md = render_handoff(&r, false);
+        assert!(md.contains("- [G1] GOALS.md:1\n") && !md.contains("Fast"));
     }
 }

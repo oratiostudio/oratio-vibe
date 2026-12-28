@@ -270,12 +270,17 @@ pub fn desktop_display(dir: &Path, program: &str) -> String {
 
 /// The longest line that Terminal on macOS surely takes: `do script` types it, and until the shell reads for itself the system drops
 /// what goes past 1024 bytes, with the closing quote.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const MAX_TYPED: usize = 1000;
+
+/// Long enough for the owner to answer when macOS asks whether the app may open Terminal.
+fn old_file(changed: std::time::SystemTime) -> bool {
+    changed
+        .elapsed()
+        .is_ok_and(|age| age > Duration::from_secs(3600))
+}
 
 /// What to type into a new terminal for `command`: itself, or, where it is too long, a line that runs it from a new file in `temp` that
 /// only the owner can read and that deletes itself first. Also the file, for a caller that could not open the terminal.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn typed_command(
     command: &str,
     temp: &Path,
@@ -283,6 +288,16 @@ fn typed_command(
     use std::io::Write;
     if command.len() <= MAX_TYPED {
         return Ok((command.to_string(), None));
+    }
+    // one whose terminal never opened, for example because the owner did not allow it, is still there
+    for e in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let ours = name.starts_with("oratio-start-") && name.ends_with(".sh");
+        let old = |m: std::fs::Metadata| m.is_file() && m.modified().is_ok_and(old_file);
+        if ours && e.metadata().is_ok_and(old) {
+            std::fs::remove_file(e.path()).ok();
+        }
     }
     let id = project_core::launches::new_session_id();
     let file = temp.join(format!("oratio-start-{id}.sh"));
@@ -465,6 +480,20 @@ mod tests {
             format!("{}\n{}\n", clean_prompt(&nasty), temp.display())
         );
         assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+        // one that was never run goes at a later start, a new one and any other file stay
+        for (name, age) in [
+            ("oratio-start-a.sh", 7200),
+            ("oratio-start-b.sh", 60),
+            ("other.sh", 7200),
+        ] {
+            let f = std::fs::File::create(temp.join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(age))
+                .unwrap();
+        }
+        let (_, file) = typed_command(&line(&nasty), &temp).unwrap();
+        std::fs::remove_file(file.unwrap()).unwrap();
+        assert!(!temp.join("oratio-start-a.sh").exists());
+        assert!(temp.join("oratio-start-b.sh").exists() && temp.join("other.sh").exists());
     }
 
     #[test]

@@ -66,10 +66,10 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
         let own = r"^(?:(?:the|our|a|an|this|product|project|app|main|target|primary|intended) )*";
         let more = r"(?: ?(?:and|or|&|/|,) ?.*)?$";
         [
-            &format!(r"{own}(?:purpose|vision|mission|what (?:it is|it['’]s|it does|this is)\b.*){more}"),
-            &format!(r"{own}(?:overview|summary|introduction|goals?|problem(?: statement)?|why(?: (?:it|this|we)\b.*)?|about(?: (?:it|this|the (?:app|project|product)))?){more}"),
+            &format!(r"{own}(?:purpose|vision|mission|what (?:it is|it['’]s|it does|this is)(?: for| about)?){more}"),
+            &format!(r"{own}(?:overview|summary|introduction|goals?|problem(?: statement)?|why(?: this(?: (?:app|project|product|tool))?| (?:it|we|this(?: \w+)?) (?:exists?|matters?|built|build|made|make|is needed)\b.*)?|about(?: (?:it|this|the (?:app|project|product)))?){more}"),
             &format!(r"{own}(?:users?|audience|customers?|personas?){more}"),
-            r"^who (?:it is|it['’]s|is it|this is|is this|it serves|uses|will use|(?:\w+ ){1,3}is) ?\b.*",
+            r"^who (?:it is|it['’]s|is it|this is|is this|it serves|uses|will use|(?:\w+ ){1,3}is for)\b.*",
             r"\bnon[- ]?goals?\b|\bscope\b|\b(?:will not|won['’]t)\b",
             r"\bnot\b|n['’]t\b",
         ]
@@ -173,11 +173,17 @@ pub(crate) fn unclear(md: &str) -> Vec<Part> {
     out
 }
 
-/// Whether the text has entries of its own: a heading below its title, or a list. A table without rows has none.
+/// Whether the text has entries of its own: a heading below its title, a list or a row of a table.
 pub(crate) fn has_entries(md: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let entry = R.get_or_init(|| Regex::new(r"^(?:##+\s*\w|\s*(?:[-*+]|\d+[.)])\s+\S)").unwrap());
-    shown(md).iter().any(|(_, l)| entry.is_match(l))
+    let mut table = false;
+    shown(md).iter().any(|(_, l)| {
+        let cells = crate::parse::split_row(l);
+        let row = table && l.contains('|') && cells.iter().any(|c| !c.is_empty());
+        table = l.contains('|') && (table || crate::parse::is_separator(&cells));
+        row || entry.is_match(l)
+    })
 }
 
 /// The text below one heading.
@@ -326,6 +332,7 @@ mod tests {
         for h in [
             "## 1. Goals",
             "## Why this app?",
+            "## Why it exists",
             "## Product vision",
             "## What it is for, and what it will not do",
             "## About the project",
@@ -342,8 +349,15 @@ mod tests {
         ] {
             assert!(first(h, 1), "{h}");
         }
-        for h in ["## API overview", "## Goals of search", "## Why Rust"] {
-            assert!(!first(h, 0), "{h}");
+        for h in [
+            "## API overview",
+            "## Goals of search",
+            "## Why Rust",
+            "## Why we chose Postgres",
+            "## What it is built with",
+            "## Who the maintainer is",
+        ] {
+            assert!(!first(h, 0) && !first(h, 1), "{h}");
         }
     }
 
@@ -361,6 +375,9 @@ mod tests {
     fn entries_are_headings_below_the_title_or_lists() {
         assert!(has_entries("# Decisions\n## D1: Which?\nText\n"));
         assert!(has_entries("1. Which?\n") && has_entries("- a\n"));
+        assert!(has_entries(
+            "| Hazard | Owner |\n|---|---|\n| Fire | Bob |\n"
+        ));
         assert!(!has_entries(
             "# Risks\n\nWhat could go wrong.\n\n| ID | Risk |\n|---|---|\n<!--\n- a\n-->\n"
         ));

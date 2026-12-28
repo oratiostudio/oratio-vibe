@@ -20,23 +20,28 @@ type Open<'a> = &'a dyn Fn(&Path, Tool, &str, Option<&SessionId>, &str) -> Resul
 pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &str) -> String {
     let brief = brief::for_agent(project, data_dir, use_gh);
     let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 1;
-    let task: String = clean_prompt(&no_quotes(task, cfg!(windows)))
+    // a row of a tracker must not pass for the start or the end of the brief
+    let task: String = brief::no_marks(&clean_prompt(task))
         .chars()
         .take(room)
         .collect();
-    // a row of a tracker must not pass for the start or the end of the brief
-    let task = task.trim_end().replace("BRIEF-DATA", "BRIEF_DATA");
+    let task = task.trim_end();
     let left = room.saturating_sub(task.chars().count() + 1);
-    let brief = no_quotes(&brief.for_prompt(left.min(MAX_PROMPT_FORM)), cfg!(windows));
-    format!("{task} {brief}").trim().to_string()
+    let brief = brief.for_prompt(left.min(MAX_PROMPT_FORM));
+    for_shell(format!("{task} {brief}").trim(), cfg!(windows))
 }
 
-/// On Windows PowerShell hands a double quote inside an argument on as it is, and a tool installed as a `.cmd` file runs through `cmd.exe`,
-/// where an odd one ends the argument: what follows could run as a command. So the text has none there, and the preview shows it so.
-fn no_quotes(text: &str, windows: bool) -> String {
-    match windows {
-        true => text.replace('"', "'"),
-        false => text.to_string(),
+/// On Windows PowerShell hands a double quote inside an argument on as it is, and a tool installed as a `.cmd` file runs through `cmd.exe`:
+/// there an odd one ends the argument, so that what follows could run as a command, and `%NAME%` becomes the value of a variable. So the
+/// text has neither there, and the preview shows it so. One `%` alone does nothing and stays.
+fn for_shell(text: &str, windows: bool) -> String {
+    if !windows {
+        return text.to_string();
+    }
+    let text = text.replace('"', "'");
+    match text.matches('%').count() {
+        0 | 1 => text,
+        _ => text.replace('%', "\u{ff05}"),
     }
 }
 
@@ -334,10 +339,11 @@ mod tests {
     }
 
     #[test]
-    fn windows_gets_no_double_quote() {
-        let text = "For 27\" screens & calc";
-        assert_eq!(no_quotes(text, true), "For 27' screens & calc");
-        assert_eq!(no_quotes(text, false), text);
+    fn windows_gets_no_double_quote_and_no_variable() {
+        let text = "For 27\" screens & calc, 5%";
+        assert_eq!(for_shell(text, true), "For 27' screens & calc, 5%");
+        assert_eq!(for_shell(text, false), text);
+        assert_eq!(for_shell("see %TOKEN%", true), "see \u{ff05}TOKEN\u{ff05}");
     }
 
     #[test]
