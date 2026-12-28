@@ -339,51 +339,132 @@ fn bare_repository(name: &str) {
     assert!(for_output(&p(Visibility::Unknown), Some(&data))
         .notes
         .is_empty());
-    // what GitHub says is of the repository
-    assert_eq!(
-        for_output(&p(Visibility::Public), Some(&data)).notes.len(),
-        1
-    );
+    // a private checkout may be somewhere, so GitHub's word is not enough
+    assert!(for_output(&p(Visibility::Public), Some(&data))
+        .notes
+        .is_empty());
     let real = old.canonicalize().unwrap();
     exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
     assert_eq!((got(&old).notes.len(), got(&one).notes.len()), (1, 0));
 }
 
-#[test]
-fn a_worktree_of_a_submodule_asks_the_submodules_checkout() {
-    let (t, data, app) = fixture("public");
-    let store = t.path().join("store.git");
-    git(
-        &app,
-        &["init", "-q", "--separate-git-dir", store.to_str().unwrap()],
-    );
-    git(&app, &["add", "-A"]);
-    git(&app, &["commit", "-q", "-m", "x"]);
-    git(&app, &["config", "core.worktree", app.to_str().unwrap()]);
-    let wt = t.path().join("wt");
-    git(
-        &app,
-        &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "w"],
-    );
-    write(&data, &app, "llama", 1);
-    let got = |dir: &Path| for_agent(dir, Some(&data), false).notes.len();
-    assert_eq!((got(&app), got(&wt)), (1, 1));
-    assert!(text_open(&wt, &data, false));
-    let private = "schema = 1\nvisibility = \"private\"\n";
-    fs::write(app.join(".agentic/project.toml"), private).unwrap();
-    assert_eq!((got(&app), got(&wt)), (0, 0));
-    assert!(!text_open(&wt, &data, false));
-    // GitHub's word does not overrule the checkout's
+/// What an agent in `wt` is given, where GitHub gives this answer.
+fn given(wt: &Path, data: &Path, github: Visibility) -> usize {
     let p = Project {
         path: wt.to_string_lossy().into_owned(),
-        manifest: manifest::read(&wt),
-        github_visibility: Visibility::Public,
+        manifest: manifest::read(wt),
+        github_visibility: github,
         ..Project::default()
     };
-    assert!(for_output(&p, Some(&data)).notes.is_empty());
-    let real = app.canonicalize().unwrap();
+    for_output(&p, Some(data)).notes.len()
+}
+
+#[test]
+fn a_repository_that_calls_itself_bare_opens_nothing_by_a_file_left_in_it() {
+    let (t, data, app) = fixture("public");
+    git(&app, &["init", "-q"]);
+    commit_all(&app);
+    let wt = t.path().join("wt");
+    worktree(&app, &wt);
+    write(&data, &app, "llama", 1);
+    for asks in [&app, &wt] {
+        assert_eq!(given(asks, &data, Visibility::Unknown), 1);
+    }
+    git(&app, &["config", "core.bare", "true"]);
+    for asks in [&app, &wt] {
+        assert_eq!(given(asks, &data, Visibility::Public), 0);
+    }
+}
+
+#[test]
+fn only_a_share_opens_the_notes_to_a_worktree_where_the_git_folder_stands_elsewhere() {
+    // as a submodule does, or without a word about the checkout
+    for says in [true, false] {
+        let (t, data, app) = fixture("public");
+        let store = t.path().join("store.git");
+        let there = store.to_str().unwrap();
+        git(&app, &["init", "-q", "--separate-git-dir", there]);
+        commit_all(&app);
+        if says {
+            git(&store, &["config", "core.worktree", app.to_str().unwrap()]);
+        }
+        let wt = t.path().join("wt");
+        worktree(&app, &wt);
+        write(&data, &wt, "llama", 1);
+        assert_eq!(given(&app, &data, Visibility::Unknown), usize::from(says));
+        assert_eq!(given(&wt, &data, Visibility::Public), 0);
+        let real = wt.canonicalize().unwrap();
+        exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+        assert_eq!(given(&wt, &data, Visibility::Unknown), 1);
+        assert!(text_open(&wt, &data, false));
+    }
+}
+
+#[test]
+fn a_git_setting_about_another_folder_changes_nothing_for_an_ordinary_checkout() {
+    let (t, data, app) = fixture("private");
+    git(&app, &["init", "-q"]);
+    commit_all(&app);
+    let wt = t.path().join("wt");
+    worktree(&app, &wt);
+    git(&app, &["config", "core.worktree", wt.to_str().unwrap()]);
+    fs::write(
+        wt.join(".agentic/project.toml"),
+        "schema = 1\nvisibility = \"public\"\n",
+    )
+    .unwrap();
+    write(&data, &app, "llama", 1);
+    let real = wt.canonicalize().unwrap();
     exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
-    assert_eq!((got(&app), got(&wt)), (1, 1));
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+}
+
+#[test]
+fn a_folder_that_only_holds_the_git_folder_does_not_speak_for_the_checkout() {
+    let (t, data, app) = fixture("private");
+    let store = t.path().join("store");
+    fs::create_dir_all(&store).unwrap();
+    let there = store.join(".git");
+    let there = there.to_str().unwrap();
+    git(&app, &["init", "-q", "--separate-git-dir", there]);
+    commit_all(&app);
+    git(&app, &["config", "core.worktree", app.to_str().unwrap()]);
+    let wt = t.path().join("wt");
+    worktree(&app, &wt);
+    fs::write(
+        wt.join(".agentic/project.toml"),
+        "schema = 1\nvisibility = \"public\"\n",
+    )
+    .unwrap();
+    write(&data, &wt, "llama", 1);
+    assert_eq!(given(&wt, &data, Visibility::Public), 0);
+}
+
+#[test]
+fn a_folder_of_a_bare_repository_needs_a_share() {
+    let (t, data, app) = fixture("private");
+    git(&app, &["init", "-q"]);
+    commit_all(&app);
+    let proj = t.path().join("proj");
+    fs::create_dir_all(&proj).unwrap();
+    let from = app.to_str().unwrap();
+    git(&proj, &["clone", "-q", "--bare", from, ".bare"]);
+    fs::write(proj.join(".git"), "gitdir: ./.bare\n").unwrap();
+    write(&data, &proj, "llama", 1);
+    assert_eq!(given(&proj, &data, Visibility::Public), 0);
+    let real = proj.canonicalize().unwrap();
+    exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+    assert_eq!(given(&proj, &data, Visibility::Public), 1);
+}
+
+fn commit_all(dir: &Path) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "x"]);
+}
+
+fn worktree(dir: &Path, at: &Path) {
+    let at = at.to_str().unwrap();
+    git(dir, &["worktree", "add", "-q", at, "-b", "w"]);
 }
 
 #[test]

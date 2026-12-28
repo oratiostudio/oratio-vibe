@@ -5,7 +5,7 @@
 //! for a repository that is not public and not shared. A note is as private as an item's text.
 
 use crate::brief::{self, no_marks};
-use crate::manifest::{self, ManifestState, Visibility};
+use crate::manifest::{self, Visibility};
 use crate::model::Project;
 use crate::{ai_drafts, exposure, git, record, settings, share, visibility};
 use serde::{Deserialize, Serialize};
@@ -103,12 +103,6 @@ fn ask(dir: &Path, args: &[&str]) -> Option<String> {
     Some(git::run(dir, args).ok()?.trim().to_string())
 }
 
-/// The checkout that a git folder names as its own, as a submodule's does.
-fn named_checkout(git_dir: &Path) -> Option<PathBuf> {
-    let named = ask(git_dir, &["config", "--get", "core.worktree"])?;
-    std::fs::canonicalize(git_dir.join(named)).ok()
-}
-
 /// Whether `folder` is the checkout of a git folder that stands elsewhere and says so itself: git lists that git folder, not the
 /// checkout. Without that word any folder could claim to be it, so a plain `--separate-git-dir` checkout is its own.
 fn separate(main: &Path, folder: &Path) -> bool {
@@ -116,17 +110,21 @@ fn separate(main: &Path, folder: &Path) -> bool {
     let own = own.and_then(|g| std::fs::canonicalize(folder.join(g)).ok());
     own.is_some()
         && own == std::fs::canonicalize(main).ok()
-        && named_checkout(main) == std::fs::canonicalize(folder).ok()
+        && ask(main, &["config", "--get", "core.worktree"])
+            .and_then(|c| std::fs::canonicalize(main.join(c)).ok())
+            == std::fs::canonicalize(folder).ok()
 }
 
-/// Which folder of a repository says whether the text of its notes may leave.
+/// Who says whether the text of a repository's notes may leave.
 enum Gate {
     /// The folder that asks: it is the checkout itself.
     Own,
-    /// The main checkout, for a worktree.
-    Main(PathBuf),
-    /// A bare repository has no checkout to share, so the owner shares its worktrees one by one.
-    Bare,
+    /// The main checkout, for a worktree beside it. Its project file and GitHub are not `heard` where git did not answer, or says that
+    /// the checkout is another folder; then only a share of it opens the text.
+    Main { folder: PathBuf, heard: bool },
+    /// Only the owner, with the share switch: there is no main checkout that git is sure to name, because the repository is bare or
+    /// its git folder stands elsewhere. A checkout that says private may be somewhere, unheard.
+    Share,
 }
 
 /// A folder's repository, found out once for each question, so that a git that fails halfway cannot open what it found before.
@@ -137,29 +135,63 @@ struct Repo {
     gate: Gate,
 }
 
+fn bare(folder: &Path) -> Option<bool> {
+    Some(ask(folder, &["rev-parse", "--is-bare-repository"])? == "true")
+}
+
+/// The gate of a folder that asks for itself. Without git it is all there is; with a git that does not answer, only a share opens it.
+fn own_gate(folder: &Path) -> Gate {
+    let git = || {
+        let dot = folder.join(".git");
+        dot.is_file() || dot.join("HEAD").exists() || folder.join("HEAD").exists()
+    };
+    match bare(folder) {
+        Some(false) => Gate::Own,
+        None if !git() => Gate::Own,
+        _ => Gate::Share,
+    }
+}
+
+/// The gate of a worktree of the repository at `main`.
+fn worktree_gate(main: &Path) -> Gate {
+    let is_bare = bare(main);
+    if is_bare == Some(true) || !main.join(".git").exists() {
+        return Gate::Share;
+    }
+    // an empty answer is "not set", which a git that fails does not give
+    let set = &[
+        "config",
+        "--local",
+        "--default",
+        "",
+        "--get",
+        "core.worktree",
+    ];
+    let here = ask(main, set).is_some_and(|named| {
+        named.is_empty()
+            || std::fs::canonicalize(main.join(".git").join(named)).ok()
+                == std::fs::canonicalize(main).ok()
+    });
+    Gate::Main {
+        folder: main.to_path_buf(),
+        heard: is_bare.is_some() && here,
+    }
+}
+
 fn repo_of(project: &Path) -> Repo {
     let here = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
     let key = record::main_root(&here);
     let own = record::plain(&here);
     let main = Path::new(&key);
-    let gate = if key != own && listed(&key, &own) {
-        if ask(main, &["rev-parse", "--is-bare-repository"]).as_deref() == Some("true") {
-            Gate::Bare
-        } else {
-            Gate::Main(match main.join(".git").exists() {
-                true => main.to_path_buf(),
-                false => named_checkout(main).unwrap_or_else(|| main.to_path_buf()),
-            })
-        }
-    } else if key == own || separate(main, &here) {
-        Gate::Own
-    } else {
-        return Repo {
-            key: own,
-            gate: Gate::Own,
-        };
-    };
-    Repo { key, gate }
+    if key != own && listed(&key, &own) {
+        let gate = worktree_gate(main);
+        return Repo { key, gate };
+    }
+    let gate = own_gate(&here);
+    if key == own || separate(main, &here) {
+        return Repo { key, gate };
+    }
+    Repo { key: own, gate }
 }
 
 fn key(project: &Path) -> String {
@@ -373,13 +405,19 @@ fn repository_open(
     data_dir: &Path,
     github: impl FnOnce() -> Visibility,
 ) -> bool {
-    let (shares, said) = match gate {
-        Gate::Own => return true,
-        Gate::Main(main) => (main.as_path(), manifest::read(main)),
-        Gate::Bare => (folder, ManifestState::Absent),
-    };
-    exposure::share_enabled(Some(data_dir), shares)
-        || visibility::combined(&said, github()) == Visibility::Public
+    let shared = |f: &Path| exposure::share_enabled(Some(data_dir), f);
+    match gate {
+        Gate::Own => true,
+        Gate::Share => shared(folder),
+        Gate::Main {
+            folder: main,
+            heard,
+        } => {
+            shared(main)
+                || (*heard
+                    && visibility::combined(&manifest::read(main), github()) == Visibility::Public)
+        }
+    }
 }
 
 fn github_now(root: &Path, use_gh: bool) -> Visibility {

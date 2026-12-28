@@ -7,7 +7,7 @@ export const SHARE_LABEL = "Share this repository's item text with AI tools (MCP
 
 /** Plain-language caption: what the switch does for this repository and what it never changes. */
 export function shareCaption(vis: Visibility, on: boolean): string {
-  if (vis === "public") return "This repository is public, so its item text, its project brief and your guidance notes are already included. The switch changes nothing here.";
+  if (vis === "public") return "This repository is public, so its item text, its project brief and your guidance notes are already included. The switch changes nothing here, except for the notes of a worktree whose repository is bare or is a submodule: those need it on.";
   const what = vis === "unknown" ? "This repository's visibility is not known, so it is treated as private. "
     : vis === "internal" ? "This repository is internal, so it is treated as private. " : "This repository is private. ";
   return what + (on
