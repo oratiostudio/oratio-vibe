@@ -653,12 +653,10 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
             next.models.push(m.clone());
         }
     }
-    // Grok Build signs with Cursor's address, which older versions of this app saved as Cursor. That sign is replaced once,
+    // Grok Build signs with Cursor's address, which older versions of this app saved as Cursor. That sign is replaced,
     // unless this read holds it too, or saw less than the one before: another way of landing, or fewer commits.
     let wrong = |a: &Sign| a.agent == "cursor" && a.role == "authored" && a.confidence == "high";
-    let grok = |f: &Facts| f.agents.iter().any(|a| a.agent == "grok");
-    if grok(new)
-        && !grok(old)
+    if new.agents.iter().any(|a| a.agent == "grok")
         && !new.agents.iter().any(wrong)
         && new.commits >= old.commits
         && (new.how.kind == old.how.kind || old.how.kind == "unknown")
