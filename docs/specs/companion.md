@@ -151,13 +151,14 @@ owners, due dates and milestones are (`crates/project-core/src/planning.rs`); an
 - **A mark hides nothing.** An item's text and hash are made as before, so an approval of a text that a mark was added to is out of date. Only where the first two
   cells of a table row are both marks, its text is of the next ones, or many rows would have the same. The title leaves out
   the cells of these three columns, so that they do not push out words such as "blocked by" or "depends on". Only a cell that holds nothing but the mark is
-  left out: other words there stay part of the row. A Goal column in front of the others is the row's own id or name and no mark,
+  left out: other words there stay part of the title, beside its two cells. A Goal column in front of the others is the row's own id or name and no mark,
   unless the table has an ID and a Task column too. Branches, unfinished jobs of the lead runner, run logs and the check
   for an item that is there already know the item by its words without marks, so writing or changing one starts nothing twice.
   Two rows that differ only in their marks are therefore held by one branch, and the second is not approved while a job of the first is under way.
 - **The cut line is no item**, and the rows around it are read as if it were not there. A comment ends a table on GitHub, so a table has the row.
 - **Private as an item's text.** Under Hide private the words that could not be read are left out; ids and levels stay. In answers for a repository that is not
-  shared all of it is left out but the place of the cut line. MCP has no field for it: what stands in an item's text goes out with that text.
+  shared all of it is left out but the place of the cut line. An MCP row has `goal`, `value` and `effort` only where the item's
+  text may go out too, and only when they are written down.
 - **Limits.** Put the marks at the end of a text: one in front hides an id at the start. In a row with more or fewer cells than its table no cell is taken for a mark.
   Of a repository that is not checked out, the goal, value, effort and cut line are read, but not owners and dates, as before.
 

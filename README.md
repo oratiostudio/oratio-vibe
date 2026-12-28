@@ -839,7 +839,7 @@ A list row works too: `- G1 Opens fast. Success check: under one second`. A goal
 - [ ] A8 Dark mode (value: low) (effort: medium)
 ```
 
-- Value is `high`, `medium` or `low`; effort is `small`, `medium` or `large`. Put the marks at the end of the text. In a table, columns named Goal, Value and Effort work too. Put Goal after the task: in front, without an ID column too, it is read as the row's own id.
+- Value is `high`, `medium` or `low`; effort is `small`, `medium` or `large`. Put the marks at the end of the text. In a table, columns named Goal, Value and Effort work too. Put them after the task: a Goal in front, without an ID column too, is read as the row's own id, and rows that begin with the same priority and value get the same text.
 - What stands above the cut line is in the first release. The first cut line of a file counts. In a table it is a row that says only `| Cut line: first release | | |`.
 - With [Edit items](#change-and-add-items) on, **Change the text** can write the marks. The cut line and new columns are written in the file.
 - Nothing is ordered by them: the queue and the priorities P0 to P3 are as before. A mark in an item's text changes the text, so approve a run again after you add one.

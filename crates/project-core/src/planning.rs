@@ -54,7 +54,11 @@ impl Planned {
         let Some(value) = crate::goals::said(value) else {
             return;
         };
-        let whole = value;
+        // `goals` reads no id beside a slash, which can be a path
+        let whole = match field == "goal" && is_mark(field, &value) {
+            true => value.replace('/', ", "),
+            false => value,
+        };
         let value: String = whole.chars().take(MAX_FIELD).collect();
         match field {
             "goal" => {
@@ -164,18 +168,43 @@ fn fields(header: &[String]) -> Vec<Option<&'static str>> {
     header.iter().enumerate().map(of).collect()
 }
 
+/// A "Goal" column whose words take the place of a cell in the title, as those of any other column do.
+const GOAL_TEXT: &str = "goal text";
+
+/// How many of these cells, the marks left out, make up the title: up to the second one that is in no column for marks. What cannot be read as a
+/// mark is kept, but takes the place of no other cell, which can say that the row is blocked.
+pub(crate) fn title_len(columns: &[Option<&'static str>], cells: &[(usize, &str)]) -> usize {
+    let mut own = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, (n, _))| !is_aside(columns, *n));
+    own.nth(1).map_or(cells.len(), |(at, _)| at + 1)
+}
+
+pub(crate) fn is_aside(columns: &[Option<&'static str>], n: usize) -> bool {
+    columns
+        .get(n)
+        .copied()
+        .flatten()
+        .is_some_and(|f| f != GOAL_TEXT)
+}
+
 /// The columns of a table whose cells can be marks: a goal, a value or an effort.
 pub(crate) fn mark_columns(header: &[String]) -> Vec<Option<&'static str>> {
-    let mark = |f: &&'static str| matches!(*f, "goal" | "value" | "effort");
-    let all = fields(header).into_iter();
-    all.map(|f| f.filter(mark)).collect()
+    let task = header.iter().rposition(|h| is_task(h));
+    let of = |(n, f): (usize, Option<&'static str>)| match f? {
+        // its words are what the row is about where no column for the task follows
+        "goal" if task.is_none_or(|t| t < n) => Some(GOAL_TEXT),
+        f => Some(f).filter(|f| matches!(*f, "goal" | "value" | "effort")),
+    };
+    fields(header).into_iter().enumerate().map(of).collect()
 }
 
 /// Whether a cell of such a column says nothing but the mark. Any other words there stay part of the row: they can say that it is blocked.
 fn is_mark(field: &str, cell: &str) -> bool {
     static IDS: OnceLock<Regex> = OnceLock::new();
     let cell = clean(cell);
-    if field != "goal" {
+    if field != "goal" && field != GOAL_TEXT {
         return level(field, &cell).is_some();
     }
     let ids = IDS.get_or_init(|| {

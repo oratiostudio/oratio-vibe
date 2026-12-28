@@ -80,12 +80,25 @@ const INSTRUCTIONS: &str = "Oratio Vibe reads the progress trackers (roadmaps, b
 /// items" for it (spec 8.3); otherwise they are null and the row is known by file:line, hash, row id and priority.
 fn item_json(p: &Project, i: &Item) -> Value {
     let open = share::text_open(p);
-    json!({
+    let mut v = json!({
         "project": p.name, "state": i.state, "text": open.then(|| i.title()), "private": !org::is_public(p),
         "doneWhen": i.done_when.as_ref().filter(|_| open),
         "where": format!("{}:{}", i.file, i.line), "hash": i.hash, "rowId": i.row_id, "priority": org::priority_of(i.title()),
         "section": open.then(|| i.section.clone()), "prs": i.refs,
-    })
+    });
+    // a title leaves out the cells that say them
+    if let Some(said) = p.planned.get(&i.id).filter(|_| open) {
+        for (key, word) in [
+            ("goal", &said.goal),
+            ("value", &said.value),
+            ("effort", &said.effort),
+        ] {
+            if let Some(word) = word {
+                v[key] = json!(project_core::handoff::sanitize(word));
+            }
+        }
+    }
+    v
 }
 
 /// A pull request title is text from the repository: left out when the repository's text is withheld.
@@ -2148,6 +2161,17 @@ mod tests {
         let mut ps = f.projects.clone();
         for p in &mut ps {
             p.items = project_core::parse::parse_markdown("ROADMAP.md", md, &role);
+            let said = project_core::planning::Planned {
+                goal: Some("G77".into()),
+                value: Some("high".into()),
+                ..Default::default()
+            };
+            p.planned = [(p.items[0].id.clone(), said)].into();
+        }
+        for p in &ps {
+            let row = item_json(p, &p.items[0]);
+            let seen = [row.get("goal").is_some(), row.get("value").is_some()];
+            assert_eq!(seen, [share::text_open(p); 2], "{row}");
         }
         assert_eq!(ps[0].items[0].title(), "Shed");
         project_core::share::apply(&mut ps, None);

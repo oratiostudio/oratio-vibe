@@ -692,20 +692,24 @@ impl Checks {
     }
 
     /// Which of these cells of a row, as [`split_row`] makes them, are marks. None where the row has more or fewer cells than the table.
-    fn marks_in(&self, line: &str, filled: &[(usize, &str)]) -> Vec<usize> {
+    fn marks_in(
+        &self,
+        line: &str,
+        filled: &[(usize, &str)],
+    ) -> (Vec<usize>, Vec<Option<&'static str>>) {
         if self.marks.iter().all(Option::is_none) {
-            return vec![];
+            return Default::default();
         }
         let cells = done_when::cells(line);
         if cells.len() != self.width {
-            return vec![];
+            return Default::default();
         }
         // a cell with a `\|` is several of them
         let each = self.marks.iter().zip(&cells);
         let columns: Vec<_> = each
             .flat_map(|(mark, (_, n))| std::iter::repeat_n(*mark, *n))
             .collect();
-        planning::marks(&columns, filled)
+        (planning::marks(&columns, filled), columns)
     }
 }
 
@@ -1325,13 +1329,18 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             .map(|(ix, c)| (ix, c.as_str()))
                             .collect();
                         // the title is of the first two cells beside the marks, so that a mark takes the place of no words of the row
-                        let marks = checks.marks_in(line, &filled);
+                        let (marks, columns) = checks.marks_in(line, &filled);
                         let own = filled.iter().filter(|(n, _)| !marks.contains(n));
-                        let own: Vec<_> = own.take(2).copied().collect();
+                        let mut own: Vec<_> = own.copied().collect();
+                        own.truncate(planning::title_len(&columns, &own));
                         // the text and the hash stay of the first two, unless those are only marks: many rows can have the same
                         let first = filled.get(..2).unwrap_or(&filled);
                         let marked = first.iter().filter(|(n, _)| marks.contains(n)).count();
-                        let own_text = join(own.iter().map(|(_, c)| *c));
+                        let aside = first.iter().any(|(n, _)| planning::is_aside(&columns, *n));
+                        let words = own
+                            .iter()
+                            .filter(|(n, _)| !planning::is_aside(&columns, *n));
+                        let own_text = join(words.map(|(_, c)| *c));
                         let own_text = clean_with_full(&own_text).0;
                         let first = match marked < first.len() || own_text.chars().count() < 3 {
                             true => first,
@@ -1339,7 +1348,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         };
                         let whole = join(first.iter().map(|(_, c)| *c));
                         let mut body = Body::of_cells(whole, &own, ix_status, line, &checks);
-                        if marked > 0 && own_text != clean_with_full(&body.whole).0 {
+                        if (marked > 0 || aside)
+                            && !own_text.is_empty()
+                            && own_text != clean_with_full(&body.whole).0
+                        {
                             body.source.unmarked = Some(own_text);
                         }
                         if st != State::Done && body.says_blocked() {
@@ -2163,6 +2175,20 @@ mod tests {
             (it.text.as_str(), it.title(), it.source.unmarked.is_some()),
             ("Shed", "Shed", false)
         );
+        // what cannot be read as a value stays, and hides nothing
+        for cell in ["5", "TBD", "–", "2 days"] {
+            for head in ["Value", "Effort"] {
+                let row = format!("| A1 | {cell} | Shed blocked by Bo | todo |");
+                let it = one(&format!("| ID | {head} | Task | Status |"), &row);
+                assert_eq!(it.state, State::Blocked, "{row}");
+                assert_eq!(it.title(), format!("A1 — {cell} — Shed blocked by Bo"));
+            }
+        }
+        let it = one(
+            "| ID | Goal | Task | Status |",
+            "| A1 | Open fast | Shed blocked by Bo | todo |",
+        );
+        assert_eq!(it.state, State::Blocked);
         // a name that is too short for an item alone hides none
         let it = one(
             "| Value | Effort | Task | Status |",

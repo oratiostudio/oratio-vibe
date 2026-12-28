@@ -598,12 +598,14 @@ fn title_cells(f: &File, ix: usize) -> Result<(Vec<String>, Vec<(usize, Range<us
         .collect();
     // nor a goal, a value or an effort: the first two beside those
     let said: Vec<_> = filled.iter().map(|(n, c)| (*n, &line[c.clone()])).collect();
-    let marks = planning::marks(&planning::mark_columns(&header), &said);
+    let columns = planning::mark_columns(&header);
+    let marks = planning::marks(&columns, &said);
     let filled: Vec<_> = filled
         .into_iter()
         .filter(|(n, _)| !marks.contains(n))
         .collect();
-    let (two, others) = filled.split_at(filled.len().min(2));
+    let said: Vec<_> = filled.iter().map(|(n, c)| (*n, &line[c.clone()])).collect();
+    let (two, others) = filled.split_at(planning::title_len(&columns, &said));
     let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
     // as `Body::of_cells` judges them: a check in a cell says nothing of the row
     let own: Vec<_> = texts.iter().map(|c| crate::done_when::split(c).0).collect();

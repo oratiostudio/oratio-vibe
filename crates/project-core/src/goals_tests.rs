@@ -198,8 +198,24 @@ fn a_goal_column_ties_an_item_wherever_it_stands() {
         done_when: None,
         bare: rows[0].bare.clone(),
     };
-    let goals = of_items(t.path(), &[approved]);
+    let goals = of_items(t.path(), std::slice::from_ref(&approved));
     assert_eq!((goals.len(), goals[0].id.as_str()), (1, "G2"));
+    // also when the row is gone
+    let gone = crate::handoff::ApprovedItem {
+        text: "Shed — G2".into(),
+        hash: "0".into(),
+        bare: Some("Shed".into()),
+        ..approved
+    };
+    assert_eq!(of_items(t.path(), &[gone])[0].id, "G2");
+    // two ids with a slash between them are two
+    let text = "# Roadmap\n- [ ] Door (goal: G1/G2)\n";
+    let rows = crate::parse::parse_markdown("ROADMAP.md", text, &role);
+    let said = crate::planning::read_from(&rows, |_| Some(text.to_string())).planned;
+    assert_eq!(
+        tie(read(t.path()), &rows, &said).cited[&rows[0].id],
+        ["G1", "G2"]
+    );
 }
 
 #[test]

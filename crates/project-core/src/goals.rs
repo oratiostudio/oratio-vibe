@@ -338,7 +338,11 @@ pub fn of_items(root: &Path, items: &[crate::handoff::ApprovedItem]) -> Vec<Goal
             .or_else(|| rows.iter().find(same));
         ids.extend(match row {
             Some(r) => goals_of(r, &planned),
-            None => named_by(i.title(), row_id(i.title()).as_deref()),
+            None => {
+                // the text has the goal of a column, which the title leaves out
+                let text = format!("{}; {}", i.title(), crate::done_when::split(&i.text).0);
+                named_by(&text, row_id(i.title()).as_deref())
+            }
         });
     }
     all.retain(|g| ids.contains(&g.id));
