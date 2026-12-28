@@ -614,3 +614,24 @@ fn another_goal_value_or_effort_keeps_the_date_of_a_finished_row() {
     assert_eq!(got.done.len(), 2);
     assert!(got.done.iter().all(|d| d.done_at == Some(T0 + DAY)));
 }
+
+#[test]
+fn rows_that_differ_only_in_their_goal_are_ticked_apart() {
+    let t = repo();
+    let r = t.path();
+    let list = |a: &str, b: &str| {
+        format!("- [{a}] Write tests (goal: G1)\n- [{b}] Write tests (goal: G2)\n")
+    };
+    commit(r, T0, &list(" ", " "), "a");
+    commit(r, T0 + DAY, &list(" ", "x"), "second");
+    commit(r, T0 + 3 * DAY, &list("x", "x"), "first");
+    let got = read(&scan(r), &activity(vec![]));
+    let at = |goal: &str| {
+        got.done
+            .iter()
+            .find(|d| d.text.contains(goal))
+            .unwrap()
+            .done_at
+    };
+    assert_eq!((at("G1"), at("G2")), (Some(T0 + 3 * DAY), Some(T0 + DAY)));
+}

@@ -219,10 +219,7 @@ pub fn job_slug(item_text: &str) -> Option<String> {
 /// The text of an item that the runner's branch for it takes its words from: the short one, without the cells of its goal, value and effort, or
 /// where a table row's first cells have too few words, all its cells.
 pub fn branch_text(it: &Item) -> &str {
-    let text = match it.source.unmarked.is_some() {
-        true => it.title(),
-        false => &it.text,
-    };
+    let text = it.unmarked();
     match job_slug(&without_marks(text)) {
         Some(_) => text,
         None => &it.source.name,
@@ -246,11 +243,17 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
         let words = without_job_tag(rest);
         // a goal, a value or an effort can have been written into the row after the branch was made, and an older version took their words too
+        // the title leaves out a check, which can be what tells two rows apart
+        let title = if it.done_when.is_none() {
+            it.title()
+        } else {
+            ""
+        };
         let all = [
             branch_text(it),
             it.unmarked(),
             &it.text,
-            it.title(),
+            title,
             &it.source.name,
         ];
         let mut texts = all.into_iter();
@@ -1089,6 +1092,13 @@ pub(crate) mod tests {
         let branch = format!("queue/{}-j3a1", branch_words(branch_text(&was)));
         assert!(branch_names_item(&branch, &now), "{branch}");
         assert!(now.is_named(&was.text, std::slice::from_ref(&now)));
+        // which tells two rows apart
+        let other = of("| Task | Value | Done when | Status |\n|---|---|---|---|\n| Sell bread | low | import opens | todo |\n");
+        assert!(!branch_names_item(&branch, &other));
+        assert!(!branch_names_item(
+            &format!("queue/{}-j3a1", branch_words(branch_text(&other))),
+            &now
+        ));
         // a quoted mark is a word of the item, and a long text is cut after its marks are gone
         assert_eq!(
             read("- [ ] Read `(value: high)`\n").name(),

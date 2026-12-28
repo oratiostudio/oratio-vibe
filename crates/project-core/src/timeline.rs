@@ -133,9 +133,17 @@ struct Commit {
 
 /// The text a row is known by across versions: without the pull request mentions added on ticking, and its goal, value and effort.
 fn key(item: &Item) -> String {
+    known_by(&crate::planning::without_marks(item.unmarked()))
+}
+
+/// The same with its goal, value and effort: they can be all that tells two rows apart.
+fn marked_key(item: &Item) -> String {
+    known_by(&item.text)
+}
+
+fn known_by(text: &str) -> String {
     let mut out = String::new();
-    let text = crate::planning::without_marks(item.unmarked());
-    let mut rest = text.as_str();
+    let mut rest = text;
     // drop bracketed groups that cite a pull request
     while let Some(open) = rest.find('(') {
         let Some(len) = rest[open..].find(')') else {
@@ -332,8 +340,12 @@ fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen)
     let keys: Vec<String> = items.iter().map(key).collect();
     let mut found: Vec<Option<Row>> = items.iter().map(|_| None).collect();
     // the same text in the same file. It can repeat ("Write tests" under each phase), so first under the same heading
-    // and as done as it was, then under the same heading, then as done, then any
-    for (by_section, by_done) in [(true, true), (true, false), (false, true), (false, false)] {
+    // and as done as it was, then under the same heading, then as done, then any. A row with the same goal, value and effort goes first
+    let marked: Vec<String> = items.iter().map(marked_key).collect();
+    let old_marked = old.iter().flatten().map(|r| marked_key(&r.item));
+    let old_marked: Vec<String> = old_marked.collect();
+    for by in 0..8 {
+        let (by_marks, by_section, by_done) = (by < 4, by % 4 < 2, by % 2 == 0);
         let group = |i: &Item, k: &str| {
             (
                 i.file.clone(),
@@ -345,10 +357,12 @@ fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen)
         let mut exact: HashMap<_, Vec<usize>> = HashMap::new();
         for (n, r) in old.iter().enumerate().rev() {
             if let Some(r) = r {
-                exact.entry(group(&r.item, &r.key)).or_default().push(n);
+                let k = if by_marks { &old_marked[n] } else { &r.key };
+                exact.entry(group(&r.item, k)).or_default().push(n);
             }
         }
-        for (n, (i, k)) in items.iter().zip(&keys).enumerate() {
+        let new = if by_marks { &marked } else { &keys };
+        for (n, (i, k)) in items.iter().zip(new).enumerate() {
             if found[n].is_none() {
                 if let Some(o) = exact.get_mut(&group(i, k)).and_then(Vec::pop) {
                     found[n] = old[o].take();
@@ -416,7 +430,11 @@ fn advance(before: Vec<Row>, items: Vec<Item>, commit: &Commit, unseen: &Unseen)
 /// which can repeat too, so only for a row that reads alike.
 fn ticked_in(items: &[Item], row: &Item) -> bool {
     let wanted = key(row);
-    let same: Vec<&Item> = items.iter().filter(|i| key(i) == wanted).collect();
+    let marked = marked_key(row);
+    let mut same: Vec<&Item> = items.iter().filter(|i| marked_key(i) == marked).collect();
+    if same.is_empty() {
+        same = items.iter().filter(|i| key(i) == wanted).collect();
+    }
     if !same.is_empty() {
         let here = same.iter().any(|i| i.section == row.section);
         return same

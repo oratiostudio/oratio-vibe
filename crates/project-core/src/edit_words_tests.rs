@@ -699,3 +699,20 @@ fn a_row_below_a_cut_line_in_a_table_is_edited_by_the_header_of_its_table() {
         .unwrap()
         .contains("| Gate | - | done |"));
 }
+
+#[test]
+fn a_quoted_mark_tells_two_items_apart_when_one_is_added() {
+    let add = |text: &str| Edit::Add {
+        file: "ROADMAP.md".into(),
+        after: 2,
+        section: Some("Roadmap".into()),
+        items: vec![text.into()],
+    };
+    let quoted = "Read `(value: high)`";
+    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Read `(value: high)`\n")]);
+    assert!(new_text(&t, &add(quoted))
+        .unwrap_err()
+        .contains("in the list already"));
+    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Read\n")]);
+    assert!(new_text(&t, &add(quoted)).is_ok());
+}

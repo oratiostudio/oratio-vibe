@@ -1052,7 +1052,10 @@ fn plan_add(
     let before = parse::parse_markdown(f.name, f.text, role);
     // the same work with another acceptance check is the same item
     // and so it is with another goal, value or effort
-    let title = |t: &str| planning::without_marks(&clean(&crate::done_when::split(t).0));
+    let title = |t: &str| {
+        let own = crate::done_when::split(t).0;
+        clean(&planning::without_marks_but(&own, &own))
+    };
     for (n, t) in items.iter().enumerate() {
         let text = title(t);
         if before.iter().any(|i| i.name() == text) || items[..n].iter().any(|o| title(o) == text) {

@@ -1313,15 +1313,16 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         // the text and the hash stay of the first two, unless those are only marks: many rows can have the same
                         let first = filled.get(..2).unwrap_or(&filled);
                         let marked = first.iter().filter(|(n, _)| marks.contains(n)).count();
-                        let first = match marked < first.len() {
+                        let own_text = join(own.iter().map(|(_, c)| *c));
+                        let own_text = clean_with_full(&own_text).0;
+                        let first = match marked < first.len() || own_text.chars().count() < 3 {
                             true => first,
                             false => &own,
                         };
                         let whole = join(first.iter().map(|(_, c)| *c));
                         let mut body = Body::of_cells(whole, &own, ix_status, line, &checks);
-                        let unmarked = join(own.iter().map(|(_, c)| *c));
-                        if marked > 0 && unmarked != body.whole {
-                            body.source.unmarked = Some(clean_with_full(&unmarked).0);
+                        if marked > 0 && own_text != clean_with_full(&body.whole).0 {
+                            body.source.unmarked = Some(own_text);
                         }
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
@@ -2144,6 +2145,12 @@ mod tests {
             (it.text.as_str(), it.title(), it.source.unmarked.is_some()),
             ("Shed", "Shed", false)
         );
+        // a name that is too short for an item alone hides none
+        let it = one(
+            "| Value | Effort | Task | Status |",
+            "| high | small | UI | todo |",
+        );
+        assert_eq!((it.text.as_str(), it.title()), ("high — small", "UI"));
         // the text and the hash of a file that had such a column are what they were
         let it = one("| Task | Effort | Status |", "| Shed | S | todo |");
         assert_eq!((it.text.as_str(), it.title()), ("Shed — S", "Shed"));
