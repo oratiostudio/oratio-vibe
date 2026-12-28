@@ -305,23 +305,20 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn answers_are_cached_and_a_failure_never_opens_anything() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (gh, answer, log) = (
             t.path().join("gh"),
             t.path().join("answer"),
             t.path().join("log"),
         );
-        std::fs::write(
+        crate::git::write_program(
             &gh,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$@\" >> '{}'\ncat '{}'\n",
                 log.display(),
                 answer.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let calls = || std::fs::read_to_string(&log).unwrap_or_default();
         let url = "git@github.com:acme/api.git";
         let (seen, long, none) = (Seen::default(), Duration::from_secs(60), Duration::ZERO);

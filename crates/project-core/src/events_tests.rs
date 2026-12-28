@@ -2,7 +2,6 @@ use super::*;
 use serde_json::json;
 use std::cell::Cell;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 /// A fake `gh` that answers each endpoint from a file holding a whole `--include` response, answers 304 when the sent
 /// ETag matches the file's, and logs every call. A missing file is a 404.
@@ -80,8 +79,7 @@ exit 0
 "#
         );
         let bin = dir.path().join("gh");
-        fs::write(&bin, script).unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::git::write_program(&bin, &script);
         Fake {
             dir,
             bin,
