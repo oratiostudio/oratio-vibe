@@ -198,7 +198,8 @@ pub(crate) fn is_called(it: &Item, want: &str) -> bool {
         return false;
     }
     let text = crate::planning::with_stops(it.title());
-    let own = in_text(&text);
+    // a list with a mark in it, as it was matched above too
+    let own = [in_text(&text), in_text(&name)].concat();
     let (rest, _) = own_and_named(&text);
     norm(&says().replace_all(&rest, " ")).contains(&want)
         || !own.iter().any(|n| norm(&n.raw).contains(&want))

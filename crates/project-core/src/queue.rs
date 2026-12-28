@@ -284,7 +284,8 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
         .map(|_| crate::done_when::split(&it.text).0);
     let marked = words(&format!("{} {}", it.title(), cells.unwrap_or_default()));
     let of_item = bw.iter().filter(|w| item_words.contains(w)).count();
-    if of_item < 2
+    if bw.len() < 2
+        || of_item < item_words.len().clamp(1, 2)
         || !bw
             .iter()
             .all(|w| item_words.contains(w) || marked.contains(w))
@@ -1142,6 +1143,14 @@ pub(crate) mod tests {
         assert!(branch_names_item("claude/sell-bread", &high));
         assert!(branch_names_item("claude/sell-bread-value-high", &high));
         assert!(branch_names_item(
+            "claude/export-value-high",
+            &read("- [ ] Export (value: high)\n")
+        ));
+        assert!(!branch_names_item(
+            "claude/value-high",
+            &read("- [ ] Export (value: high)\n")
+        ));
+        assert!(branch_names_item(
             "claude/sell-fresh-bread-high",
             &cell("high")
         ));
@@ -1201,6 +1210,14 @@ pub(crate) mod tests {
                 assert!(branch_names_item("claude/paint-walls", &all[1]), "{row}");
             }
         }
+        // a mark within a list makes no row the one that is named by the list
+        let list = rows("- [ ] A1 Hut\n- [ ] A2 Roof\n- [ ] B1 Door, depends on A1 (value: high) and A2\n- [ ] B2 Lamp, depends on A1 and A2\n");
+        let waits: Vec<_> = Named::new(&list)
+            .waits_for(&list[3])
+            .iter()
+            .map(|i| i.id.clone())
+            .collect();
+        assert_eq!(waits, ["i0", "i1"]);
         // the words of a check are not those of another item
         let export = read("- [ ] Add export (done when: tests pass)\n");
         assert!(!branch_names_item(
