@@ -6,8 +6,12 @@
 //! their `--help`, Codex and Antigravity (antigravity.google/docs/mcp) by their documentation.
 
 use crate::launch::{check_windows_args, posix_line, powershell_line, strip_verbatim, Tool};
+use crate::watch::Watch;
+use crate::{blocking, project_dir, tool_bin};
+use project_core::git::find_bin;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use tauri::Manager;
 
 /// The name of the server, as in the README.
 const SERVER: &str = "project-explorer";
@@ -84,6 +88,32 @@ fn command(
         command: line(dir, program, &args),
         cli_found: cli.is_some(),
     })
+}
+
+/// For the window: the command for one tool and project. The folder and the switch are those in force, of the watcher; none
+/// of what it read is used.
+#[tauri::command]
+pub async fn mcp_setup_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    tool: String,
+    use_gh: bool,
+) -> Result<Setup, String> {
+    blocking(move || {
+        let dir = project_dir(&project)?;
+        let (tool, program) = tool_bin(Some(&tool))?;
+        let chosen = app.try_state::<Watch>().and_then(|w| w.chosen());
+        let folder = folder(&dir, chosen.as_ref().map(|(root, _)| root.as_str()));
+        let cli = find_bin("project-cli");
+        let server = Server {
+            cli: cli.as_deref(),
+            folder: &folder,
+            // the window's switch can be ahead of the watcher's: off in one is off
+            use_gh: use_gh && chosen.is_some_and(|(_, on)| on),
+        };
+        setup(tool, &program, &dir, server)
+    })
+    .await?
 }
 
 #[cfg(test)]
@@ -197,7 +227,13 @@ mod tests {
             let to = server(None, Path::new(folder));
             command(Tool::Codex, program, Path::new("/p"), to, powershell).is_ok()
         };
-        for bad in ["C:/a&calc", "C:/%TEMP%", "C:/my %TEMP% dir", "C:/a|b"] {
+        for bad in [
+            "C:/a&calc",
+            "C:/%TEMP%",
+            "C:/my %TEMP% dir",
+            "C:/a|b",
+            "C:/work(old)",
+        ] {
             assert!(!c("codex.cmd", bad, true), "{bad}");
             assert!(!c("codex", bad, true), "{bad}");
             assert!(c("codex.exe", bad, true), "{bad}");

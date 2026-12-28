@@ -466,34 +466,6 @@ fn tool_bin(tool: Option<&str>) -> Result<(launch::Tool, String), String> {
     Ok((t, program))
 }
 
-/// The command that connects a tool to the MCP server, for the owner to copy. Runs and writes nothing.
-#[tauri::command]
-async fn mcp_setup_cmd(
-    app: tauri::AppHandle,
-    project: String,
-    tool: String,
-    use_gh: bool,
-) -> Result<mcp_setup::Setup, String> {
-    blocking(move || {
-        let dir = project_dir(&project)?;
-        let (tool, program) = tool_bin(Some(&tool))?;
-        let saved = match data_dir(&app).map(|d| settings::read(&d)) {
-            Ok(Saved::Read(saved)) => Some(saved),
-            _ => None,
-        };
-        let folder = mcp_setup::folder(&dir, saved.as_ref().map(|s| s.root.as_str()));
-        let cli = find_bin("project-cli");
-        let server = mcp_setup::Server {
-            cli: cli.as_deref(),
-            folder: &folder,
-            // on only when the window and the saved settings both say so: one that could not be saved, or read, is off
-            use_gh: use_gh && saved.is_some_and(|s| s.use_gh),
-        };
-        mcp_setup::setup(tool, &program, &dir, server)
-    })
-    .await?
-}
-
 /// Start an interactive Claude Code session in the project with `prompt`, in a terminal window on
 /// macOS, Windows or Linux. When no terminal can be started the command is returned to copy.
 /// `item` is the row the prompt is about, for the record.
@@ -2077,7 +2049,7 @@ pub fn run() {
             open_worktree_in_claude,
             cleanup_enabled_cmd,
             other_tools_cmd,
-            mcp_setup_cmd,
+            mcp_setup::mcp_setup_cmd,
             runner_on_cmd,
             runner_limits_cmd,
             session_guard_cmd,

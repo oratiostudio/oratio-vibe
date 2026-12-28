@@ -255,12 +255,13 @@ fn windows_prompt(program: &str, prompt: String) -> String {
 }
 
 /// An error when `cmd.exe` would read more in one of these arguments than text: a variable, also inside quotes, or, where
-/// PowerShell leaves out the quotes because there is no space, the end of the command. For paths, which cannot be reworded.
+/// PowerShell leaves out the quotes because there is no space, the end of the command or of a block in the `.cmd` file.
+/// For paths, which cannot be reworded.
 pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
     let variables = args.iter().map(|a| a.matches('%').count()).sum::<usize>() > 1;
     let misread = |a: &&&str| {
         variables && a.contains('%')
-            || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^'])
+            || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^', '(', ')'])
     };
     match args.iter().find(misread) {
         Some(bad) if is_batch(program) => Err(format!(
