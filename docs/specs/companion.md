@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
 Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA8 are built too (sections 8
-to 11). This spec covers CA1 to CA8.
+to 11), and CA10 (section 12). This spec covers CA1 to CA8 and CA10.
 
 ## 1. Goal
 

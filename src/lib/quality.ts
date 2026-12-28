@@ -40,7 +40,8 @@ export function notes(q: Quality): string[] {
   if (q.unread) out.push(`${q.file} was not read: ${WHY_UNREAD[q.unread]}.`);
   else {
     if (q.file === null) out.push("This project has no QUALITY.md or docs/QUALITY.md yet. Copy the template below into a new file of that name.");
-    out.push(`${done} of ${q.checks.length} checks are ticked. ${q.checks.length - done} are not.`);
+    const open = q.checks.length - done;
+    out.push(`${done} of ${q.checks.length} checks are ticked.${open === 0 ? "" : ` ${open} ${open === 1 ? "is" : "are"} not.`}`);
     if (q.others > 0) out.push(`Checkbox lines that were not counted, because they are not in the form or name no check of this list: ${q.others}.`);
   }
   return out;

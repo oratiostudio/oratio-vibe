@@ -45,7 +45,7 @@ export function QualityBody({ page, masked, onReadiness }: { page: Quality; mask
     <>
       <p className="pnote">Kind of app: <b>{kindLabel(page.kind)}</b></p>
       {notes(page).map((n) => <p key={n} className="pnote" role="note">{n}</p>)}
-      {masked && <p className="pnote">🔒 {UNLOCK} to read the file's notes. This hides them on this screen only.</p>}
+      {masked && page.checks.some((x) => x.note !== null) && <p className="pnote">🔒 {UNLOCK} to read the file's notes. This hides them on this screen only.</p>}
       <div className="briefparts">
         {areas(page, masked).map((a) => (
           <section key={a.area} aria-label={a.label}>

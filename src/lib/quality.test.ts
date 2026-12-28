@@ -44,6 +44,12 @@ describe("the Quality bar page", () => {
     expect(out).not.toMatch(/llama|QUALITY\.md:/);
     for (const t of ["Private item", "Done, says the project", "1 of 3 checks"]) expect(out).toContain(t);
   });
+  it("counts in words that fit, and offers to show notes only when there are some", () => {
+    expect(html({ ...page, checks: page.checks.slice(0, 2) })).toContain("1 of 2 checks are ticked. 1 is not.");
+    expect(html({ ...page, checks: page.checks.slice(0, 1) })).not.toMatch(/ (is|are) not\./);
+    expect(html({ ...page, checks: page.checks.map((c) => ({ ...c, note: null })) }, true)).not.toContain("read the file");
+    expect(html(page, true)).toContain("read the file");
+  });
   it("is in Plan, and reads nothing of a repository that is not checked out", () => {
     expect(viewsOf(GROUPS[0], false)).toContain("quality");
     const p = { path: "remote:o/r", remoteOnly: true } as Project;
