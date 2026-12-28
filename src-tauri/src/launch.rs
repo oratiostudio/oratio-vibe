@@ -310,7 +310,7 @@ fn typed_command(
         o.mode(0o600);
     }
     o.open(&file)
-        .and_then(|mut f| f.write_all(format!("rm -f {name}\n{command}\n").as_bytes()))
+        .and_then(|mut f| f.write_all(format!("/bin/rm -f {name}\n{command}\n").as_bytes()))
         .map_err(|e| {
             std::fs::remove_file(&file).ok();
             format!("The start could not be prepared: {e}")

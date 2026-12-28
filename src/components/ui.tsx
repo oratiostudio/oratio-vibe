@@ -92,9 +92,14 @@ export function useCopy() {
     done,
     /** A text that has yet to be read goes to the clipboard as a promise: a webview may refuse to copy when the click is long past. */
     copy: async (key: string, text: string | Promise<string>) => {
+      let copied = false;
       if (typeof text !== "string" && typeof ClipboardItem !== "undefined") {
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
-      } else await navigator.clipboard.writeText(await text);
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
+          copied = true;
+        } catch { /* a webview that takes no promise */ }
+      }
+      if (!copied) await navigator.clipboard.writeText(await text);
       setDone(key);
       setTimeout(() => setDone((d) => (d === key ? null : d)), 1500);
     },

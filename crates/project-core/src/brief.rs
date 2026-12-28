@@ -124,17 +124,30 @@ pub struct GoalRow {
     pub line: u32,
 }
 
-/// One line without anything that cannot be seen in the preview, closes a data block or starts a comment.
-pub fn no_marks(s: &str) -> String {
+fn seen(s: &str) -> String {
+    s.chars().filter(|c| !unseen(*c)).collect()
+}
+
+/// A text that stands before the brief in a prompt, as it is but for what cannot be seen in the preview and what looks like a data mark:
+/// a name such as `brief-data.md` stays.
+pub fn beside(s: &str) -> String {
     static MARK: OnceLock<Regex> = OnceLock::new();
-    let mark = MARK.get_or_init(|| Regex::new(r"(?i)(queue|brief)-data").unwrap());
-    let seen: String = s.chars().filter(|c| !unseen(*c)).collect();
-    let one = sanitize(&seen);
-    mark.replace_all(&one, "${1}_DATA")
-        .replace("<!--", "< !--")
-        .replace("-->", "-- >")
-        .replace("<<<", "< < <")
-        .replace(">>>", "> > >")
+    let mark = MARK.get_or_init(|| {
+        Regex::new(r"(?i)(<<\s*)(queue|brief)-data|(queue|brief)-data(\s*>>)").unwrap()
+    });
+    mark.replace_all(&seen(s), "$1$2${3}_DATA$4").into_owned()
+}
+
+/// One line without anything that cannot be seen in the preview, closes a data block or starts a comment.
+fn no_marks(s: &str) -> String {
+    static RUN: OnceLock<Regex> = OnceLock::new();
+    let run = RUN.get_or_init(|| Regex::new("<{3,}|>{3,}").unwrap());
+    let one = beside(&sanitize(&seen(s)));
+    run.replace_all(&one, |c: &regex::Captures| {
+        c[0].chars().map(String::from).collect::<Vec<_>>().join(" ")
+    })
+    .replace("<!--", "< !--")
+    .replace("-->", "-- >")
 }
 
 /// The same, up to a length, and whether it was cut.
@@ -409,6 +422,12 @@ impl Brief {
             && self.decisions.is_empty()
             && self.risks.is_empty()
             && self.unread.is_empty()
+            && (self.sources.is_empty() || !self.unsure())
+    }
+
+    /// Whether the files can say more than could be read from them.
+    fn unsure(&self) -> bool {
+        !self.not_checked.is_empty() || self.left_out.unnamed > 0
     }
 
     /// What is not written down, in fixed words; empty when nothing is missing.
@@ -517,6 +536,14 @@ impl Brief {
         }
         for f in &self.unread {
             say(format!("- could not be read (too long, or not text): {f}"));
+        }
+        if self.unsure() && !self.sources.is_empty() {
+            let mut files = self.sources.clone();
+            files.extend(self.more(self.left_out.files));
+            say(format!(
+                "- files that can say more than is here: {}",
+                files.join(", ")
+            ));
         }
         o.push_str(CLOSE);
         let gaps = self.gaps();

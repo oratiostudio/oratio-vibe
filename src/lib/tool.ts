@@ -73,12 +73,14 @@ const UNSAVED = " It could not be added to the saved record.";
  *  the prompt the app made, which asks for the session's line in the pull request. */
 export async function afterLaunch(r: Launched, short: string, copy: (t: string) => Promise<void> = (t) => navigator.clipboard.writeText(t)): Promise<string> {
   const unsaved = r.recordWarning ? UNSAVED : "";
+  // a webview may refuse to copy a while after the click: the start stands, and must not look as if it failed
+  const copied = (t: string) => copy(t).then(() => true, () => false);
   if (r.pastePrompt) {
-    await copy(r.prompt);
+    if (!(await copied(r.prompt))) return `Opened ${short} on the project. The prompt could not be copied: copy it from the preview.${unsaved}`;
     return `Opened ${short} on the project. The prompt is copied: paste it in the new session.${unsaved}`;
   }
   if (!r.launched) {
-    await copy(r.command);
+    if (!(await copied(r.command))) return `Launching isn't supported here, and the command could not be copied. Open a terminal in the project, start ${short} there and paste the prompt from the preview.${unsaved}`;
     return `Launching isn't supported here: command copied${unsaved && `.${unsaved}`}`;
   }
   return `Started ${short} in Terminal${unsaved && `.${unsaved}`}`;

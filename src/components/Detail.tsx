@@ -60,16 +60,13 @@ const Hidden = () => <p className="muted small">🔒 {UNLOCK} to read this.</p>;
 
 function useAction() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   return {
     msg, busy,
-    /** For a start, which can take a while: until it is done, no second one. */
-    start: async (f: () => Promise<string>) => {
-      setBusy(true); setMsg(null);
-      try { setMsg({ ok: true, text: await f() }); } catch (e) { setMsg({ ok: false, text: String((e as Error)?.message ?? e) }); } finally { setBusy(false); }
-    },
-    run: async (f: () => Promise<string | void>) => {
-      try { setMsg({ ok: true, text: (await f()) || "Done" }); } catch (e) { setMsg({ ok: false, text: String((e as Error)?.message ?? e) }); }
+    /** `name`: for what can take a while. Until it is done, the buttons that look at `busy` wait. */
+    run: async (f: () => Promise<string | void>, name?: string) => {
+      if (name) { setBusy(name); setMsg(null); }
+      try { setMsg({ ok: true, text: (await f()) || "Done" }); } catch (e) { setMsg({ ok: false, text: String((e as Error)?.message ?? e) }); } finally { if (name) setBusy(null); }
     },
   };
 }
@@ -81,16 +78,16 @@ export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Pro
   return (
     <div className="actions">
       <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openInVscode(p.path, file, line))}>Open in VS Code</Button>
-      <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy} onClick={() => a.start(async () => {
+      <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
         const r = await api.openInClaude(p.path, prompt, toolFor(p.path), useGh, item && recordId(item));
         return afterLaunch(r, toolInfo(toolFor(p.path)).short);
-      })}>{a.busy ? "Starting…" : `Open in ${tool.info.short}`}</Button>
-      <Button leadingVisual={CopyIcon} onClick={() => a.run(async () => {
+      }, "start")}>{a.busy === "start" ? "Starting…" : `Open in ${tool.info.short}`}</Button>
+      <Button leadingVisual={CopyIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
         // the text a start would send, with the project brief; a browser, or a project that is not checked out, has only the task
         let brief = true;
         await c.copy("prompt", isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return prompt; }) : prompt);
         return brief ? "The prompt is copied." : "The prompt is copied, without the project brief, which could not be read.";
-      })}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
+      }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
       {!p.remoteOnly && <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />}
     </div>
@@ -132,10 +129,10 @@ function WorktreeDetail({ p, useGh, w, onSelect, masked }: Common & { w?: Worktr
       {!w.missing && (
         <div className="actions">
           <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openWorktreeInVscode(p.path, w.path))}>Open in VS Code</Button>
-          <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy} onClick={() => a.start(async () => {
+          <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
             const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path), useGh, items[0] && recordId(items[0]));
             return afterLaunch(r, toolInfo(toolFor(p.path)).short);
-          })}>{a.busy ? "Starting…" : `Open in ${tool.info.short}`}</Button>
+          }, "start")}>{a.busy === "start" ? "Starting…" : `Open in ${tool.info.short}`}</Button>
           {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
           <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />
         </div>

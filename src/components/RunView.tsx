@@ -229,6 +229,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // the approval stands even when it could not be added to the permanent record
   const [unsaved, setUnsaved] = useState<string | null>(null);
+  const [toCopy, setToCopy] = useState<{ what: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
@@ -249,17 +250,20 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
   const approve = async (start: boolean) => {
     const { items: a, onHold } = buildApproval(p, order, included);
     if (tokenBad) { setMsg({ ok: false, text: TOKEN_LIMIT_ERROR }); return; }
-    setBusy(true); setMsg(null); setUnsaved(null);
+    setBusy(true); setMsg(null); setUnsaved(null); setToCopy(null);
     try {
       const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path), useGh);
       setUnsaved(r.recordWarning ?? null);
+      // a webview may refuse to copy a while after the click: the approval stands all the same, so it must not look as if it failed
+      const copy = (what: string, text: string, ok: string) => navigator.clipboard.writeText(text).then(
+        () => setMsg({ ok: true, text: ok }),
+        () => { setMsg({ ok: true, text: `Approved ${a.length} items. The ${what} is not copied yet.` }); setToCopy({ what, text }); });
       if (start) {
-        if (r.pastePrompt) { await navigator.clipboard.writeText(r.prompt); setMsg({ ok: true, text: `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.` }); }
-        else if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
+        if (r.pastePrompt) await copy("prompt", r.prompt, `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.`);
+        else if (!r.launched) await copy("command", r.command, "No terminal could be started here: the command is copied. Paste it in a terminal.");
         else setMsg({ ok: true, text: `Approved ${a.length} items and started ${toolInfo(toolFor(p.path)).short} in ${r.terminal ?? "a terminal"}.` });
       } else {
-        await navigator.clipboard.writeText(r.prompt);
-        setMsg({ ok: true, text: `Approved ${a.length} items. The prompt is copied: paste it into your AI tool in ${p.name}.` });
+        await copy("prompt", r.prompt, `Approved ${a.length} items. The prompt is copied: paste it into your AI tool in ${p.name}.`);
       }
       window.dispatchEvent(new Event("pe-run-approved"));
     } catch (e) {
@@ -394,6 +398,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
       </div>
       <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row. If that takes long, press Refresh."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
+      {toCopy && <p><Button leadingVisual={CopyIcon} onClick={() => c.copy("approved", toCopy.text)}>{c.done === "approved" ? "Copied ✓" : `Copy the ${toCopy.what}`}</Button></p>}
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
       {p.queue.onHold.length > 0 && (

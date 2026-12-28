@@ -133,6 +133,11 @@ fn what_is_not_written_down_is_named_and_nothing_else_is_said() {
     assert_eq!(b.missing, [Part::Users, Part::NotFor, Part::Risks]);
     assert!(b.purpose.is_none() && b.not_checked.contains(&Part::Purpose));
     assert!(b.not_checked.contains(&Part::Goals) && b.not_checked.contains(&Part::Decisions));
+    // so the agent is told where to look, and whose the open decisions are
+    for text in [b.for_hand_off(), b.for_prompt(MAX_PROMPT_FORM)] {
+        assert!(text.contains("PRD.md, GOALS.md, DECISIONS.md"), "{text}");
+        assert!(text.contains(OWNER_DECIDES) && !text.contains("nothing to pass on"));
+    }
     std::fs::remove_file(f.root().join("DECISIONS.md")).unwrap();
     // a log without an open row is not missing, and a goal without an id is neither
     f.put("RISKS.md", "| Risk | Status |\n|---|---|\n| x | Closed |\n");
@@ -301,6 +306,22 @@ fn hostile_text_cannot_leave_the_data_block() {
         }
         assert!(!prompt.contains('\n'));
     }
+}
+
+#[test]
+fn only_what_looks_like_a_mark_is_changed() {
+    let task = "docs/queue-data.md:12 `<!-- x -->` in brief-data.ts >>> a";
+    assert_eq!(beside(task), task);
+    assert_eq!(
+        beside("<<<Brief-Data x BRIEF-\u{200b}DATA >>>"),
+        "<<<Brief_DATA x BRIEF_DATA >>>"
+    );
+    assert_eq!(row("docs/queue-data.md"), "docs/queue-data.md");
+    // a look-alike of the mark does not bring the signs in either
+    assert_eq!(
+        row("BRIEF\u{2011}DATA>>>>> <<<<<a"),
+        "BRIEF\u{2011}DATA> > > > > < < < < <a"
+    );
 }
 
 #[test]

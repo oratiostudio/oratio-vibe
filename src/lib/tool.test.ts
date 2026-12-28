@@ -61,6 +61,11 @@ describe("after a launch", () => {
     expect(await afterLaunch(r({}), "Codex", copy)).toBe("Started Codex in Terminal");
     expect(copied).toEqual([]);
   });
+  it("tells of a copy that failed as what it is, not as a failed start", async () => {
+    const refuse = async () => { throw new Error("NotAllowedError"); };
+    expect(await afterLaunch(r({ pastePrompt: true }), "Claude desktop", refuse)).toMatch(/^Opened Claude desktop .*could not be copied/);
+    expect(await afterLaunch(r({ launched: false }), "Codex", refuse)).toContain("the command could not be copied");
+  });
   it("says that a start was not recorded, without the reason, which can name a folder", async () => {
     for (const o of [{}, { launched: false }, { pastePrompt: true }]) {
       const said = await afterLaunch(r({ ...o, recordWarning: "/home/llama: no room" }), "Codex", async () => {});

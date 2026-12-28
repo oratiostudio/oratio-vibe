@@ -21,7 +21,7 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
     let brief = brief::for_agent(project, data_dir, use_gh);
     let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 1;
     // a row of a tracker must not pass for the start or the end of the brief
-    let task: String = brief::no_marks(&clean_prompt(task))
+    let task: String = brief::beside(&clean_prompt(task))
         .chars()
         .take(room)
         .collect();
