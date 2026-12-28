@@ -31,6 +31,7 @@ pub fn start(
     now: i64,
     open: Open,
 ) -> Result<Launched, String> {
+    let prompt = launch::given_prompt(tool, program, &prompt);
     let mut session = (tool == Tool::Claude).then(SessionId::new);
     // A guard that cannot be put in place is a failed start, recorded like any other.
     let mut refused = None;

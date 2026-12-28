@@ -644,8 +644,8 @@ fn better_files(old: &Option<FilesFact>, new: Option<FilesFact>) -> Option<Files
 }
 
 /// The recorded facts with what is known now. `unconfirmed` means a failed check whose conclusions could not be read,
-/// which may be the cancelled one already recorded.
-fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
+/// which may be the cancelled one already recorded. `whole` is false when GitHub answered only in part.
+fn corrected(old: &Facts, new: &Facts, unconfirmed: bool, whole: bool) -> Facts {
     let mut next = old.clone();
     // only added, and git alone knows them as well as GitHub does
     for m in &new.models {
@@ -654,9 +654,11 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
         }
     }
     // Grok Build signs with Cursor's address, which older versions of this app saved as Cursor. That sign is replaced,
-    // unless this read holds it too, or saw less than the one before: another way of landing, or fewer commits.
+    // unless this read holds it too, or saw less than the one before: part of an answer, another way of landing, or fewer
+    // commits.
     let wrong = |a: &Sign| a.agent == "cursor" && a.role == "authored" && a.confidence == "high";
-    if new.agents.iter().any(|a| a.agent == "grok")
+    if whole
+        && new.agents.iter().any(|a| a.agent == "grok")
         && !new.agents.iter().any(wrong)
         && new.commits >= old.commits
         && (new.how.kind == old.how.kind || old.how.kind == "unknown")
@@ -1138,6 +1140,7 @@ fn page_lines(
     now: i64,
 ) -> Vec<(&'static str, Value)> {
     let known = entries(log).0;
+    let whole = landed.github != "partial";
     // every recorded commit id, its own entry winning over one that only lists it
     let mut by_sha: HashMap<&str, &Facts> = HashMap::new();
     for c in &known {
@@ -1159,7 +1162,7 @@ fn page_lines(
         match by_sha.get(new.sha.as_str()) {
             None => lines.push(("landed", json!(new))),
             Some(old) if old.sha == new.sha => {
-                let changes = differences(old, &corrected(old, &new, row.unconfirmed));
+                let changes = differences(old, &corrected(old, &new, row.unconfirmed, whole));
                 if !changes.is_empty() {
                     lines.push(changed(&old.sha, changes));
                 }

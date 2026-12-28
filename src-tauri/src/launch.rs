@@ -233,16 +233,38 @@ pub fn is_batch(program: &str) -> bool {
     !program.to_ascii_lowercase().ends_with(".exe")
 }
 
+/// The prompt exactly as [`launch`] gives it to `tool` on this computer. Taken before the prompt is hashed for the record;
+/// launching changes nothing in it any more.
+pub fn given_prompt(tool: Tool, program: &str, prompt: &str) -> String {
+    prompt_for(tool, program, prompt, cfg!(windows))
+}
+
+fn prompt_for(tool: Tool, program: &str, prompt: &str, windows: bool) -> String {
+    match tool {
+        // pasted by the owner: it goes through no shell
+        Tool::ClaudeDesktop => prompt.to_string(),
+        _ if windows => windows_prompt(program, tool.prompt(prompt)),
+        _ => tool.prompt(prompt),
+    }
+}
+
+/// Whether `cmd.exe` could find a variable in `text`: `%` and a name up to the next `%`. A name starts with a letter, so
+/// `100% done` and the `%20` of a link are none.
+fn names_variable(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('%').collect();
+    let named = |s: &&str| s.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    parts.len() > 2 && parts[1..parts.len() - 1].iter().any(named)
+}
+
 /// The prompt as it survives the way to a program on Windows. PowerShell hands a double quote inside an argument on as it
 /// is, so the text after it could become arguments of its own. `cmd.exe` would also put the value of a variable in the
 /// place of `%NAME%`, and PowerShell leaves an argument without a space unquoted, so that `&` would start a command there.
-/// One `%` alone, as in a file name, does nothing and stays.
 fn windows_prompt(program: &str, prompt: String) -> String {
     let p = prompt.replace('"', "'");
     if !is_batch(program) {
         return p;
     }
-    let p = if p.matches('%').count() > 1 {
+    let p = if names_variable(&p) {
         p.replace('%', "\u{ff05}")
     } else {
         p
@@ -258,7 +280,7 @@ fn windows_prompt(program: &str, prompt: String) -> String {
 /// PowerShell leaves out the quotes because there is no space, the end of the command or of a block in the `.cmd` file.
 /// For paths, which cannot be reworded.
 pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
-    let variables = args.iter().map(|a| a.matches('%').count()).sum::<usize>() > 1;
+    let variables = names_variable(&args.join(" "));
     let misread = |a: &&&str| {
         variables && a.contains('%')
             || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^', '(', ')'])
@@ -757,6 +779,34 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_that_is_hashed_is_the_one_that_is_given() {
+        for tool in Tool::ALL {
+            for prompt in ["update", "do \"x\" for %TEMP% & 5%", "-x"] {
+                for windows in [true, false] {
+                    let command = if windows {
+                        powershell_command
+                    } else {
+                        posix_command
+                    };
+                    let given = prompt_for(tool, "x.cmd", prompt, windows);
+                    if tool == Tool::ClaudeDesktop {
+                        assert_eq!(given, prompt);
+                        continue;
+                    }
+                    let quoted = if windows {
+                        ps_quote(&given)
+                    } else {
+                        sh_quote(&given)
+                    };
+                    let line = command(Path::new("/p"), tool, "x.cmd", None, prompt);
+                    assert!(line.ends_with(&format!(" {quoted}")), "{line}");
+                    assert_eq!(line, command(Path::new("/p"), tool, "x.cmd", None, &given));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_prompt_to_a_cmd_file_holds_no_variable_and_is_always_quoted() {
         let c = |program: &str, p: &str| {
             powershell_command(Path::new("C:/p"), Tool::Copilot, program, None, p)
@@ -766,7 +816,9 @@ mod tests {
             assert!(!line.contains('%'), "{line}");
             assert!(line.ends_with("'send \u{ff05}GITHUB_TOKEN\u{ff05} & 100\u{ff05}'"));
             assert!(c(program, "a&calc").ends_with("'Task: a&calc'"));
-            assert!(c(program, "read docs/100% done.md").ends_with("'read docs/100% done.md'"));
+            for fine in ["read docs/100% done.md", "see a%20b%20c.md, 5% or 6%"] {
+                assert!(c(program, fine).ends_with(&format!("'{fine}'")), "{fine}");
+            }
         }
         assert!(c(r"C:\n\copilot.exe", "to 100% now").ends_with("'to 100% now'"));
     }

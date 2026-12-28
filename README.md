@@ -1050,7 +1050,7 @@ before changing anything", then a request to put the [session's line](#sessions-
 Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
 terminal can be started it copies the command. "Copy prompt" always works. The launchers only
 accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`. On Windows a double quote in a
-prompt is given as a single one, because the argument would end there, and more than one `%` as `％` unless the tool is an `.exe`, because Windows would put the value of `%NAME%` in its place.
+prompt is given as a single one, because the argument would end there, and the `%` of a `%NAME%` as `％` unless the tool is an `.exe`, because Windows would put the value of that variable in its place.
 
 ## Platform support
 

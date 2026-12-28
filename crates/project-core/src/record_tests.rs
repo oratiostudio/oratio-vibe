@@ -1053,7 +1053,7 @@ fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() 
         ..Facts::default()
     };
     let check = |old: (&str, &[&str]), new: (&str, &[&str]), want: &[&str]| {
-        let got = corrected(&of(old.0, old.1), &of(new.0, new.1), false);
+        let got = corrected(&of(old.0, old.1), &of(new.0, new.1), false, true);
         let want: Vec<Sign> = want.iter().map(|s| sign(s)).collect();
         assert_eq!(got.agents, want, "{old:?} {new:?}");
     };
@@ -1072,20 +1072,19 @@ fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() 
         commits: 2,
         ..of("pull", &[cursor])
     };
-    let kept = corrected(&fewer, &of("pull", &[grok]), false).agents;
-    assert_eq!(kept, [sign(cursor), sign(grok)]);
+    for (old, whole) in [(fewer, true), (of("pull", &[cursor]), false)] {
+        let kept = corrected(&old, &of("pull", &[grok]), false, whole).agents;
+        assert_eq!(kept, [sign(cursor), sign(grok)]);
+    }
     // git alone does not take back what GitHub said
     check(("pull", &[cursor]), ("unknown", &[grok]), &[cursor]);
     check(("pull", &[cursor]), ("direct", &[grok]), &[cursor, grok]);
-    // both signed it, or this version saved both already, or it was told by something else
+    // nor a read that saw less, and the next whole one still does
+    check(("pull", &[cursor, grok]), ("pull", &[grok]), &[grok]);
+    // both signed it, or it was told by something else
     check(
         ("pull", &[cursor]),
         ("pull", &[cursor, grok]),
-        &[cursor, grok],
-    );
-    check(
-        ("pull", &[cursor, grok]),
-        ("pull", &[grok]),
         &[cursor, grok],
     );
     check(("pull", &[branch]), ("pull", &[grok]), &[branch, grok]);
