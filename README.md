@@ -44,6 +44,7 @@ written to the project until you click the button.
 
 **Brief** (under Plan): what the project is for, who uses it, what it will not do, its goals, and the open decisions and risks, read from
 the project's own files. Every session started from the app gets it, and any agent can ask for it over MCP. See [Project brief](#project-brief).
+The same view, and each item's page, take your [guidance notes](#guidance-notes): a correction or a change of priority for the agent.
 
 ![Hand to agent, light](docs/screenshots/run.png)
 ![Hand to agent, dark](docs/screenshots/run-dark.png)
@@ -525,6 +526,26 @@ A repository that is private, internal or of unknown visibility passes on no tex
 view too). The session is then told that the brief is withheld, and which files to read. For a repository that is not checked out, only
 its goals, decisions and risks are read; the rest is named as not checked.
 
+## Guidance notes
+
+A note tells a coding agent how to work while it works: a **correction**, **do this next** or **stop this**. Write one under Plan, Brief
+(for the project) or on an item's page (for that item). A note has at most 1000 characters. It steers the work within what you approved: it
+approves no item, lifts no rule of the project and gives no permission, and the agent is told so.
+
+- **Where an agent gets it.** A session you start from the app is given the open notes: in the hand-off file in the section "Notes from the
+  owner", or in the prompt after the task. Where the prompt has too little room, the brief is shortened first; then whole notes are left out
+  and counted. A running agent reads them over MCP with `get_guidance`, and the tools it works from say how many are open. The app cannot
+  tell whether an agent has read a note.
+- **Private repositories.** For a repository that is private, internal or of unknown visibility and not shared, an agent gets only the number
+  and kinds of the open notes, never their text or item.
+- **Where they are kept.** In `guidance.json` in the app's data folder, readable by you alone on Unix. Nothing is written into a project.
+  Every worktree of a repository has the same notes. A repository that is not checked out has none.
+- **How long.** An open note stays until you mark it done or delete it; a project has at most 20. Of the finished ones the newest 50 per
+  project are kept and older ones are dropped. **Delete** removes a note at once; to delete all of them, quit the app and delete the file.
+  A hand-off file and run record already written keep what the session was given then.
+
+Only the desktop app writes notes. No MCP tool can write, change or finish one.
+
 ## Lead runner (`project-runner`)
 
 A separate binary that is meant to take an approved item to a pull request, follow it, and start the next one after you merge
@@ -888,10 +909,10 @@ this computer, and what the app does about each:
 | Path | What can leave | Default and safeguard |
 | --- | --- | --- |
 | **The ledger in your repository** | Spend, tokens, minutes, if the session wrote the columns | Cost columns are optional. The app warns when a ledger holds them and the remote is public or cannot be confirmed private. The starter prompt tells a session to keep them out of public repositories. Once you push, it is out of the app's hands. |
-| **The hand-off to an AI session** | The text of the items you approve, the [project brief](#project-brief), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
-| **The prompt of an item, branch, worktree or Plan next** | The task, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The brief's text is withheld for a private repository unless you share it. |
+| **The hand-off to an AI session** | The text of the items you approve, the [project brief](#project-brief), your open [guidance notes](#guidance-notes), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
+| **The prompt of an item, branch, worktree or Plan next** | The task, your open guidance notes, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The text of the notes and of the brief is withheld for a private repository unless you share it. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
-| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief, which also goes into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
+| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief and guidance notes, which also go into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, only numbers and the names of the models. See [SECURITY.md](SECURITY.md). |
 | **Audit record export** (Landed) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
@@ -1011,6 +1032,7 @@ Tools. All but the last three are read-only and carry `readOnlyHint`:
 | `list_projects`, `get_project` | Every project with progress counts; one project's details, in-flight and blocked items, branches and open pull requests |
 | `get_project_needs` | What a project needs before work starts: each need with its state, why it matters and what to do, the open questions for you with their choices, and the notice about tokens. Without a name: the list for a new project. It saves no answer and creates nothing; you answer in the app |
 | `whats_in_flight`, `search_items` | What is in flight across projects; text search with an optional state filter |
+| `get_guidance` | Your open [guidance notes](#guidance-notes) for one project, newest first: kind, text, item and time. For a private repository that is not shared: their number and kinds only |
 | `get_brief` | What one project is for, who uses it, what it will not do, its goals, open decisions and open risks, each with `file:line`, and what is not written down. For a private repository that is not shared: the names of the files only |
 | `get_queue`, `get_run_ledger` | A project's work queue (ready in order, and on hold with the reason, and `folder` when the folder is behind the default branch); its run ledger's progress |
 | `get_jobs` | The lead runner's jobs for a project's repository: state, pull request, tokens and agent minutes. Figures and item ids follow the same switches as a run ledger. It cannot approve, start or stop anything |

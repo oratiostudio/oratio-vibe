@@ -255,7 +255,7 @@ pub struct Page {
     pub next: Option<u32>,
 }
 
-fn plain(path: &Path) -> String {
+pub(crate) fn plain(path: &Path) -> String {
     let s = path.to_string_lossy();
     s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
@@ -278,7 +278,7 @@ pub(crate) fn inside_another_repo(project: &Project) -> bool {
 
 /// The same folder for every worktree of a repository: the main checkout, or the bare repository itself. A folder within
 /// a larger repository is its own.
-fn main_root(dir: &Path) -> String {
+pub(crate) fn main_root(dir: &Path) -> String {
     let here = || plain(&fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()));
     let Some(common) = common_dir(dir).filter(|c| !nested(dir, c)) else {
         return here();

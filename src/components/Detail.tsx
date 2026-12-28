@@ -10,6 +10,7 @@ import { CopyLater, Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
 import { PromptPreview } from "./PromptPreview";
+import { GuidanceNotes } from "./GuidanceNotes";
 import { Waiting } from "./Waiting";
 import { ItemEdit, type Editing } from "./EditItems";
 import { canEdit, earlyText } from "../lib/editItems";
@@ -161,7 +162,7 @@ const FOUND_AS: Record<Item["kind"], string> = {
   issue: "A GitHub issue (read-only, not in run queues)", spec: "The Status line of a spec file",
 };
 
-function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
+function ItemDetail({ p, useGh, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
   const c = useCopy();
   const v = itemView(it, masked);
   // A masked item is drawn from its masked view alone: never from the text, the long form, the section or the file.
@@ -182,6 +183,7 @@ function ItemDetail({ p, it, onSelect, masked, edit }: Common & { it: Item; edit
         {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
         {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
         {edit && !masked && canEdit(it) && <ItemEdit key={`${it.file}:${it.line}`} p={p} it={it} edit={edit} />}
+        {!p.remoteOnly && <GuidanceNotes p={p} useGh={useGh} masked={masked} item={it} />}
       </div>
       <aside className="dside" aria-label="About this item">
         {!masked && it.section && (

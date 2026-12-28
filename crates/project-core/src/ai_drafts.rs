@@ -81,7 +81,7 @@ fn switch_file(data_dir: &Path) -> PathBuf {
     data_dir.join("project-drafts-allowed.json")
 }
 
-fn load(path: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn load(path: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         _ => {}

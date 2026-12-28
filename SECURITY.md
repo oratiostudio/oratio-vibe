@@ -65,6 +65,12 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   window does. Text is cleaned (characters that show nothing are taken out), capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
   are kept. Tests cover the switch, the limits and that nothing is written into a project. As with the allow lists, the switch is a default
   for well-behaved callers, not a barrier against a program that can write the owner's files itself.
+- Guidance notes (`crates/project-core/src/guidance.rs`) are one file in the app's data folder, `guidance.json`, written only by commands of
+  the app's window: at most 20 open and 50 finished notes per project, 1000 characters each. The MCP server only reads it: `get_guidance`
+  returns a project's open notes, and `get_project`, `get_queue`, `next_item`, `get_item` and `get_brief` say how many there are. For a
+  repository that is private or of unknown visibility and not shared, the answer, the hand-off and the prompt carry the number and kinds
+  only. A note's text goes out as one cleaned line. It is the owner's instruction to the agent, so a program that can write the owner's
+  files could plant one; the agent is told that a note approves nothing, lifts no rule and gives no permission.
 - Approving a run (Hand to agent) writes two files, a Markdown hand-off and a JSON record, to the app's own data folder and
   never into a project; every item file and the lead prompt must resolve inside the project. The hand-off prompt is fixed
   text that carries no tracker text; item text and the project brief sit in delimited data blocks, one line each, with the closing delimiter
