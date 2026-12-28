@@ -6,7 +6,8 @@
 //! their `--help`, Codex and Antigravity (antigravity.google/docs/mcp) by their documentation.
 
 use crate::launch::{
-    check_windows_args, check_windows_dir, posix_line, powershell_line, strip_verbatim, Tool,
+    check_windows_args, check_windows_dir, posix_line, powershell_line, strip_verbatim, typeable,
+    Tool,
 };
 use crate::watch::Watch;
 use crate::{blocking, project_dir, tool_bin};
@@ -76,6 +77,7 @@ fn command(
     if !server.use_gh {
         args.push("--no-gh");
     }
+    typeable(project, program, &args)?;
     if powershell {
         check_windows_args(program, &args)?;
     }
@@ -247,6 +249,17 @@ mod tests {
         for fine in ["C:/R&D and more/it's", "C:/100% done", "C:/my%20dir%20x"] {
             assert!(c("codex.cmd", fine, true), "{fine}");
         }
+    }
+
+    /// The owner pastes the command into a terminal, which would take one as a key.
+    #[test]
+    fn a_folder_with_a_control_character_gives_no_command() {
+        let c = |project: &str, folder: &str| {
+            let to = server(None, Path::new(folder));
+            command(Tool::Claude, "claude", Path::new(project), to, false).is_ok()
+        };
+        assert!(c("/p", "/f"));
+        assert!(!c("/p\u{3}; touch pwned", "/f") && !c("/p", "/f\u{3}; touch pwned"));
     }
 
     /// `cmd.exe` cannot work in such a folder and goes to another one, where Claude Code would add the server.

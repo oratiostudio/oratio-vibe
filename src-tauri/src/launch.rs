@@ -499,11 +499,11 @@ fn run_helper(c: &mut Command, limit: Duration, failed: &str) -> Result<(), Stri
 }
 
 /// An error when a path holds a control character: a terminal would take it as a key, whatever the quotes around it.
-fn typeable(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+pub fn typeable(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
     let bad = |s: &str| s.chars().any(char::is_control);
     if bad(&dir.to_string_lossy()) || bad(program) || args.iter().any(|a| bad(a)) {
         return Err(
-            "A folder name has a control character in it, so nothing was started. Rename that folder."
+            "A folder name has a control character in it, which a terminal would take as a key. Rename that folder."
                 .into(),
         );
     }
