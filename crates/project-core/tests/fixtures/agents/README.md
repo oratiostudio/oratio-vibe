@@ -63,6 +63,11 @@ exactly below 10 and as a band above. They count records, not distinct pull requ
 unverified recollections of the vendors' public names. Copilot was observed reviewing and co-authoring, but no pull
 request **authored** by the Copilot coding agent and no `copilot/` branch was observed.
 
+**Grok Build** and **Antigravity** have no fixture. A user on the Cursor forum reported that Grok Build adds a co-author trailer with its own
+name and Cursor's address; the survey did not observe it and the vendor does not document it. The classifier reads that name as Grok
+Build with low confidence, and not as Cursor. For Antigravity no trailer, bot login, address or branch prefix is documented; only
+its whole name in a co-author trailer counts, with low confidence.
+
 ## Things the classifier should know
 
 - The name in a Claude trailer is not fixed. `Claude` alone, `Claude Sonnet`, `Claude Haiku`, `Claude Sonnet 5.5`,

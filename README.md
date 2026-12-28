@@ -106,7 +106,7 @@ the project's own files. Every session started from the app gets it, and any age
 | Live | Live in the sidebar, shown while `runner.json` turns the runner on. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner run` or `serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Advanced, then Timeline, in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
-| Agents | Advanced, then Agents, in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. **Compare the tools** at the top counts, from the [saved record](#the-saved-record-and-the-audit-export), what became of the changes made with each tool: whether they came through a pull request, passed their checks, broke a check after landing, were reviewed and passed your spot checks. It names what it leaves out and does not rank. **By: Model** counts the same for the models that the commits name, beside the tokens each used according to the usage logs you allowed. Reporting only. |
+| Agents | Advanced, then Agents, in the sidebar. Which coding agent works where, per repository and org, read from pull request, commit and branch metadata, with a confidence in words. No signal means unknown, never a person. Grok Build and Antigravity are told only by a co-author line of exactly that name, with low confidence. **Compare the tools** at the top counts, from the [saved record](#the-saved-record-and-the-audit-export), what became of the changes made with each tool: whether they came through a pull request, passed their checks, broke a check after landing, were reviewed and passed your spot checks. It names what it leaves out and does not rank. **By: Model** counts the same for the models that the commits name, beside the tokens each used according to the usage logs you allowed. Reporting only. |
 
 Progress = (done + ½ × partly) ÷ all tracked items.
 
@@ -404,8 +404,8 @@ does not let the app open Terminal; on Windows and Linux the app sees only wheth
   with that line is tied to the session. The id is random and says nothing about the project.
 - Without the line, a change that names an item of the session and landed after it is shown as **inferred**, never as certain.
 - The line proves nothing: a session can leave it out, and anyone can type it.
-- The app sees that a window opened, not what happened in it. Claude Code also gets a session id from the app; Codex and the Claude
-  desktop app take none. Copy prompt, sessions started elsewhere and the lead runner's jobs are not recorded.
+- The app sees that a window opened, not what happened in it. Claude Code also gets a session id from the app; the other
+  tools get none. Copy prompt, sessions started elsewhere and the lead runner's jobs are not recorded.
 
 ### What Landed checks
 
@@ -951,7 +951,7 @@ archives also have `.sha256` files: `shasum -a 256 -c <archive>.sha256` (macOS/L
 only catches a corrupted download. The attestation is the check that ties a file to this project's build.
 
 **Runtime requirements:** `git` on your `PATH`. `gh` (signed in) is optional and only used for open pull requests.
-Open in VS Code needs the `code` command; Open in Claude needs `claude` and, for the one-click launch, a terminal: macOS Terminal, Windows PowerShell, or on Linux the first of x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, kitty, alacritty or xterm that is installed. If none starts, the app shows the command to copy.
+Open in VS Code needs the `code` command; Open in Claude (or the [tool you chose](#integrations)) needs `claude` or that tool's program and, for the one-click launch, a terminal: macOS Terminal, Windows PowerShell, or on Linux the first of x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, kitty, alacritty or xterm that is installed. If none starts, the app shows the command to copy.
 
 ## Build from source
 
@@ -1003,6 +1003,12 @@ The same snapshot as an MCP server, so an agent can ask what is in flight. It is
 cargo build --release -p project-cli
 claude mcp add project-explorer -- "$PWD/target/release/project-cli" mcp ~/GitHub
 ```
+
+Codex, GitHub Copilot, Grok Build and Antigravity take the same words after their own program name: `codex`, `copilot`, `grok` or `agy`. A
+project's page has the finished command for each, under **Set up for AI sessions, Connect the MCP server**: with the folder you scan, quoted for
+your shell, with where `project-cli` was found on your `PATH`, and with `--no-gh` while "GitHub PRs" is off. You copy it and run it yourself; the app writes nothing into the settings of
+another program. Claude Code adds the server for the folder the command is run in, so its command goes to the project's folder first.
+To change the command later, for example after turning "GitHub PRs" off, remove the old server first (Claude Code: `claude mcp remove project-explorer`).
 
 Tools. All but the last three are read-only and carry `readOnlyHint`:
 
@@ -1058,12 +1064,25 @@ Private repositories give counts and ids, not text, unless you share them per re
 **Open in VS Code.** From any item (jumps to `file:line`), branch or project. Uses the `code` command, found on
 `PATH` or in the usual install folders; falls back to `open -b com.microsoft.VSCode` on macOS (no line number).
 
-**Open in Claude.** From any item, branch or project. It opens a terminal in the project folder and runs
+**Open in Claude, or another tool.** Choose the tool under Plan, Hand to agent: one for every project, or another for this one. It is started from any item,
+branch or project, and must be on your `PATH`:
+
+| Tool | What is run | Checked against |
+|---|---|---|
+| Claude Code | `claude --session-id <id> '<prompt>'` | |
+| Claude Code desktop | `claude --desktop`; you paste the prompt | |
+| Codex | `codex '<prompt>'` | its documentation |
+| GitHub Copilot | `copilot -i '<prompt>'` | `copilot --help`, 1.0.129 |
+| Grok Build | `grok '<prompt>'` | `grok --help`, 1.0.116 |
+| Antigravity | `agy -i '<prompt>'` | its documentation only: it was not run |
+
+No session was run with Copilot, Grok Build or Antigravity from here. No tool is given a flag that approves its actions for you. For Claude Code, for example, the app opens a terminal in the project folder and runs
 `claude --session-id <id> '<prompt>'` with a ready-made prompt (the item, where it is, "check for in-flight claims first, then plan
 before changing anything", then the short [project brief](#project-brief) and a request to put the [session's line](#sessions-started-from-the-app) in the pull request): Terminal on macOS, PowerShell in a new console on Windows, and the first terminal found on
 Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
 terminal can be started it copies the command. "Copy prompt" always works. The launchers only
-accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`.
+accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`. On Windows a double quote in a
+prompt is given as a single one, because the argument would end there, and the `%` of a `%NAME%` as `％` unless the tool is an `.exe`, because Windows would put the value of that variable in its place.
 
 ## Platform support
 
@@ -1071,7 +1090,7 @@ accept a folder that has `.git` or `.github`, shell-quote everything, and never 
 |-|-------|-------|---------|
 | Scanning, board, graph, MCP, CLI | ✅ | ✅ | ✅ (best effort) |
 | Open in VS Code | ✅ | ✅ (needs `code` on PATH) | ✅ (needs `code` on PATH) |
-| Open in Claude (one click) | ✅ opens Terminal | ✅ first terminal found, else copies the command | ✅ opens PowerShell, else copies the command |
+| Open in Claude or another tool (one click) | ✅ opens Terminal | ✅ first terminal found, else copies the command | ✅ opens PowerShell, else copies the command |
 
 CI builds and tests on all three. macOS has had the most hands-on use; the Windows and Linux terminal launchers are covered by quoting tests but have not been run by hand yet.
 

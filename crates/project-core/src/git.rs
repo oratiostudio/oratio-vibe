@@ -13,6 +13,8 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
     }
     if let Some(home) = std::env::var_os("HOME") {
         dirs.push(Path::new(&home).join(".local/bin"));
+        // where Grok Build installs itself; often on the PATH of an interactive shell only
+        dirs.push(Path::new(&home).join(".grok/bin"));
     }
     let exts: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd", ""]

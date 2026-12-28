@@ -36,7 +36,7 @@ pub struct Launch {
     pub id: String,
     /// `run` (an approved run), `item`, `worktree` or `project`.
     pub from: String,
-    /// `claude`, `codex` or `claude-desktop`; `None` when the prompt was only copied, for any tool.
+    /// `claude`, `codex`, `claude-desktop`, `copilot`, `grok` or `antigravity`; `None` when the prompt was only copied, for any tool.
     pub tool: Option<String>,
     /// `started` (a window was opened with the tool), `notStarted` (no terminal, the command was given to paste),
     /// `copied` (the owner took the prompt to paste) or `failed`.

@@ -16,6 +16,11 @@ impl Watch {
     pub fn pause(&self, on: bool) {
         self.0.pause(on);
     }
+
+    /// The folder and the "GitHub PRs" switch in force, which can be newer than the settings file.
+    pub fn chosen(&self) -> Option<(String, bool)> {
+        self.0.snapshot().list.map(|l| (l.root, l.use_gh))
+    }
 }
 
 /// Start watching what is saved. Without a usable file nothing is read until the window says what to watch.

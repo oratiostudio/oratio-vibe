@@ -31,17 +31,12 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
     for_shell(format!("{task} {brief}").trim(), cfg!(windows))
 }
 
-/// On Windows PowerShell hands a double quote inside an argument on as it is, and a tool installed as a `.cmd` file runs through `cmd.exe`:
-/// there an odd one ends the argument, so that what follows could run as a command, and `%NAME%` becomes the value of a variable. So the
-/// text has neither there, and the preview shows it so. One `%` alone does nothing and stays.
+/// The text as every tool on Windows can take it, so that the preview is what is given: the launcher's own rule, for a tool that runs
+/// through `cmd.exe`, because which one is started is not known here. It finds nothing left to change in it.
 fn for_shell(text: &str, windows: bool) -> String {
-    if !windows {
-        return text.to_string();
-    }
-    let text = text.replace('"', "'");
-    match text.matches('%').count() {
-        0 | 1 => text,
-        _ => text.replace('%', "\u{ff05}"),
+    match windows {
+        true => launch::windows_text(true, text),
+        false => text.to_string(),
     }
 }
 
@@ -82,6 +77,7 @@ pub fn start(
     now: i64,
     open: Open,
 ) -> Result<Launched, String> {
+    let prompt = launch::given_prompt(tool, program, &prompt);
     let mut session = (tool == Tool::Claude).then(SessionId::new);
     // A guard that cannot be put in place is a failed start, recorded like any other.
     let mut refused = None;

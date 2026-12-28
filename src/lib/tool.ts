@@ -6,6 +6,9 @@ export const TOOLS = [
   { id: "claude", name: "Claude Code", short: "Claude" },
   { id: "codex", name: "Codex", short: "Codex" },
   { id: "claude-desktop", name: "Claude Code desktop (you paste the prompt)", short: "Claude desktop" },
+  { id: "copilot", name: "GitHub Copilot", short: "Copilot" },
+  { id: "grok", name: "Grok Build", short: "Grok Build" },
+  { id: "antigravity", name: "Antigravity", short: "Antigravity" },
 ] as const;
 export type ToolId = (typeof TOOLS)[number]["id"];
 

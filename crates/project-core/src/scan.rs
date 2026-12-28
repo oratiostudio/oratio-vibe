@@ -547,10 +547,7 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
 
     // agent co-authorship in recent history
     if let Ok(out) = git::run(root, &["log", "-n", "100", "--format=%x00%B"]) {
-        let agent = Regex::new(
-            r"(?i)co-authored-by:[^\n]*(claude|copilot|cursor|codex|gemini|aider|devin|anthropic)",
-        )
-        .unwrap();
+        let agent = Regex::new(AGENT_TRAILER).unwrap();
         let n = out.split('\0').filter(|c| agent.is_match(c)).count();
         if n > 0 {
             signals.push(format!("{n} of last 100 commits co-authored by an agent"));
@@ -564,6 +561,10 @@ fn read_git(root: &Path, p: &mut Project, signals: &mut Vec<String>) {
         signals.push("agent-named branches".into());
     }
 }
+
+/// A co-author trailer of a coding agent, looked for in recent commits. Antigravity counts only as the whole name, which is
+/// also a word; Grok Build is found by Cursor's address or by its own whole name.
+const AGENT_TRAILER: &str = r"(?im)co-authored-by:(?:[^\n]*(?:claude|copilot|cursor|codex|gemini|aider|devin|anthropic)|[ \t]*(?:grok build|(?:google )?antigravity)[ \t\r]*(?:<|$))";
 
 const MAX_RUNNER_BRANCHES: usize = 200;
 
@@ -988,6 +989,28 @@ mod tests {
             .unwrap()
             .success();
         assert!(ok, "git {args:?}");
+    }
+
+    #[test]
+    fn agent_trailers_are_told_from_names_that_hold_the_same_word() {
+        let agent = Regex::new(AGENT_TRAILER).unwrap();
+        for yes in [
+            "x\n\nCo-Authored-By: Claude <a@b.c>",
+            "Co-authored-by: Grok Build <cursoragent@cursor.com>",
+            "Co-authored-by: Grok Build\r\nmore",
+            "Co-authored-by: Google Antigravity <a@b.c>",
+            "Co-authored-by: Antigravity",
+        ] {
+            assert!(agent.is_match(yes), "{yes}");
+        }
+        for no in [
+            "Co-authored-by: Antigravity Jones <a@b.c>",
+            "Co-authored-by: Ann Grok <a@b.c>",
+            "Co-authored-by: Grok Builder <a@b.c>",
+            "Co-authored-by:\nAntigravity",
+        ] {
+            assert!(!agent.is_match(no), "{no}");
+        }
     }
 
     #[test]
