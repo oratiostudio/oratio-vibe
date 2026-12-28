@@ -810,3 +810,87 @@ fn a_priority_goes_to_the_task_that_stands_after_a_check() {
         "| 2FA (P1) | Bo | todo |"
     );
 }
+
+#[test]
+fn a_priority_is_written_beside_the_id_where_the_next_column_is_not_the_task() {
+    let row = |head: &str, row: &str| {
+        let line = "|---".repeat(head.matches('|').count() - 1);
+        with(&[(
+            "ROADMAP.md",
+            &format!("# Roadmap\n{head}\n{line}|\n{row}\n"),
+        )])
+    };
+    for id in ["1", "A1"] {
+        for column in ["Owner", "Depends on", "Milestone", "Component"] {
+            let t = row(
+                &format!("| # | {column} | Task | Status |"),
+                &format!("| {id} | Bo | Print | todo |"),
+            );
+            assert_eq!(
+                becomes(&t, &prio(&item(&t, "Bo"), Some("P1"))),
+                format!("| {id} (P1) | Bo | Print | todo |"),
+                "{column}"
+            );
+        }
+    }
+    // a priority in a remark is not the row's: it is not shown, and one can be set and taken away
+    let head = "| # | Done when | Notes | Status |";
+    let t = row(head, "| 1 | it prints | P1, see mail | todo |");
+    let it = item(&t, "it prints");
+    assert_eq!(it.title(), "1");
+    assert_eq!(
+        becomes(&t, &prio(&it, Some("P2"))),
+        "| 1 (P2) | it prints | P1, see mail | todo |"
+    );
+    let t = row(head, "| 1 (P2) | it prints | P1, see mail | todo |");
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "it prints"), None)),
+        "| 1 | it prints | P1, see mail | todo |"
+    );
+    // beside the id also in a long row
+    let long = "word ".repeat(60);
+    let t = row(
+        "| # | Component | Status |",
+        &format!("| 1 | {long}| todo |"),
+    );
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "word"), Some("P1"))),
+        format!("| 1 (P1) | {long}| todo |")
+    );
+    // a cell that holds only a check is not the task
+    let t = row(
+        "| ID | Done when | Task | Summary | Status |",
+        "| A1 | it runs | (done when: x) | Print | todo |",
+    );
+    let it = item(&t, "it runs");
+    assert_eq!(it.title(), "A1 — Print");
+    assert_eq!(
+        becomes(&t, &prio(&it, Some("P1"))),
+        "| A1 | it runs | (done when: x) | Print (P1) | todo |"
+    );
+    // a check after the task may be cut
+    let t = row(
+        "| ID | Task | Done when | Owner | Status |",
+        "| A1 | Print | `ls | wc` shows it | todo |",
+    );
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "Print"), Some("P1"))),
+        "| A1 | Print (P1) | `ls | wc` shows it | todo |"
+    );
+    // the rest of a check that was cut at its own `|` is not the task
+    let t = row(
+        "| Done when | Task | Owner | Status |",
+        "| `ls | wc` shows it | Bo | todo |",
+    );
+    let it = crate::scan::task_rows(t.path()).remove(0);
+    assert_eq!(
+        preview(t.path(), &prio(&it, Some("P1")), NOW).err(),
+        Some(CELLS.to_string())
+    );
+    // a row keeps its name
+    let t = row(
+        "| # | Done when | Task | Status |",
+        "| 1/3 (P1) | it prints | Print | todo |",
+    );
+    assert_eq!(item(&t, "it prints").title(), "1/3 (P1) — Print");
+}

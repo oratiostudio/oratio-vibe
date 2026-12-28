@@ -636,89 +636,69 @@ impl Checks {
     }
 }
 
-/// The column that names the task of a row.
-fn task_col<'a>(header: impl IntoIterator<Item = &'a str>) -> Option<usize> {
-    header.into_iter().position(|c| {
-        matches!(
-            norm(c).trim(),
-            "task"
-                | "tasks"
-                | "item"
-                | "feature"
-                | "story"
-                | "ticket"
-                | "work"
-                | "title"
-                | "name"
-                | "description"
-                | "what"
-        )
-    })
+/// Whether a table column says what a row is: each word of its name is one of these, as in "Task description". What another column holds is
+/// not known.
+pub(crate) fn is_task(header: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "task",
+        "tasks",
+        "item",
+        "items",
+        "feature",
+        "features",
+        "story",
+        "stories",
+        "ticket",
+        "tickets",
+        "requirement",
+        "requirements",
+        "deliverable",
+        "deliverables",
+        "work",
+        "action",
+        "title",
+        "name",
+        "description",
+        "summary",
+        "what",
+    ];
+    let name = norm(header);
+    let name = name.trim().trim_start_matches("user ");
+    let story = |w: &str| w.starts_with("stor");
+    let user = name.len() < norm(header).trim().len();
+    let mut words = name.split_whitespace().peekable();
+    // a "User name" is about a person
+    words.peek().is_some_and(|w| !user || story(w)) && words.all(|w| WORDS.contains(&w))
 }
 
 /// Whether a table cell holds only an id, a number or a priority: `US-1.2`, `[A1]`, `T1a (P1)`, `3)`. Not a word with a digit in it, as `2FA`.
 pub(crate) fn is_only_an_id(cell: &str) -> bool {
+    static P: OnceLock<Regex> = OnceLock::new();
     static R: OnceLock<Regex> = OnceLock::new();
+    let priority = re(&P, r"(?:^|\W)P[0-3]\W*$");
     let r = re(
         &R,
-        r"^\W*(?:(?:[A-Za-z]{1,5}-|[A-Z]{1,3}|[a-z])?\d+(?:[.-][A-Z]?\d+)*[a-d]?)?\W*(?:P[0-3]\W*)?$",
+        r"^\W*(?:[A-Za-z]{1,5}-|[A-Z]{6,}-|[A-Z]{1,3}|[a-z])?\d+(?:[./-][A-Z]?\d+)*[a-d]?\W*$",
     );
     let cell = clean(cell);
-    !cell.chars().any(char::is_alphabetic) || r.is_match(&cell)
-}
-
-/// A column that says something about a row other than what it is.
-fn is_about(name: &str) -> bool {
-    any(
-        &norm(name),
-        &[
-            "depends", "blocked", "blocker", "waits", "needs", "after", "priority", "owner",
-            "assignee", "who", "by", "estimate", "effort", "size", "points", "cost", "budget",
-            "due", "date", "when", "target", "pr", "link", "links", "type", "kind", "risk",
-        ],
-    )
-}
-
-/// A column that may say what a row is, where no other does.
-pub(crate) fn is_loose(name: &str) -> bool {
-    any(
-        &norm(name),
-        &[
-            "notes",
-            "note",
-            "comment",
-            "comments",
-            "area",
-            "phase",
-            "milestone",
-        ],
-    )
+    let id = priority.replace(&cell, "");
+    !id.chars().any(char::is_alphabetic) || r.is_match(&id)
 }
 
 /// The column that says what a row is, where its first two cells hold an acceptance check: `own` are those that are left of them, `others`
-/// the further cells that say something. It is the one with a known name, or else, where `own` say no more than an id, the first that is not
-/// known to be about something else.
+/// the further cells that say something. Without one of a known name (see [`is_task`]) the row keeps only `own`.
 pub(crate) fn stand_in(
     header: &[String],
     own: &[(usize, &str)],
     others: &[(usize, &str)],
 ) -> Option<usize> {
-    let named = task_col(header.iter().map(String::as_str));
-    let has = |cells: &[(usize, &str)]| cells.iter().any(|(n, _)| Some(*n) == named);
-    if has(others) {
-        return named;
-    }
-    // a named one that is blank says that the row has no more words
-    if (named.is_some() && !has(own)) || !own.iter().all(|(_, c)| is_only_an_id(c)) {
+    let names = |(n, _): &&(usize, &str)| is_task(&header[*n]);
+    if own.iter().filter(names).any(|(_, c)| !is_only_an_id(c)) {
         return None;
     }
-    let mut what: Vec<usize> = others
-        .iter()
-        .filter(|(n, c)| !is_about(&header[*n]) && !is_only_an_id(c))
-        .map(|(n, _)| *n)
-        .collect();
-    what.sort_by_key(|n| is_loose(&header[*n]));
-    what.first().copied()
+    let known: Vec<_> = others.iter().filter(names).collect();
+    let words = known.iter().find(|(_, c)| !is_only_an_id(c));
+    words.or(known.first()).map(|(n, _)| *n)
 }
 
 /// Whether a table cell says nothing.
@@ -729,6 +709,9 @@ pub(crate) fn is_blank(cell: &str) -> bool {
 /// Stands for the title of a row that says nothing but its acceptance check.
 const NO_TITLE: &str = "(a row with only an acceptance check)";
 
+/// The most places in a row where a check is looked at for having been cut.
+const MAX_CUTS: usize = 16;
+
 /// What a row says, as the file has it.
 struct Body {
     /// All of it. The item's text and hash come from this.
@@ -736,6 +719,8 @@ struct Body {
     /// Without its acceptance check: the row's own words, and all that says what state it is in.
     own: String,
     check: Option<String>,
+    /// See [`Item::task_elsewhere`].
+    task_elsewhere: bool,
 }
 
 impl Body {
@@ -745,6 +730,7 @@ impl Body {
             whole: whole.to_string(),
             own,
             check,
+            task_elsewhere: false,
         }
     }
 
@@ -767,23 +753,53 @@ impl Body {
         let extra = cells.len().saturating_sub(table.width);
         let near = |c: usize, at: usize| (c..=c + extra).contains(&at);
         // a check with a plain `|` in it goes on in the next cells
-        let goes_on =
-            |c: usize, at: usize| c < at && near(c, at) && done_when::is_open(&cells[c].0);
-        let is_check =
-            |at: usize| table.cols.iter().any(|c| near(*c, at)) || (0..at).any(|c| goes_on(c, at));
+        let (mut col, mut open) = (None, None);
+        let of_check: Vec<bool> = cells
+            .iter()
+            .enumerate()
+            .map(|(at, (cell, _))| {
+                let after = |c: Option<usize>| c.is_some_and(|c| near(c, at));
+                if table.cols.binary_search(&at).is_ok() {
+                    col = Some(at);
+                }
+                let is = after(col) || after(open);
+                if done_when::is_open(cell) {
+                    open = Some(at);
+                }
+                is
+            })
+            .collect();
+        // and so it does in a row that lacks a cell, however many others it has too many
+        let texts: Vec<_> = cells.iter().map(|(c, _)| c.as_str()).collect();
+        let starts = table.cols.iter().flat_map(|c| *c..=*c + extra);
+        let tails: Vec<_> = starts
+            .take(MAX_CUTS)
+            .map(|c| c + 1..=c + done_when::cut_into(&texts, c))
+            .filter(|tail| !tail.is_empty())
+            .collect();
+        let is_check = |at: usize| of_check[at] || tails.iter().any(|t| t.contains(&at));
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
         let whole = join(text.iter().map(|(_, c)| *c));
         // a check among the first cells does not take the place of the task
-        if extra == 0 && at.iter().any(|c| is_check(*c)) {
-            let status = status.and_then(|n| of.get(n));
-            let filled = cells.iter().enumerate().map(|(n, c)| (n, c.0.as_str()));
-            let filled: Vec<_> = filled
-                .filter(|(n, c)| Some(n) != status && !is_check(*n) && !is_blank(c))
-                .collect();
-            let (own, others): (Vec<_>, Vec<_>) =
-                filled.into_iter().partition(|(n, _)| at.contains(n));
-            let task = stand_in(&table.names, &own, &others);
-            at.extend(task);
+        let instead = at.iter().any(|c| is_check(*c));
+        let status = status.and_then(|n| of.get(n));
+        let filled = (0..cells.len())
+            .filter(|n| Some(n) != status && !is_check(*n) && !is_blank(&cells[*n].0))
+            // a check in the cell says nothing of the row
+            .map(|n| (n, split[n].0.trim()));
+        let (shown, others): (Vec<_>, Vec<_>) = filled.partition(|(n, _)| at.contains(n));
+        let task = |n: usize| extra == 0 && table.names.get(n).is_some_and(|h| is_task(h));
+        // of one cell with a `\|` both parts were taken, and so not the cell after it
+        let short = at.len() < text.len();
+        let task_elsewhere = !shown.iter().any(|(n, c)| task(*n) && !is_only_an_id(c))
+            && (instead && !tails.is_empty()
+                || (instead || short) && others.iter().any(|(n, _)| extra > 0 || task(*n))
+                || !others.is_empty() && shown.iter().all(|(_, c)| is_only_an_id(c)));
+        if instead && extra == 0 {
+            // where a cell is missing, nothing says in which column those after the cut are
+            let sure = |n: &usize| tails.iter().all(|t| n < t.start());
+            let others: Vec<_> = others.into_iter().filter(|(n, _)| sure(n)).collect();
+            at.extend(stand_in(&table.names, &shown, &others));
         }
         let own = match at
             .iter()
@@ -817,6 +833,7 @@ impl Body {
             whole,
             own,
             check: column.or_else(|| split.into_iter().find_map(|(_, check)| check)),
+            task_elsewhere,
         }
     }
 
@@ -865,6 +882,7 @@ fn make(
         full_text,
         depends: None,
         done_when: body.check,
+        task_elsewhere: body.task_elsewhere,
     })
 }
 

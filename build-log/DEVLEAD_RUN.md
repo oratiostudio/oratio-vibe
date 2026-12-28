@@ -16,7 +16,10 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 
 ## Ready for the next queue
 
-- CA6 and CA13 wait for the owner's decision.
+- CA6 and CA13: the owner said yes to both on 2026-12-28 (#200). Building them is not approved.
+- The lead runner shows and approves only the first two filled cells of a table row. It now refuses a row that shows no task, but `A1 — Backend` with the task in a third column, or a task with a `|` in it, still passes. It should show and approve the whole row.
+- An app approval of a row whose task column has an unusual name (Goal, Epic) shows only its id and does not notice when that column changes.
+- A run ledger row whose words two tracker items share names neither, so cleanup does not offer their branch on that ground.
 
 - A single item's text stands outside the data marks in its prompt. Decide whether it should stand between them, as the brief does.
 - The commands that cleanup shows for copying (`sh_quote` in `crates/project-core/src/cleanup.rs`) are not quoted for fish when a path holds a backslash before a quote. This is older than the run.
@@ -34,7 +37,8 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 
 - CA3: security review without a high or medium finding. Final code review: 2 defects fixed. Declined: branch prefixes for Grok and Antigravity, none is documented.
 - CA4: an independent security review found one medium issue (a worktree of a bare repository could open private notes), fixed. The code reviews' findings are fixed. Declined: the notes page waits for the GitHub visibility lookup; a half-typed note is lost on a change of tab; a note on a row without an id leaves the item's page when the row's text changes.
-- CA2: the first version failed the gate with ten code review and two security findings. The new version: an independent security review found one medium issue (a title could change without the approval noticing), fixed; the code reviews' findings are fixed. The last three fixes have tests but no further review round.
+- CA2: the first version failed the gate with ten code review and two security findings. The new version: an independent security review found one medium issue (a title could change without the approval noticing), fixed; the code reviews' findings are fixed. The last fixes had no further review round before the merge. One made afterwards found seven bugs and three low security issues, fixed in #201.
+- #201: four rounds of code and security review, none with a high or medium security finding. Declined: an approved job waits for the owner when a later cell is filled in a row that shows only an id and its check, because the task may stand there; an unusual task column does not name a row (the owner chose the strict rule).
 
 ## Cleanup
 
@@ -47,6 +51,7 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 ## Decisions asked
 
 - After #197 an older test failed on main (Ubuntu): a test program that another test's process still held open ("Text file busy", seen here, inferred for the check). The owner chose on 2026-12-28 to merge the fix (#199) and then this tracker change.
+- After the late review of "Done when" the owner chose on 2026-12-28 to fix all findings before trying it (#201).
 
 ## Operational checklist
 

@@ -60,6 +60,10 @@ pub struct Item {
     /// The acceptance check of the row (see `done_when`). As private as `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
+    /// Of a table row: the cells that make up `text` do not name the task, and a later one does or may. Who is shown only `text` has not
+    /// seen what the row is.
+    #[serde(skip)]
+    pub task_elsewhere: bool,
 }
 
 impl Item {
@@ -73,11 +77,12 @@ impl Item {
         self.full_text.as_deref().unwrap_or(self.title())
     }
 
-    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. A title that several have
-    /// names none of them.
+    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that another row of a
+    /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
-        let one = || all.iter().filter(|i| i.title() == row).count() == 1;
-        row == self.text || (row == self.title() && one())
+        let named = |i: &Item| row == i.text || row == i.title();
+        let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && named(i);
+        named(self) && !all.iter().any(other)
     }
 }
 

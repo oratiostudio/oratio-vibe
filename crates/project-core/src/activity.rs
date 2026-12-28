@@ -960,6 +960,7 @@ mod tests {
             full_text: None,
             depends: None,
             bare: None,
+            task_elsewhere: false,
             done_when: None,
         }
     }

@@ -80,6 +80,10 @@ describe("an item's acceptance check", () => {
     expect(itemsProblem(checkedLines(["Export (done when: it (all) opens)"], "it prints"))).toContain("one acceptance check");
     expect(itemsProblem(checkedLines(waitingLines(["Export"], ["Shed"]), "it (all) `f(` opens"))).toBeNull();
     expect(itemsProblem(["Say `(done when: x` in the guide (done when: `f(` works)"])).toBeNull();
+    // as in `done_when.rs`, a span ends at as many backticks as it began with
+    expect(itemsProblem(["Document ``(done when: ` x)`` in the guide"])).toBeNull();
+    expect(itemsProblem(["Document ``(done when: x` in the guide"])).toContain("not closed");
+    expect(itemsProblem(["A ` tick (done when: x)", "`a` (done when: x) `b` (done when: y)"])).toContain("one acceptance check");
   });
   it("lets no other title pass for the one that was shown", () => {
     const now = [{ ...p.items[0], bare: "Sell it" }, p.items[1]];

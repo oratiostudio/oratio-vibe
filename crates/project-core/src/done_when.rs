@@ -138,6 +138,48 @@ pub(crate) fn is_open(raw: &str) -> bool {
     tokens(raw).last().is_some_and(|(_, closed)| !closed)
 }
 
+/// How many of the cells after `at` are the rest of the one there, which was cut at a `|` that was not written `\|`: it ends in a code span
+/// or a bracket, and they close it.
+pub(crate) fn cut_into(cells: &[&str], at: usize) -> usize {
+    let Some(cells) = cells.get(at..) else {
+        return 0;
+    };
+    let text = cells.join("|");
+    let b = text.as_bytes();
+    let mut ends = cells.iter().scan(0, |end, c| {
+        *end += c.len() + 1;
+        Some(*end - 1)
+    });
+    let (mut cell, mut end) = (0, ends.next().unwrap_or(0));
+    let (mut depth, mut i) = (0_usize, 0);
+    loop {
+        // past the ends that a code span went over
+        while end < i {
+            let Some(next) = ends.next() else {
+                return cell;
+            };
+            (cell, end) = (cell + 1, next);
+        }
+        if i == end && depth == 0 {
+            return cell;
+        }
+        match b.get(i) {
+            None => return 0,
+            Some(b'`') => match span_end(b, i) {
+                Some(after) => {
+                    i = after;
+                    continue;
+                }
+                None => return 0,
+            },
+            Some(b'(' | b'[') => depth += 1,
+            Some(b')' | b']') => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+    }
+}
+
 /// A raw text without its checks, and the first of them that says something.
 pub(crate) fn split(raw: &str) -> (String, Option<String>) {
     let (mut own, mut check) = (String::new(), None);
@@ -393,12 +435,23 @@ mod tests {
         assert_eq!(titles, ["AB-1.2 — Export as CSV", "[B2] (P1) — Print"]);
         assert!(got.iter().all(|i| i.state == crate::State::Todo));
         for id in [
-            "1 (P1)", "#3 P2", "1a", "2b", "t1", "M1-T2", "us-1.2", "(1)", "1/3", "P1",
+            "1 (P1)",
+            "#3 P2",
+            "1a",
+            "2b",
+            "t1",
+            "M1-T2",
+            "us-1.2",
+            "(1)",
+            "1/3",
+            "1/3 (P1)",
+            "P1",
+            "PLATFORM-12",
         ] {
             assert!(crate::parse::is_only_an_id(id), "{id}");
         }
         for word in [
-            "2FA", "i18n", "OAuth2", "K8s", "IPv6", "Print 2", "A1 Print",
+            "2FA", "i18n", "OAuth2", "K8s", "IPv6", "Print 2", "A1 Print", "Print P1",
         ] {
             assert!(!crate::parse::is_only_an_id(word), "{word}");
         }
@@ -406,7 +459,141 @@ mod tests {
         let md = "# Roadmap\n| ID | Acceptance criteria | Notes | Summary | Status |\n|---|---|---|---|---|\n| 1) | LLAMA | soon | 2FA | todo |\n| – | LLAMA | soon | Print | todo |\n\n| Feature | Acceptance criteria | Evidence | Status |\n|---|---|---|---|\n| i18n | LLAMA | docs/lang.md | todo |\n\n| # | Done when | Milestone | Status |\n|---|---|---|---|\n| 1 | LLAMA | Foundation | todo |\n";
         let got = rows(md);
         let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
-        assert_eq!(titles, ["1) — 2FA", "– — Print", "i18n", "1 — Foundation"]);
+        assert_eq!(titles, ["1) — 2FA", "– — Print", "i18n", "1"]);
+    }
+
+    #[test]
+    fn a_check_that_was_cut_goes_on_up_to_where_it_closes() {
+        for (cells, more) in [
+            (&["a", "b"][..], 0),
+            (&["a (b", "c)", "d"], 1),
+            (&["`a", "", "b` c", "d"], 2),
+            (&["[a `(`", "b]"], 1),
+            (&["a (", "b", "c"], 0),
+            (&["`a", "b"], 0),
+            (&["a) (b", "(c)", "d) e", "f"], 2),
+            (&["(a", "b) `c", "d` e", "f"], 2),
+            (&["", "a"], 0),
+            (&[], 0),
+        ] {
+            assert_eq!(cut_into(cells, 0), more, "{cells:?}");
+        }
+        assert_eq!(cut_into(&["a (", "b (", "c)"], 1), 1);
+        // a row of very many cells is read once
+        let row = format!("| 1 | ( {}| todo |", "| x ".repeat(100_000));
+        let head = format!("| # | Done when {}| Status |", "| c ".repeat(100_000));
+        let line = "|---".repeat(100_003);
+        assert_eq!(
+            rows(&format!("# Roadmap\n{head}\n{line}|\n{row}\n")).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn only_a_column_of_a_known_name_says_what_a_row_is() {
+        const NO_TITLE: &str = "(a row with only an acceptance check)";
+        let one = |head: &str, row: &str| {
+            let line = "|---".repeat(head.matches('|').count() - 1);
+            rows(&format!("# Roadmap\n{head}\n{line}|\n{row}\n")).remove(0)
+        };
+        for (head, row, title) in [
+            (
+                "| Ticket | Acceptance criteria | Component | Description | Status |",
+                "| AB-1 | LLAMA | Backend | Export as CSV | todo |",
+                "AB-1 — Export as CSV",
+            ),
+            (
+                "| # | Done when | Sprint | Summary | Status |",
+                "| 1 | LLAMA | Sprint 3 | Print the report | todo |",
+                "1 — Print the report",
+            ),
+            (
+                "| Done when | Acceptance | Ticket | Summary | Status |",
+                "| LLAMA | LLAMA | AB-1 | Print | todo |",
+                "Print",
+            ),
+            (
+                "| ID | Done when | Definition of done | Status |",
+                "| A1 | LLAMA | tests pass | todo |",
+                "A1",
+            ),
+            (
+                "| 1/3 | Done when | Task | Status |",
+                "| 1/3 (P1) | LLAMA | Print | todo |",
+                "1/3 (P1) — Print",
+            ),
+            // a check that was cut at its own `|`, in a row that lacks a cell
+            (
+                "| ID | Done when | Story | Status |",
+                "| A1 | `ls | LLAMA` shows it | todo |",
+                "A1",
+            ),
+            (
+                "| ID | Done when | Story | Status |",
+                "| A1 | it opens (a | LLAMA) | todo |",
+                "A1",
+            ),
+            (
+                "| ID | Done when | Story | Status |",
+                "| A1 | `ls (` and (b) open | Print | todo |",
+                "A1 — Print",
+            ),
+            (
+                "| Done when | Task | Owner | Status |",
+                "| `ls | LLAMA` shows it | Bo | todo |",
+                NO_TITLE,
+            ),
+            (
+                "| Done when | Task | Owner | Status |",
+                "| `a || LLAMA` shows it | Print | todo |",
+                NO_TITLE,
+            ),
+            (
+                "| ID | Done when | Task description | Status |",
+                "| A1 | LLAMA | Print | todo |",
+                "A1 — Print",
+            ),
+            (
+                "| ID | Done when | User name | Status |",
+                "| A1 | LLAMA | Bo | todo |",
+                "A1",
+            ),
+            // the task stands before the check that was cut
+            (
+                "| # | Done when | Task | Acceptance | Owner | Status |",
+                "| 1 | LLAMA | Print | (a | LLAMA) | todo |",
+                "1 — Print",
+            ),
+            (
+                "| # | Done when | Ticket | Acceptance | Owner | Summary | Status |",
+                "| 1 | LLAMA | AB-1 | (a | LLAMA) | Print | todo |",
+                "1 — AB-1",
+            ),
+            // a bracket that nothing closes cuts nothing
+            (
+                "| ID | Done when | Task | Status |",
+                "| A1 | no more :( on the page | Print | todo |",
+                "A1 — Print",
+            ),
+            (
+                "| # | Done when | Requirement | Status |",
+                "| 1 | LLAMA | Login page | todo |",
+                "1 — Login page",
+            ),
+        ] {
+            assert_eq!(one(head, row).title(), title, "{head}");
+        }
+        // a remark neither blocks a row nor links it to a pull request
+        for note in ["was blocked by the vendor", "similar to #42"] {
+            let it = one(
+                "| # | Done when | Notes | Status |",
+                &format!("| 1 | LLAMA | {note} | todo |"),
+            );
+            assert_eq!(
+                (it.title(), it.state, it.refs.len()),
+                ("1", crate::State::Todo, 0)
+            );
+        }
     }
 
     #[test]

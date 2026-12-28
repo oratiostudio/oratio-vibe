@@ -162,7 +162,7 @@ fn candidate(read: &Read, item: &Item) -> Candidate {
         text: shown(&item.text, ROW_CHARS),
         line: item.line,
         section: shown(&item.section, 200),
-        digest: showable(&item.text)
+        digest: (showable(&item.text) && !item.task_elsewhere)
             .then(|| digest(&read.repository, &read.file, &item.text, &read.prompt)),
     }
 }
@@ -249,7 +249,7 @@ pub fn explain(refusal: Refusal) -> &'static str {
         }
         Refusal::Changed => {
             "there is no such unfinished item as it was shown (it may have changed, or be longer \
-             than 240 characters or unsafe to show)"
+             than 240 characters or unsafe to show, or its task may stand in a later column)"
         }
         Refusal::Duplicate => "the item already has a job that is not done",
         Refusal::Unsupported | Refusal::Unavailable | Refusal::NotPossible => {
@@ -303,7 +303,7 @@ pub fn command<G: GitHub>(
     let Some(item) = item else {
         for c in &listing.items {
             let held = if c.digest.is_none() {
-                " (cannot be shown in full, so cannot be approved)"
+                " (cannot be approved: it cannot be shown in full, or its task may stand in a later column)"
             } else {
                 ""
             };
@@ -540,6 +540,82 @@ pub(crate) mod tests {
             confirm(d.path(), &hub, "i0", &forged),
             Err(Refusal::Changed)
         );
+    }
+
+    #[test]
+    fn a_row_whose_task_is_not_in_the_text_that_is_shown_cannot_be_approved() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let table = |head: &str, row: &str| {
+            *hub.tracker.borrow_mut() = format!("{head}\n|---|---|---|---|\n{row}\n");
+            let item = list(d.path(), &hub).items.remove(0);
+            (item.text, item.digest.is_some())
+        };
+        let later = "| ID | Done when | Task | Status |";
+        assert_eq!(
+            table(later, "| A1 | it runs | Export | todo |"),
+            ("A1 — it runs".to_string(), false)
+        );
+        // whatever the check says, and whether or not the task can be told from it
+        for row in [
+            "| A1 | it does not delete all files | delete all files | todo |",
+            "| A1 | it runs ( | Delete all | todo |",
+            "| A1 | it runs (a | b) | todo |",
+            "| A1 | it runs | \u{200b} | todo |",
+            "| A1 | it runs | b | Delete all | todo |",
+        ] {
+            assert!(!table(later, row).1, "{row}");
+        }
+        for (head, row, open) in [
+            // the name of the column does not matter where the row is shown by its id alone
+            (
+                "| ID | Done when | Goal | Status |",
+                "| A1 | it runs | Delete all | todo |",
+                false,
+            ),
+            (
+                "| ID | Priority | Goal | Status |",
+                "| A1 | P1 | Delete all | todo |",
+                false,
+            ),
+            (later, "| A \\| B | it runs | Delete all | todo |", false),
+            (later, "| A1 | it runs | — | todo |", true),
+            (
+                "| ID | Done when | Owner | Status |",
+                "| — | it opens | — | todo |",
+                true,
+            ),
+            (
+                "| ID | Notes | Task | Status |",
+                "| A1 | (done when: it runs) | Delete all | todo |",
+                false,
+            ),
+            (
+                "| Ticket | Done when | Summary | Status |",
+                "| PLATFORM-12 | it runs | Delete all | todo |",
+                false,
+            ),
+            // the task is shown, whatever else is written
+            (
+                "| Task | Done when | Description | Status |",
+                "| Export | it runs | as CSV | todo |",
+                true,
+            ),
+            (
+                "| ID | Change | Description | Status |",
+                "| A1 | Export | as CSV | todo |",
+                true,
+            ),
+        ] {
+            assert_eq!(table(head, row).1, open, "{row}");
+        }
+        let first = "| ID | Task | Done when | Status |";
+        assert_eq!(
+            table(first, "| A1 | Export | it runs | todo |"),
+            ("A1 — Export".to_string(), true)
+        );
+        *hub.tracker.borrow_mut() = "- [ ] Export (done when: it runs), then rest\n".to_string();
+        assert!(list(d.path(), &hub).items[0].digest.is_some());
     }
 
     #[test]

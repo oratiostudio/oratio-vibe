@@ -367,6 +367,7 @@ impl<'a> Named<'a> {
             full_text: None,
             depends: None,
             bare: None,
+            task_elsewhere: false,
             ..it.clone()
         };
         let p = pattern(want, true);

@@ -560,6 +560,7 @@ pub(crate) mod tests {
             full_text: None,
             depends: None,
             bare: None,
+            task_elsewhere: false,
             done_when: None,
         }
     }
@@ -1033,7 +1034,16 @@ pub(crate) mod tests {
         let named = |all: &[Item]| one.is_named("Docs", all);
         assert!(named(std::slice::from_ref(&one)));
         assert!(!named(&[one.clone(), other]));
-        assert!(one.is_named(&one.text, &[]));
+        assert!(one.is_named(&one.text, &[one.clone(), read("i1", "- [ ] Docs")]));
+        // a GitHub issue of the same name is no row of a tracker
+        let mut issue = read("i4", "- [ ] Docs");
+        issue.kind = Kind::Issue;
+        assert!(one.is_named("Docs", &[one.clone(), issue]));
+        // nor by a text of its own, where another has it as its title
+        let done = read("i2", "- [x] Docs");
+        assert!(done.is_named("Docs", std::slice::from_ref(&done)));
+        assert!(!done.is_named("Docs", &[done.clone(), one.clone()]));
+        assert!(!done.is_named("Docs", &[done.clone(), read("i3", "- [ ] Docs")]));
     }
 
     #[test]

@@ -566,36 +566,49 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                     .is_some_and(|h| crate::done_when::is_header(h))
             };
             let filled: Vec<_> = all
-                .into_iter()
+                .iter()
+                .cloned()
                 .enumerate()
                 .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
                 .collect();
             let (two, others) = filled.split_at(filled.len().min(2));
+            let texts: Vec<_> = all.iter().map(|c| line[c.clone()].trim()).collect();
+            // as `Body::of_cells` judges them: a check in a cell says nothing of the row
+            let own: Vec<_> = texts.iter().map(|c| crate::done_when::split(c).0).collect();
             let said = |cells: &[(usize, Range<usize>)]| -> Vec<(usize, &str)> {
                 let cells = cells.iter().filter(|(n, _)| !is_check(n));
-                cells.map(|(n, c)| (*n, &line[c.clone()])).collect()
+                cells.map(|(n, _)| (*n, own[*n].trim())).collect()
             };
+            // what stands after a check that was cut is not in the column it seems to be in
+            let before = |n: &usize| two.last().is_some_and(|(last, _)| n <= last);
+            let mut checks = (0..texts.len()).filter(is_check).filter(before);
+            if checks.any(|n| crate::done_when::cut_into(&texts, n) > 0) {
+                return Err(CELLS.into());
+            }
             let task = two
                 .iter()
                 .any(|(n, _)| is_check(n))
                 .then(|| parse::stand_in(&header, &said(two), &said(others)))
-                .flatten()
-                // a mark in it would name another milestone
-                .filter(|n| !parse::is_loose(&header[*n]));
+                .flatten();
             let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
             let mut of_text = two
                 .iter()
                 .chain(standing_in)
                 .filter(|(n, _)| !is_check(n))
-                .map(|(_, c)| c.clone());
-            let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
+                .cloned();
+            let ((_, first), second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
             let holds = |c: &Range<usize>| {
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
             };
             let named = &line[first.clone()];
             let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
             let cell = match second {
-                Some(s) if !holds(&first) && (holds(&s) || id) => s,
+                // only where that column names the task: the mark says nothing about an owner or a milestone
+                Some((n, s))
+                    if !holds(&first) && (holds(&s) || (id && parse::is_task(&header[n]))) =>
+                {
+                    s
+                }
                 _ => first,
             };
             let old = &line[cell.clone()];
@@ -644,7 +657,9 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
         return Err("It has no priority".into());
     };
     // at the end, so that a row which names this one still finds it; not where the end is cut off or in the middle of a sentence
-    if it.full_text.is_none() && it.text.chars().count() < 230 && !f.goes_on(ix) {
+    let beside_id = it.kind == Kind::Table && parse::is_only_an_id(text);
+    let short = it.full_text.is_none() && it.text.chars().count() < 230 && !f.goes_on(ix);
+    if short || beside_id {
         return Ok(put(line, body.end..body.end, &format!(" ({to})")));
     }
     let id = after_id(text);
