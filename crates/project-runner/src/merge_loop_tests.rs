@@ -359,7 +359,10 @@ impl World {
             repository: REPO,
             item_id: "i1",
             tracker_file: "ROADMAP.md",
+            name: item,
+            short_text: item,
             item_text: item,
+            others: &[],
             prompt: PROMPT.as_bytes(),
         };
         store.approve(&approval, 1).unwrap()
@@ -953,8 +956,8 @@ fn a_changed_row_a_done_item_or_a_changed_prompt_needs_the_owner() {
 }
 
 #[test]
-fn a_row_with_its_task_outside_the_approved_text_needs_the_owner() {
-    for (task, turns, asks) in [("—", 1, false), ("Delete all", 0, true)] {
+fn an_approval_of_a_part_of_the_row_needs_the_owner() {
+    for task in ["—", "Delete all"] {
         let mut w = World::new();
         let mut s = w.store();
         let id = w.approve(&mut s, "A1 — it runs");
@@ -962,8 +965,11 @@ fn a_row_with_its_task_outside_the_approved_text_needs_the_owner() {
             "| ID | Done when | Task | Status |\n|---|---|---|---|\n| A1 | it runs | {task} | todo |\n"
         ));
         w.tick(&mut s);
-        let asked = state(&s, id) == State::NeedsDecision;
-        assert_eq!((w.turns(), asked), (turns, asks), "{task}");
+        assert_eq!(
+            (w.turns(), state(&s, id)),
+            (0, State::NeedsDecision),
+            "{task}"
+        );
     }
 }
 
@@ -988,6 +994,174 @@ fn claimed_and_waiting_items_are_left_queued() {
     assert_eq!((w.turns(), state(&s, second)), (0, State::Queued));
 }
 
+#[test]
+fn a_table_row_waits_for_what_any_cell_names() {
+    for (head, row, other) in [
+        (
+            "| ID | Priority | Task | Status |",
+            "| A1 | P1 | Export the report, depends on A2 | todo |",
+            "| A2 | P1 | Import the data |",
+        ),
+        (
+            "| ID | Priority | Task | Status |",
+            "| A1 | P1 | Export, depends on Import the data | todo |",
+            "| A2 | P1 | Import the data |",
+        ),
+        (
+            "| ID | Task | Owner | Status |",
+            "| A1 | Export, depends on Import the data | Bo | todo |",
+            "| A2 | Import the data | Al |",
+        ),
+    ] {
+        for (status, turns) in [("todo", 0), ("done", 1)] {
+            let mut w = World::new();
+            w.hub.tracker(&format!(
+                "{head}\n|---|---|---|---|\n{row}\n{other} {status} |\n"
+            ));
+            let mut s = w.store();
+            w.approve(&mut s, row);
+            w.tick(&mut s);
+            assert_eq!(w.turns(), turns, "{row} {status}");
+        }
+    }
+}
+
+#[test]
+fn a_row_that_names_its_task_later_is_held_by_what_any_cell_says() {
+    let elsewhere = "| ID | Priority | Task | Status |";
+    let notes = "| ID | Task | Notes | Status |";
+    let feature = r#"[{"number":12,"head":{"ref":"feature/x"}}]"#;
+    for (head, row, pulls, branch, turns) in [
+        (
+            elsewhere,
+            "| A1 | P1 | Export it (PR #12) | todo |",
+            feature,
+            "x",
+            0,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export it (PR #12) | todo |",
+            "[]",
+            "x",
+            1,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export it, blocked by legal | todo |",
+            "[]",
+            "x",
+            0,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export it, see OQ-3 | todo |",
+            "[]",
+            "x",
+            0,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export the report | todo |",
+            "[]",
+            "claude/export-report",
+            0,
+        ),
+        // what a note says of a row that shows its task holds nothing, as before
+        (
+            notes,
+            "| A1 | Export the report | was blocked, see PR #12 and OQ-3, depends on A2 | todo |",
+            feature,
+            "x",
+            1,
+        ),
+    ] {
+        let mut w = World::new();
+        w.hub.tracker(&format!(
+            "{head}\n|---|---|---|---|\n{row}\n| A2 | Print | - | todo |\n"
+        ));
+        w.hub.set("repos/o/a/pulls", pulls);
+        w.hub.set(
+            "repos/o/a/branches",
+            format!(r#"[{{"name":"main"}},{{"name":"{branch}"}}]"#),
+        );
+        let mut s = w.store();
+        let id = w.approve(&mut s, row);
+        w.tick(&mut s);
+        assert_eq!(w.turns(), turns, "{row} {pulls}");
+        if turns == 0 {
+            assert_eq!(state(&s, id), State::Queued, "{row}");
+        }
+    }
+}
+
+#[test]
+fn a_hold_is_seen_in_a_row_with_cells_too_many_and_by_the_task_of_another_row() {
+    let check = "| ID | Done when | Task | Notes | Status |\n|---|---|---|---|---|";
+    let plain = "| ID | Priority | Task | Status |\n|---|---|---|---|";
+    let waits =
+        "| ID | Done when | Task | Depends on | Notes | Status |\n|---|---|---|---|---|---|";
+    for (head, row, other) in [
+        (
+            check,
+            "| A1 | it runs | Export, depends on A2 | x | y | todo |",
+            "| A2 | it runs | Import the data | x |",
+        ),
+        (
+            check,
+            "| A1 | it runs (a | b) Export, depends on A2 | x | todo |",
+            "| A2 | it runs | Import the data | x |",
+        ),
+        (
+            plain,
+            "| A1 | P1 | Export, depends on Import the data | todo |",
+            "| A2 | High | Import the data |",
+        ),
+        (
+            waits,
+            "| A1 | it runs | Export | A2 | x | y | todo |",
+            "| A2 | it runs | Import the data | - | x |",
+        ),
+    ] {
+        for (status, turns) in [("todo", 0), ("done", 1)] {
+            let mut w = World::new();
+            w.hub
+                .tracker(&format!("{head}\n{row}\n{other} {status} |\n"));
+            let item = crate::approve::items("ROADMAP.md", &format!("{head}\n{row}\n")).remove(0);
+            let mut s = w.store();
+            w.approve(&mut s, &approved_text(&item));
+            w.tick(&mut s);
+            assert_eq!(w.turns(), turns, "{row} {status}");
+        }
+    }
+}
+
+#[test]
+fn what_a_stopped_job_left_does_not_hold_its_item_when_it_is_approved_again() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    let branch = w.ws.opened.borrow()[0].head.clone();
+    assert!(branch.starts_with("queue/add-the-first-thing"), "{branch}");
+    w.hub.set(
+        "repos/o/a/branches",
+        format!(r#"[{{"name":"main"}},{{"name":"{branch}"}}]"#),
+    );
+    w.hub.pull(7, 101, "closed", false);
+    w.tick(&mut s);
+    s.apply(id, Event::Park, w.now).unwrap();
+    w.hub
+        .tracker(&format!("- [ ] {ITEM}\n  Done when: it opens\n"));
+    let again = w.approve(&mut s, &format!("{ITEM}\nDone when: it opens"));
+    // Its pull request was opened again.
+    let open = format!(r#"[{{"number":7,"head":{{"ref":"{branch}"}}}}]"#);
+    w.hub.set("repos/o/a/pulls", open);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, again)), (1, State::Queued));
+    w.hub.set("repos/o/a/pulls", "[]");
+    w.tick(&mut s);
+    assert_eq!((w.turns(), s.job(again).unwrap().attempts), (2, 1));
+}
+
 /// A job as left by a runner that is gone, after it pushed `branch`, if it did.
 #[cfg(unix)]
 fn abandoned(w: &World, branch: Option<&str>) -> (Store, i64) {
@@ -996,7 +1170,10 @@ fn abandoned(w: &World, branch: Option<&str>) -> (Store, i64) {
         repository: REPO,
         item_id: "i1",
         tracker_file: "ROADMAP.md",
+        name: ITEM,
+        short_text: ITEM,
         item_text: ITEM,
+        others: &[],
         prompt: PROMPT.as_bytes(),
     };
     // Approved on 2026-01-01.
@@ -2047,4 +2224,32 @@ fn a_turn_this_process_could_not_end_does_not_hold_the_repository() {
     w.now = 1000 + STALE_SECS + 60;
     w.tick(&mut s);
     assert_eq!(state(&s, id), State::PrOpen);
+}
+
+#[test]
+fn the_agent_is_given_the_whole_row_and_a_change_to_any_of_it_stops_the_job() {
+    let table = "| ID | Area | Task | Status |\n|---|---|---|---|\n| A1 | Backend | Export the report (done when: it opens) | todo |\n";
+    let row =
+        "| A1 | Backend | Export the report (done when: it opens) | todo |\nDone when: it opens";
+    let list = "- [ ] Export the report\n  as CSV\n  Done when: it opens\n";
+    let whole = "Export the report as CSV\nDone when: it opens";
+    for (tracker, text) in [(table, row), (list, whole)] {
+        let mut w = World::new();
+        w.hub.tracker(tracker);
+        let mut s = w.store();
+        let id = w.approve(&mut s, text);
+        w.tick(&mut s);
+        assert_eq!(state(&s, id), State::PrOpen);
+        assert_eq!(w.agent.turn(0).item_text, text);
+
+        for (from, to) in [("the report", "all of it"), ("it opens", "it is gone")] {
+            let mut w = World::new();
+            w.hub.tracker(&tracker.replace(from, to));
+            let mut s = w.store();
+            let id = w.approve(&mut s, text);
+            w.tick(&mut s);
+            assert_eq!(state(&s, id), State::NeedsDecision, "{from}");
+            assert_eq!(w.turns(), 0);
+        }
+    }
 }

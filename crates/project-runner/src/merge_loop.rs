@@ -27,6 +27,7 @@ use crate::adapter::{
     Adapter, AgentEvent, Capabilities, Containment, Error as AgentFailed, JobSpec, Outcome, Report,
     StopFlag, Timeouts,
 };
+use crate::approve::approved_text;
 use crate::auto_merge;
 use crate::check_log::{explain, Failed};
 use crate::credentials::{CredentialStore, Token};
@@ -41,8 +42,10 @@ use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
 use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
-use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
-use project_core::queue::{branch_names_item, build_queue_with, unfinished_dependency};
+use project_core::model::{Branch, Item, Kind, Pr, Project, State as ItemState};
+use project_core::queue::{
+    branch_names_item, branch_text, build_queue_with, unfinished_dependency,
+};
 use project_core::runner_ledger::ledger_dir;
 use project_core::starter::STARTER_LEAD_PATH;
 use serde_json::Value;
@@ -1473,13 +1476,10 @@ impl Runner<'_> {
         let items = crate::approve::items(&file, &tracker);
         let mut found = Vec::new();
         for (n, item) in items.iter().enumerate() {
-            // the owner has not seen the task of such a row (`approve::candidate`)
-            if item.task_elsewhere {
-                continue;
-            }
+            let text = approved_text(item);
             if pass
                 .store
-                .approval_matches(job.id, &file, &item.text, prompt.as_bytes())?
+                .approval_matches(job.id, &file, &text, prompt.as_bytes())?
             {
                 found.push(n);
             }
@@ -1506,9 +1506,22 @@ impl Runner<'_> {
         repo: &Repo,
         found: &Approved,
         pushed: &[String],
+        left: &[String],
     ) -> Option<&'static str> {
-        let item = &found.items[found.at];
-        if unfinished_dependency(&found.items, item).is_some() {
+        let items: Vec<Item> = found.items.iter().map(Item::by_all_cells).collect();
+        let item = &items[found.at];
+        // Such a row can name another by its task, which may stand in a later cell there too.
+        let mut named = Vec::new();
+        if item.source.task_elsewhere {
+            named = found.items.clone();
+            for it in named.iter_mut().filter(|i| i.kind == Kind::Table) {
+                it.bare = Some(it.source.name.clone());
+            }
+        }
+        if [&items, &named]
+            .iter()
+            .any(|all| unfinished_dependency(all, item).is_some())
+        {
             return Some("it depends on an item that is not done");
         }
         let gh = pass.gh.as_ref();
@@ -1534,10 +1547,16 @@ impl Runner<'_> {
         let Ok(Value::Array(pulls)) = json(gh, &url, "pull requests") else {
             return Some("cannot read the pull requests");
         };
-        // What this job's own earlier attempts left is not another's claim.
-        let own = |b: &str| pushed.contains(&branch_mark(b));
+        // What this job's own earlier attempts left is not another's claim, and nor is what earlier jobs did,
+        // unless a pull request is open for it now, or may be on a further page.
+        let heads = || pulls.iter().filter_map(|p| p["head"]["ref"].as_str());
+        let own = |b: &str| {
+            let mark = branch_mark(b);
+            pushed.contains(&mark)
+                || left.contains(&mark) && pulls.len() < PAGE && !heads().any(|h| h == b)
+        };
         let project = Project {
-            items: found.items.clone(),
+            items: items.clone(),
             branches: branches
                 .into_iter()
                 .filter(|b| *b != repo.branch && !own(b))
@@ -1633,6 +1652,13 @@ impl Runner<'_> {
         {
             return Ok(Some(Pause::ParkedPullRequest));
         }
+        // No job is under way here, so a branch that one left is no claim on what was approved, unless its pull
+        // request is still open.
+        let over = |j: &&Job| j.merged || j.pr.is_none_or(|p| p.closed);
+        let mut left = Vec::new();
+        for job in jobs.iter().filter(over) {
+            left.extend(pass.store.marks(job.id, Mark::Branch)?);
+        }
         for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
             if pass.stop.is_stopped() {
                 break;
@@ -1657,7 +1683,7 @@ impl Runner<'_> {
                 Err(NotApproved::Unreadable) => return Ok(Some(Pause::Unreadable)),
             };
             let pushed = pass.store.marks(job.id, Mark::Branch)?;
-            if let Some(why) = self.held(pass, repo, &found, &pushed) {
+            if let Some(why) = self.held(pass, repo, &found, &pushed, &left) {
                 pass.note(&repo.name, Some(job.id), why);
                 continue;
             }
@@ -1669,7 +1695,8 @@ impl Runner<'_> {
                 pass.note(&repo.name, Some(job.id), EARLIER_TURN);
                 return Ok(None);
             };
-            let text = found.items[found.at].text.clone();
+            let item = &found.items[found.at];
+            let text = approved_text(item);
             let launched = pass.store.launch(
                 job.id,
                 &found.file,
@@ -1685,17 +1712,18 @@ impl Runner<'_> {
                 }
             };
             pass.note(&repo.name, Some(job.id), "launched");
-            let worktree = match self
-                .workspace
-                .create(&pass.enabled, &job, &text, &pass.token)
-            {
-                Ok(w) => w,
-                Err(why) => {
-                    pass.note(&repo.name, Some(job.id), why.0);
-                    pass.apply(&job, Event::Fail(FailReason::SetupError));
-                    return Ok(None);
-                }
-            };
+            let worktree =
+                match self
+                    .workspace
+                    .create(&pass.enabled, &job, branch_text(item), &pass.token)
+                {
+                    Ok(w) => w,
+                    Err(why) => {
+                        pass.note(&repo.name, Some(job.id), why.0);
+                        pass.apply(&job, Event::Fail(FailReason::SetupError));
+                        return Ok(None);
+                    }
+                };
             if let Some(job) = pass.apply(&job, Event::AgentStarted) {
                 self.turn(pass, repo, &job, &worktree, &found, None)?;
             }
@@ -1740,7 +1768,8 @@ impl Runner<'_> {
                 return Ok(());
             }
         }
-        let text = found.items[found.at].text.clone();
+        let item = &found.items[found.at];
+        let text = approved_text(item);
         let started = pass.store.request_fix(
             job.id,
             &found.file,
@@ -1761,7 +1790,7 @@ impl Runner<'_> {
         }
         match self
             .workspace
-            .resume(&pass.enabled, &job, &text, &pass.token)
+            .resume(&pass.enabled, &job, branch_text(item), &pass.token)
         {
             Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(further)),
             Err(refused) => {
@@ -1811,7 +1840,7 @@ impl Runner<'_> {
             worktree: worktree.path.clone(),
             scratch,
             item_id: job.item_id.clone(),
-            item_text: found.items[found.at].text.clone(),
+            item_text: approved_text(&found.items[found.at]),
             tracker_file: found.file.clone(),
             lead_prompt: found.prompt.clone(),
             step: further.map_or(TurnStep::Build, |f| f.step),

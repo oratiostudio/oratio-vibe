@@ -192,6 +192,9 @@ describe("approving an item", () => {
     const props = { listing, item, onConfirm: (c: RunnerControl) => sent.push(c), onCancel: () => { cancelled++; }, busy: false };
     const html = renderToStaticMarkup(createElement(ApprovalConfirm, props));
     for (const s of ["Add the export button", "o/a", "ROADMAP.md line 4 on main", "abcdef012345", "which starts only while"]) expect(html).toContain(s);
+    const two = { ...item, text: "| A1 | Web | Export | todo |\nDone when: it opens" };
+    // The check keeps its own line.
+    expect(renderToStaticMarkup(createElement(ApprovalConfirm, { ...props, item: two }))).toContain(`<blockquote style="white-space:pre-line">${two.text}</blockquote>`);
     expect(sent).toEqual([]);
     const [approve, cancel] = buttons(createElement(ApprovalConfirm, props));
     cancel.click();

@@ -278,11 +278,35 @@ the command line as `project-runner approve`; `project-cli` and the MCP server s
 `candidates`, lists a tracker file's unfinished rows. Both read the default branch with the runner's stored token, only with
 the runner on and for a listed repository. The owner is shown a row and confirms; the message carries a digest of the
 repository, file, row and prompt, and the runner reads again and refuses if it differs. The record is the one of C1: a SHA-256
-of the file with the row, and of `prompts/dev-lead.md`. The row is as the tracker parser gives it (formatting and link
-targets removed; of a table row, the first two filled cells besides the status), so a row the parser cuts at 240 characters
-cannot be approved, and nor can one with hidden or invisible characters. The command line also asks for a typed
+of the file with the row and its check, and of `prompts/dev-lead.md`. The command line also asks for a typed
 confirmation at a terminal. Neither can approve an existing job again after its row changed (`Store::reapprove`); the changed
 row can be approved as a new job. Approving starts nothing.
+
+**As built (C10, the whole row).** What the owner is shown, what the approval is a hash of and what the job's prompt holds are
+one text (`approve::approved_text`), as the file has it, with formatting and link targets; only white space is collapsed:
+
+- the whole row on one line: every cell of a table row, the Status cell too, however many there are; or a list row with the
+  lines its text goes on in. The mark of a checkbox is not part of it;
+- its acceptance check, on a second line that starts with "Done when:", wherever the parser finds it: a column, the row, or a
+  line below the row with the lines its text goes on in and what is nested in it, also where the "Done when:" line itself is
+  empty. One that stands in the row is so shown twice.
+
+A row longer than 240 characters, a check longer than 300, either with hidden or invisible characters, or an empty "Done when:"
+line with nothing that could be read below it cannot be approved. Nor can an item whose check, as far as it was
+read, ends in ":", since it only says that more follows.
+Other lines under the row, the headings and the names of a table's columns are not shown and not covered. A change to any of the
+text makes approving refuse, and stops an approved job for the owner at its launch or next further turn. A changed Status cell
+does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned
+line by line. The stored hash has a scheme of its own, so an approval from before this change matches nothing: its job
+waits for the owner. An item is approved again once its job is not under way: stop the job, or let it ask for a decision, and
+stop it there, since a job that needs a decision holds its repository. The record also keeps a hash of the item's
+short text without its check. While a job is under way, or failed and about to be tried again, no other job is queued for an item
+of that text, unless the row that the job was approved for still stands beside it. A branch that an earlier job left is no claim
+against an item, unless its pull request is still open. The branch of a table row
+whose first cells hold fewer than two plain words is named after all its cells, or else after a hash. Where a
+table row's first two cells do not name its task (an id and a priority, say), what holds it before a launch (what it waits for,
+"blocked by", an open pull request or question, a branch) is read from all its cells. For any other row it is still read from
+those two, so a task in a third column after two cells of words does not hold it. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or

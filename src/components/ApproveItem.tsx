@@ -14,7 +14,7 @@ export function ApprovalConfirm({ listing, item, onConfirm, onCancel, busy }: {
   return (
     <div role="group" aria-label="Confirm the approval">
       <p className="small"><b>Approve this item for the runner?</b></p>
-      <blockquote>{item.text}</blockquote>
+      <blockquote style={{ whiteSpace: "pre-line" }}>{item.text}</blockquote>
       <p className="muted small">
         {repository} · {file} line {item.line} on {branch}{item.section && ` · ${item.section}`} · dev-lead prompt {prompt.slice(0, 12)}
       </p>
@@ -39,11 +39,11 @@ export function ApprovalList({ listing, onChoose, busy }: { listing: Listing; on
       <ul className="links small" aria-label="Unfinished items">
         {listing.items.map((item) => (
           <li key={item.itemId}>
-            <span className="muted">line {item.line}</span> {item.text}{" "}
+            <span className="muted">line {item.line}</span> <span style={{ whiteSpace: "pre-line" }}>{item.text}</span>{" "}
             {item.digest ? (
               <button type="button" className="act" disabled={busy} aria-label={`Approve the item on line ${item.line}`} onClick={() => onChoose(item)}>Approve…</button>
             ) : (
-              <span className="muted">⚠ Cannot be approved: the row is longer than 240 characters, holds hidden characters, or may have its task in a later column than the ones shown.</span>
+              <span className="muted">⚠ Cannot be approved: the row is longer than 240 characters, its check is longer than 300, ends in a colon or cannot be read, or they hold hidden characters.</span>
             )}
           </li>
         ))}

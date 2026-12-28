@@ -168,6 +168,10 @@ INSERT INTO turns (run_id, started_at, tool, model)
 ALTER TABLE runs DROP COLUMN tool;
 ALTER TABLE runs DROP COLUMN model;
 "#,
+    // Which item it is, whatever became of its row. NULL in rows from before, whose `item_sha256` is of the item's short text.
+    r#"
+ALTER TABLE approvals ADD COLUMN name_sha256 TEXT;
+"#,
 ];
 
 pub fn database_file(data_dir: &Path) -> PathBuf {
@@ -282,7 +286,14 @@ pub struct Approval<'a> {
     pub item_id: &'a str,
     /// The tracker file, relative to the repository root.
     pub tracker_file: &'a str,
+    /// What the scan calls the item, without its check. It tells which item this is after its row changed.
+    pub name: &'a str,
+    /// The scan's short text of the item, which is all that an approval of an earlier version was of.
+    pub short_text: &'a str,
+    /// All that the owner was shown of the item: its whole row, and its check.
     pub item_text: &'a str,
+    /// The same of every other row of the tracker file.
+    pub others: &'a [String],
     /// The dev-lead prompt as it was when the owner approved.
     pub prompt: &'a [u8],
 }
@@ -405,23 +416,37 @@ impl Mark {
 struct Checked {
     repo: String,
     file: String,
+    name: String,
+    short_text: String,
     item: String,
+    others: HashSet<String>,
     prompt: String,
 }
 
+/// Whether the item has a job that is not done: one with the same approval, or one that does not wait for the
+/// owner and was approved as this item before its row changed. A job whose row still stands beside this one is
+/// that row's.
 fn has_unfinished_job(conn: &Connection, a: &Checked, except: Option<i64>) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM jobs j JOIN approvals p ON p.id = (SELECT MAX(id) FROM approvals WHERE job_id = j.id)
-         WHERE j.repo = ?1 AND p.item_sha256 = ?2 AND j.state <> 'done' AND j.id IS NOT ?3)",
-        params![a.repo, a.item, except],
-        |r| r.get(0),
-    )?)
+    let mut jobs = conn.prepare(
+        "SELECT p.item_sha256 FROM jobs j JOIN approvals p ON p.id = (SELECT MAX(id) FROM approvals WHERE job_id = j.id)
+         WHERE j.repo = ?1 AND j.state <> 'done' AND j.id IS NOT ?3 AND (p.item_sha256 = ?2
+           OR (p.name_sha256 = ?4 OR p.name_sha256 IS NULL AND p.item_sha256 = ?5) AND j.state NOT IN ('parked','blocked','needs decision'))",
+    )?;
+    let of = params![a.repo, a.item, except, a.name, a.short_text];
+    let approved = jobs.query_map(of, |r| r.get::<_, String>(0))?;
+    for item in approved {
+        let item = item?;
+        if item == a.item || !a.others.contains(&item) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn insert_approval(tx: &Transaction, job_id: i64, a: &Checked, now: i64) -> Result<()> {
     tx.execute(
-        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at) VALUES (?1,?2,?3,?4,?5)",
-        params![job_id, a.file, a.item, a.prompt, now],
+        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at, name_sha256) VALUES (?1,?2,?3,?4,?5,?6)",
+        params![job_id, a.file, a.item, a.prompt, now, a.name],
     )?;
     Ok(())
 }
@@ -507,9 +532,17 @@ pub(crate) fn relative(s: &str) -> Option<String> {
     ok.then_some(s)
 }
 
-/// The hash of a tracker row. Surrounding white space is not part of the item.
+/// What the hash of an approved item is of. An approval stored under another scheme matches nothing, so its
+/// job waits for the owner: before this one, a hash could be of a part of the row.
+const ITEM_SCHEME: &[u8] = b"whole row and check";
+
+/// The hash of a tracker row with its check. Surrounding white space is not part of the item.
 fn item_sha256(tracker_file: &str, item_text: &str) -> String {
-    sha256(&[tracker_file.as_bytes(), item_text.trim().as_bytes()])
+    sha256(&[
+        ITEM_SCHEME,
+        tracker_file.as_bytes(),
+        item_text.trim().as_bytes(),
+    ])
 }
 
 fn check_regular(path: &Path) -> Result<()> {
@@ -919,8 +952,12 @@ impl Store {
             return Err(Error::Invalid("item text"));
         }
         self.require_enabled(&repo)?;
+        let hash = |text: &str| sha256(&[file.as_bytes(), text.trim().as_bytes()]);
         Ok(Checked {
+            name: hash(a.name),
+            short_text: hash(a.short_text),
             item: item_sha256(&file, a.item_text),
+            others: a.others.iter().map(|o| item_sha256(&file, o)).collect(),
             prompt: sha256(&[a.prompt]),
             repo,
             file,

@@ -2,19 +2,19 @@
 
 use super::*;
 use crate::settings;
+use project_core::queue::{branch_names_item, job_slug};
+use project_core::{Item, Kind, Source, State as ItemState};
 
 const REPO: &str = "owner/name";
 const ITEM: &str = "**C3** Add the job worktrees: café, `rm -rf $(x)` and ../../etc";
 const SLUG: &str = "add-the-job-worktrees-and-etc-j1a1";
 
-#[test]
-fn a_job_branch_holds_the_item_it_was_named_after() {
-    let branch = format!("{PREFIX}{SLUG}");
-    let item = project_core::model::Item {
+fn item(text: &str) -> Item {
+    Item {
         id: "i1".into(),
-        text: ITEM.into(),
-        state: project_core::model::State::Todo,
-        kind: project_core::model::Kind::Checkbox,
+        text: text.into(),
+        state: ItemState::Todo,
+        kind: Kind::Checkbox,
         file: "ROADMAP.md".into(),
         line: 1,
         section: String::new(),
@@ -25,10 +25,18 @@ fn a_job_branch_holds_the_item_it_was_named_after() {
         full_text: None,
         depends: None,
         bare: None,
-        task_elsewhere: false,
+        source: Source {
+            name: text.into(),
+            ..Default::default()
+        },
         done_when: None,
-    };
-    assert!(project_core::queue::branch_names_item(&branch, &item));
+    }
+}
+
+#[test]
+fn a_job_branch_holds_the_item_it_was_named_after() {
+    let branch = format!("{PREFIX}{SLUG}");
+    assert!(branch_names_item(&branch, &item(ITEM)));
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -226,6 +234,17 @@ fn a_job_gets_a_fresh_worktree_from_the_up_to_date_default_branch() {
 }
 
 #[test]
+fn a_row_whose_short_text_has_no_words_still_gets_a_branch() {
+    let w = World::new();
+    let origin = w.origin();
+    let made = create_from(&w.enabled, &w.data, &launching(), "A1 — P1", &origin).unwrap();
+    assert!(made.branch.starts_with("queue/item-"), "{}", made.branch);
+    assert!(branch_names_item(&made.branch, &item("A1 — P1")));
+    assert!(!branch_names_item(&made.branch, &item("A2 — P1")));
+    assert!(made.path.is_dir());
+}
+
+#[test]
 fn clean_start_checks_refuse() {
     let w = World::new();
     let off = Job {
@@ -240,7 +259,6 @@ fn clean_start_checks_refuse() {
     };
     assert!(w.create(&queued).unwrap_err().0.contains("launching"));
     let origin = w.origin();
-    assert!(create_from(&w.enabled, &w.data, &launching(), "one", &origin).is_err());
     let relative = Path::new("data");
     assert!(create_from(&w.enabled, relative, &launching(), ITEM, &origin).is_err());
     assert!(!w.clones().exists(), "nothing was cloned");

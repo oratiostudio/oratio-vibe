@@ -95,6 +95,7 @@ fn blank(it: &mut Item) {
     it.depends = None;
     it.bare = None;
     it.done_when = None;
+    it.source = Default::default();
 }
 
 fn all_items(p: &mut Project) -> impl Iterator<Item = &mut Item> {
@@ -145,6 +146,7 @@ pub fn for_output(p: &Project) -> Project {
     all_items(&mut q).for_each(|i| {
         i.full_text = None;
         i.depends = None;
+        i.source = Default::default();
         // the check has a field of its own
         if let Some(title) = i.bare.take() {
             i.text = title;
@@ -222,7 +224,7 @@ mod tests {
             full_text: None,
             depends: None,
             bare: None,
-            task_elsewhere: false,
+            source: Default::default(),
             done_when: None,
         };
         let mut p = Project {
