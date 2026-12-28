@@ -13,6 +13,7 @@ import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview,
 import type { Ask } from "./cache";
 import type { BriefPage } from "./brief";
 import type { Discovery } from "./discovery";
+import type { Review, Screens } from "./designReview";
 import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
@@ -89,6 +90,13 @@ export const api = {
   brief: (project: Project, useGh: boolean): Promise<BriefPage> => (isDesktop ? invoke<BriefPage>("brief_cmd", { project, useGh }) : needsDesktop("The project brief")),
   /** The Discovery page, read from the project's `DISCOVERY.md`. */
   discovery: (project: string): Promise<Discovery> => (isDesktop ? invoke<Discovery>("discovery_cmd", { project }) : needsDesktop("The Discovery page")),
+  /** The user flows and which changes have screens, without the images. */
+  designReview: (project: Project): Promise<Review> => (isDesktop ? invoke<Review>("design_review_cmd", { project }) : needsDesktop("The Design review page")),
+  /** The screens of one change, with their images. */
+  screens: (project: Project, item: string): Promise<Screens> => (isDesktop ? invoke<Screens>("screens_cmd", { project, item }) : needsDesktop("The screens")),
+  /** `digest`: of the screens as they were shown. Refused when they are others by now. */
+  approveScreens: (project: Project, item: string, digest: string): Promise<void> => (isDesktop ? invoke<void>("approve_screens_cmd", { project, item, digest }) : needsDesktop("Approving screens")),
+  withdrawScreens: (project: Project, item: string): Promise<void> => (isDesktop ? invoke<void>("withdraw_screens_cmd", { project, item }) : needsDesktop("Withdrawing an approval")),
   /** What `openInClaude` and `openWorktreeInClaude` would give the tool for this prompt, and what to copy instead. Starts nothing. */
   previewPrompt: (project: string, prompt: string, useGh: boolean, check?: string): Promise<{ prompt: string; copied: string }> =>
     isDesktop ? invoke<{ prompt: string; copied: string }>("preview_prompt_cmd", { project, prompt, check: check ?? null, useGh }) : needsDesktop("The preview"),

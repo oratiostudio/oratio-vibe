@@ -122,6 +122,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
 | Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
 | Plan | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). |
+| Plan | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -563,6 +564,20 @@ heading or without text is named as missing, and the page offers a [template](cr
 The page only reads: create and change the file yourself. A link is not followed, and a file over 200 KB or one that is not text is not
 read. Each part shows at most 2000 characters. The app does not send the page to a coding agent, in hand-offs, prompts, MCP answers or
 exports.
+
+## Design review
+
+**Design review**, under Plan, shows the project's **key user flows** and the **screens of each change**, which you can approve.
+
+- **Flows** are read from `docs/FLOWS.md`: each `## ` heading is a flow, with a line `Who:`, a line `Goal:` and numbered steps below it. What is
+  missing is named, other text is said to be there but not shown, and the page offers a [template](crates/project-core/src/flows_template.md) to copy.
+- **Screens** are PNG images that you or your agent put into `docs/screens/<item id>/`, such as `docs/screens/CA8/board.png`. A change has at most 10, each
+  at most 3 MB and 40 million pixels. The app takes no screenshots, and it follows no link.
+- **Approval** is for the images as you saw them. When one is changed, renamed, added or taken away, the change needs approval again. You can
+  withdraw it. While a file in the folder cannot be shown, the change cannot be approved. Approvals are lines in the project's saved record in the
+  app's data folder; nothing is written into the project. The audit export does not list them yet.
+
+An approval starts, blocks and merges nothing. The page is not sent to a coding agent, and under Hide private no text and no image is shown.
 
 ## Guidance notes
 

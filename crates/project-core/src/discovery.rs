@@ -97,7 +97,17 @@ pub fn read(root: &Path) -> Discovery {
 }
 
 /// The text of a file of the folder. `Ok(None)` when it is not there.
-fn file(root: &Path, rel: &str) -> Result<Option<String>, Unread> {
+pub(crate) fn file(root: &Path, rel: &str) -> Result<Option<String>, Unread> {
+    let Some(bytes) = bytes(root, rel, MAX_BYTES)? else {
+        return Ok(None);
+    };
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| Unread::Unreadable)
+}
+
+/// What a file of the folder holds, up to `max` bytes. `Ok(None)` when it is not there.
+pub(crate) fn bytes(root: &Path, rel: &str, max: u64) -> Result<Option<Vec<u8>>, Unread> {
     let mut at = root.to_path_buf();
     let mut parts = rel.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -140,15 +150,13 @@ fn file(root: &Path, rel: &str) -> Result<Option<String>, Unread> {
         return Err(Unread::Unreadable);
     }
     let mut bytes = vec![];
-    open.take(MAX_BYTES + 1)
+    open.take(max + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Unread::Unreadable)?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if bytes.len() as u64 > max {
         return Err(Unread::TooLong);
     }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| Unread::Unreadable)
+    Ok(Some(bytes))
 }
 
 /// The part that a heading names. The whole heading has to, so that "Test plan" or "API users" is none.

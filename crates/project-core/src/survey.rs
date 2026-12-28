@@ -269,7 +269,7 @@ impl Survey {
 
 /// The record goes by folder, which can hold another repository later: its answers are not this one's. A line from before the folder had
 /// a GitHub address counts, so that publishing a project does not lose its answers.
-fn belongs(e: &Event, repo: Option<&str>) -> bool {
+pub(crate) fn belongs(e: &Event, repo: Option<&str>) -> bool {
     match (e.data["repo"].as_str(), repo) {
         (Some(then), Some(now)) => then.eq_ignore_ascii_case(now),
         (Some(_), None) => false,

@@ -2,6 +2,7 @@ mod launch;
 
 use launch::Launched;
 use project_core::brief::{self, Brief};
+use project_core::design_review;
 use project_core::discovery::{self, Discovery};
 use project_core::export::{self, Format};
 use project_core::exposure;
@@ -549,6 +550,54 @@ async fn brief_cmd(
 async fn discovery_cmd(project: String) -> Result<Discovery, String> {
     let dir = project_dir(&project)?;
     blocking(move || discovery::read(&dir)).await
+}
+
+/// The Design review page: the user flows and which changes have screens, read from the project now. Window only, like the three below.
+#[tauri::command]
+async fn design_review_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+) -> Result<design_review::Review, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || design_review::read(&data, &project)).await
+}
+
+/// The screens of one change, with their images (read-only).
+#[tauri::command]
+async fn screens_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    item: String,
+) -> Result<design_review::Screens, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || design_review::screens(&data, &project, &item)).await?
+}
+
+/// Approve the screens of a change as they were shown. Adds a line to the record; nothing is written into the project.
+#[tauri::command]
+async fn approve_screens_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    item: String,
+    digest: String,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || design_review::approve(&data, &project, &item, &digest, now_secs())).await?
+}
+
+/// Take that approval back. Adds a line to the record.
+#[tauri::command]
+async fn withdraw_screens_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    item: String,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || design_review::withdraw(&data, &project, &item, now_secs())).await?
 }
 
 #[derive(Serialize)]
@@ -2310,6 +2359,10 @@ pub fn run() {
             preview_prompt_cmd,
             brief_cmd,
             discovery_cmd,
+            design_review_cmd,
+            screens_cmd,
+            approve_screens_cmd,
+            withdraw_screens_cmd,
             notes_cmd,
             add_note_cmd,
             done_note_cmd,
@@ -2372,6 +2425,7 @@ mod tests {
             include_str!("../../crates/project-core/src/cleanup.rs"),
             include_str!("../../crates/project-core/src/brief.rs"),
             include_str!("../../crates/project-core/src/discovery.rs"),
+            include_str!("../../crates/project-core/src/design_review.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),
             include_str!("start.rs"),
