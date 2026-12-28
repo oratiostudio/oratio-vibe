@@ -292,7 +292,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] Decide the spot check sampling rate (managed program spec 11), decided by the owner on 2026-12-23: 10%, adjustable per project
 - [x] Decide whether an audit export may include private text (managed program spec 10), decided by the owner on 2026-12-22: only with the project's share switch
 - [x] Decide the AGENTS.md write exception for editing tracker items and creating project files (managed program spec 11); approved by the owner on 2026-12-24, the wording is in guided start spec 9
-- [ ] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11); recommendation: yes, fixes only
+- [x] Decide whether runner work pauses until MP1 to MP4 exist (managed program spec 11), closed by the owner on 2026-12-28: moot, MP1 to MP4 are built
 - [x] Decide whether AO5 may add a second package, which keeps two copies of the app from running at once (always-on spec 5), decided by the owner on 2026-12-23: yes
 - [x] Decide whether to build AO9 to AO14 (always-on spec 7), decided by the owner on 2026-12-23: yes, with MP4 before AO11 and AO12, then stop
 - [x] Decide whether to build AO15 and AO16, the program lead (always-on spec 7). Decided by the owner on 2026-12-24: build both; a note only on the owner's click
@@ -304,7 +304,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [ ] Decide on AR7: whether to build it, and whether flows are saved in the app's data folder or in each repository (agent roles spec 9)
 - [ ] Decide on AR8: whether to build it and the review loop, and whether findings go only to the app or also to the pull request (agent roles spec 9)
 - [ ] Decide on AR12: whether to build it and the UX reviewer, and how that sees the app (agent roles spec 9)
-- [ ] Decide on CP7: whether to build the hosted MCP server, and whether it lives in oratio-cloud or here (docs/specs/hosted-mcp.md section 12); recommendation: not yet, and in oratio-cloud when threads need an order across several repositories
-- [ ] Decide on CP8: whether private repositories may be served at all, and how an owner signs in (docs/specs/hosted-mcp.md section 12); recommendation: only after CP7 has been used and a security review, with GitHub sign-in
+- [ ] Decide on CP7: whether to build the hosted MCP server, and whether it lives in oratio-cloud or here (docs/specs/hosted-mcp.md section 12); recommendation: not yet, and in oratio-cloud when threads need an order across several repositories. Asked on 2026-12-28: not yet
+- [ ] Decide on CP8: whether private repositories may be served at all, and how an owner signs in (docs/specs/hosted-mcp.md section 12); recommendation: only after CP7 has been used and a security review, with GitHub sign-in. Asked on 2026-12-28: not yet
 - [x] Decide on CA6: whether the app may change goals, non-goals and item text, which widens the write exception in AGENTS.md, decided by the owner on 2026-12-27: yes, one change at a time with a preview; the wider write exception goes into AGENTS.md with the work
 - [x] Decide on CA13: whether the app may fetch on a click, which it never does today, decided by the owner on 2026-12-27: yes, only on a click, changing no branch or file

@@ -137,6 +137,8 @@ Decided on 2026-12-24:
 2. When: after AO14, with the tool, model and step of each agent turn saved first.
 3. How the builder tests its work: GitHub runs the tests and the builder gets the error text. No container, and no command line for the builder.
 
+On 2026-12-28 the owner chose to wait for AR4 before deciding on AR5 to AR8 and AR12.
+
 Open, each before the step that needs it:
 
 4. Whether to build each of AR5 to AR13.
