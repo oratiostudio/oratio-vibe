@@ -276,7 +276,19 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     };
     let title = it.name();
     let (bw, item_words) = (words(rest), words(&title));
-    if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
+    // the words of its goal, value and effort can stand beside those of the item, but are none alone
+    let cells = it
+        .source
+        .unmarked
+        .as_ref()
+        .map(|_| crate::done_when::split(&it.text).0);
+    let marked = words(&format!("{} {}", it.title(), cells.unwrap_or_default()));
+    let of_item = bw.iter().filter(|w| item_words.contains(w)).count();
+    if of_item < 2
+        || !bw
+            .iter()
+            .all(|w| item_words.contains(w) || marked.contains(w))
+    {
         return false;
     }
     // a branch for what this row waits for is not work on this row
@@ -1128,6 +1140,11 @@ pub(crate) mod tests {
         // the words of a mark are not those of the item
         assert!(!branch_names_item("claude/high-value", &high));
         assert!(branch_names_item("claude/sell-bread", &high));
+        assert!(branch_names_item("claude/sell-bread-value-high", &high));
+        assert!(branch_names_item(
+            "claude/sell-fresh-bread-high",
+            &cell("high")
+        ));
         // an older version took them for a branch
         assert!(branch_names_item("queue/sell-bread-value-high-j3a1", &high));
         // a run log that names the item as it was called before
@@ -1172,6 +1189,8 @@ pub(crate) mod tests {
         for row in [
             "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) — paint walls\n- [ ] Lamp, depends on paint walls\n",
             "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) (value: high) for the walls\n",
+            "- [ ] Hut roof\n- [ ] Door, depends on Hut roof (goal: G1) (value: high) — paint walls\n",
+            "| Task | Notes | Status |\n|---|---|---|\n| Hut roof | x | todo |\n| Door, depends on Hut roof (goal: G1) (value: high) | paint walls | todo |\n",
             "| Task | Notes | Status |\n|---|---|---|\n| Hut roof | x | todo |\n| Door, depends on Hut roof (goal: G1) | paint walls | todo |\n| Lamp, depends on paint walls | | todo |\n",
         ] {
             let all = rows(row);

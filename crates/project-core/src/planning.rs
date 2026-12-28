@@ -287,7 +287,8 @@ pub(crate) fn with_stops(text: &str) -> String {
         if !field_of(&c[1]).is_some_and(|f| is_mark(f, &c[2])) {
             continue;
         }
-        out.push_str(&text[from..all.start()]);
+        // the space before it may be left out already
+        out.push_str(text.get(from..all.start()).unwrap_or_default());
         from = all.end();
         let rest = without_marks(&text[from..]);
         // the next cell of a table row
@@ -537,6 +538,34 @@ mod tests {
         );
         let check = "- [ ] Parse marks (value: high) (done when: `(value: high)` is read)\n";
         assert_eq!(read_text(check)[0].value.as_deref(), Some("high"));
+        // whatever stands around marks, a name before them ends or its list goes on, and nothing is cut in the wrong place
+        let parts = [
+            " (goal: G1)",
+            " (value: high)",
+            "(effort: s)",
+            " — ",
+            " ",
+            ", and after Ä",
+            " for the wäll",
+            "—",
+            ";",
+            " (value: 30s)",
+        ];
+        for a in parts {
+            for b in parts {
+                for c in parts {
+                    let text = with_stops(&format!("Door, depends on Hut{a}{b}{c} end"));
+                    assert!(
+                        text.starts_with("Door, depends on Hut") && text.ends_with("end"),
+                        "{text}"
+                    );
+                    assert!(
+                        !text.contains("(goal") && !text.contains("(effort"),
+                        "{text}"
+                    );
+                }
+            }
+        }
         // code in a line opens no block, and a cut line under the header hides no table
         let table = "```x``` is code\n\n| Task | Goal | Status |\n<!-- cut line: first release -->\n|---|---|---|\n| Shed | G1 | todo |\n";
         assert_eq!(read_text(table)[0].goal.as_deref(), Some("G1"));
