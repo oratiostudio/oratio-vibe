@@ -435,7 +435,18 @@ mod tests {
         assert_eq!(titles, ["AB-1.2 — Export as CSV", "[B2] (P1) — Print"]);
         assert!(got.iter().all(|i| i.state == crate::State::Todo));
         for id in [
-            "1 (P1)", "#3 P2", "1a", "2b", "t1", "M1-T2", "us-1.2", "(1)", "1/3", "1/3 (P1)", "P1",
+            "1 (P1)",
+            "#3 P2",
+            "1a",
+            "2b",
+            "t1",
+            "M1-T2",
+            "us-1.2",
+            "(1)",
+            "1/3",
+            "1/3 (P1)",
+            "P1",
+            "PLATFORM-12",
         ] {
             assert!(crate::parse::is_only_an_id(id), "{id}");
         }
@@ -546,6 +557,12 @@ mod tests {
                 "| ID | Done when | User name | Status |",
                 "| A1 | LLAMA | Bo | todo |",
                 "A1",
+            ),
+            // the task stands before the check that was cut
+            (
+                "| # | Done when | Task | Acceptance | Owner | Status |",
+                "| 1 | LLAMA | Print | (a | LLAMA) | todo |",
+                "1 — Print",
             ),
             // a bracket that nothing closes cuts nothing
             (

@@ -678,7 +678,7 @@ pub(crate) fn is_only_an_id(cell: &str) -> bool {
     let priority = re(&P, r"(?:^|\W)P[0-3]\W*$");
     let r = re(
         &R,
-        r"^\W*(?:[A-Za-z]{1,5}-|[A-Z]{1,3}|[a-z])?\d+(?:[./-][A-Z]?\d+)*[a-d]?\W*$",
+        r"^\W*(?:[A-Za-z]{1,5}-|[A-Z]{6,}-|[A-Z]{1,3}|[a-z])?\d+(?:[./-][A-Z]?\d+)*[a-d]?\W*$",
     );
     let cell = clean(cell);
     let id = priority.replace(&cell, "");
@@ -783,8 +783,10 @@ impl Body {
         // a check among the first cells does not take the place of the task
         let instead = at.iter().any(|c| is_check(*c));
         let status = status.and_then(|n| of.get(n));
-        let filled = cells.iter().enumerate().map(|(n, c)| (n, c.0.as_str()));
-        let filled = filled.filter(|(n, c)| Some(n) != status && !is_check(*n) && !is_blank(c));
+        let filled = (0..cells.len())
+            .filter(|n| Some(n) != status && !is_check(*n) && !is_blank(&cells[*n].0))
+            // a check in the cell says nothing of the row
+            .map(|n| (n, split[n].0.trim()));
         let (shown, others): (Vec<_>, Vec<_>) = filled.partition(|(n, _)| at.contains(n));
         let task = |n: usize| extra == 0 && table.names.get(n).is_some_and(|h| is_task(h));
         // of one cell with a `\|` both parts were taken, and so not the cell after it
@@ -793,9 +795,10 @@ impl Body {
             && (instead && !tails.is_empty()
                 || (instead || short) && others.iter().any(|(n, _)| extra > 0 || task(*n))
                 || !others.is_empty() && shown.iter().all(|(_, c)| is_only_an_id(c)));
-        // where a cell is missing, nothing says which one is the task
-        if instead && extra == 0 && tails.is_empty() {
-            at.extend(stand_in(&table.names, &shown, &others));
+        if instead && extra == 0 {
+            // where a cell is missing, nothing says in which column those after the cut are
+            let sure = |n: &usize| tails.iter().all(|t| n < t.start());
+            at.extend(stand_in(&table.names, &shown, &others).filter(sure));
         }
         let own = match at
             .iter()

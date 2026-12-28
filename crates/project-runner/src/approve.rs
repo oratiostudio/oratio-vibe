@@ -585,6 +585,16 @@ pub(crate) mod tests {
                 "| — | it opens | — | todo |",
                 true,
             ),
+            (
+                "| ID | Notes | Task | Status |",
+                "| A1 | (done when: it runs) | Delete all | todo |",
+                false,
+            ),
+            (
+                "| Ticket | Done when | Summary | Status |",
+                "| PLATFORM-12 | it runs | Delete all | todo |",
+                false,
+            ),
             // the task is shown, whatever else is written
             (
                 "| Task | Done when | Description | Status |",
