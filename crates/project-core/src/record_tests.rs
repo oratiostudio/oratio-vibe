@@ -485,6 +485,7 @@ fn links_are_refused_and_the_files_are_for_the_owner_alone() {
 
 fn run_record(project: &str, id: &str) -> RunRecord {
     RunRecord {
+        brief: None,
         goals: vec![],
         id: id.into(),
         project: project.into(),

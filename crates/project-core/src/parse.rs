@@ -456,18 +456,32 @@ pub fn clean(s: &str) -> String {
     clean_with_full(s).0
 }
 
+/// Links reduced to their label.
+fn labels(s: &str) -> std::borrow::Cow<'_, str> {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1")
+}
+
+/// One line without Markdown's marks, however long it is.
+pub(crate) fn plain(s: &str) -> String {
+    let bare = labels(s)
+        .replace("**", "")
+        .replace("__", "")
+        .replace('`', "");
+    bare.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// `clean`, and the whole text when the short one had to be shortened. The long form keeps `**` and backticks so the app can
 /// show them as bold and code; links are reduced to their label and white space is collapsed, as in the short form.
 pub(crate) fn clean_with_full(s: &str) -> (String, Option<String>) {
-    static LINK: OnceLock<Regex> = OnceLock::new();
-    let linked = re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1");
+    let linked = labels(s);
     let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = |t: String, keep: usize| {
         let mut head: String = t.chars().take(keep).collect();
         head.push('…');
         head
     };
-    let t = squash(&linked.replace("**", "").replace("__", "").replace('`', ""));
+    let t = plain(s);
     if t.chars().count() <= 240 {
         return (t, None);
     }

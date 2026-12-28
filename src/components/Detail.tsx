@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { Button, Flash } from "@primer/react";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CodeIcon, CopyIcon, MarkGithubIcon, TerminalIcon } from "@primer/octicons-react";
-import { api } from "../lib/api";
+import { api, isDesktop } from "../lib/api";
 import { recordId } from "../lib/launches";
 import { ago, projectPrompt, STATE_META, taskPrompt, verdictOf, wtName } from "../lib/format";
 import type { Item, Project, Sel, WorktreeInfo } from "../lib/types";
-import { afterLaunch, toolFor, toolInfo, useTool } from "../lib/tool";
-import { Tag, useCopy } from "./ui";
+import { afterLaunch, copyOrOffer, toolFor, toolInfo, useTool, type ToCopy } from "../lib/tool";
+import { CopyLater, Tag, useCopy } from "./ui";
 import { Modal } from "./Modal";
 import { Checks } from "./Checks";
+import { PromptPreview } from "./PromptPreview";
 import { Waiting } from "./Waiting";
 import { ItemEdit, type Editing } from "./EditItems";
 import { canEdit, earlyText } from "../lib/editItems";
@@ -17,18 +18,18 @@ import { actionText, itemView, neighbours, PRIVATE_BRANCH, PRIVATE_WORKTREE, UNL
 import { HIDDEN_TEXT } from "../lib/org";
 import { headline, inline, mentions, paragraphs, wasCut, withoutId, type Inline } from "../lib/prose";
 
-type Common = { p: Project; onSelect: (s: Sel) => void; masked: boolean };
+type Common = { p: Project; useGh: boolean; onSelect: (s: Sel) => void; masked: boolean };
 
 const prLabel = (x: { number: number; title: string }, masked: boolean) => `#${x.number} ${masked ? HIDDEN_TEXT : x.title}`;
 const itemTitle = (i: Item, masked: boolean) => itemView(i, masked).full;
 
 /** The details of whatever is selected, in a modal. `column` is the list an item was opened from, for Previous and Next. */
-export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = false, column, returnTo, edit }: {
-  p: Project; wts: WorktreeInfo[]; look?: GithubLook | null; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null; /** Set while the owner may change items of this project here. */ edit?: Editing;
+export function Detail({ p, useGh, wts, look, sel, opened, onSelect, onClose, masked = false, column, returnTo, edit }: {
+  p: Project; useGh: boolean; wts: WorktreeInfo[]; look?: GithubLook | null; sel: Sel; /** Another number when the owner opens something. */ opened?: number; onSelect: (s: Sel) => void; onClose: () => void; masked?: boolean; column?: string[]; returnTo?: () => HTMLElement | null; /** Set while the owner may change items of this project here. */ edit?: Editing;
 }) {
   const near = sel.t === "item" && column ? neighbours(column, sel.id) : null;
   const key = opened === undefined ? JSON.stringify(sel) : String(opened);
-  const common = { p, onSelect, masked };
+  const common = { p, useGh, onSelect, masked };
   const it = sel.t === "item" ? p.items.find((i) => i.id === sel.id) ?? p.codeTodos.find((i) => i.id === sel.id) : undefined;
   const stepping = near && near.at >= 0 ? near : null;
   const step = (by: -1 | 1) => { const id = by < 0 ? stepping?.prev : stepping?.next; if (id) onSelect({ t: "item", id }); };
@@ -43,7 +44,7 @@ export function Detail({ p, wts, look, sel, opened, onSelect, onClose, masked = 
     <Modal
       label="Details" onClose={onClose} returnTo={returnTo} contentKey={key} nav={nav} onStep={stepping ? step : undefined}
       lead={it && <ItemLead it={it} masked={masked} />}
-      footer={it && <Actions key={key} masked={masked} p={p} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} item={it} />}
+      footer={it && <Actions key={key} masked={masked} p={p} useGh={useGh} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} item={it} />}
     >
       <div key={key}>
         {sel.t === "item" && (it ? <ItemDetail {...common} it={it} edit={edit} /> : <p className="muted">That item is gone after the last scan.</p>)}
@@ -59,32 +60,44 @@ const Hidden = () => <p className="muted small">🔒 {UNLOCK} to read this.</p>;
 
 function useAction() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   return {
-    msg,
-    run: async (f: () => Promise<string | void>) => {
-      try { setMsg({ ok: true, text: (await f()) || "Done" }); } catch (e) { setMsg({ ok: false, text: String((e as Error)?.message ?? e) }); }
+    msg, busy, toCopy, setToCopy,
+    /** `name`: for what can take a while. Until it is done, the buttons that look at `busy` wait. */
+    run: async (f: () => Promise<string | void>, name?: string) => {
+      if (name) { setBusy(name); setMsg(null); setToCopy(null); }
+      try { setMsg({ ok: true, text: (await f()) || "Done" }); } catch (e) { setMsg({ ok: false, text: String((e as Error)?.message ?? e) }); } finally { if (name) setBusy(null); }
     },
   };
 }
 
-export function Actions({ p, file, line, prompt, item, masked }: { p: Project; file?: string; line?: number; prompt: string; /** The row the prompt is about. */ item?: Item; masked: boolean }) {
+export function Actions({ p, useGh, file, line, prompt, item, masked }: { p: Project; useGh: boolean; file?: string; line?: number; prompt: string; /** The row the prompt is about. */ item?: Item; masked: boolean }) {
   const a = useAction();
   const c = useCopy();
   const tool = useTool(p.path);
   return (
     <div className="actions">
       <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openInVscode(p.path, file, line))}>Open in VS Code</Button>
-      <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
-        const r = await api.openInClaude(p.path, prompt, toolFor(p.path), item && recordId(item));
-        return afterLaunch(r, toolInfo(toolFor(p.path)).short);
-      })}>Open in {tool.info.short}</Button>
-      <Button leadingVisual={CopyIcon} onClick={() => c.copy("prompt", prompt)}>{c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
+      <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
+        const r = await api.openInClaude(p.path, prompt, toolFor(p.path), useGh, item && recordId(item));
+        return afterLaunch(r, toolInfo(toolFor(p.path)).short, a.setToCopy);
+      }, "start")}>{a.busy === "start" ? "Starting…" : `Open in ${tool.info.short}`}</Button>
+      <Button leadingVisual={CopyIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
+        // the text a start would send, with the project brief; a browser, or a project that is not checked out, has only the task
+        let brief = true;
+        const text = isDesktop && !p.remoteOnly ? api.previewPrompt(p.path, prompt, useGh).then((r) => r.copied, () => { brief = false; return prompt; }) : prompt;
+        const copied = await copyOrOffer("prompt", text, a.setToCopy, (t) => c.copy("prompt", t));
+        return `The prompt is ${copied ? "copied" : "not copied yet"}${brief ? "" : ", without the project brief, which could not be read"}.`;
+      }, "copy")}>{a.busy === "copy" ? "Copying…" : c.done === "prompt" ? "Copied ✓" : "Copy prompt"}</Button>
+      <CopyLater u={a.toCopy} masked={masked} />
       {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
+      {!p.remoteOnly && <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />}
     </div>
   );
 }
 
-function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo }) {
+function WorktreeDetail({ p, useGh, w, onSelect, masked }: Common & { w?: WorktreeInfo }) {
   const a = useAction();
   const tool = useTool(p.path);
   if (!w) return <p className="muted">That worktree is gone after the last read.</p>;
@@ -119,11 +132,13 @@ function WorktreeDetail({ p, w, onSelect, masked }: Common & { w?: WorktreeInfo 
       {!w.missing && (
         <div className="actions">
           <Button leadingVisual={CodeIcon} onClick={() => a.run(() => api.openWorktreeInVscode(p.path, w.path))}>Open in VS Code</Button>
-          <Button variant="primary" leadingVisual={TerminalIcon} onClick={() => a.run(async () => {
-            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path), items[0] && recordId(items[0]));
-            return afterLaunch(r, toolInfo(toolFor(p.path)).short);
-          })}>Open in {tool.info.short}</Button>
+          <Button variant="primary" leadingVisual={TerminalIcon} disabled={a.busy !== null} onClick={() => a.run(async () => {
+            const r = await api.openWorktreeInClaude(p.path, w.path, prompt, toolFor(p.path), useGh, items[0] && recordId(items[0]));
+            return afterLaunch(r, toolInfo(toolFor(p.path)).short, a.setToCopy);
+          }, "start")}>{a.busy === "start" ? "Starting…" : `Open in ${tool.info.short}`}</Button>
+          <CopyLater u={a.toCopy} masked={masked} />
           {a.msg && <Flash variant={a.msg.ok ? "success" : "danger"} className="actionflash">{actionText(a.msg, masked)}</Flash>}
+          <PromptPreview path={p.path} task={prompt} useGh={useGh} masked={masked} />
         </div>
       )}
       <p className="muted small">{worktreeText(w, masked)}</p>
@@ -246,7 +261,7 @@ function PrDetail({ p, n, look, onSelect, masked }: Common & { n: number; look?:
   );
 }
 
-function BranchDetail({ p, name, onSelect, masked }: Common & { name: string }) {
+function BranchDetail({ p, useGh, name, onSelect, masked }: Common & { name: string }) {
   const b = p.branches.find((x) => x.name === name);
   if (!b) return <p className="muted">That branch is gone after the last scan.</p>;
   return (
@@ -260,7 +275,7 @@ function BranchDetail({ p, name, onSelect, masked }: Common & { name: string }) 
         {!masked && b.worktree && <><dt>Worktree</dt><dd><code>{b.worktree}</code></dd></>}
         {b.pr !== null && <><dt>Pull request</dt><dd><button className="linkbtn" onClick={() => onSelect({ t: "pr", n: b.pr as number })}>#{b.pr}</button></dd></>}
       </dl>
-      <Actions p={p} masked={masked} prompt={`In ${p.name}, review branch ${b.name} (${b.ahead} commits ahead of ${p.defaultBranch}). Tell me what it does, whether it is safe to merge, and what is left. Do not change anything yet.`} />
+      <Actions p={p} useGh={useGh} masked={masked} prompt={`In ${p.name}, review branch ${b.name} (${b.ahead} commits ahead of ${p.defaultBranch}). Tell me what it does, whether it is safe to merge, and what is left. Do not change anything yet.`} />
     </div>
   );
 }

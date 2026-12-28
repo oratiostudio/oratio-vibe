@@ -20,9 +20,10 @@ import { priceRunnerRows } from "../lib/runnerUsage";
 import type { RunData } from "../lib/useRunData";
 import { carryClaims, compose, composedNote, recompose, rowKeys } from "../lib/follow";
 import { CostAlertNote, CostMarker } from "./CostPanel";
-import { setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToolId } from "../lib/tool";
-import { Tag, useCopy } from "./ui";
+import { copyOrOffer, setGlobalTool, setProjectTool, TOOLS, toolFor, toolInfo, useTool, type ToCopy, type ToolId } from "../lib/tool";
+import { CopyLater, Tag, useCopy } from "./ui";
 import { FolderCheck } from "./FolderNote";
+import { useShareChanges } from "../lib/sharePrivate";
 import { SharePrivateSwitch } from "./SharePrivate";
 import starterLead from "../../crates/project-core/src/starter_lead.md?raw";
 
@@ -32,8 +33,8 @@ const SHOWN = 40;
 
 const loadOn = (): string[] => { try { return JSON.parse(localStorage.getItem(ON_KEY) ?? "[]"); } catch { return []; } };
 
-export function RunView({ p, work, data, onRefresh, masked, active = true, onCost }: {
-  p: Project; work: Work | null; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
+export function RunView({ p, work, data, useGh, onRefresh, masked, active = true, onCost }: {
+  p: Project; useGh: boolean; work: Work | null; data: RunData; onRefresh: () => void; masked: boolean; /** False while another view is shown: the view stays mounted but reads nothing. */ active?: boolean; onCost: () => void;
 }) {
   const [on, setOn] = useState<boolean>(() => loadOn().includes(p.path));
   const toggle = (v: boolean) => {
@@ -63,7 +64,7 @@ export function RunView({ p, work, data, onRefresh, masked, active = true, onCos
       </div>
       <ToolPicker path={p.path} />
       <Sessions path={p.path} p={p} work={work} masked={masked} active={active} />
-      <Queue p={p} onRefresh={onRefresh} masked={masked} active={active} />
+      <Queue p={p} useGh={useGh} onRefresh={onRefresh} masked={masked} active={active} />
       <Progress p={p} data={data} onRefresh={onRefresh} masked={masked} active={active} onCost={onCost} />
     </div>
   );
@@ -181,7 +182,7 @@ export function useMoneyShare(allowed: boolean, active: boolean) {
   return [ticked, setTicked] as const;
 }
 
-export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Project; onRefresh: () => void; masked: boolean; active?: boolean }) {
+export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: { p: Project; useGh: boolean; onRefresh: () => void; masked: boolean; active?: boolean }) {
   // Stale branch claims need a worktree snapshot with the live check, so it is read here, in Hand to agent while it is shown, and only on the desktop.
   const [snap, setSnap] = useState<{ of: Project; queue: QueueData } | null>(null);
   const readFor = useRef<Project | null>(null);
@@ -228,10 +229,12 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // the approval stands even when it could not be added to the permanent record
   const [unsaved, setUnsaved] = useState<string | null>(null);
+  const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ handoff: string; prompt: string } | string | null>(null);
   const c = useCopy();
+  const share = useShareChanges();
 
   const items = queueItems(p, order);
   const shown = all ? items : items.slice(0, SHOWN);
@@ -247,17 +250,21 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
   const approve = async (start: boolean) => {
     const { items: a, onHold } = buildApproval(p, order, included);
     if (tokenBad) { setMsg({ ok: false, text: TOKEN_LIMIT_ERROR }); return; }
-    setBusy(true); setMsg(null); setUnsaved(null);
+    setBusy(true); setMsg(null); setUnsaved(null); setToCopy(null);
     try {
-      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path));
+      const r = await api.approveRun(p.path, a, onHold, limits(), p.leadPrompt, start, sendMoney, toolFor(p.path), useGh);
       setUnsaved(r.recordWarning ?? null);
+      // a webview may refuse to copy a while after the click: the approval stands all the same, so it must not look as if it failed
+      const copy = async (what: string, text: string, ok: string) => {
+        const copied = await copyOrOffer(what, text, setToCopy, async (t) => navigator.clipboard.writeText(await t));
+        setMsg({ ok: true, text: copied ? ok : `Approved ${a.length} items. The ${what} is not copied yet.` });
+      };
       if (start) {
-        if (r.pastePrompt) { await navigator.clipboard.writeText(r.prompt); setMsg({ ok: true, text: `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.` }); }
-        else if (!r.launched) { await navigator.clipboard.writeText(r.command); setMsg({ ok: true, text: "No terminal could be started here: the command is copied. Paste it in a terminal." }); }
+        if (r.pastePrompt) await copy("prompt", r.prompt, `Approved ${a.length} items and opened ${toolInfo(toolFor(p.path)).short} on the project. The prompt is copied: paste it in the new session.`);
+        else if (!r.launched) await copy("command", r.command, "No terminal could be started here: the command is copied. Paste it in a terminal.");
         else setMsg({ ok: true, text: `Approved ${a.length} items and started ${toolInfo(toolFor(p.path)).short} in ${r.terminal ?? "a terminal"}.` });
       } else {
-        await navigator.clipboard.writeText(r.prompt);
-        setMsg({ ok: true, text: `Approved ${a.length} items. The prompt is copied: paste it into your AI tool in ${p.name}.` });
+        await copy("prompt", r.prompt, `Approved ${a.length} items. The prompt is copied: paste it into your AI tool in ${p.name}.`);
       }
       window.dispatchEvent(new Event("pe-run-approved"));
     } catch (e) {
@@ -272,10 +279,12 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
     let live = true;
     const { items: a, onHold } = buildApproval(p, order, included);
     if (a.length === 0) { setPreview("Select at least one item to see what the session would receive."); return; }
-    api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e)));
-    return () => { live = false; };
+    // never an earlier text as if it were this one; a pause, so that not every key typed in a limit reads the files again
+    setPreview(null);
+    const wait = setTimeout(() => api.previewHandoff(p.path, a, onHold, limits(), p.leadPrompt, sendMoney, useGh).then((r) => live && setPreview(r), (e) => live && setPreview(String((e as Error)?.message ?? e))), 300);
+    return () => { live = false; clearTimeout(wait); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewOpen, masked, order, included, lim, sendMoney, p]);
+  }, [previewOpen, masked, order, included, lim, sendMoney, useGh, share, p]);
 
   if (items.length === 0 && p.queue.onHold.length === 0) {
     return <div className="empty">Nothing to queue: no unfinished roadmap or backlog items were found in {p.name}.</div>;
@@ -371,6 +380,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
       <details className="starter" onToggle={(e) => setPreviewOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>Preview exactly what the session receives</summary>
         {masked && <p className="muted small">🔒 {UNLOCK} to see what the session receives. Approving still sends the real item text.</p>}
+        {!masked && preview === null && <p className="muted small" role="status">Reading…</p>}
         {!masked && typeof preview === "string" && <p className="muted small">{preview}</p>}
         {!masked && preview && typeof preview !== "string" && (
           <>
@@ -389,6 +399,7 @@ export function Queue({ p: scanned, onRefresh, masked, active = true }: { p: Pro
       </div>
       <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row. If that takes long, press Refresh."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
+      <CopyLater u={toCopy} masked={masked} />
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
       {p.queue.onHold.length > 0 && (

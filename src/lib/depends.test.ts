@@ -17,7 +17,7 @@ const p = {
   codeTodos: [], prs: [], branches: [], sources: [], manifest: { state: "absent" }, git: true, gh: "ok", defaultBranch: "main",
   queue: { ready: [], onHold: [], waits: { c: ["a", "b"], b: ["a"], x: ["d"] } },
 } as unknown as Project;
-const detail = (id: string, masked = false) => renderToStaticMarkup(createElement(Detail, { p, wts: [], sel: { t: "item", id }, onSelect: () => {}, onClose: () => {}, masked }));
+const detail = (id: string, masked = false) => renderToStaticMarkup(createElement(Detail, { p, useGh: false, wts: [], sel: { t: "item", id }, onSelect: () => {}, onClose: () => {}, masked }));
 
 describe("what waits for what", () => {
   it("reads both ways from the queue, and leaves out an item that is gone", () => {

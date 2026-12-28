@@ -132,18 +132,22 @@ pub(crate) fn github_visibility(remote: &str) -> Visibility {
 /// Every address `origin` fetches from and pushes to can be a different repository. Any private or internal one decides;
 /// "public" needs all of them confirmed public.
 fn across_origin(root: &Path, ask: impl Fn(&str) -> Visibility) -> Visibility {
-    let mut answers = Vec::new();
+    let mut addresses: Vec<String> = Vec::new();
     for direction in [&[] as &[&str], &["--push"]] {
         let args = [&["remote", "get-url", "--all"], direction, &["origin"]].concat();
         let Ok(out) = run(root, &args) else {
             return Visibility::Unknown;
         };
-        let urls: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
-        if urls.is_empty() {
+        let mut urls = out.lines().filter(|l| !l.trim().is_empty()).peekable();
+        if urls.peek().is_none() {
             return Visibility::Unknown;
         }
-        answers.extend(urls.into_iter().map(&ask));
+        addresses.extend(urls.map(String::from));
     }
+    // most repositories push to where they fetch from: ask once
+    addresses.sort();
+    addresses.dedup();
+    let answers: Vec<Visibility> = addresses.iter().map(|a| ask(a)).collect();
     if answers.contains(&Visibility::Private) {
         Visibility::Private
     } else if answers.contains(&Visibility::Internal) {

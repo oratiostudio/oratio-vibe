@@ -45,8 +45,8 @@ the owner sees what the agent gets.
 | Open decisions and open risks | The decision and risk logs ([README](../../README.md#decisions-and-risks)); closed and withdrawn rows are left out |
 
 - **Hand-off file:** a section "Project brief" before the queue, in full.
-- **Prompt of an item, a worktree or "Plan next":** a short form in the prompt itself, because such a session has no file to read. It is cut to
-  fit, and names `get_brief` and the files for the rest. The prompt that points at a hand-off file does not repeat it.
+- **Prompt of an item, a branch, a worktree or "Plan next":** a short form in the prompt itself, because such a session has no file to read. It is cut to
+  fit, never the task, and names `get_brief` and the files for the rest. For a worktree it is the brief of the main checkout. A copied prompt carries it too. The prompt that points at a hand-off file does not repeat it.
 - **MCP:** `get_brief`, for one project.
 - **App:** Plan, Brief shows the parts, where each was read, what is missing, and whether agents get it.
 
