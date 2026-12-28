@@ -5,7 +5,7 @@
 //! All five tools take `mcp add <name> -- <command> [args...]`: Claude Code, Copilot 1.0.129 and Grok Build 1.0.116 by
 //! their `--help`, Codex and Antigravity (antigravity.google/docs/mcp) by their documentation.
 
-use crate::launch::{is_batch, posix_line, powershell_line, strip_verbatim, Tool};
+use crate::launch::{check_windows_args, posix_line, powershell_line, strip_verbatim, Tool};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -20,12 +20,11 @@ pub struct Setup {
     pub cli_found: bool,
 }
 
-/// The folder the server is started with: the one the app scans when the project is in it, else the one that holds the
-/// project.
+/// The folder the server is started with: the one the app scans, which is where it found the project, also when only a
+/// worktree of it is in there. The one that holds the project when no scanned folder is known.
 pub fn folder(project: &Path, scanned: Option<&str>) -> PathBuf {
     scanned
         .and_then(|root| std::fs::canonicalize(root).ok())
-        .filter(|root| project.starts_with(root))
         .or_else(|| project.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| project.to_path_buf())
 }
@@ -45,13 +44,6 @@ pub fn setup(tool: Tool, program: &str, project: &Path, server: Server) -> Resul
     command(tool, program, project, server, cfg!(windows))
 }
 
-/// Whether `cmd.exe` would read more in this argument than a name: a variable, also inside quotes, or, where PowerShell
-/// leaves out the quotes because there is no space, the end of the command.
-fn misread_by_cmd(arg: &str) -> bool {
-    arg.contains('%')
-        || !arg.contains(char::is_whitespace) && arg.contains(['&', '|', '<', '>', '^'])
-}
-
 fn command(
     tool: Tool,
     program: &str,
@@ -69,17 +61,17 @@ fn command(
             "/path/to/project-cli".into()
         }
     });
-    let folder = plain(server.folder);
+    let mut folder = plain(server.folder);
+    // the root of a network share ends in one, and Windows PowerShell would let it escape the closing quote
+    if powershell && folder.starts_with(r"\\") {
+        folder.truncate(folder.trim_end_matches('\\').len());
+    }
     let mut args = vec!["mcp", "add", SERVER, "--", &cli_path, "mcp", &folder];
     if !server.use_gh {
         args.push("--no-gh");
     }
-    if powershell && is_batch(program) {
-        if let Some(bad) = args.iter().find(|a| misread_by_cmd(a)) {
-            return Err(format!(
-                "No command can be made: Windows would misread a sign in {bad}. Rename that folder, or add the server to the tool's settings yourself."
-            ));
-        }
+    if powershell {
+        check_windows_args(program, &args)?;
     }
     // Claude Code adds a server for the folder it is run in; the others add it for the user.
     let dir = matches!(tool, Tool::Claude | Tool::ClaudeDesktop).then_some(project);
@@ -163,6 +155,13 @@ mod tests {
         let to = server(None, Path::new(r"\\?\C:\my dir"));
         let c = command(Tool::Copilot, "copilot.cmd", Path::new("x"), to, true).unwrap();
         assert!(c.command.ends_with(r"'mcp' 'C:\my dir'"), "{}", c.command);
+        let to = server(None, Path::new(r"\\?\UNC\srv\My Share\"));
+        let c = command(Tool::Copilot, "copilot.cmd", Path::new("x"), to, true).unwrap();
+        assert!(
+            c.command.ends_with(r"'mcp' '\\srv\My Share'"),
+            "{}",
+            c.command
+        );
     }
 
     #[test]
@@ -208,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_is_the_scanned_one_when_the_project_is_in_it() {
+    fn the_folder_is_the_scanned_one_when_it_is_known() {
         let t = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(t.path()).unwrap();
         let project = root.join("group").join("app");
@@ -219,7 +218,9 @@ mod tests {
             folder(&project, scanned.as_deref())
         };
         assert_eq!(of(Some(&root)), root);
-        for scanned in [None, Some(root.join("other")), Some(root.join("gone"))] {
+        // the project's main folder can be outside, when only a worktree of it was found
+        assert_eq!(of(Some(&root.join("other"))), root.join("other"));
+        for scanned in [None, Some(root.join("gone"))] {
             assert_eq!(of(scanned.as_deref()), root.join("group"));
         }
     }

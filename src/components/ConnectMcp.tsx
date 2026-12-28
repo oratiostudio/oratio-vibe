@@ -33,6 +33,7 @@ export function McpSteps({ tool, onTool, setup, error, masked }: { tool: McpTool
       <h3 className="h2">Connect the MCP server</h3>
       <p className="muted small">
         Lets the tool ask this app for the work queue while it works. Copy the command and run it yourself in a terminal (PowerShell on Windows): the app changes no settings of another program.
+        If the tool already has a server called <code>project-explorer</code>, remove that one first (Claude Code: <code>claude mcp remove project-explorer</code>), or it may keep the old command.
       </p>
       <div className="toolpick small">
         <label>Tool to connect{" "}

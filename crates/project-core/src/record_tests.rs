@@ -1033,3 +1033,41 @@ fn a_session_line_found_later_is_a_correction_and_one_removed_later_stays() {
     assert_eq!(c.facts.runs, ["0123456789abcdef"]);
     assert_eq!(c.corrections.len(), 1);
 }
+
+#[test]
+fn a_change_saved_as_cursors_that_is_grok_builds_is_put_right_when_read_again() {
+    let of = |signs: &[(&str, &str)]| Facts {
+        how: HowFact {
+            kind: "pull".into(),
+            ..HowFact::default()
+        },
+        agents: signs
+            .iter()
+            .map(|(agent, role)| Sign {
+                agent: (*agent).into(),
+                role: (*role).into(),
+                confidence: "low".into(),
+            })
+            .collect(),
+        ..Facts::default()
+    };
+    let names = |old: &[(&str, &str)], new: &[(&str, &str)]| -> Vec<String> {
+        corrected(&of(old), &of(new), false)
+            .agents
+            .iter()
+            .map(|a| format!("{} {}", a.agent, a.role))
+            .collect()
+    };
+    let (cursor, grok) = (("cursor", "authored"), ("grok", "authored"));
+    let helped = ("cursor", "involved");
+    assert_eq!(
+        names(&[cursor, helped], &[grok]),
+        ["cursor involved", "grok authored"]
+    );
+    // both signed it, or this look found no sign of Grok Build
+    assert_eq!(
+        names(&[cursor], &[cursor, grok]),
+        ["cursor authored", "grok authored"]
+    );
+    assert_eq!(names(&[cursor], &[]), ["cursor authored"]);
+}

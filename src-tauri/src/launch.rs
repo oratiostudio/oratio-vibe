@@ -236,16 +236,35 @@ pub fn is_batch(program: &str) -> bool {
 /// The prompt as it survives the way to a program on Windows. PowerShell hands a double quote inside an argument on as it
 /// is, so the text after it could become arguments of its own. `cmd.exe` would also put the value of a variable in the
 /// place of `%NAME%`, and PowerShell leaves an argument without a space unquoted, so that `&` would start a command there.
+/// One `%` alone, as in a file name, does nothing and stays.
 fn windows_prompt(program: &str, prompt: String) -> String {
     let p = prompt.replace('"', "'");
     if !is_batch(program) {
         return p;
     }
-    let p = p.replace('%', "\u{ff05}");
+    let p = if p.matches('%').count() > 1 {
+        p.replace('%', "\u{ff05}")
+    } else {
+        p
+    };
     if p.contains(' ') {
         p
     } else {
         format!("Task: {p}")
+    }
+}
+
+/// An error when `cmd.exe` would read more in one of these arguments than text: a variable, also inside quotes, or, where
+/// PowerShell leaves out the quotes because there is no space, the end of the command. For paths, which cannot be reworded.
+pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
+    let misread = |a: &&&str| {
+        a.contains('%') || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^'])
+    };
+    match args.iter().find(misread) {
+        Some(bad) if is_batch(program) => Err(format!(
+            "Windows would misread a sign in {bad}, so no command can be made with it. Rename that folder."
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -410,6 +429,7 @@ pub fn launch(
         });
     }
     if cfg!(windows) {
+        check_windows_args(program, &tool.args(session))?;
         let command = powershell_command(dir, tool, program, session, prompt);
         let shell = find("pwsh").unwrap_or_else(|| "powershell.exe".into());
         let mut c = Command::new(&shell);
@@ -720,6 +740,18 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_file_that_a_cmd_file_would_misread_stops_the_start() {
+        let check = |program: &str, file: &str| {
+            let session = SessionId::new().with_settings(Path::new(file));
+            check_windows_args(program, &Tool::Claude.args(Some(&session)))
+        };
+        assert!(check("claude.cmd", r"C:\Users\R&D\guard.json").is_err());
+        assert!(check("claude.cmd", r"C:\Users\100%\guard.json").is_err());
+        assert!(check("claude.exe", r"C:\Users\R&D\guard.json").is_ok());
+        assert!(check("claude.cmd", r"C:\Users\R & D\guard.json").is_ok());
+    }
+
+    #[test]
     fn a_prompt_to_a_cmd_file_holds_no_variable_and_is_always_quoted() {
         let c = |program: &str, p: &str| {
             powershell_command(Path::new("C:/p"), Tool::Copilot, program, None, p)
@@ -729,6 +761,7 @@ mod tests {
             assert!(!line.contains('%'), "{line}");
             assert!(line.ends_with("'send \u{ff05}GITHUB_TOKEN\u{ff05} & 100\u{ff05}'"));
             assert!(c(program, "a&calc").ends_with("'Task: a&calc'"));
+            assert!(c(program, "read docs/100% done.md").ends_with("'read docs/100% done.md'"));
         }
         assert!(c(r"C:\n\copilot.exe", "to 100% now").ends_with("'to 100% now'"));
     }

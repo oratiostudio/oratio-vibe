@@ -977,6 +977,7 @@ Codex, GitHub Copilot, Grok Build and Antigravity take the same words after thei
 project's page has the finished command for each, under **Set up for AI sessions, Connect the MCP server**: with the folder you scan, quoted for
 your shell, with where `project-cli` was found on your `PATH`, and with `--no-gh` while "GitHub PRs" is off. You copy it and run it yourself; the app writes nothing into the settings of
 another program. Claude Code adds the server for the folder the command is run in, so its command goes to the project's folder first.
+To change the command later, for example after turning "GitHub PRs" off, remove the old server first (Claude Code: `claude mcp remove project-explorer`).
 
 Tools. All but the last three are read-only and carry `readOnlyHint`:
 
@@ -1049,7 +1050,7 @@ before changing anything", then a request to put the [session's line](#sessions-
 Linux (`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`). If no
 terminal can be started it copies the command. "Copy prompt" always works. The launchers only
 accept a folder that has `.git` or `.github`, shell-quote everything, and never let a prompt start with `-`. On Windows a double quote in a
-prompt is given as a single one, because the argument would end there, and `%` as `％` unless the tool is an `.exe`, because Windows would put a variable's value in its place.
+prompt is given as a single one, because the argument would end there, and more than one `%` as `％` unless the tool is an `.exe`, because Windows would put the value of `%NAME%` in its place.
 
 ## Platform support
 

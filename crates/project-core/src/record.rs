@@ -676,6 +676,12 @@ fn corrected(old: &Facts, new: &Facts, unconfirmed: bool) -> Facts {
         next.commits = new.commits;
     }
     // signs, linked items and commits are only added: a partial read or another branch's tracker can list fewer
+    // but for one: Grok Build signs with Cursor's address, and older versions of this app saved it as Cursor
+    let has = |name: &str| new.agents.iter().any(|a| a.agent == name);
+    if has("grok") && !has("cursor") {
+        next.agents
+            .retain(|a| a.agent != "cursor" || a.role != "authored");
+    }
     for a in &new.agents {
         if !next.agents.contains(a) {
             next.agents.push(a.clone());

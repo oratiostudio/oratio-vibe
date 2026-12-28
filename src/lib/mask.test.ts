@@ -122,6 +122,7 @@ describe("the command that connects a tool", () => {
     masks((masked) => steps({ masked }));
     masks((masked) => steps({ masked, setup: null, error: "/r/llama: not found" }));
     expect(steps({ masked: true })).toContain("Copy command");
+    expect(steps({})).toContain("claude mcp remove project-explorer");
   });
   it("offers the five tools and says how each reads AGENTS.md", () => {
     expect(MCP_TOOLS.map((t) => t.name)).toEqual(["Claude Code", "Codex", "GitHub Copilot", "Grok Build", "Antigravity"]);
