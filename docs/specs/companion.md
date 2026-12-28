@@ -118,5 +118,5 @@ switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-a
   tracker of the project would wait for something else.
 - **Left to the file:** words that go on in the next line, a table row where no column surely names the task, a goal in a table without a column for its check, taking away a check that
   has a line of its own, and a section with headings, code or comments in it.
-- An approval of a run goes by the item's text, so it does not cover new words.
+- An approval of a run goes by the item's text (of a long one, its first 240 characters). The app tells the owner to approve again after a change.
 - Not in it: adding or taking out a goal, and what the product is for and who uses it.

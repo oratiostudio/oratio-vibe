@@ -136,7 +136,7 @@ export function ItemEdit({ p, it, edit }: { p: Project; it: Item; edit: Editing 
 }
 
 const ITEM_WORDS: Record<WordPart, WordsKind> = {
-  text: { button: "Change the text", label: "Text", hint: "An id at the start stays as it is. A run that you approved with the old words does not cover the new ones.", max: MAX_WORDS },
+  text: { button: "Change the text", label: "Text", hint: "An id at the start stays as it is. If you approved a run with the old words, approve it again.", max: MAX_WORDS },
   check: { button: "Change the check", label: "Done when", hint: "How you will know that it works. Leave it empty to take the check away.", max: MAX_ITEM_TEXT, optional: true },
 };
 const GOAL_WORDS: Record<WordPart, WordsKind> = {
