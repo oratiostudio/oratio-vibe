@@ -248,12 +248,24 @@ fn prompt_for(tool: Tool, program: &str, prompt: &str, windows: bool) -> String 
     }
 }
 
-/// Whether `cmd.exe` could find a variable in `text`: `%` and a name up to the next `%`. A name starts with a letter, so
-/// `100% done` and the `%20` of a link are none.
-fn names_variable(text: &str) -> bool {
+/// Whether `cmd.exe` could find a variable in `text`: `%` and a name, up to the next `%` or `:`. One that `exists` counts, and
+/// one that reads like a name, which the owner's PowerShell profile may set. `100% done` and the `%20` of a link are none.
+fn names_variable(text: &str, exists: &dyn Fn(&str) -> bool) -> bool {
     let parts: Vec<&str> = text.split('%').collect();
-    let named = |s: &&str| s.starts_with(|c: char| c.is_alphabetic() || c == '_');
-    parts.len() > 2 && parts[1..parts.len() - 1].iter().any(named)
+    let like_a_name = |n: &str| {
+        n.len() > 3
+            && !n.starts_with(|c: char| c.is_ascii_digit())
+            && n.chars().all(|c| c.is_alphanumeric() || "_()".contains(c))
+    };
+    // the first and the last part have a `%` on one side only
+    parts.iter().skip(1).rev().skip(1).any(|part| {
+        let name = part.split(':').next().unwrap_or_default();
+        !name.is_empty() && (exists(name) || like_a_name(name))
+    })
+}
+
+fn is_set(name: &str) -> bool {
+    std::env::var_os(name).is_some()
 }
 
 /// The prompt as it survives the way to a program on Windows. PowerShell hands a double quote inside an argument on as it
@@ -264,7 +276,7 @@ fn windows_prompt(program: &str, prompt: String) -> String {
     if !is_batch(program) {
         return p;
     }
-    let p = if names_variable(&p) {
+    let p = if names_variable(&p, &is_set) {
         p.replace('%', "\u{ff05}")
     } else {
         p
@@ -280,7 +292,7 @@ fn windows_prompt(program: &str, prompt: String) -> String {
 /// PowerShell leaves out the quotes because there is no space, the end of the command or of a block in the `.cmd` file.
 /// For paths, which cannot be reworded.
 pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
-    let variables = names_variable(&args.join(" "));
+    let variables = names_variable(&args.join(" "), &is_set);
     let misread = |a: &&&str| {
         variables && a.contains('%')
             || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^', '(', ')'])
@@ -772,7 +784,7 @@ mod tests {
             check_windows_args(program, &Tool::Claude.args(Some(&session)))
         };
         assert!(check("claude.cmd", r"C:\Users\R&D\guard.json").is_err());
-        assert!(check("claude.cmd", r"C:\Users\%A%\guard.json").is_err());
+        assert!(check("claude.cmd", r"C:\Users\%TEMP%\guard.json").is_err());
         assert!(check("claude.cmd", r"C:\Users\100%\guard.json").is_ok());
         assert!(check("claude.exe", r"C:\Users\R&D\guard.json").is_ok());
         assert!(check("claude.cmd", r"C:\Users\R & D\guard.json").is_ok());
@@ -803,6 +815,32 @@ mod tests {
                     assert_eq!(line, command(Path::new("/p"), tool, "x.cmd", None, &given));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_variable_is_told_from_an_ordinary_percent_sign() {
+        let set = |name: &str| ["1P", "my var"].contains(&name);
+        for yes in [
+            "%GITHUB_TOKEN%",
+            "a%TEMP:~0,3%",
+            "50% %1P%",
+            "%my var%",
+            "%x%PATH%",
+        ] {
+            assert!(names_variable(yes, &set), "{yes}");
+        }
+        for no in [
+            "",
+            "100%",
+            "%TEMP",
+            "50% or 60%",
+            "%s and %d and %s",
+            "https://x/a%C3%A9b",
+            "a%20b%20c.md",
+            "%%",
+        ] {
+            assert!(!names_variable(no, &set), "{no}");
         }
     }
 

@@ -5,7 +5,9 @@
 //! All five tools take `mcp add <name> -- <command> [args...]`: Claude Code, Copilot 1.0.129 and Grok Build 1.0.116 by
 //! their `--help`, Codex and Antigravity (antigravity.google/docs/mcp) by their documentation.
 
-use crate::launch::{check_windows_args, posix_line, powershell_line, strip_verbatim, Tool};
+use crate::launch::{
+    check_windows_args, is_batch, posix_line, powershell_line, strip_verbatim, Tool,
+};
 use crate::watch::Watch;
 use crate::{blocking, project_dir, tool_bin};
 use project_core::git::find_bin;
@@ -79,6 +81,9 @@ fn command(
     }
     // Claude Code adds a server for the folder it is run in; the others add it for the user.
     let dir = matches!(tool, Tool::Claude | Tool::ClaudeDesktop).then_some(project);
+    if powershell && is_batch(program) && dir.is_some_and(|d| plain(d).starts_with(r"\\")) {
+        return Err("Windows cannot start this tool in a network folder, where the project is, so no command can be made. Install the tool as an .exe.".into());
+    }
     let line = if powershell {
         powershell_line
     } else {
@@ -242,6 +247,18 @@ mod tests {
         for fine in ["C:/R&D and more/it's", "C:/100% done", "C:/my%20dir%20x"] {
             assert!(c("codex.cmd", fine, true), "{fine}");
         }
+    }
+
+    /// `cmd.exe` cannot work in such a folder and goes to another one, where Claude Code would add the server.
+    #[test]
+    fn a_project_on_a_network_share_gets_no_claude_command_for_a_cmd_file() {
+        let c = |tool, program: &str| {
+            let to = server(None, Path::new("C:/f"));
+            command(tool, program, Path::new(r"\\?\UNC\srv\x\app"), to, true).is_ok()
+        };
+        assert!(!c(Tool::Claude, "claude.cmd"));
+        assert!(c(Tool::Claude, "claude.exe"));
+        assert!(c(Tool::Codex, "codex.cmd"));
     }
 
     #[test]
