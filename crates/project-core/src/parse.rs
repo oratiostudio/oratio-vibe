@@ -1079,7 +1079,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         while !stays && above.last().is_some_and(|(at, _)| *at >= indent) {
             above.pop();
         }
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+        let mark = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
+        // in a block, such a line is code as any other
+        if mark && !is_code_in_text(line) {
             in_code = !in_code;
             continue;
         }
@@ -1274,7 +1276,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 continue;
             }
         }
-        if is_list_row(line.trim_start()) {
+        // a line that is the text of a row has nothing nested in it
+        if goes_on.is_none() && is_list_row(line.trim_start()) {
             above.push((indent, ln));
         }
 
@@ -1960,7 +1963,16 @@ mod tests {
             // code in the text opens no block
             (
                 "- [ ] One\n  Done when: a\n  ```b``` c\n- [ ] Two\n",
-                vec![with("One", "a ```b``` c")],
+                vec![with("One", "a ```b``` c"), row("Two")],
+            ),
+            (
+                "- [ ] One\n  ```b``` c\n  Done when: a\n- [ ] Two\n",
+                vec![with("One ```b``` c", "a"), row("Two")],
+            ),
+            // and a number that a wrapped line begins with no list
+            (
+                "- [ ] One in\n  2027. Then two\n    Done when: a\n",
+                vec![with("One in 2027. Then two", "a")],
             ),
             ("- [ ] One\n  ```b``` c\n", vec![row("One ```b``` c")]),
             // a check below text with a "|" is still that of the row
