@@ -555,7 +555,7 @@ its goals, decisions and risks are read; the rest is named as not checked.
 
 **Discovery**, under Plan, shows what you know before you build: the **target user**, the **problem**, the **evidence**, the **riskiest
 assumption** and the **cheapest way to try it**. It is read from `DISCOVERY.md`, or else `docs/DISCOVERY.md`: the text below a heading of
-that name (a few other words work too, such as "Audience" or "Smallest test"). Code blocks and comments are not read. A part without a
+that name, starting with `#` (a few other words work too, such as "Audience" or "Smallest test"). Code blocks and comments are not read. A part without a
 heading or without text is named as missing, and the page offers a [template](crates/project-core/src/discovery_template.md) to copy.
 
 The page only reads: create and change the file yourself. A link is not followed, and a file over 200 KB or one that is not text is not

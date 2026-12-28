@@ -97,7 +97,7 @@ one item. It is kept in the app's data folder until the owner marks it done or d
 `crates/project-core/src/discovery.rs`. Plan, Discovery shows five parts: target user, problem, evidence, riskiest assumption and the
 cheapest way to try it.
 
-- **Read from** `DISCOVERY.md` in the root, or else `docs/DISCOVERY.md`: the text below a heading that names the part. The whole heading
+- **Read from** `DISCOVERY.md` in the root, or else `docs/DISCOVERY.md`: the text below a `#` heading that names the part. The whole heading
   has to name it, so that "Test plan" or "API users" names none. A heading below a part that names another one belongs to that one.
 - **Read safely.** No link is followed, the file is at most 200 KB of UTF-8 text, and each part at most 2000 characters. Code blocks and
   comments are not read.

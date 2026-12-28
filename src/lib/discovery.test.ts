@@ -25,6 +25,10 @@ describe("the Discovery page", () => {
     const out = html(page);
     for (const t of ["Target user", "Llama farmers", "docs/DISCOVERY.md:3", "- lost llama\n- late llama", "Shortened", "nothing below its heading", "no heading “Riskiest assumption”", "Cheapest way to try it", "Ask a llama", "Copy template"]) expect(out).toContain(t);
   });
+  it("points to the file that is there, so that no second one hides it", () => {
+    expect(html(page)).toContain("add the headings that are missing to docs/DISCOVERY.md, and make no second file");
+    expect(html(empty)).toContain("Template for DISCOVERY.md");
+  });
   it("says what to do when there is no file, with the template", () => {
     const out = html(empty);
     for (const t of ["no DISCOVERY.md or docs/DISCOVERY.md yet", "Not written down.", "## Riskiest assumption", "Copy template"]) expect(out).toContain(t);

@@ -105,14 +105,23 @@ fn rank(heading: &str, part: Part) -> Option<u8> {
 pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
     let lines: Vec<&str> = md.lines().collect();
     let mut out = vec![];
-    let mut fence: Option<&str> = None;
+    // the mark and length of the fence that opened the code block
+    let mut fence: Option<(char, usize)> = None;
     let mut comment = false;
     for (n, line) in lines.iter().enumerate() {
         if !comment {
             let t = line.trim_start();
-            let mark = ["```", "~~~"].into_iter().find(|m| t.starts_with(m));
+            let mark = ['`', '~'].into_iter().find_map(|c| {
+                let n = t.chars().take_while(|x| *x == c).count();
+                (n >= 3).then_some((c, n))
+            });
             match (fence, mark) {
-                (Some(open), Some(m)) if open == m => fence = None,
+                // a shorter one, or one with a word behind it, is part of the block
+                (Some((open, least)), Some((c, n)))
+                    if c == open && n >= least && t[n..].trim().is_empty() =>
+                {
+                    fence = None
+                }
                 (None, Some(m)) => fence = Some(m),
                 _ => {}
             }
@@ -633,6 +642,14 @@ mod tests {
         assert!(!has_entries(
             "# Risks\n\nWhat could go wrong.\n\n| ID | Risk |\n|---|---|\n<!--\n- a\n-->\n"
         ));
+    }
+
+    #[test]
+    fn a_code_block_ends_only_at_a_fence_like_the_one_that_opened_it() {
+        for inner in ["```", "````text", "~~~~"] {
+            let md = format!("````md\n{inner}\n## Purpose\nSample\n````\n## Users\nReaders\n");
+            assert_eq!(texts(&md), [None, some(6, "Readers"), None], "{inner}");
+        }
     }
 
     #[test]

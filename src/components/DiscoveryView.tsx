@@ -53,7 +53,7 @@ export function DiscoveryBody({ page, masked }: { page: Discovery; masked: boole
       </div>
       {!page.unread && cards.some((v) => v.none) && (
         <details className="dtemplate">
-          <summary>Template for DISCOVERY.md</summary>
+          <summary>{page.file ? `Template: add the headings that are missing to ${page.file}, and make no second file` : "Template for DISCOVERY.md"}</summary>
           <pre className="starterbox" tabIndex={0}>{template}</pre>
           <div className="actions">
             <Button leadingVisual={CopyIcon} onClick={() => c.copy(template, template)}>{c.done === template ? "Copied ✓" : "Copy template"}</Button>

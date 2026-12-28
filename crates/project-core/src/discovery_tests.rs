@@ -144,3 +144,26 @@ fn no_link_is_followed_wherever_it_leads() {
     std::fs::write(other.join("DISCOVERY.md"), "## Problem\nSecret\n").unwrap();
     assert_eq!(read(&root).unread, Some(Unread::Link));
 }
+
+#[test]
+fn a_placeholder_is_no_answer_however_it_is_written() {
+    for x in ["- TBD", "TBD.", "1.", "- [ ]", "* ?", "2) tbd"] {
+        let p = &parse(&format!("## Evidence\n{x}\n"))[2];
+        assert_eq!((p.line, &p.text), (Some(1), &None), "{x}");
+    }
+    assert!(parse("## Evidence\n- [x] Asked three\n")[2].text.is_some());
+}
+
+#[test]
+fn indented_and_linked_headings_count_and_nested_points_stay_nested() {
+    let md = "  ## [Problem](#p)\n- Interviews\n  - none had it\n";
+    assert_eq!(texts(md)[1], some("- Interviews\n  - none had it"));
+    assert_eq!(texts("    ## Problem\nx\n")[1], None);
+}
+
+#[test]
+fn line_breaks_count_towards_the_limit() {
+    let md = format!("## Problem\n{}", "a\n".repeat(MAX_TEXT));
+    let p = &parse(&md)[1];
+    assert!(p.cut && p.text.as_ref().unwrap().chars().count() <= MAX_TEXT);
+}

@@ -20,6 +20,8 @@ pub const FILES: [&str; 2] = ["DISCOVERY.md", "docs/DISCOVERY.md"];
 const MAX_BYTES: u64 = 200_000;
 /// The longest text of a part, in characters.
 const MAX_TEXT: usize = 2000;
+/// Spaces kept at the start of a line.
+const MAX_INDENT: usize = 8;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -175,8 +177,22 @@ fn named(heading: &str) -> Option<Part> {
         .map(|(p, _)| p)
 }
 
+/// A heading that begins with `#`, with up to three spaces before it.
+fn heading(line: &str) -> Option<&str> {
+    let l = line.trim_start_matches(' ');
+    (line.len() - l.len() <= 3 && is_heading(l)).then_some(l)
+}
+
+/// Whether a line of text says something: "- TBD." and an empty box do not.
+fn says(line: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let mark =
+        R.get_or_init(|| Regex::new(r"^(?:(?:[-*+]|\d+[.)])(?:\s+|$))?(?:\[[ xX]?\])?").unwrap());
+    said(mark.replace(line, "").trim().trim_end_matches('.')).is_some()
+}
+
 /// The five parts of a discovery file. A section goes on to the next heading of the same or a higher level; a heading below it that names
-/// another part is left to that one. Code blocks and comments are not read. Of two headings for one part, the first that has text counts.
+/// another part is left to that one. Only headings that begin with `#` are read. Code blocks and comments are not read. Of two headings for one part, the first that has text counts.
 fn parse(md: &str) -> Vec<Entry> {
     let mut lines = shown(md.trim_start_matches('\u{feff}'));
     lines.drain(..front_matter(&lines));
@@ -184,13 +200,13 @@ fn parse(md: &str) -> Vec<Entry> {
     let heads: Vec<(usize, usize, Option<Part>)> = lines
         .iter()
         .enumerate()
-        .filter(|(_, (_, l))| is_heading(l))
-        .filter_map(|(at, (_, l))| {
+        .filter_map(|(at, (_, l))| Some((at, heading(l)?)))
+        .filter_map(|(at, l)| {
             let level = l.chars().take_while(|c| *c == '#').count();
             // "#draft" is a tag
             l[level..]
                 .starts_with([' ', '\t'])
-                .then(|| (at, level, named(&l[level..])))
+                .then(|| (at, level, named(&plain(&l[level..]))))
         })
         .collect();
     let body = |n: usize, part: Part| -> (Option<String>, bool) {
@@ -218,17 +234,27 @@ fn parse(md: &str) -> Vec<Entry> {
             let l: String = l.chars().filter(|c| !unseen(*c)).collect();
             let l = match head {
                 Some(_) => format!("{}:", plain(l.trim_matches(['#', ' ', '\t', ':']))),
-                None => plain(&l),
+                None => {
+                    // the indent tells a point below another one
+                    let indent: String = l
+                        .chars()
+                        .take_while(|c| c.is_whitespace())
+                        .take(MAX_INDENT)
+                        .collect();
+                    let text = plain(&l);
+                    any |= says(&text);
+                    indent + &text
+                }
             };
-            // "TBD" alone is not written down
-            any |= head.is_none() && said(&l).is_some();
-            if left == 0 {
+            // the line break counts too
+            let gap = usize::from(!out.is_empty());
+            if left <= gap {
                 cut = true;
                 break;
             }
-            let kept: String = l.chars().take(left).collect();
+            let kept: String = l.chars().take(left - gap).collect();
             cut |= kept.len() < l.len();
-            left -= kept.chars().count();
+            left -= gap + kept.chars().count();
             out.push(kept);
         }
         match any {
