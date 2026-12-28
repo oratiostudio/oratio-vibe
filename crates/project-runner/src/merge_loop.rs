@@ -42,7 +42,7 @@ use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
 use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
-use project_core::model::{Branch, Item, Kind, Pr, Project, State as ItemState};
+use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
 use project_core::queue::{
     branch_names_item, branch_text, build_queue_with, unfinished_dependency,
 };
@@ -1508,17 +1508,9 @@ impl Runner<'_> {
         pushed: &[String],
         left: &[String],
     ) -> Option<&'static str> {
-        let item = &found.items[found.at];
-        // The short text of a table row can lack its task, and so what it waits for or what another names it by.
-        let mut cells = found.items.clone();
-        for item in cells.iter_mut().filter(|i| i.kind == Kind::Table) {
-            item.bare = Some(item.source.name.clone());
-        }
-        let waits = |items: &[Item]| {
-            unfinished_dependency(items, item).is_some()
-                || unfinished_dependency(items, &cells[found.at]).is_some()
-        };
-        if waits(&found.items) || waits(&cells) {
+        let items: Vec<Item> = found.items.iter().map(Item::by_all_cells).collect();
+        let item = &items[found.at];
+        if unfinished_dependency(&items, item).is_some() {
             return Some("it depends on an item that is not done");
         }
         let gh = pass.gh.as_ref();
@@ -1553,7 +1545,7 @@ impl Runner<'_> {
                 || left.contains(&mark) && pulls.len() < PAGE && !heads().any(|h| h == b)
         };
         let project = Project {
-            items: found.items.clone(),
+            items: items.clone(),
             branches: branches
                 .into_iter()
                 .filter(|b| *b != repo.branch && !own(b))
@@ -1589,14 +1581,10 @@ impl Runner<'_> {
             ..Default::default()
         };
         // A pull request from an agent's branch is a claim even when the row does not cite it.
-        let by_name = |b: &str| branch_names_item(b, item);
-        // The queue goes by the short text, so a branch for what a later cell says is looked for here.
-        let by_cells = |b: &str| branch_names_item(b, &cells[found.at]);
         let claimed = project
             .prs
             .iter()
-            .any(|p| by_name(&p.branch) || by_cells(&p.branch))
-            || project.branches.iter().any(|b| by_cells(&b.name));
+            .any(|p| branch_names_item(&p.branch, item));
         // No person phrases: the owner approved this item.
         let on_hold = build_queue_with(&project, &[])
             .on_hold

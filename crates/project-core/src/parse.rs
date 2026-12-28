@@ -450,6 +450,11 @@ pub(crate) fn block_words(n: &str) -> bool {
     )
 }
 
+/// Whether a text says that what it is about is blocked.
+pub(crate) fn says_blocked(text: &str) -> bool {
+    block_words(&norm(text))
+}
+
 /// The longest `Item::full_text`, in characters, before it is cut.
 pub const MAX_FULL_TEXT: usize = 8000;
 
@@ -795,6 +800,13 @@ impl Body {
             // a check in the cell says nothing of the row
             .map(|n| (n, split[n].0.trim()));
         let (shown, others): (Vec<_>, Vec<_>) = filled.partition(|(n, _)| at.contains(n));
+        let task = |n: usize| extra == 0 && table.names.get(n).is_some_and(|h| is_task(h));
+        // of one cell with a `\|` both parts were taken, and so not the cell after it
+        let short = at.len() < text.len();
+        let task_elsewhere = !shown.iter().any(|(n, c)| task(*n) && !is_only_an_id(c))
+            && (instead && !tails.is_empty()
+                || (instead || short) && others.iter().any(|(n, _)| extra > 0 || task(*n))
+                || !others.is_empty() && shown.iter().all(|(_, c)| is_only_an_id(c)));
         if instead && extra == 0 {
             // where a cell is missing, nothing says in which column those after the cut are
             let sure = |n: &usize| tails.iter().all(|t| n < t.start());
@@ -833,6 +845,7 @@ impl Body {
         let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
         let source = Source {
             row: squash(line),
+            task_elsewhere,
             name: plain(&named.collect::<Vec<_>>().join("; ")),
             ..Default::default()
         };
@@ -845,7 +858,7 @@ impl Body {
     }
 
     fn says_blocked(&self) -> bool {
-        block_words(&norm(&self.own))
+        says_blocked(&self.own)
     }
 }
 
@@ -1946,6 +1959,43 @@ mod tests {
             ),
         ] {
             assert_eq!(read(&format!("# Roadmap\n{md}")), want, "{md}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_names_its_task_later_is_read_by_all_its_cells() {
+        let role = role_for("ROADMAP.md").unwrap();
+        let read = |head: &str, row: &str| {
+            let md = format!("# Roadmap\n{head}\n|---|---|---|---|\n{row}\n");
+            let it = parse_markdown("ROADMAP.md", &md, &role).remove(0);
+            let all = it.by_all_cells();
+            (it.source.task_elsewhere, all.state, all.refs)
+        };
+        let goal = "| ID | Priority | Goal | Status |";
+        let notes = "| ID | Task | Notes | Status |";
+        for (head, row, want) in [
+            (
+                goal,
+                "| A1 | P1 | Export (PR #12) | todo |",
+                (true, State::Todo, vec![12]),
+            ),
+            (
+                goal,
+                "| A1 | P1 | Export, blocked by legal | todo |",
+                (true, State::Blocked, vec![]),
+            ),
+            (
+                goal,
+                "| A1 | P1 | Export, blocked by legal | done |",
+                (true, State::Done, vec![]),
+            ),
+            (
+                notes,
+                "| A1 | Export | was blocked, see #12 | todo |",
+                (false, State::Todo, vec![]),
+            ),
+        ] {
+            assert_eq!(read(head, row), want, "{row}");
         }
     }
 

@@ -73,6 +73,8 @@ pub struct Source {
     pub row: String,
     /// The words of `row` without its Status cell, its acceptance check and Markdown's marks. A ";" ends each cell.
     pub name: String,
+    /// Of a table row: the cells that make up [`Item::text`] do not name the task, and a later one does or may.
+    pub task_elsewhere: bool,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
     /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`, but it is
     /// here if it goes on in a further line.
@@ -83,6 +85,20 @@ impl Item {
     /// What the row says, without its acceptance check: what is shown, passed on and judged.
     pub fn title(&self) -> &str {
         self.bare.as_deref().unwrap_or(&self.text)
+    }
+
+    /// The item as all cells of its row say it, where those of its short text do not name the task: what it waits for, cites or is
+    /// blocked by can stand in any of them. Any other item is as it was.
+    pub fn by_all_cells(&self) -> Item {
+        let mut it = self.clone();
+        if self.source.task_elsewhere {
+            it.refs = crate::parse::pr_refs(&self.source.name);
+            if it.state != State::Done && crate::parse::says_blocked(&self.source.name) {
+                it.state = State::Blocked;
+            }
+            it.bare = Some(self.source.name.clone());
+        }
+        it
     }
 
     /// The same, as long as the row is.

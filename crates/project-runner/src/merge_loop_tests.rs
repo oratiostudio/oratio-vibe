@@ -1027,21 +1027,71 @@ fn a_table_row_waits_for_what_any_cell_names() {
 }
 
 #[test]
-fn a_branch_for_the_task_in_a_later_cell_is_a_claim() {
-    let row = "| A1 | Core | Export the report | todo |";
-    for (branch, turns) in [("claude/export-report", 0), ("claude/other-work", 1)] {
+fn a_row_that_names_its_task_later_is_held_by_what_any_cell_says() {
+    let elsewhere = "| ID | Priority | Task | Status |";
+    let notes = "| ID | Task | Notes | Status |";
+    let feature = r#"[{"number":12,"head":{"ref":"feature/x"}}]"#;
+    for (head, row, pulls, branch, turns) in [
+        (
+            elsewhere,
+            "| A1 | P1 | Export it (PR #12) | todo |",
+            feature,
+            "x",
+            0,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export it (PR #12) | todo |",
+            "[]",
+            "x",
+            1,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export it, blocked by legal | todo |",
+            "[]",
+            "x",
+            0,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export it, see OQ-3 | todo |",
+            "[]",
+            "x",
+            0,
+        ),
+        (
+            elsewhere,
+            "| A1 | P1 | Export the report | todo |",
+            "[]",
+            "claude/export-report",
+            0,
+        ),
+        // what a note says of a row that shows its task holds nothing, as before
+        (
+            notes,
+            "| A1 | Export the report | was blocked, see PR #12 and OQ-3, depends on A2 | todo |",
+            feature,
+            "x",
+            1,
+        ),
+    ] {
         let mut w = World::new();
         w.hub.tracker(&format!(
-            "| ID | Area | Task | Status |\n|---|---|---|---|\n{row}\n"
+            "{head}\n|---|---|---|---|\n{row}\n| A2 | Print | - | todo |\n"
         ));
+        w.hub.set("repos/o/a/pulls", pulls);
         w.hub.set(
             "repos/o/a/branches",
             format!(r#"[{{"name":"main"}},{{"name":"{branch}"}}]"#),
         );
         let mut s = w.store();
-        w.approve(&mut s, row);
+        let id = w.approve(&mut s, row);
         w.tick(&mut s);
-        assert_eq!(w.turns(), turns, "{branch}");
+        assert_eq!(w.turns(), turns, "{row} {pulls}");
+        if turns == 0 {
+            assert_eq!(state(&s, id), State::Queued, "{row}");
+        }
     }
 }
 

@@ -303,8 +303,10 @@ stop it there, since a job that needs a decision holds its repository. The recor
 short text without its check. While a job is under way, or failed and about to be tried again, no other job is queued for an item
 of that text, unless the row that the job was approved for still stands beside it. A branch that an earlier job left is no claim
 against an item, unless its pull request is still open. The branch of a table row
-whose first cells hold fewer than two plain words is named after all its cells, or else after a hash. What a
-table row waits for is read from all its cells before a launch. The item hashes of trackers (`queue::item_hash`) are unchanged.
+whose first cells hold fewer than two plain words is named after all its cells, or else after a hash. Where a
+table row's first two cells do not name its task (an id and a priority, say), what holds it before a launch (what it waits for,
+"blocked by", an open pull request or question, a branch) is read from all its cells. For any other row it is still read from
+those two, so a task in a third column after two cells of words does not hold it. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or
