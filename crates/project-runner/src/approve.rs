@@ -257,7 +257,8 @@ pub fn approve<G: GitHub>(
                 repository: &read.repository,
                 item_id: &item.id,
                 tracker_file: &read.file,
-                title: &item.text,
+                name: &item.source.name,
+                short_text: &item.text,
                 item_text: &approved_text(item),
                 prompt: read.prompt.as_bytes(),
             },
@@ -664,6 +665,25 @@ pub(crate) mod tests {
         let mut store = Store::open(d.path()).unwrap();
         store.apply(1, crate::state::Event::Park, 8).unwrap();
         assert_eq!(confirm(d.path(), &hub, "i0", &digest(&hub)), Ok(2));
+    }
+
+    #[test]
+    fn one_item_has_one_job_whatever_its_check_says_and_two_items_have_two() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let put = |text: &str| *hub.tracker.borrow_mut() = text.to_string();
+        let approve = |at: usize| {
+            let item = list(d.path(), &hub).items.remove(at);
+            confirm(d.path(), &hub, &item.item_id, &item.digest.unwrap())
+        };
+        put("- [ ] Export (done when: it opens)\n");
+        assert_eq!(approve(0), Ok(1));
+        put("- [ ] Export (done when: it opens in Excel)\n");
+        assert_eq!(approve(0), Err(Refusal::Duplicate));
+        // The same first two cells, but another task.
+        put("| Area | Priority | Task | Status |\n|---|---|---|---|\n| Backend | P1 | Export | todo |\n| Backend | P1 | Import | todo |\n");
+        assert_eq!(approve(0), Ok(2));
+        assert_eq!(approve(1), Ok(3));
     }
 
     #[test]

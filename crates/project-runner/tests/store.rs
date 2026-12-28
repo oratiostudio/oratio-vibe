@@ -30,7 +30,8 @@ fn approval<'a>(repo: &'a str, text: &'a str) -> Approval<'a> {
         repository: repo,
         item_id: "i1",
         tracker_file: "ROADMAP.md",
-        title: text,
+        name: text,
+        short_text: text,
         item_text: text,
         prompt: b"prompt",
     }

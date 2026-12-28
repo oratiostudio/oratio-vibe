@@ -723,8 +723,8 @@ struct Body {
     /// Without its acceptance check: the row's own words, and all that says what state it is in.
     own: String,
     check: Option<String>,
-    /// See [`crate::model::Source::row`].
-    source: String,
+    /// See [`crate::model::Source`].
+    source: Source,
 }
 
 impl Body {
@@ -734,7 +734,10 @@ impl Body {
             whole: whole.to_string(),
             own,
             check,
-            source: squash(whole),
+            source: Source {
+                row: squash(whole),
+                ..Default::default()
+            },
         }
     }
 
@@ -826,11 +829,18 @@ impl Body {
         let column = cols
             .filter_map(|c| cells.get(*c))
             .find_map(|(c, _)| done_when::said(c));
+        let named = (0..cells.len()).filter(|n| Some(n) != status && !is_check(*n));
+        let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
+        let source = Source {
+            row: squash(line),
+            name: squash(&join(named)),
+            check: None,
+        };
         Body {
             whole,
             own,
             check: column.or_else(|| split.into_iter().find_map(|(_, check)| check)),
-            source: squash(line),
+            source,
         }
     }
 
@@ -879,10 +889,7 @@ fn make(
         full_text,
         depends: None,
         done_when: body.check,
-        source: Source {
-            row: body.source,
-            check: None,
-        },
+        source: body.source,
     })
 }
 
@@ -895,13 +902,22 @@ fn go_on(text: &mut String, line: &str) {
     text.push_str(&line);
 }
 
+/// Whether a line ends the text before it, though [`is_more_text`] takes it for more: a rule, or no more than a closing tag.
+fn ends_text(line: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let rule = r"^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}|</[A-Za-z][A-Za-z0-9-]*\s*>\s*)$";
+    re(&R, rule).is_match(line)
+}
+
 /// A "Done when:" line below a row, while the lines after it are more of the check: its text goes on, or they are nested in it.
 struct Below {
     /// The item that the check is of.
     item: usize,
     indent: usize,
-    /// It says nothing itself and is no list row, so a list right below it is what it means.
+    /// It is no list row, so a list right below it, as far in as it is, is what it means.
     list: bool,
+    /// That list has begun, or has to come: the line says nothing itself. Then an empty line does not part them.
+    begun: bool,
     /// Whether the line before was text that can go on.
     open: bool,
 }
@@ -910,14 +926,15 @@ impl Below {
     fn takes(&mut self, line: &str, indent: usize) -> bool {
         if line.trim().is_empty() {
             self.open = false;
+            self.list &= self.begun;
             return true;
         }
         let row = is_list_row(line.trim_start());
-        let more = is_more_text(line);
-        let listed = self.list && indent == self.indent && row;
-        let takes = indent > self.indent
-            || listed && done_when::line_below(line).is_none()
-            || self.open && more;
+        let more = is_more_text(line) && !ends_text(line);
+        let same = indent == self.indent && row && !ends_text(line);
+        let listed = self.list && same && done_when::line_below(line).is_none();
+        self.begun |= listed;
+        let takes = indent > self.indent || listed || self.open && more;
         self.open = row || more;
         takes
     }
@@ -959,7 +976,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         let line = *raw;
         let ln = i + 1;
         let indent = indentation(line);
-        goes_on = goes_on.filter(|_| is_more_text(line));
+        goes_on = goes_on.filter(|_| is_more_text(line) && !ends_text(line));
         if let Some(item) = goes_on {
             go_on(&mut items[item].source.row, line);
         }
@@ -1144,7 +1161,8 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                         below.push(Below {
                             item: at,
                             indent,
-                            list: said.is_empty() && !is_list_row(line.trim_start()),
+                            list: !is_list_row(line.trim_start()),
+                            begun: said.is_empty(),
                             open: true,
                         });
                     }
@@ -1204,6 +1222,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                 }
             }
         }
+    }
+    for it in items.iter_mut().filter(|i| i.kind != Kind::Table) {
+        it.source.name = squash(&done_when::split(&it.source.row).0);
     }
     items
 }
@@ -1808,8 +1829,20 @@ mod tests {
                 vec![with("One", "- a ``` b ```")],
             ),
             (
-                "- [ ] One\n  Done when: a\n    - b\n  - no\n",
+                "- [ ] One\n  Done when: all:\n  - a\n\n  - b\n",
+                vec![with("One", "all: - a - b")],
+            ),
+            (
+                "- [ ] One\n  Done when: a\n    - b\n\n  - no\n",
                 vec![with("One", "a - b")],
+            ),
+            // a rule or a closing tag ends the text
+            ("- [ ] One\n---\nno\n", vec![row("One")]),
+            ("- [ ] One\n* * *\nno\n", vec![row("One")]),
+            ("- [ ] One\n</details>\nno\n", vec![row("One")]),
+            (
+                "- [ ] One\n***two*** </b>\n",
+                vec![row("One ***two*** </b>")],
             ),
             (
                 "- [ ] One\n  Done when:\n  Done when: a\n",
@@ -1829,6 +1862,27 @@ mod tests {
             ),
         ] {
             assert_eq!(read(&format!("# Roadmap\n{md}")), want, "{md}");
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_row_is_without_its_status_and_check() {
+        let role = role_for("ROADMAP.md").unwrap();
+        let name = |md: &str| {
+            let md = format!("# Roadmap\n{md}");
+            parse_markdown("ROADMAP.md", &md, &role)
+                .remove(0)
+                .source
+                .name
+        };
+        for (md, want) in [
+            (
+                "| ID | Pri | Task | Status | Done when |\n|---|---|---|---|---|\n| A1 | P1 | Export (done when: a) | todo | b |\n",
+                "A1 — P1 — Export",
+            ),
+            ("- [ ] One (done when: a)\n  two\n  Done when: b\n", "One two"),
+        ] {
+            assert_eq!(name(md), want, "{md}");
         }
     }
 }

@@ -168,9 +168,9 @@ INSERT INTO turns (run_id, started_at, tool, model)
 ALTER TABLE runs DROP COLUMN tool;
 ALTER TABLE runs DROP COLUMN model;
 "#,
-    // The hash of the item's short text, which `item_sha256` was before it was of the whole row. NULL in rows from then.
+    // Which item it is, whatever its status and check. NULL in rows from before, whose `item_sha256` is of the item's short text.
     r#"
-ALTER TABLE approvals ADD COLUMN title_sha256 TEXT;
+ALTER TABLE approvals ADD COLUMN name_sha256 TEXT;
 "#,
 ];
 
@@ -286,8 +286,10 @@ pub struct Approval<'a> {
     pub item_id: &'a str,
     /// The tracker file, relative to the repository root.
     pub tracker_file: &'a str,
-    /// The scan's short text of the item. It tells which item this is after its status or check changed.
-    pub title: &'a str,
+    /// The row without its status and check. It tells which item this is after those changed.
+    pub name: &'a str,
+    /// The scan's short text of the item, which is all that an approval of an earlier version was of.
+    pub short_text: &'a str,
     /// All that the owner was shown of the item: its whole row, and its check.
     pub item_text: &'a str,
     /// The dev-lead prompt as it was when the owner approved.
@@ -412,7 +414,8 @@ impl Mark {
 struct Checked {
     repo: String,
     file: String,
-    title: String,
+    name: String,
+    short_text: String,
     item: String,
     prompt: String,
 }
@@ -423,16 +426,16 @@ fn has_unfinished_job(conn: &Connection, a: &Checked, except: Option<i64>) -> Re
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM jobs j JOIN approvals p ON p.id = (SELECT MAX(id) FROM approvals WHERE job_id = j.id)
          WHERE j.repo = ?1 AND j.state <> 'done' AND j.id IS NOT ?3 AND (p.item_sha256 = ?2
-           OR COALESCE(p.title_sha256, p.item_sha256) = ?4 AND j.state NOT IN ('parked','blocked','needs decision','failed')))",
-        params![a.repo, a.item, except, a.title],
+           OR (p.name_sha256 = ?4 OR p.name_sha256 IS NULL AND p.item_sha256 = ?5) AND j.state NOT IN ('parked','blocked','needs decision','failed')))",
+        params![a.repo, a.item, except, a.name, a.short_text],
         |r| r.get(0),
     )?)
 }
 
 fn insert_approval(tx: &Transaction, job_id: i64, a: &Checked, now: i64) -> Result<()> {
     tx.execute(
-        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at, title_sha256) VALUES (?1,?2,?3,?4,?5,?6)",
-        params![job_id, a.file, a.item, a.prompt, now, a.title],
+        "INSERT INTO approvals (job_id, tracker_file, item_sha256, prompt_sha256, approved_at, name_sha256) VALUES (?1,?2,?3,?4,?5,?6)",
+        params![job_id, a.file, a.item, a.prompt, now, a.name],
     )?;
     Ok(())
 }
@@ -938,8 +941,10 @@ impl Store {
             return Err(Error::Invalid("item text"));
         }
         self.require_enabled(&repo)?;
+        let hash = |text: &str| sha256(&[file.as_bytes(), text.trim().as_bytes()]);
         Ok(Checked {
-            title: sha256(&[file.as_bytes(), a.title.trim().as_bytes()]),
+            name: hash(a.name),
+            short_text: hash(a.short_text),
             item: item_sha256(&file, a.item_text),
             prompt: sha256(&[a.prompt]),
             repo,

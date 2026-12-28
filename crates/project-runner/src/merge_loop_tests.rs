@@ -359,7 +359,8 @@ impl World {
             repository: REPO,
             item_id: "i1",
             tracker_file: "ROADMAP.md",
-            title: item,
+            name: item,
+            short_text: item,
             item_text: item,
             prompt: PROMPT.as_bytes(),
         };
@@ -992,6 +993,26 @@ fn claimed_and_waiting_items_are_left_queued() {
     assert_eq!((w.turns(), state(&s, second)), (0, State::Queued));
 }
 
+#[test]
+fn what_a_stopped_job_left_does_not_hold_its_item_when_it_is_approved_again() {
+    let mut w = World::new();
+    let (mut s, id) = w.opened();
+    let branch = w.ws.opened.borrow()[0].head.clone();
+    assert!(branch.starts_with("queue/add-the-first-thing"), "{branch}");
+    w.hub.set(
+        "repos/o/a/branches",
+        format!(r#"[{{"name":"main"}},{{"name":"{branch}"}}]"#),
+    );
+    w.hub.pull(7, 101, "closed", false);
+    w.tick(&mut s);
+    s.apply(id, Event::Park, w.now).unwrap();
+    w.hub
+        .tracker(&format!("- [ ] {ITEM}\n  Done when: it opens\n"));
+    let again = w.approve(&mut s, &format!("{ITEM}\nDone when: it opens"));
+    w.tick(&mut s);
+    assert_eq!((w.turns(), s.job(again).unwrap().attempts), (2, 1));
+}
+
 /// A job as left by a runner that is gone, after it pushed `branch`, if it did.
 #[cfg(unix)]
 fn abandoned(w: &World, branch: Option<&str>) -> (Store, i64) {
@@ -1000,7 +1021,8 @@ fn abandoned(w: &World, branch: Option<&str>) -> (Store, i64) {
         repository: REPO,
         item_id: "i1",
         tracker_file: "ROADMAP.md",
-        title: ITEM,
+        name: ITEM,
+        short_text: ITEM,
         item_text: ITEM,
         prompt: PROMPT.as_bytes(),
     };

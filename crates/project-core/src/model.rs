@@ -71,6 +71,8 @@ pub struct Item {
 pub struct Source {
     /// Every cell of a table row, or a list row with the lines its text goes on in. Without the mark of a checkbox.
     pub row: String,
+    /// `row` without its Status cell and its acceptance check, so that it stays the same while the item goes on.
+    pub name: String,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
     /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`.
     pub check: Option<String>,

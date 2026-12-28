@@ -297,9 +297,10 @@ text makes approving refuse, and stops an approved job for the owner at its laun
 does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned
 line by line. The stored hash has a scheme of its own, so an approval from before this change matches nothing: its job
 waits for the owner. An item is approved again once its job is not under way: stop the job, or let it ask for a decision, and
-stop it there, since a job that needs a decision holds its repository. The record also keeps a hash of the item's short text, so
-that an item whose status or check changed is not queued twice while its job is under way. A row whose short text has fewer
-than two plain words gets a branch named `queue/item-` and the job. The item hashes of trackers (`queue::item_hash`) are unchanged.
+stop it there, since a job that needs a decision holds its repository. The record also keeps a hash of the row without its
+status and check, so that an item whose status or check changed is not queued twice while its job is under way. A branch
+that a job the owner stopped has left is no claim against that item, once its pull request is closed. The branch of a table row
+whose first cells hold fewer than two plain words is named after all its cells, or else `queue/item-` and the job. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or

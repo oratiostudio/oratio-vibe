@@ -43,7 +43,9 @@ use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
 use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
-use project_core::queue::{branch_names_item, build_queue_with, unfinished_dependency};
+use project_core::queue::{
+    branch_names_item, branch_text, build_queue_with, unfinished_dependency,
+};
 use project_core::runner_ledger::ledger_dir;
 use project_core::starter::STARTER_LEAD_PATH;
 use serde_json::Value;
@@ -1631,6 +1633,15 @@ impl Runner<'_> {
         {
             return Ok(Some(Pause::ParkedPullRequest));
         }
+        // What a job left that the owner has since put aside is no claim on an item they approved again.
+        let aside = |j: &&Job| {
+            matches!(j.state, State::Parked | State::Blocked | State::Failed)
+                && j.pr.is_none_or(|p| p.closed)
+        };
+        let mut left = Vec::new();
+        for job in jobs.iter().filter(aside) {
+            left.extend(pass.store.marks(job.id, Mark::Branch)?);
+        }
         for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
             if pass.stop.is_stopped() {
                 break;
@@ -1654,7 +1665,8 @@ impl Runner<'_> {
                 }
                 Err(NotApproved::Unreadable) => return Ok(Some(Pause::Unreadable)),
             };
-            let pushed = pass.store.marks(job.id, Mark::Branch)?;
+            let mut pushed = pass.store.marks(job.id, Mark::Branch)?;
+            pushed.extend(left.iter().cloned());
             if let Some(why) = self.held(pass, repo, &found, &pushed) {
                 pass.note(&repo.name, Some(job.id), why);
                 continue;
@@ -1684,17 +1696,18 @@ impl Runner<'_> {
                 }
             };
             pass.note(&repo.name, Some(job.id), "launched");
-            let worktree = match self
-                .workspace
-                .create(&pass.enabled, &job, &item.text, &pass.token)
-            {
-                Ok(w) => w,
-                Err(why) => {
-                    pass.note(&repo.name, Some(job.id), why.0);
-                    pass.apply(&job, Event::Fail(FailReason::SetupError));
-                    return Ok(None);
-                }
-            };
+            let worktree =
+                match self
+                    .workspace
+                    .create(&pass.enabled, &job, branch_text(item), &pass.token)
+                {
+                    Ok(w) => w,
+                    Err(why) => {
+                        pass.note(&repo.name, Some(job.id), why.0);
+                        pass.apply(&job, Event::Fail(FailReason::SetupError));
+                        return Ok(None);
+                    }
+                };
             if let Some(job) = pass.apply(&job, Event::AgentStarted) {
                 self.turn(pass, repo, &job, &worktree, &found, None)?;
             }
@@ -1761,7 +1774,7 @@ impl Runner<'_> {
         }
         match self
             .workspace
-            .resume(&pass.enabled, &job, &item.text, &pass.token)
+            .resume(&pass.enabled, &job, branch_text(item), &pass.token)
         {
             Ok(worktree) => self.turn(pass, repo, &job, &worktree, &found, Some(further)),
             Err(refused) => {

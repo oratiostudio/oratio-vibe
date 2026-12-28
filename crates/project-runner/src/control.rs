@@ -403,7 +403,8 @@ mod tests {
                     repository: "o/a",
                     item_id: &item_id,
                     tracker_file: "ROADMAP.md",
-                    title: &text,
+                    name: &text,
+                    short_text: &text,
                     item_text: &text,
                     prompt: b"prompt",
                 },
@@ -586,7 +587,7 @@ mod tests {
         let d = folder(Some(ON));
         approve(&mut Store::open(d.path()).unwrap(), 1);
         let old = rusqlite::Connection::open(store::database_file(d.path())).unwrap();
-        old.execute_batch("DROP TABLE turns; ALTER TABLE approvals DROP COLUMN title_sha256; PRAGMA user_version=4;")
+        old.execute_batch("DROP TABLE turns; ALTER TABLE approvals DROP COLUMN name_sha256; PRAGMA user_version=4;")
             .unwrap();
         drop(old);
         let status = || handle(d.path(), Request::Status {});
