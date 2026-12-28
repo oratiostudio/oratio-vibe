@@ -43,6 +43,8 @@ const UNREAD: &str =
     "The app cannot write this so that it is read back as you gave it. Reword it, or change it in the file";
 const SAME: &str = "These are the words that are there now";
 const MORE_LINES: &str = "This goes on over more than one line. Change it in the file";
+const MARKS: &str =
+    "A bold mark, a link or a bracket around these words cannot be told from them. Change it in the file";
 const HIDDEN: &str =
     "This stands in a comment or a code block, or has a comment in it. Change it in the file";
 const NO_TEXT: &str =
@@ -55,6 +57,35 @@ fn own_line(f: &File, ix: usize) -> Result<(), String> {
         (Some(false), Some(_)) => Ok(()),
         _ => Err(HIDDEN.into()),
     }
+}
+
+/// New words without what cannot be seen. What joins letters or the parts of an emoji stays where the old words have it too.
+fn seen(new: &str, was: &str) -> String {
+    let joins = |c: char| matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0f}');
+    let mut before = None;
+    let mut out = String::new();
+    for c in new.chars() {
+        let had = || before.is_some_and(|b: char| was.contains(&format!("{b}{c}")));
+        if !unseen(c) || (joins(c) && had()) {
+            out.push(c);
+        }
+        before = Some(c);
+    }
+    out
+}
+
+/// Whether every mark, link and bracket that opens in these words also closes in them, so that others can take their place.
+fn is_whole(words: &str) -> bool {
+    let even = |mark: &str| words.matches(mark).count() % 2 == 0;
+    let closed = |open: char, close: char| {
+        let depth = words.chars().try_fold(0_usize, |n, c| match c {
+            c if c == open => Some(n + 1),
+            c if c == close => n.checked_sub(1),
+            _ => Some(n),
+        });
+        depth == Some(0)
+    };
+    even("**") && even("__") && even("`") && closed('[', ']') && closed('(', ')')
 }
 
 /// In a table a pipe in a cell is written `\|`.
@@ -156,10 +187,11 @@ fn check_spot(f: &File, ix: usize, it: &Item) -> Result<Spot, String> {
                 return Err(MORE_LINES.into());
             }
             // it is the end of its line
-            return Ok(Spot::Below(
-                below,
-                trimmed(l, l.len() - said.len()..l.len()),
-            ));
+            let at = trimmed(l, l.len() - said.len()..l.len());
+            return match is_whole(&l[at.clone()]) {
+                true => Ok(Spot::Below(below, at)),
+                false => Err(MARKS.into()),
+            };
         }
         return Err(
             "The app did not find where this check is written. Change it in the file".into(),
@@ -293,9 +325,9 @@ pub(super) fn plan_item(
     let ix = line as usize - 1;
     own_line(f, ix)?;
     let new = match part {
-        Part::Text => one_line(to, "The text", MAX_WORDS)?,
+        Part::Text => as_one_line(&seen(to, was), "The text", MAX_WORDS)?,
         Part::Check if to.trim().is_empty() => String::new(),
-        Part::Check => one_line(to, "The check", done_when::MAX_CHECK)?,
+        Part::Check => as_one_line(&seen(to, was), "The check", done_when::MAX_CHECK)?,
     };
     if new == was {
         return Err(SAME.into());
@@ -406,13 +438,10 @@ fn goal_spans(f: &File, g: &Goal) -> Result<GoalSpans, String> {
     let rest = &said[id..];
     let bare = rest.trim_start_matches([']', ':', '.', ')', ' ', '-', '–', '—']);
     let text = trimmed(line, end - bare.len()..end);
-    // a mark that opens before the text or closes after it
-    let odd = |s: &str| s.matches("**").count() % 2 == 1 || s.matches('`').count() % 2 == 1;
-    if id == 0 || odd(&line[text.clone()]) {
-        return Err(
-            "The marks around this goal's text cannot be told from it. Change it in the file"
-                .into(),
-        );
+    // "[G1](page) Fast": the id alone is the link
+    let link = bare.len() == rest.len() && rest.starts_with('(');
+    if id == 0 || link || !is_whole(&line[text.clone()]) {
+        return Err(MARKS.into());
     }
     Ok(GoalSpans {
         text,
@@ -422,13 +451,16 @@ fn goal_spans(f: &File, g: &Goal) -> Result<GoalSpans, String> {
     })
 }
 
-fn goal_check(line: &str, at: &GoalSpans) -> String {
+fn goal_check(line: &str, at: &GoalSpans) -> Result<String, String> {
     let raw = at.check.clone().map_or("", |c| &line[c]);
-    match goals::said(raw) {
+    if !at.table && !is_whole(raw) {
+        return Err(MARKS.into());
+    }
+    Ok(match goals::said(raw) {
         Some(_) if at.table => unescaped(raw),
         Some(_) => raw.trim().to_string(),
         None => String::new(),
-    }
+    })
 }
 
 fn goal_text(line: &str, at: &GoalSpans) -> String {
@@ -468,7 +500,10 @@ pub fn goal(root: &Path, file: &str, line: u32, id: &str) -> Result<Words, Strin
     let l = f.lines[line as usize - 1];
     Ok(Words {
         text: Some(goal_text(l, &at)),
-        check: (!at.table || at.check.is_some()).then(|| goal_check(l, &at)),
+        check: match at.table && at.check.is_none() {
+            true => None,
+            false => goal_check(l, &at).ok(),
+        },
     })
 }
 
@@ -489,14 +524,14 @@ pub(super) fn plan_goal(
     let l = f.lines[ix];
     let (now, what) = match part {
         Part::Text => (goal_text(l, &at), "The goal"),
-        Part::Check => (goal_check(l, &at), "The success check"),
+        Part::Check => (goal_check(l, &at)?, "The success check"),
     };
     if now != was {
         return Err(STALE.into());
     }
     let mut new = match to.trim().is_empty() && part == Part::Check {
         true => String::new(),
-        false => one_line(to, what, MAX_WORDS)?,
+        false => as_one_line(&seen(to, was), what, MAX_WORDS)?,
     };
     if part == Part::Text && at.mark.is_some() {
         // the stop before "Success check:" is there already
@@ -656,8 +691,8 @@ fn section_line(l: &str, old: &[&str]) -> Result<String, String> {
     if old.contains(&l) {
         return Ok(l.into());
     }
-    let seen: String = l.chars().filter(|c| !unseen(*c)).collect();
-    let l = plain_text(&seen.replace('\t', "    ")).replace("<!--", "< !--");
+    let l = seen(l, &old.join("\n"));
+    let l = plain_text(&l.replace('\t', "    ")).replace("<!--", "< !--");
     let l = l.trim_end().replace("-->", "-- >");
     let rule = l.trim().len() > 1 && l.trim().chars().all(|c| matches!(c, '-' | '='));
     if is_fence(&l) || rule {

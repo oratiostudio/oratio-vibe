@@ -157,6 +157,61 @@ fn a_comment_that_is_there_is_never_made_visible() {
 }
 
 #[test]
+fn a_mark_that_opens_or_closes_outside_the_words_is_never_cut() {
+    let list =
+        "- [ ] Sell\n  **Done when: one is sold**\n- [ ] Bake\n  **Done when:** it is **hot**\n";
+    let goals = "- [G1 Fast](a.md)\n- [G2](b.md) Calm\n- __G3 Safe__\n- G4 Small. **Check: x**\n- G5 Big (success check: y)\n- [G6] See [it](c.md)\n";
+    let t = with(&[("ROADMAP.md", list), ("GOALS.md", goals)]);
+    assert_eq!(now_of(&t, &item(&t, "Sell")).check, None);
+    assert_eq!(why(&t, &edit(&t, "Sell", Part::Check, "two")), MARKS);
+    assert_eq!(
+        becomes(&t, &edit(&t, "Bake", Part::Check, "it is done")),
+        "  **Done when:** it is done"
+    );
+    for id in ["G1", "G2", "G3"] {
+        assert_eq!(
+            why(&t, &goal_edit(&t, id, Part::Text, "New")),
+            MARKS,
+            "{id}"
+        );
+    }
+    for id in ["G4", "G5"] {
+        assert_eq!(why(&t, &goal_edit(&t, id, Part::Check, "z")), MARKS, "{id}");
+    }
+    let e = goal_edit(&t, "G4", Part::Text, "Tiny");
+    assert_eq!(becomes(&t, &e), "- G4 Tiny. **Check: x**");
+    let e = goal_edit(&t, "G6", Part::Text, "Look");
+    assert_eq!(becomes(&t, &e), "- [G6] Look");
+}
+
+#[test]
+fn what_joins_letters_and_emoji_stays_where_it_was() {
+    let (emoji, word) = (
+        "\u{1f469}\u{200d}\u{1f4bb}",
+        "\u{645}\u{6cc}\u{200c}\u{62e}",
+    );
+    let t = with(&[
+        ("ROADMAP.md", &format!("- [ ] Ad the {emoji} page {word}\n")),
+        (
+            "DESIGN.md",
+            &format!("# Shop\n## Non-goals\n- No {emoji}\n"),
+        ),
+    ]);
+    let e = edit(
+        &t,
+        "page",
+        Part::Text,
+        &format!("Add the {emoji} page {word}\u{200b}\u{200d}"),
+    );
+    assert_eq!(
+        becomes(&t, &e),
+        format!("- [ ] Add the {emoji} page {word}")
+    );
+    let e = not_for_edit(&t, &format!("- Never {emoji}\u{200b}"));
+    assert_eq!(becomes(&t, &e), format!("- Never {emoji}"));
+}
+
+#[test]
 fn words_that_changed_since_the_owner_read_them_are_left() {
     // the item's hash is that of a shortened text
     let row = format!("- [ ] {}", "word ".repeat(60));
@@ -331,7 +386,7 @@ fn a_goal_changes_in_its_own_place() {
         ("G1", Text, "Opens **fast**", "there now"),
         ("G4", Text, "Small. Check: 1 MB", "read back"),
         ("G5", Text, "Stops", "more than one line"),
-        ("G6", Text, "Thin", "marks around"),
+        ("G6", Text, "Thin", "bold mark"),
     ] {
         let e = goal_edit(&t, id, part, to);
         assert!(why(&t, &e).contains(says), "{to}: {}", why(&t, &e));

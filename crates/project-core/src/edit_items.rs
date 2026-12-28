@@ -759,6 +759,11 @@ fn plan_priority(
 /// One line of the owner's or of an AI: nothing unseen, no control characters, and no start of a comment, which would hide what follows.
 fn one_line(s: &str, what: &str, most: usize) -> Result<String, String> {
     let seen: String = s.chars().filter(|c| !unseen(*c)).collect();
+    as_one_line(&seen, what, most)
+}
+
+/// The same for a text from which what is unseen was taken already.
+fn as_one_line(seen: &str, what: &str, most: usize) -> Result<String, String> {
     let one =
         plain_text(&seen.split_whitespace().collect::<Vec<_>>().join(" ")).replace("<!--", "< !--");
     let one = one.trim().to_string();

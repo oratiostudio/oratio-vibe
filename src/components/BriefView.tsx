@@ -14,18 +14,20 @@ export function BriefView({ p, useGh, masked, edit }: { p: Project; useGh: boole
   const [page, setPage] = useState<BriefPage | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const share = useShareChanges();
+  // the scan does not hold the document, so a save alone may bring no new project
+  const [saves, setSaves] = useState(0);
   useEffect(() => {
     let live = true;
     api.brief(p, useGh).then((b) => { if (live) { setPage(b); setErr(null); } }, (e) => { if (live) { setPage(null); setErr(String((e as Error)?.message ?? e)); } });
     return () => { live = false; };
-  }, [p, useGh, share]);
+  }, [p, useGh, share, saves]);
   return (
     <section className="panel" aria-label="Project brief">
       <div className="ph"><h2>Project brief</h2></div>
       <p className="pnote">Read from the project's own files. A coding agent gets it with every hand-off, in the prompt when you start an item, a worktree or Plan next, and when it asks over MCP. To change it, change the files. With Edit items on, on the board, what it will not do can be changed here, and the goals under Goals.</p>
       {err !== null && <p className="pnote" role="alert">The brief could not be read{!masked && `: ${errorText(err, masked)}`}</p>}
       {!page && err === null && <p className="pnote" role="status">Reading…</p>}
-      {page && <BriefBody page={page} masked={masked} remote={!!p.remoteOnly} notForEdit={edit && <NotForEdit p={p} edit={edit} />} />}
+      {page && <BriefBody page={page} masked={masked} remote={!!p.remoteOnly} notForEdit={edit && <NotForEdit p={p} edit={{ ...edit, onSaved: () => { edit.onSaved(); setSaves((n) => n + 1); } }} />} />}
       {!p.remoteOnly && <SharePrivateSwitch projectPath={p.path} visibility={visibilityOf(p)} />}
     </section>
   );

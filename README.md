@@ -342,7 +342,7 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - **One change at a time, and only that.** The rest of the file stays as it was. If the file changed since the preview, or another item would read
   differently afterwards, nothing is written and the app says why. An answer in a list gets the date and "the owner"; in a table they go into its date and by columns, where it has them.
 - The state of checkboxes and of rows in a table with a Status column can be changed, the priority of rows in other tables too. What the app cannot write so that it reads it back the same, it leaves to you: for example a text that goes on over more than one line.
-  New words cannot change an item's id, state or priority, or what other items wait for. An approval of a run goes by an item's words: approve again after you change them. "Blocked" comes
+  New words cannot change an item's id, state or priority, or what other items of the project wait for. A row in another project that names the item by its text (`depends on Shop: Sell bread`) is not checked: change it too, or it no longer waits. An approval of a run goes by an item's words: approve again after you change them. "Blocked" comes
   from an item's words, so it is changed in the file. Issues, specs and code TODOs are not changed here.
 - **Nothing is committed or sent to GitHub.** You commit the change yourself. Each save is noted in the
   [saved record](#the-saved-record-and-the-audit-export).

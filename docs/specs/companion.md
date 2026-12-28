@@ -117,7 +117,8 @@ switch of [Edit items](managed-program.md#65-step-11-add-and-edit-items-in-the-a
 - **An item's text changes only the text.** Refused is one with which its id, state or priority would be another, one that another item has, and one after which an item in any
   tracker of the project would wait for something else.
 - **Left to the file:** words that go on in the next line, a table row where no column surely names the task, a goal in a table without a column for its check, taking away a check that
-  has a line of its own, words with a comment in them, a section with headings or code in it, and one that shares its heading with what the product is for or who uses it.
+  has a line of its own, words with a comment in them or inside a bold mark or link that starts or ends elsewhere, a section with headings or code in it, and one that shares its heading with what the product is for or who uses it.
+- Rows of other projects that name an item by its text are not checked. The form says so.
 - Notes on an item without an id are kept under its old words. The item's page says so.
 - An approval of a run goes by the item's text (of a long one, its first 240 characters). The app tells the owner to approve again after a change.
 - Not in it: adding or taking out a goal, and what the product is for and who uses it.
