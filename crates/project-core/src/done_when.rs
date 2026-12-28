@@ -379,6 +379,17 @@ mod tests {
     }
 
     #[test]
+    fn a_column_of_an_unknown_name_says_what_an_id_does_not() {
+        let md = "# Roadmap\n| ID | Acceptance criteria | Status | User story |\n|---|---|---|---|\n| US-1 | LLAMA | todo | Export as CSV |\n| 2 | LLAMA | todo | Print |\n\n| Done when | Acceptance | Deliverable | Status |\n|---|---|---|---|\n| LLAMA | LLAMA | A manual | todo |\n\n| Deliverable | Done when | Cost | Status |\n|---|---|---|---|\n| Shed | LLAMA | $90 | todo |\n";
+        let got = rows(md);
+        let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
+        assert_eq!(
+            titles,
+            ["US-1 — Export as CSV", "2 — Print", "A manual", "Shed"]
+        );
+    }
+
+    #[test]
     fn a_row_of_a_table_has_its_first_two_cells_without_the_check() {
         let long = "LLAMA ".repeat(60);
         let md = format!("# Roadmap\n| Task | Done when | Cost | Status |\n|---|---|---|---|\n| Shed | LLAMA stands \\| dry | $90 | todo |\n| Door (done when: LLAMA token) | LLAMA shuts | $90 | todo |\n| Roof | LLAMA a | pipe | $90 | todo |\n| Wall | {long} | $90 | todo |\n| Gate | - | $90 | todo |\n| Path (done when: a | LLAMA) | | $90 | todo |\n\n| ID | Task | Done when | Status |\n|---|---|---|---|\n| A1 | Lamp (done when: LLAMA \\| lit) | | todo |\n\n| Done when | Task | Status |\n|---|---|---|\n| LLAMA first | | todo |\n| LLAMA P0 | Hedge | todo |\n");

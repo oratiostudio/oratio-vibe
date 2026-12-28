@@ -6,7 +6,7 @@ import type { ApprovedItem, CostFigure, HeldItem, Item, LedgerRow, LedgerStatus,
  * a changed key means the ticks no longer fit and start again.
  */
 export function queueKey(p: Pick<Project, "items">, entries: { id: string }[]): string {
-  const hash = new Map(p.items.map((i) => [i.id, i.doneWhen === undefined ? i.hash : `${i.hash}:${i.doneWhen}`]));
+  const hash = new Map(p.items.map((i) => [i.id, i.doneWhen === undefined ? i.hash : `${i.hash}:${titleOf(i)}:${i.doneWhen}`]));
   return entries.map((e) => `${e.id}:${hash.get(e.id) ?? ""}`).join("\n");
 }
 
@@ -58,10 +58,10 @@ export function buildApproval(p: Project, order: string[], included: Set<string>
 
 /**
  * Approved items whose tracker row is no longer there as approved. Ids shift between scans, so rows are
- * matched by file, text hash and, where one was approved, acceptance check: a row that was edited or finished no longer matches.
+ * matched by file, text hash and, where one was approved, title and acceptance check: a row that was edited or finished no longer matches.
  */
 export function changedSince(p: Project, rec: RunRecord): ApprovedItem[] {
-  return rec.items.filter((a) => !p.items.some((i) => i.file === a.file && i.hash === a.hash && (a.doneWhen === undefined || i.doneWhen === a.doneWhen)));
+  return rec.items.filter((a) => !p.items.some((i) => i.file === a.file && i.hash === a.hash && (a.doneWhen === undefined || i.doneWhen === a.doneWhen) && (a.bare === undefined || i.bare === a.bare)));
 }
 
 export const LEDGER_META: Record<LedgerStatus, { glyph: string; label: string; lane: "now" | "next" | "blocked" | "done" }> = {

@@ -656,6 +656,12 @@ pub(crate) fn task_col<'a>(header: impl IntoIterator<Item = &'a str>) -> Option<
     })
 }
 
+/// Whether a table cell holds a number or an id, and no words.
+pub(crate) fn is_only_an_id(cell: &str) -> bool {
+    let cell = clean(cell);
+    !cell.chars().any(char::is_alphabetic) || row_id(&cell).as_deref() == Some(cell.trim())
+}
+
 /// Whether a table cell says nothing.
 pub(crate) fn is_blank(cell: &str) -> bool {
     matches!(cell.trim(), "" | "—" | "-")
@@ -683,8 +689,9 @@ impl Body {
         }
     }
 
-    /// Of a table row. `text` are the cells of [`split_row`] that make up its text, each with its place in `line`.
-    fn of_cells(text: &[(usize, &str)], line: &str, table: &Checks) -> Body {
+    /// Of a table row. `text` are the cells of [`split_row`] that make up its text, each with its place in `line`; `status` is the place of
+    /// the one that says its state.
+    fn of_cells(text: &[(usize, &str)], status: Option<usize>, line: &str, table: &Checks) -> Body {
         let cells = done_when::cells(line);
         // `split_row` makes several cells of one that has a `\|`
         let each = cells.iter().enumerate();
@@ -708,10 +715,19 @@ impl Body {
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
         let whole = join(text.iter().map(|(_, c)| *c));
         // a check among the first cells does not take the place of the task
-        if at.iter().any(|c| is_check(*c)) {
-            let task = table.task.filter(|c| extra == 0 && !at.contains(c));
-            let says = |c: &usize| cells.get(*c).is_some_and(|c| !is_blank(&c.0));
-            at.extend(task.filter(says));
+        if extra == 0 && at.iter().any(|c| is_check(*c)) {
+            let status = status.and_then(|n| of.get(n));
+            let more = |c: &usize| {
+                let says = cells.get(*c).is_some_and(|c| !is_blank(&c.0));
+                says && !at.contains(c) && !is_check(*c) && Some(c) != status
+            };
+            // without a column of a known name, the next one, where the first cells say no more than an id
+            let mut own = at.iter().filter(|c| !is_check(**c));
+            let task = table.task.filter(more).or_else(|| {
+                (table.task.is_none() && own.all(|c| is_only_an_id(&cells[*c].0)))
+                    .then(|| (0..cells.len()).find(more))?
+            });
+            at.extend(task);
         }
         let own = match at
             .iter()
@@ -971,7 +987,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             .map(|(ix, c)| (ix, c.as_str()))
                             .take(2)
                             .collect();
-                        let body = Body::of_cells(&parts, line, &checks);
+                        let body = Body::of_cells(&parts, ix_status, line, &checks);
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }

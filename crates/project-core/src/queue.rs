@@ -444,23 +444,30 @@ const SKIP_DIRS: &[&str] = &[
     "Pods",
 ];
 
-/// The approved rows that are no longer unfinished rows with the same text and acceptance check under the same heading of the same file. Their line
+/// The approved rows that are no longer unfinished rows with the same text, title and acceptance check under the same heading of the same file. Their line
 /// may differ, except where several rows are equal: then only the line says which one was approved.
 pub fn changed_rows<'a>(
     now: &[Item],
     approved: &'a [crate::handoff::ApprovedItem],
 ) -> Vec<&'a crate::handoff::ApprovedItem> {
-    type Row<'a> = (&'a str, &'a str, &'a str, &'a str, Option<&'a str>);
+    // the title can hold words that are not in the text: those after a long check, or of a cell further on
+    type Row<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        (&'a str, &'a str),
+        Option<&'a str>,
+    );
     let mut rows: HashMap<Row, Vec<&Item>> = HashMap::new();
     for i in now {
         let check = i.done_when.as_deref();
-        rows.entry((&i.file, &i.section, &i.hash, &i.text, check))
+        rows.entry((&i.file, &i.section, &i.hash, (&i.text, i.title()), check))
             .or_default()
             .push(i);
     }
     let row = |a: &'a crate::handoff::ApprovedItem| -> Row<'a> {
         let check = a.done_when.as_deref();
-        (&a.file, &a.section, &a.hash, &a.text, check)
+        (&a.file, &a.section, &a.hash, (&a.text, a.title()), check)
     };
     let mut times: HashMap<Row, usize> = HashMap::new();
     for a in approved {
@@ -996,6 +1003,37 @@ pub(crate) mod tests {
             assert_eq!(now.hash, seen.hash);
             assert_eq!(changed_rows(&[now], &sent).len(), 1);
         }
+        // words that the text, cut or not, does not hold: those after a long check, and of a cell further on
+        let long = "it runs ".repeat(35);
+        let staging = |on: &str| {
+            read(
+                "i0",
+                &format!("- [ ] Move (done when: {long}) on {on} only"),
+            )
+        };
+        let table = |task: &str| {
+            let md = format!("| ID | Done when | Task | Status |\n|---|---|---|---|\n| A1 | it runs | {task} | todo |");
+            read("i0", &md)
+        };
+        for (seen, now) in [
+            (staging("staging"), staging("production")),
+            (table("Export"), table("Delete all")),
+        ] {
+            assert_eq!((&now.hash, &now.done_when), (&seen.hash, &seen.done_when));
+            let sent = [approved(&seen)];
+            assert!(changed_rows(&[seen], &sent).is_empty());
+            assert_eq!(changed_rows(&[now], &sent).len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_ledger_row_names_an_item_only_by_a_title_of_its_own() {
+        let one = read("i0", "- [ ] Docs (done when: the export opens)");
+        let other = read("i1", "- [ ] Docs (done when: the import opens)");
+        let named = |all: &[Item]| one.is_named("Docs", all);
+        assert!(named(std::slice::from_ref(&one)));
+        assert!(!named(&[one.clone(), other]));
+        assert!(one.is_named(&one.text, &[]));
     }
 
     #[test]

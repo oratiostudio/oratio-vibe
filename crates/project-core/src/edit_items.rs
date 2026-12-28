@@ -328,10 +328,11 @@ fn tick() -> &'static Regex {
 }
 
 /// One row, wherever it moved in the file.
-type Said<'a> = (&'a str, Option<&'a str>, State, Kind);
+type Said<'a> = (&'a str, &'a str, Option<&'a str>, State, Kind);
 
 fn said(it: &Item) -> Said<'_> {
-    (&it.text, it.done_when.as_deref(), it.state, it.kind)
+    let check = it.done_when.as_deref();
+    (&it.text, it.title(), check, it.state, it.kind)
 }
 
 /// The items as they would be read, once every row but the one at `line` is seen to be as it was.
@@ -570,9 +571,16 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 .filter(|(_, c)| Some(c) != status.as_ref() && !parse::is_blank(&line[c.clone()]))
                 .collect();
             let (two, others) = filled.split_at(filled.len().min(2));
-            let task = parse::task_col(header.iter().map(String::as_str))
+            let named = parse::task_col(header.iter().map(String::as_str));
+            let ids_only = || {
+                let mut own = two.iter().filter(|(n, _)| !is_check(n));
+                named.is_none() && own.all(|(_, c)| parse::is_only_an_id(&line[c.clone()]))
+            };
+            let task = others
+                .iter()
+                .find(|(n, _)| Some(*n) == named)
+                .or_else(|| others.iter().find(|(n, _)| !is_check(n) && ids_only()))
                 .filter(|_| two.iter().any(|(n, _)| is_check(n)));
-            let task = others.iter().filter(|(n, _)| Some(*n) == task);
             let mut of_text = two
                 .iter()
                 .chain(task)

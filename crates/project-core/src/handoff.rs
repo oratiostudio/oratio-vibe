@@ -34,8 +34,11 @@ pub fn from_tracker(rows: &[crate::Item], items: &mut [ApprovedItem]) {
         let same = |r: &&crate::Item| {
             r.file == a.file && r.hash == a.hash && r.section == a.section && r.text == a.text
         };
-        // of equal rows, the one with the check that was shown, as in `queue::changed_rows`; then the one at its line
-        let other = |r: &&crate::Item| (r.done_when != a.done_when, r.line != a.line);
+        // of equal rows, the one with the check and title that were shown, as in `queue::changed_rows`; then the one at its line
+        let other = |r: &&crate::Item| {
+            let shown = r.done_when == a.done_when && r.title() == a.title();
+            (!shown, r.line != a.line)
+        };
         if let Some(r) = rows.iter().filter(same).min_by_key(other) {
             (a.done_when, a.bare) = (r.done_when.clone(), r.bare.clone());
         }

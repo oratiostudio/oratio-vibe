@@ -73,9 +73,11 @@ impl Item {
         self.full_text.as_deref().unwrap_or(self.title())
     }
 
-    /// Whether a run ledger that names its rows by their text means this one.
-    pub fn is_named(&self, row: &str) -> bool {
-        row == self.text || row == self.title()
+    /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. A title that several have
+    /// names none of them.
+    pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
+        let one = || all.iter().filter(|i| i.title() == row).count() == 1;
+        row == self.text || (row == self.title() && one())
     }
 }
 

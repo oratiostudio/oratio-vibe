@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Detail } from "../components/Detail";
 import { Board } from "../components/ProjectView";
 import { itemView } from "./board";
-import { checkedLines, checkText } from "./editItems";
+import { checkedLines, checkText, itemsProblem, waitingLines } from "./editItems";
 import { buildApproval, changedSince, queueKey } from "./run";
 import { compose, recompose } from "./follow";
 import { taskPrompt, titleOf } from "./format";
@@ -74,6 +74,19 @@ describe("an item's acceptance check", () => {
     const own = { ...p, items: [it], queue: { ready: [], onHold: [{ id: "i0", reason: "needs a person" }] } } as unknown as Project;
     expect(priorityOf(titleOf(it))).toBeUndefined();
     expect(needsYou([own])[0]).toMatchObject({ text: "Ship", priority: undefined });
+  });
+  it("is written once, and closed", () => {
+    expect(itemsProblem(waitingLines(["Export (done when: the file opens"], ["Shed"]))).toContain("not closed");
+    expect(itemsProblem(checkedLines(["Export (done when: it (all) opens)"], "it prints"))).toContain("one acceptance check");
+    expect(itemsProblem(checkedLines(waitingLines(["Export"], ["Shed"]), "it (all) `f(` opens"))).toBeNull();
+    expect(itemsProblem(["Say `(done when: x` in the guide (done when: `f(` works)"])).toBeNull();
+  });
+  it("lets no other title pass for the one that was shown", () => {
+    const now = [{ ...p.items[0], bare: "Sell it" }, p.items[1]];
+    const queue = { ready: [{ id: "i0", hash: "i0" }], onHold: [] };
+    expect(recompose(compose(p.items, queue), now, queue, true).included.size).toBe(0);
+    expect(queueKey({ items: now }, queue.ready)).not.toBe(queueKey(p, queue.ready));
+    expect(changedSince({ ...p, items: now }, { items: [p.items[0]] } as unknown as RunRecord)).toHaveLength(1);
   });
   it("can be written for one new item, whole whatever is in it", () => {
     expect(checkText("a) b (c\nd `e`")).toBe("a] b [c d 'e'");

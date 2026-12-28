@@ -1040,7 +1040,7 @@ fn candidate_row(
     let ledger_rows: Vec<Value> = ledger
         .iter()
         .enumerate()
-        .filter(|(_, r)| r.status == "merged" && (items.iter().any(|i| i.is_named(&r.item)) || wt.is_some_and(|w| w.ledger_row.as_deref() == Some(r.item.as_str()))))
+        .filter(|(_, r)| r.status == "merged" && (items.iter().any(|i| i.is_named(&r.item, &p.items)) || wt.is_some_and(|w| w.ledger_row.as_deref() == Some(r.item.as_str()))))
         .map(|(n, r)| json!({ "row": if open { r.item.clone() } else { format!("row {}", n + 1) }, "status": r.status, "pr": r.pr }))
         .collect();
     let finished_items: Vec<Value> = items

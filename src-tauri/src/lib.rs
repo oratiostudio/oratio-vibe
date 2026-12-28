@@ -2810,6 +2810,8 @@ mod tests {
             let mut seen = sent();
             seen[0].done_when = Some("llamas arrive".into());
             seen[0].bare = Some("forged by the window".into());
+            assert!(refuse_changed(&proj, &seen).is_err(), "forged");
+            seen[0].bare = None;
             let approved = refuse_changed(&proj, &seen).unwrap();
             // a change after the comparison is not what was approved
             let shown_file = std::fs::read_to_string(proj.join("ROADMAP.md")).unwrap();
