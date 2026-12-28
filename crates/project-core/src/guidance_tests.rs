@@ -387,6 +387,58 @@ fn a_worktree_of_a_submodule_asks_the_submodules_checkout() {
 }
 
 #[test]
+fn a_checkout_that_calls_itself_bare_or_is_gone_keeps_its_word() {
+    let private = "schema = 1\nvisibility = \"private\"\n";
+    // GitHub says public, and so does the worktree's branch
+    let given = |wt: &Path, data: &Path| {
+        let p = Project {
+            path: wt.to_string_lossy().into_owned(),
+            manifest: manifest::read(wt),
+            github_visibility: Visibility::Public,
+            ..Project::default()
+        };
+        for_output(&p, Some(data)).notes.len()
+    };
+    let (t, data, app) = fixture("public");
+    git(&app, &["init", "-q"]);
+    commit_all(&app);
+    let wt = t.path().join("wt");
+    worktree(&app, &wt);
+    write(&data, &app, "llama", 1);
+    assert_eq!(given(&wt, &data), 1);
+    fs::write(app.join(".agentic/project.toml"), private).unwrap();
+    git(&app, &["config", "core.bare", "true"]);
+    assert_eq!(given(&wt, &data), 0);
+
+    // a git folder that stands elsewhere and does not say where the checkout is: only a share opens the notes
+    let (t, data, app) = fixture("public");
+    let store = t.path().join("store.git");
+    git(
+        &app,
+        &["init", "-q", "--separate-git-dir", store.to_str().unwrap()],
+    );
+    commit_all(&app);
+    let wt = t.path().join("wt");
+    worktree(&app, &wt);
+    write(&data, &wt, "llama", 1);
+    assert_eq!(given(&wt, &data), 0);
+    let real = wt.canonicalize().unwrap();
+    exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+    assert_eq!(given(&wt, &data), 1);
+    assert!(text_open(&wt, &data, false));
+}
+
+fn commit_all(dir: &Path) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "x"]);
+}
+
+fn worktree(dir: &Path, at: &Path) {
+    let at = at.to_str().unwrap();
+    git(dir, &["worktree", "add", "-q", at, "-b", "w"]);
+}
+
+#[test]
 fn a_file_name_cannot_pass_for_the_words_of_the_owner() {
     let (_t, data, app) = fixture("public");
     let item = ItemRef {
