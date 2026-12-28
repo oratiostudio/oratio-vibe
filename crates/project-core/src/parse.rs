@@ -909,13 +909,18 @@ fn ends_text(line: &str) -> bool {
     re(&R, rule).is_match(line)
 }
 
-/// Whether a line right below the text of a list row is more of it, though [`is_more_text`] takes it for something else: only a list from 1
-/// on can begin there, unless the row is numbered too, and a line with a "|" may be no table.
-fn is_still_text(line: &str, bullet: bool) -> bool {
-    let line = line.trim_start();
-    let number = line.trim_start_matches(|c: char| c.is_ascii_digit());
-    let number = &line[..line.len() - number.len()];
-    line.starts_with('|') || bullet && !number.is_empty() && number != "1" && is_list_row(line)
+/// Whether a line right below the text of the list row `row` is more of it, though [`is_more_text`] takes it for something else: in a row
+/// that is not numbered only a list from 1 on can begin, and a line with a "|" is no table without the line of dashes below it.
+fn is_still_text(line: &str, next: Option<&&str>, row: &str) -> bool {
+    let text = line.trim_start();
+    if text.starts_with('|') {
+        return !next.is_some_and(|n| is_separator(&split_row(n)));
+    }
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let bullet = !row.trim_start().starts_with(|c: char| c.is_ascii_digit());
+    // further out it is a list beside the row
+    let inside = indentation(line) > indentation(row);
+    bullet && inside && digits > 0 && &text[..digits] != "1" && is_list_row(text)
 }
 
 /// A "Done when:" line below a row, while the lines after it are more of the check: its text goes on, or they are nested in it.
@@ -1002,10 +1007,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         let ln = i + 1;
         let indent = indentation(line);
         goes_on = goes_on.filter(|at| {
-            let bullet = !lines[items[*at].line as usize - 1]
-                .trim_start()
-                .starts_with(|c: char| c.is_ascii_digit());
-            is_more_text(line) && !ends_text(line) || is_still_text(line, bullet)
+            let row = lines[items[*at].line as usize - 1];
+            let text = is_more_text(line) && !ends_text(line);
+            text || is_still_text(line, lines.get(i + 1), row)
         });
         if let Some(item) = goes_on {
             go_on(&mut items[item].source.row, line);
@@ -1902,6 +1906,8 @@ mod tests {
                 vec![row("One in 2027. Then two | three")],
             ),
             ("- [ ] One\n  1. a\n", vec![row("One")]),
+            ("- [ ] One\n2. Two\n", vec![row("One")]),
+            ("- [ ] One\n| a |\n|---|\n| b |\n", vec![row("One")]),
             // a subtask is no part of a check that does not announce it
             (
                 "- [ ] One\n  Done when: a\n  - [ ] Two\n",
