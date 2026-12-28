@@ -656,56 +656,41 @@ fn task_col<'a>(header: impl IntoIterator<Item = &'a str>) -> Option<usize> {
     })
 }
 
-/// Whether a table cell holds only an id, a number or a priority: `US-1.2`, `[A1]`, `T1a (P1)`, `3`.
+/// Whether a table cell holds only an id, a number or a priority: `US-1.2`, `[A1]`, `T1a (P1)`, `3)`. Not a word with a digit in it, as `2FA`.
 pub(crate) fn is_only_an_id(cell: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = re(
         &R,
-        r"^\[?#?(?:[A-Za-z]{0,5}[-_.]?\d[A-Za-z0-9._-]*)?\]?\s*(?:\(?P[0-3]\)?)?$",
+        r"^\W*(?:(?:[A-Za-z]{1,5}-|[A-Z]{1,3})\d+(?:[.-]\d+)*[a-d]?)?\W*(?:P[0-3]\W*)?$",
     );
-    r.is_match(clean(cell).trim())
+    let cell = clean(cell);
+    !cell.chars().any(char::is_alphabetic) || r.is_match(&cell)
 }
 
 /// A column that says something about a row other than what it is.
 fn is_about(name: &str) -> bool {
-    let n = norm(name);
     any(
-        &n,
+        &norm(name),
         &[
-            "depends",
-            "blocked",
-            "blocker",
-            "waits",
-            "needs",
-            "after",
-            "priority",
-            "owner",
-            "assignee",
-            "who",
-            "by",
-            "estimate",
-            "effort",
-            "size",
-            "points",
-            "cost",
-            "budget",
+            "depends", "blocked", "blocker", "waits", "needs", "after", "priority", "owner",
+            "assignee", "who", "by", "estimate", "effort", "size", "points", "cost", "budget",
+            "due", "date", "when", "target", "pr", "link", "links", "type", "kind", "risk",
+        ],
+    )
+}
+
+/// A column that may say what a row is, where no other does.
+fn is_loose(name: &str) -> bool {
+    any(
+        &norm(name),
+        &[
             "notes",
             "note",
             "comment",
             "comments",
-            "due",
-            "date",
-            "when",
-            "target",
-            "pr",
-            "link",
-            "links",
-            "type",
-            "kind",
             "area",
             "phase",
             "milestone",
-            "risk",
         ],
     )
 }
@@ -727,8 +712,13 @@ pub(crate) fn stand_in(
     if (named.is_some() && !has(own)) || !own.iter().all(|(_, c)| is_only_an_id(c)) {
         return None;
     }
-    let what = |(n, c): &&(usize, &str)| !is_about(&header[*n]) && !is_only_an_id(c);
-    others.iter().find(what).map(|(n, _)| *n)
+    let mut what: Vec<usize> = others
+        .iter()
+        .filter(|(n, c)| !is_about(&header[*n]) && !is_only_an_id(c))
+        .map(|(n, _)| *n)
+        .collect();
+    what.sort_by_key(|n| is_loose(&header[*n]));
+    what.first().copied()
 }
 
 /// Whether a table cell says nothing.

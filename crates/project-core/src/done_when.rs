@@ -387,11 +387,16 @@ mod tests {
             titles,
             ["US-1 — Export as CSV", "2 — Print", "A manual", "Shed"]
         );
-        let md = "# Roadmap\n| Ticket | Acceptance criteria | Priority | Depends on | Summary | Status |\n|---|---|---|---|---|---|\n| AB-1.2 | LLAMA | P1 | A1 | Export as CSV | todo |\n| [b2] (P1) | LLAMA | P1 | waiting for legal | Print | todo |\n";
+        let md = "# Roadmap\n| Ticket | Acceptance criteria | Priority | Depends on | Summary | Status |\n|---|---|---|---|---|---|\n| AB-1.2 | LLAMA | P1 | A1 | Export as CSV | todo |\n| [B2] (P1) | LLAMA | P1 | waiting for legal | Print | todo |\n";
         let got = rows(md);
         let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
-        assert_eq!(titles, ["AB-1.2 — Export as CSV", "[b2] (P1) — Print"]);
+        assert_eq!(titles, ["AB-1.2 — Export as CSV", "[B2] (P1) — Print"]);
         assert!(got.iter().all(|i| i.state == crate::State::Todo));
+        // a word with a digit in it is no id
+        let md = "# Roadmap\n| ID | Acceptance criteria | Notes | Summary | Status |\n|---|---|---|---|---|\n| 1) | LLAMA | soon | 2FA | todo |\n| – | LLAMA | soon | Print | todo |\n\n| Feature | Acceptance criteria | Evidence | Status |\n|---|---|---|---|\n| i18n | LLAMA | docs/lang.md | todo |\n\n| # | Done when | Milestone | Status |\n|---|---|---|---|\n| 1 | LLAMA | Foundation | todo |\n";
+        let got = rows(md);
+        let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
+        assert_eq!(titles, ["1) — 2FA", "– — Print", "i18n", "1 — Foundation"]);
     }
 
     #[test]

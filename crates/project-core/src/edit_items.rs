@@ -580,10 +580,10 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 .any(|(n, _)| is_check(n))
                 .then(|| parse::stand_in(&header, &said(two), &said(others)))
                 .flatten();
-            let task = others.iter().filter(|(n, _)| Some(*n) == task);
+            let standing_in = others.iter().filter(|(n, _)| Some(*n) == task);
             let mut of_text = two
                 .iter()
-                .chain(task)
+                .chain(standing_in)
                 .filter(|(n, _)| !is_check(n))
                 .map(|(_, c)| c.clone());
             let (first, second) = (of_text.next().ok_or(ELSEWHERE)?, of_text.next());
@@ -591,7 +591,8 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
                 priority_of(&crate::done_when::blank(&line[c.clone()])).is_some()
             };
             let named = &line[first.clone()];
-            let id = parse::row_id(&clean(named)).is_some() || parse::is_only_an_id(named);
+            let id = parse::row_id(&clean(named)).is_some()
+                || (task.is_some() && parse::is_only_an_id(named));
             let cell = match second {
                 Some(s) if !holds(&first) && (holds(&s) || id) => s,
                 _ => first,

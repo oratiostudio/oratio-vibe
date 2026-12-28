@@ -786,4 +786,11 @@ fn a_priority_goes_to_the_task_that_stands_after_a_check() {
         becomes(&t, &prio(&item(&t, "it prints"), Some("P1"))),
         "| 2 | it prints | the export | Print (P1) | todo |"
     );
+    // without a check, the first cell is what the row is
+    let head = "# Roadmap\n| Feature | Owner | Status |\n|---|---|---|\n";
+    let t = with(&[("ROADMAP.md", &format!("{head}| 2FA | Bo | todo |\n"))]);
+    assert_eq!(
+        becomes(&t, &prio(&item(&t, "2FA"), Some("P1"))),
+        "| 2FA (P1) | Bo | todo |"
+    );
 }
