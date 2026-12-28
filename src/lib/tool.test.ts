@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { afterLaunch, DEFAULT_TOOL, GLOBAL_KEY, PROJECT_KEY, globalTool, isTool, projectTool, setGlobalTool, setProjectTool, toolFor } from "./tool";
+import { afterLaunch, copyOrOffer, DEFAULT_TOOL, GLOBAL_KEY, PROJECT_KEY, globalTool, isTool, projectTool, setGlobalTool, setProjectTool, toolFor } from "./tool";
 
 /** A Map-backed stand-in for the browser's storage and window, since the tests run in Node. */
 beforeEach(() => {
@@ -45,25 +45,41 @@ describe("AI tool choice", () => {
 });
 
 describe("after a launch", () => {
+  const never = () => { throw new Error("copied, so nothing is left to copy"); };
   const r = (o: Partial<{ launched: boolean; pastePrompt: boolean; recordWarning: string }>) => ({ launched: true, command: "cmd", terminal: null, pastePrompt: false, prompt: "the prompt", ...o });
   it("copies the prompt for a tool that cannot be given one", async () => {
     const copied: string[] = [];
-    const msg = await afterLaunch(r({ pastePrompt: true }), "Claude desktop", async (t) => void copied.push(t));
+    const msg = await afterLaunch(r({ pastePrompt: true }), "Claude desktop", never, async (t) => void copied.push(t));
     expect(copied).toEqual(["the prompt"]);
     expect(msg).toContain("paste it");
   });
   it("copies the command when no terminal could start, and says nothing is copied otherwise", async () => {
     const copied: string[] = [];
     const copy = async (t: string) => void copied.push(t);
-    expect(await afterLaunch(r({ launched: false }), "Claude", copy)).toContain("command copied");
+    expect(await afterLaunch(r({ launched: false }), "Claude", never, copy)).toContain("command copied");
     expect(copied).toEqual(["cmd"]);
     copied.length = 0;
-    expect(await afterLaunch(r({}), "Codex", copy)).toBe("Started Codex in Terminal");
+    expect(await afterLaunch(r({}), "Codex", never, copy)).toBe("Started Codex in Terminal");
     expect(copied).toEqual([]);
+  });
+  it("tells of a copy that failed as what it is, not as a failed start", async () => {
+    const refuse = async () => { throw new Error("NotAllowedError"); };
+    const later = vi.fn();
+    expect(await afterLaunch(r({ pastePrompt: true }), "Claude desktop", later, refuse)).toMatch(/^Opened Claude desktop .*not copied yet/);
+    expect(await afterLaunch(r({ launched: false }), "Codex", later, refuse)).toContain("command not copied yet");
+    expect(later.mock.calls).toEqual([[{ what: "prompt", text: "the prompt" }], [{ what: "command", text: "cmd" }]]);
+  });
+  it("keeps a prompt that is read late and refused, to offer it again", async () => {
+    const later = vi.fn();
+    expect(await copyOrOffer("prompt", Promise.resolve("task and brief"), later, async (t) => { await t; throw new Error("NotAllowedError"); })).toBe(false);
+    expect(later.mock.calls).toEqual([[{ what: "prompt", text: "task and brief" }]]);
+    later.mockClear();
+    expect(await copyOrOffer("prompt", "x", later, async () => {})).toBe(true);
+    expect(later).not.toHaveBeenCalled();
   });
   it("says that a start was not recorded, without the reason, which can name a folder", async () => {
     for (const o of [{}, { launched: false }, { pastePrompt: true }]) {
-      const said = await afterLaunch(r({ ...o, recordWarning: "/home/llama: no room" }), "Codex", async () => {});
+      const said = await afterLaunch(r({ ...o, recordWarning: "/home/llama: no room" }), "Codex", never, async () => {});
       expect(said).toContain("could not be added to the saved record.");
       expect(said).not.toContain("llama");
     }

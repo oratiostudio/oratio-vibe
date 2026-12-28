@@ -202,8 +202,10 @@ pub(crate) struct Look {
     pub goals: Vec<Goal>,
     /// Rows without an id.
     pub unnamed: usize,
-    /// A file is there and could not be read.
-    pub unread: bool,
+    /// The files that were looked at.
+    pub files: Vec<String>,
+    /// Those that are there and could not be read.
+    pub unread: Vec<String>,
 }
 
 pub(crate) fn look(root: &Path) -> Look {
@@ -215,7 +217,10 @@ pub(crate) fn look(root: &Path) -> Look {
         let text = Some(file)
             .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
             .and_then(|f| std::fs::read_to_string(f).ok());
-        out.unread |= text.is_none();
+        out.files.push(rel.clone());
+        if text.is_none() {
+            out.unread.push(rel.clone());
+        }
         let (goals, unnamed) = parse_all(&rel, &text.unwrap_or_default());
         add(&mut out.goals, goals);
         out.unnamed += unnamed;

@@ -52,9 +52,13 @@ impl SessionId {
     }
 }
 
-/// One line, at most 4000 characters, and never something a CLI would read as a flag.
+/// One line without control characters, which a terminal would take as keys, at most 4000 characters, and never something a CLI would read as a flag.
 pub fn clean_prompt(prompt: &str) -> String {
-    let mut p: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut p: String = prompt
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
     p = p.chars().take(4000).collect();
     if p.starts_with('-') {
         p = format!("Task: {p}");
@@ -119,8 +123,10 @@ impl Tool {
     }
 }
 
+/// For sh, bash, zsh and fish. In fish `\'` within single quotes is a quote and does not end them, so a backslash stands in double quotes.
 pub fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
+    let parts: Vec<String> = s.split('\\').map(|p| p.replace('\'', r"'\''")).collect();
+    format!("'{}'", parts.join(r#"'"\\"'"#))
 }
 
 /// PowerShell treats the curly single quotes as quote characters too, so every one is doubled.
@@ -268,6 +274,57 @@ pub fn desktop_display(dir: &Path, program: &str) -> String {
     }
 }
 
+/// The longest line that Terminal on macOS surely takes: `do script` types it, and until the shell reads for itself the system drops
+/// what goes past 1024 bytes, with the closing quote.
+const MAX_TYPED: usize = 1000;
+
+/// Long enough for the owner to answer when macOS asks whether the app may open Terminal.
+fn old_file(changed: std::time::SystemTime) -> bool {
+    changed
+        .elapsed()
+        .is_ok_and(|age| age > Duration::from_secs(3600))
+}
+
+/// What to type into a new terminal for `command`: itself, or, where it is too long, a line that runs it from a new file in `temp` that
+/// only the owner can read and that deletes itself first. Also the file, for a caller that could not open the terminal.
+fn typed_command(
+    command: &str,
+    temp: &Path,
+) -> Result<(String, Option<std::path::PathBuf>), String> {
+    use std::io::Write;
+    if command.len() <= MAX_TYPED {
+        return Ok((command.to_string(), None));
+    }
+    // one whose terminal never opened, for example because the owner did not allow it, is still there
+    for e in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let ours = name.starts_with("oratio-start-") && name.ends_with(".sh");
+        let old = |m: std::fs::Metadata| m.is_file() && m.modified().is_ok_and(old_file);
+        if ours && e.metadata().is_ok_and(old) {
+            std::fs::remove_file(e.path()).ok();
+        }
+    }
+    let id = project_core::launches::new_session_id();
+    let file = temp.join(format!("oratio-start-{id}.sh"));
+    let name = sh_quote(&file.to_string_lossy());
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(&file)
+        .and_then(|mut f| f.write_all(format!("/bin/rm -f {name}\n{command}\n").as_bytes()))
+        .map_err(|e| {
+            std::fs::remove_file(&file).ok();
+            format!("The start could not be prepared: {e}")
+        })?;
+    // read by the shell of the window, so that it stays in the project's folder afterwards
+    Ok((format!("source {name}"), Some(file)))
+}
+
 fn spawn_quiet(c: &mut Command) -> Result<(), String> {
     c.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -300,6 +357,18 @@ fn run_helper(c: &mut Command, limit: Duration, failed: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// An error when a path holds a control character: a terminal would take it as a key, whatever the quotes around it.
+fn typeable(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+    let bad = |s: &str| s.chars().any(char::is_control);
+    if bad(&dir.to_string_lossy()) || bad(program) || args.iter().any(|a| bad(a)) {
+        return Err(
+            "A folder name has a control character in it, so nothing was started. Rename that folder."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// Start `tool` (at `program`, its resolved path) with `prompt` in `dir`, in a new terminal window.
 /// When no terminal can be started, `launched` is false and `command` is what to paste.
 pub fn launch(
@@ -310,6 +379,7 @@ pub fn launch(
     prompt: &str,
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Result<Launched, String> {
+    typeable(dir, program, &tool.args(session))?;
     if tool == Tool::ClaudeDesktop {
         run_helper(
             &mut desktop_process(dir, program),
@@ -326,15 +396,21 @@ pub fn launch(
     }
     if cfg!(target_os = "macos") {
         let command = posix_command(dir, tool, program, session, prompt);
+        let (typed, file) = typed_command(&command, &std::env::temp_dir())?;
         let script = format!(
             "tell application \"Terminal\"\nactivate\ndo script {}\nend tell",
-            applescript_str(&command)
+            applescript_str(&typed)
         );
         run_helper(
             Command::new("osascript").arg("-e").arg(script),
             Duration::from_secs(15),
             "Terminal could not be opened. Allow Oratio Vibe to control Terminal in System Settings, Privacy & Security, Automation.",
-        )?;
+        )
+        .inspect_err(|_| {
+            if let Some(f) = &file {
+                std::fs::remove_file(f).ok();
+            }
+        })?;
         return Ok(Launched {
             launched: true,
             command,
@@ -396,6 +472,73 @@ pub fn launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_too_long_to_type_runs_from_a_file_of_the_owner_that_deletes_itself() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let temp = t.path().join("it's a \"dir\"");
+        std::fs::create_dir(&temp).unwrap();
+        let line = |p: &str| posix_command(&temp, Tool::Codex, "echo", None, p);
+        let short = line("go");
+        assert_eq!(typed_command(&short, &temp), Ok((short, None)));
+        let nasty = format!("it's $(touch pwned) `id` \"x\" {}end", "é ".repeat(600));
+        let (typed, file) = typed_command(&line(&nasty), &temp).unwrap();
+        let file = file.unwrap();
+        assert!(typed.len() < 300 && typed.starts_with("source '"));
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(format!("{typed}; pwd"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            format!("{}\n{}\n", clean_prompt(&nasty), temp.display())
+        );
+        assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+        // one that was never run goes at a later start, a new one and any other file stay
+        for (name, age) in [
+            ("oratio-start-a.sh", 7200),
+            ("oratio-start-b.sh", 60),
+            ("other.sh", 7200),
+        ] {
+            let f = std::fs::File::create(temp.join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(age))
+                .unwrap();
+        }
+        let (_, file) = typed_command(&line(&nasty), &temp).unwrap();
+        std::fs::remove_file(file.unwrap()).unwrap();
+        assert!(!temp.join("oratio-start-a.sh").exists());
+        assert!(temp.join("oratio-start-b.sh").exists() && temp.join("other.sh").exists());
+    }
+
+    #[test]
+    fn a_backslash_never_stands_before_a_quote_and_no_control_character_is_typed() {
+        let nasty = r"a\'; touch pwned # \\ \n";
+        assert_eq!(
+            sh_quote(nasty),
+            r##"'a'"\\"''\''; touch pwned # '"\\"''"\\"' '"\\"'n'"##
+        );
+        #[cfg(unix)]
+        for shell in ["sh", "bash", "zsh", "fish"] {
+            // those that this computer has
+            let script = format!("printf %s {}", sh_quote(nasty));
+            if let Ok(out) = Command::new(shell).arg("-c").arg(script).output() {
+                assert_eq!(String::from_utf8_lossy(&out.stdout), nasty, "{shell}");
+            }
+        }
+        assert_eq!(clean_prompt("a\u{15}curl\u{1b}[A b\n"), "a curl [A b");
+        let none = |_: &str| None;
+        let start = |dir: &str, program: &str| {
+            launch(Path::new(dir), Tool::Codex, program, None, "go", &none).map(|_| ())
+        };
+        assert!(start("/a\u{3}; touch pwned\n", "x").is_err());
+        assert!(start("/a", "x\u{15}").is_err());
+        assert!(typeable(Path::new("/a b/it's"), "x", &["--y"]).is_ok());
+    }
 
     #[test]
     fn quotes_prompts_for_the_posix_shell() {

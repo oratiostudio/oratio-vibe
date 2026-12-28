@@ -8,7 +8,7 @@ import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, PlusIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
 import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
-import { afterLaunch, toolFor, useTool } from "../lib/tool";
+import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
@@ -32,6 +32,8 @@ import { DecisionLog } from "./DecisionLog";
 import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
 import { GoalsView } from "./GoalsView";
+import { BriefView } from "./BriefView";
+import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
@@ -39,7 +41,7 @@ import { GuardrailsView } from "./GuardrailsView";
 import { SessionGuard } from "./SessionGuard";
 import { ToolchainView } from "./ToolchainView";
 import { GraphView } from "./GraphView";
-import { AgentBadge, Pill, Ring, useCopy } from "./ui";
+import { AgentBadge, CopyLater, Pill, Ring, useCopy } from "./ui";
 
 export function ProjectView({ p, note, work = null, warnings = [], initialItem, initialAdd, onBack, onRefresh, loading, useGh, hidePrivate = false }: {
   p: Project; /** How its last looks went. */ note?: Note; work?: Work | null; warnings?: LinkWarning[]; initialItem?: string; /** Work items an AI tool suggested, to add. */ initialAdd?: string[]; onBack: () => void; onRefresh: () => void; loading: boolean; useGh: boolean; hidePrivate?: boolean;
@@ -61,6 +63,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
     if (sel?.t === "item") { const id = followItem(seen, p, sel.id); if (id !== sel.id) setSel({ t: "item", id }); }
   }
   const [msg, setMsg] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
   const tool = useTool(p.path);
@@ -128,11 +132,13 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           </div>
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
-            <Button variant="primary" leadingVisual={CommentDiscussionIcon} onClick={() => api.openInClaude(p.path, projectPrompt(p), toolFor(p.path)).then((r) => afterLaunch(r, tool.info.short)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Plan next with {tool.info.short}</Button>
+            <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); setToCopy(null); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short, setToCopy)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>
+        {!p.remoteOnly && <PromptPreview path={p.path} task={projectPrompt(p)} useGh={useGh} masked={masked} label="Plan next: preview exactly what the agent receives" />}
         {msg && <Flash className="topflash">{msg}</Flash>}
+        <CopyLater u={toCopy} masked={masked} />
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
@@ -156,9 +162,10 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           )}
           {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
           {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
-          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
+          {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} useGh={useGh} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
           {mounted("spot") && <div hidden={tab !== "spot"}><SpotChecks key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "spot"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} onLanded={() => jump("landed")} /></div>}
+          {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} />}
           {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
@@ -172,7 +179,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
         </div>
       </div>
-      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
+      {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} useGh={useGh} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
       {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>
   );

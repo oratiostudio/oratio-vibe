@@ -468,6 +468,9 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .runoff { padding: 8px 20px 20px; max-width: 720px; }
 .starter { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid var(--borderColor-default); border-radius: 8px; background: var(--surface); }
 .starter summary { cursor: pointer; font-weight: 600; }
+/* below the buttons it is about */
+.actions > .promptpreview { flex-basis: 100%; min-width: 0; margin: 0; }
+.dfoot .promptpreview .starterbox { max-height: 30vh; }
 .starterbox { max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: 12px; padding: 10px 12px; margin: 8px 0 0; border: 1px solid var(--borderColor-muted); border-radius: 6px; background: var(--bgColor-muted); }
 .sessions { padding: 10px 14px; margin: 0 0 12px; }
 .sessionsbar { display: flex; justify-content: space-between; align-items: center; }
@@ -535,6 +538,11 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .goals h3, .goals p { margin: 0; font-size: inherit; }
 .goals progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--fgColor-accent); }
 .goals summary { min-height: var(--target); line-height: var(--target); cursor: pointer; }
+.briefparts > section { padding: 12px 20px; border-top: 1px solid var(--borderColor-default); overflow-wrap: anywhere; }
+.briefparts h3 { margin: 0 0 6px; font-size: 14px; }
+.briefparts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.briefparts p { margin: 0; max-width: 80ch; }
+.panel > .sharebox { margin: 0; border-width: 1px 0 0; border-radius: 0; }
 .goalitems { margin: 0; padding-left: 18px; }
 .pickable .declog, .pickable .ld-export, .pickable .act { position: relative; z-index: 1; }
 .progpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; }

@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Label } from "@primer/react";
+import { Button, Label } from "@primer/react";
+import { CopyIcon } from "@primer/octicons-react";
 import type { Counts, State } from "../lib/types";
+import type { ToCopy } from "../lib/tool";
+import { UNLOCK } from "../lib/board";
 import { LANES, STATE_META } from "../lib/format";
 
 /** Progress ring: the number is always printed, colour is only reinforcement. */
@@ -86,12 +89,34 @@ export function GrowText({ oneLine, onText, ...rest }: { value: string; oneLine?
   return <textarea ref={box} rows={oneLine ? 1 : 3} {...rest} onChange={(e) => onText(oneLine ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value)} />;
 }
 
+/** Offers a text again that could not be copied on its own. */
+export function CopyLater({ u, masked }: { u: ToCopy | null; masked: boolean }) {
+  const c = useCopy();
+  const [refused, setRefused] = useState<ToCopy | null>(null);
+  if (!u) return null;
+  return (
+    <>
+      <Button leadingVisual={CopyIcon} onClick={() => c.copy("later", u.text).then(() => setRefused(null), () => setRefused(u))}>{c.done === "later" ? "Copied ✓" : `Copy the ${u.what}`}</Button>
+      {refused === u && <p className="muted small" role="alert">Copying was refused. {masked ? `${UNLOCK} to see the ${u.what} here and copy it by hand.` : `Copy the ${u.what} by hand:`}</p>}
+      {refused === u && !masked && <pre className="starterbox" tabIndex={0}>{u.text}</pre>}
+    </>
+  );
+}
+
 export function useCopy() {
   const [done, setDone] = useState<string | null>(null);
   return {
     done,
-    copy: async (key: string, text: string) => {
-      await navigator.clipboard.writeText(text);
+    /** A text that has yet to be read goes to the clipboard as a promise: a webview may refuse to copy when the click is long past. */
+    copy: async (key: string, text: string | Promise<string>) => {
+      let copied = false;
+      if (typeof text !== "string" && typeof ClipboardItem !== "undefined") {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
+          copied = true;
+        } catch { /* a webview that takes no promise */ }
+      }
+      if (!copied) await navigator.clipboard.writeText(await text);
       setDone(key);
       setTimeout(() => setDone((d) => (d === key ? null : d)), 1500);
     },

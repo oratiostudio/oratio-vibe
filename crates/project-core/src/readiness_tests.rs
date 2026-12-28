@@ -342,7 +342,10 @@ fn a_scan_has_the_list_sees_its_files_change_and_shares_no_names() {
 
 #[test]
 fn headings_about_other_things_do_not_count() {
-    let gaps = |rest: &str| uncovered(&format!("# Overview\n{rest}"));
+    let gaps = |rest: &str| -> Vec<&str> {
+        let gaps = uncovered(&format!("# Overview\n{rest}"));
+        gaps.iter().map(|g| g.words()).collect()
+    };
     let all = vec!["who uses it", "what it will not do"];
     assert_eq!(
         gaps("## User interface\n## API rate limits\n## When sync does not start\n## What to do if it does not start\n"),
