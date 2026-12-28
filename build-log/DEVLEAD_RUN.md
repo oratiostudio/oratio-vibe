@@ -12,7 +12,7 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 | CA1 Project brief | merged | #194 | 2 fix rounds, both for tests: a file name Windows does not allow, and an older timing-dependent watcher test |
 | CA2 Done when | building | | failed the gate once: checks were cut out of finished texts. Being rebuilt with the check kept apart from the start, on the next model up |
 | CA3 Every agent connected | merged | #195 | 1 fix round: two tests failed on Windows only |
-| CA4 Guidance notes | in review | #196 | gate and reviews clean, waiting for the checks |
+| CA4 Guidance notes | merged | #196 | no failed checks; 3 more rounds of review fixes on who may read a private repository's notes |
 
 ## Ready for the next queue
 
@@ -24,6 +24,7 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 - Hold back auto-merge of the lead runner for changes to `.grok/`, as for other tools' settings (`REVIEW_PATHS` in `crates/project-runner/src/preflight.rs`).
 - Decide whether Copilot's own co-author line counts as work it made. Today it counts as "involved".
 - A checkout made with `git init --separate-git-dir` into another folder's `.git` is listed under that other folder (`crates/project-core/src/discover.rs`), so its own "private" is not read. Older than the run.
+- `worktree_gate` in `crates/project-core/src/guidance.rs` does not see a `core.worktree` that sparse-checkout moved to `config.worktree` (low, found by the last security review of CA4).
 
 ## Review results
 
@@ -36,6 +37,7 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 
 - CA1: branch and worktree removed. The tree of main equalled the branch's last commit.
 - CA3: branch and worktree removed. The tree of main equalled the branch's last commit.
+- CA4: branch and worktree removed. The tree of main equalled the branch's last commit.
 
 ## Decisions asked
 
