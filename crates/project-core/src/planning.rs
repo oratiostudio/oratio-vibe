@@ -188,45 +188,42 @@ pub fn without_check(text: &str) -> &str {
     token_at(text).map_or(text, |at| text[..at].trim_end())
 }
 
-/// A row's `text` without the cell that is its `check`, where a table put that cell into the text. `None` when it is not there,
-/// or is all that the row says.
-pub fn without_cell(text: &str, check: &str) -> Option<String> {
-    const SEP: &str = " — ";
-    // a long text is cut, and may end within the check
-    let cut = |part: &str| {
-        part.strip_suffix('…')
-            .is_some_and(|p| check.starts_with(p.trim_end()))
-    };
-    if let Some(rest) = text.strip_prefix(check).and_then(|r| r.strip_prefix(SEP)) {
-        return Some(rest.to_string());
-    }
-    if text != check && cut(text) {
-        return Some("(the row, at its file and line)".to_string());
-    }
-    text.match_indices(SEP).find_map(|(at, _)| {
-        let tail = &text[at + SEP.len()..];
-        (tail == check || cut(tail)).then(|| text[..at].to_string())
-    })
+/// One task row, its check, and its text without the check's cell where a table has one.
+struct Checked {
+    row: Item,
+    check: Option<String>,
+    bare: Option<String>,
 }
 
-/// The task rows of the project at `root` that have a check, each with it.
-fn checked_rows(root: &Path) -> Vec<(Item, String)> {
+/// The task rows of the project at `root` with what is known of their checks.
+fn checked_rows(root: &Path) -> Vec<Checked> {
     let mut rows = crate::scan::task_rows(root);
     for (n, r) in rows.iter_mut().enumerate() {
         r.id = format!("i{n}");
     }
     let planned = read(root, &rows);
+    let mut files: HashMap<String, BTreeMap<u32, String>> = HashMap::new();
     rows.into_iter()
-        .filter_map(|r| {
-            let check = planned.get(&r.id)?.done_when.clone()?;
-            Some((r, check))
+        .map(|row| {
+            let bare = files
+                .entry(row.file.clone())
+                .or_insert_with(|| columns(&tracker_text(root, &row.file)).bare);
+            Checked {
+                bare: bare
+                    .get(&row.line)
+                    .filter(|_| row.kind == Kind::Table)
+                    .cloned(),
+                check: planned.get(&row.id).and_then(|p| p.done_when.clone()),
+                row,
+            }
         })
         .collect()
 }
 
 /// The prompt of a session (`taskPrompt` in the window) without any check of the project at `root`, for a repository whose text
 /// is withheld. The window writes the check between `«` and `»` and takes both marks out of the check itself. A check that the
-/// row's text holds is taken out too: a token as far as the file and line that follow the text, a table cell by its words.
+/// row's text holds is taken out too: a token as far as the file and line that follow the text, a table cell with the text of
+/// its row, found by those or by its words.
 pub fn withhold_from_prompt(root: &Path, prompt: &str) -> String {
     static CLAUSE: OnceLock<Regex> = OnceLock::new();
     static PLACE: OnceLock<Regex> = OnceLock::new();
@@ -247,10 +244,22 @@ pub fn withhold_from_prompt(root: &Path, prompt: &str) -> String {
             .map_or(said.len(), |m| at + m.start());
         said.replace_range(at..end, "");
     }
-    for (row, check) in checked_rows(root) {
-        if let Some(text) = without_cell(&row.text, &check) {
-            said = said.replace(&row.text, &text);
+    for c in checked_rows(root) {
+        let Some(bare) = &c.bare else {
+            continue;
+        };
+        // the text quoted before this row's file and line, also when its cells changed since the window read it
+        let here = format!("\" ({}:{}", c.row.file, c.row.line);
+        let start = said.find(": \"").map(|at| at + 3);
+        let end = said
+            .match_indices(&here)
+            .find(|(at, _)| !said[at + here.len()..].starts_with(|d: char| d.is_ascii_digit()));
+        if let (Some(start), Some((end, _))) = (start, end) {
+            if start <= end {
+                said.replace_range(start..end, bare);
+            }
         }
+        said = said.replace(&c.row.text, bare);
     }
     said
 }
@@ -269,36 +278,44 @@ pub fn check_of<'a>(p: &'a Project, it: &Item) -> Option<&'a str> {
 /// where to read it, and no text of the queue repeats it.
 pub fn fill_checks(root: &Path, items: &mut [ApprovedItem], held: &mut [HeldItem], open: bool) {
     let rows = checked_rows(root);
+    let tables = rows.iter().any(|c| c.bare.is_some());
     for a in items {
-        let same = |r: &&(Item, String)| {
-            r.0.file == a.file && r.0.hash == a.hash && r.0.section == a.section
+        let same = |c: &&Checked| {
+            c.row.file == a.file && c.row.hash == a.hash && c.row.section == a.section
         };
-        let row = rows
+        let found = rows
             .iter()
-            .find(|r| same(r) && r.0.line == a.line)
+            .find(|c| same(c) && c.row.line == a.line)
             .or_else(|| rows.iter().find(same));
-        a.shown = None;
-        a.done_when = row.map(|(r, check)| match open {
-            true => check.clone(),
-            false => {
-                a.shown = without_cell(&a.text, check);
-                format!("withheld, read it at {}:{}", r.file, r.line)
-            }
+        a.done_when = found.and_then(|c| {
+            let check = c.check.as_ref()?;
+            Some(match open {
+                true => check.clone(),
+                false => format!("withheld, read it at {}:{}", c.row.file, c.row.line),
+            })
         });
+        a.shown = match found {
+            _ if open => None,
+            Some(c) => c.bare.clone(),
+            // the row changed since it was sent, so nothing says which part of the text was its check
+            None => tables.then(|| AT_PLACE.to_string()),
+        };
     }
-    let in_text: Vec<(&str, String)> = rows
-        .iter()
-        .filter_map(|(r, check)| Some((r.text.as_str(), without_cell(&r.text, check)?)))
-        .collect();
-    if open || in_text.is_empty() {
+    if open {
         return;
     }
     for h in held {
-        if let Some((_, text)) = in_text.iter().find(|(row, _)| *row == h.text) {
-            h.text = text.clone();
+        if let Some(bare) = rows
+            .iter()
+            .find(|c| c.row.text == h.text)
+            .and_then(|c| c.bare.as_ref())
+        {
+            h.text = bare.clone();
         }
         // a reason can quote another row
-        h.reason = crate::share::safe_reason(&h.reason);
+        if tables {
+            h.reason = crate::share::safe_reason(&h.reason);
+        }
     }
 }
 
@@ -380,11 +397,23 @@ fn cells_of(line: &str) -> Vec<String> {
 /// The cells of those columns, by line number (from 1).
 type Cells = BTreeMap<u32, Vec<(&'static str, String)>>;
 
-fn columns(text: &str) -> Cells {
-    let mut out = BTreeMap::new();
+/// What stands for a row's text where its cells cannot be told apart from its check.
+const AT_PLACE: &str = "(the row, at its file and line)";
+
+/// What the tables of a file say.
+#[derive(Default)]
+struct Tables {
+    fields: Cells,
+    /// By line number: the text of a row without its check columns, for every row that says something in one of them, or whose
+    /// cells cannot be placed in a table that has one.
+    bare: BTreeMap<u32, String>,
+}
+
+fn columns(text: &str) -> Tables {
+    let mut out = Tables::default();
     let mut at: Vec<(usize, &'static str)> = Vec::new();
-    let mut width = 0;
-    let mut in_code = false;
+    let (mut width, mut status) = (0, None);
+    let (mut in_code, mut in_table) = (false, false);
     let lines: Vec<&str> = text.lines().collect();
     for (n, line) in lines.iter().enumerate() {
         let t = line.trim_start();
@@ -393,28 +422,54 @@ fn columns(text: &str) -> Cells {
         }
         if in_code || !t.starts_with('|') {
             at.clear();
+            in_table = false;
             continue;
         }
         let cells = cells_of(line);
-        if divider(&cells) {
+        // the header is the first line of a table, as the row parser reads it: a divider further down starts nothing
+        if !in_table {
+            in_table = true;
+            if lines
+                .get(n + 1)
+                .is_some_and(|next| divider(&cells_of(next)))
+            {
+                width = cells.len();
+                status = crate::parse::status_col(&cells);
+                at = cells
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(c, h)| Some((c, field_of(h)?)))
+                    .collect();
+            }
             continue;
         }
-        if lines
-            .get(n + 1)
-            .is_some_and(|next| divider(&cells_of(next)))
-        {
-            width = cells.len();
-            at = cells
-                .iter()
-                .enumerate()
-                .filter_map(|(c, h)| Some((c, field_of(h)?)))
-                .collect();
+        if divider(&cells) || at.is_empty() {
             continue;
         }
+        let check = |c: &usize| at.iter().any(|(i, f)| i == c && *f == CHECK);
+        let has_check = at.iter().any(|(_, f)| *f == CHECK);
         // A row of another width cannot be read by the header's places. A short one has lost its last cells, so what is there
         // of its check is still in place.
         if cells.len() > width {
+            if has_check {
+                out.bare.insert(n as u32 + 1, AT_PLACE.to_string());
+            }
             continue;
+        }
+        let said = |c: &String| !matches!(c.trim(), "" | "—" | "-");
+        if cells.iter().enumerate().any(|(c, x)| check(&c) && said(x)) {
+            let rest: Vec<&str> = cells
+                .iter()
+                .enumerate()
+                .filter(|(c, x)| !check(c) && Some(*c) != status && said(x))
+                .map(|(_, x)| x.as_str())
+                .take(2)
+                .collect();
+            let bare = match rest.is_empty() {
+                true => AT_PLACE.to_string(),
+                false => clean(&rest.join(" — ")),
+            };
+            out.bare.insert(n as u32 + 1, bare);
         }
         let short = cells.len() < width;
         let found: Vec<_> = at
@@ -432,7 +487,7 @@ fn columns(text: &str) -> Cells {
             })
             .collect();
         if !found.is_empty() {
-            out.insert(n as u32 + 1, found);
+            out.fields.insert(n as u32 + 1, found);
         }
     }
     out
@@ -470,22 +525,27 @@ fn check_in_row(line: &str) -> Option<String> {
     })
 }
 
+/// A tracker file of the project, or nothing when it is not a file in it that the app reads.
+fn tracker_text(root: &Path, file: &str) -> String {
+    crate::manifest::resolve_inside(root, file)
+        .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .unwrap_or_default()
+}
+
 /// What the rows of `items` say, by `Item::id`. A row that says nothing is left out. Only trackers are read: anyone can
 /// word the title of an issue.
 pub fn read(root: &Path, items: &[Item]) -> BTreeMap<String, Planned> {
-    let mut files: HashMap<&str, (String, Cells)> = HashMap::new();
+    let mut files: HashMap<&str, (String, Tables)> = HashMap::new();
     let mut out = BTreeMap::new();
     for it in items.iter().filter(|i| i.kind != Kind::Issue) {
         let (text, table) = files.entry(&it.file).or_insert_with(|| {
-            let text = crate::manifest::resolve_inside(root, &it.file)
-                .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= 600_000))
-                .and_then(|f| std::fs::read_to_string(f).ok())
-                .unwrap_or_default();
+            let text = tracker_text(root, &it.file);
             let table = columns(&text);
             (text, table)
         });
         let mut planned = Planned::default();
-        for (field, value) in table.get(&it.line).into_iter().flatten() {
+        for (field, value) in table.fields.get(&it.line).into_iter().flatten() {
             planned.put(field, value);
         }
         let lines: Vec<&str> = text.lines().collect();
@@ -674,17 +734,8 @@ mod tests {
         )
         .unwrap();
         let items: Vec<ApprovedItem> = crate::scan::task_rows(t.path())
-            .into_iter()
-            .map(|i| ApprovedItem {
-                id: i.id,
-                text: i.text,
-                hash: i.hash,
-                file: i.file,
-                line: i.line,
-                section: i.section,
-                done_when: Some("forged".into()),
-                shown: Some("forged".into()),
-            })
+            .iter()
+            .map(approved)
             .collect();
         let filled = |open: bool| {
             let mut items = items.clone();
@@ -699,33 +750,77 @@ mod tests {
     }
 
     #[test]
-    fn a_check_in_a_table_is_read_from_a_short_row_and_leaves_a_withheld_queue() {
+    fn a_check_in_a_table_never_leaves_with_a_withheld_queue_or_prompt() {
         let t = tempfile::tempdir().unwrap();
         let long = "LLAMA ".repeat(60);
+        let md = format!("# Roadmap\n| ID | Status | Task | Done when | Acceptance criteria |\n|---|---|---|---|---|\n| — | todo | Shed | LLAMA stands \\| dry |\n|---|---|---|---|---|\n| — | todo | Door | LLAMA shuts | LLAMA locks |\n| — | todo | Roof | LLAMA a | pipe | more |\n| A1 | todo | Long | {long} | |\n\n| Done when | Task | Status |\n|---|---|---|\n| LLAMA first | | todo |\n");
+        std::fs::write(t.path().join("ROADMAP.md"), md).unwrap();
+        let rows = checked_rows(t.path());
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0].check.as_deref(), Some("LLAMA stands | dry"));
+        let mut items: Vec<ApprovedItem> = rows.iter().map(|c| approved(&c.row)).collect();
+        let mut held: Vec<HeldItem> = rows
+            .iter()
+            .map(|c| HeldItem {
+                id: "h".into(),
+                text: c.row.text.clone(),
+                reason: format!("depends on a held item: {}", c.row.text),
+            })
+            .collect();
+        fill_checks(t.path(), &mut items, &mut held, false);
+        let shown: Vec<&str> = items.iter().filter_map(|i| i.shown.as_deref()).collect();
+        assert_eq!(shown.len(), 5);
+        assert!(
+            !format!("{shown:?}{held:?}").contains("LLAMA"),
+            "{shown:?}{held:?}"
+        );
+        for c in &rows {
+            // also when the window still holds the text from before an edit
+            for text in [c.row.text.as_str(), "Old — LLAMA before"] {
+                let prompt = format!(
+                    "Pick up this task in app: \"{text}\" (ROADMAP.md:{}). Read it.",
+                    c.row.line
+                );
+                let said = withhold_from_prompt(t.path(), &prompt);
+                assert!(!said.contains("LLAMA"), "{said}");
+                assert!(said.ends_with("). Read it."), "{said}");
+            }
+        }
+        // a row that changed since it was sent keeps none of its text
+        let mut stale = vec![approved(&rows[1].row)];
+        stale[0].hash = "gone".into();
+        fill_checks(t.path(), &mut stale, &mut [], false);
+        assert_eq!(stale[0].shown.as_deref(), Some(AT_PLACE));
+    }
+
+    #[test]
+    fn an_item_without_a_check_takes_none_from_a_row_like_it() {
+        let t = tempfile::tempdir().unwrap();
         std::fs::write(
             t.path().join("ROADMAP.md"),
-            format!("# Roadmap\n| ID | Status | Task | Done when | Notes |\n|---|---|---|---|---|\n| — | todo | Shed | LLAMA stands \\| dry |\n\n| Task | Status | Done when |\n|---|---|---|\n| Long | todo | {long} |\n| {long} | todo | |\n"),
+            "# Roadmap\n- [ ] Write tests\n  Done when: parser covered\n- [ ] Write tests\n",
         )
         .unwrap();
-        let rows = checked_rows(t.path());
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].1, "LLAMA stands | dry");
-        let prompt = format!("Do \"{}\" (ROADMAP.md:8).", rows[1].0.text);
-        assert_eq!(
-            withhold_from_prompt(t.path(), &prompt),
-            "Do \"Long\" (ROADMAP.md:8)."
-        );
-        assert_eq!(without_cell("A — LLAMA", "LLAMA").as_deref(), Some("A"));
-        assert_eq!(without_cell("LLAMA — A", "LLAMA").as_deref(), Some("A"));
-        assert_eq!(without_cell("LLAMA", "LLAMA"), None);
-        let mut held = [HeldItem {
-            id: "h".into(),
-            text: rows[1].0.text.clone(),
-            reason: "depends on a held item: Long — LLAMA".into(),
-        }];
-        fill_checks(t.path(), &mut [], &mut held, false);
-        assert_eq!(held[0].text, "Long");
-        assert!(!held[0].reason.contains("LLAMA"));
+        let mut items: Vec<ApprovedItem> = checked_rows(t.path())
+            .iter()
+            .map(|c| approved(&c.row))
+            .collect();
+        fill_checks(t.path(), &mut items, &mut [], true);
+        assert_eq!(items[0].done_when.as_deref(), Some("parser covered"));
+        assert_eq!(items[1].done_when, None);
+    }
+
+    fn approved(i: &Item) -> ApprovedItem {
+        ApprovedItem {
+            id: i.id.clone(),
+            text: i.text.clone(),
+            hash: i.hash.clone(),
+            file: i.file.clone(),
+            line: i.line,
+            section: i.section.clone(),
+            done_when: Some("forged".into()),
+            shown: Some("forged".into()),
+        }
     }
 
     #[test]

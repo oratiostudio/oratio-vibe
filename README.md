@@ -514,7 +514,7 @@ An item can say how you will know that it is done. The app reads it from the tra
 A check is at most 300 characters. It shows on the item's card and page, goes into the hand-off file and the item's prompt, and is
 `doneWhen` in the MCP tools that return the item. The agent is asked to add a "Done when" part to its pull request: the check and how
 it was tried, or the check it used where none is written. For a repository that is not public and not shared, the check is left out:
-a session is told the file and line to read it at. A repository that is not checked out has no checks read. **Add items** can write one for a new item.
+a session is told the file and line to read it at. A repository that is not checked out has no checks read: a row there is as it is written. **Add items** can write one for a new item.
 
 ## Project brief
 
