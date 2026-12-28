@@ -26,6 +26,7 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 - A checkout made with `git init --separate-git-dir` into another folder's `.git` is listed under that other folder (`crates/project-core/src/discover.rs`), so its own "private" is not read. Older than the run.
 - `worktree_gate` in `crates/project-core/src/guidance.rs` does not see a `core.worktree` that sparse-checkout moved to `config.worktree` (low, found by the last security review of CA4).
 - The lead runner (`crates/project-runner/src/approve.rs`) approves and passes on only a row's own text. A "Done when" check on another line or in a later column is not shown there, not covered by the approval and not in the job's prompt.
+- Test helpers outside `crates/project-core` that write a program and run it have the weakness that #199 removed there.
 
 ## Review results
 
@@ -41,10 +42,11 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 - CA3: branch and worktree removed. The tree of main equalled the branch's last commit.
 - CA4: branch and worktree removed. The tree of main equalled the branch's last commit.
 - CA2: branch and worktree removed. The tree of main equalled the branch's last commit.
+- Fix of the test programs (#199): branch and worktree removed. The tree of main equalled the branch's last commit.
 
 ## Decisions asked
 
-- None.
+- After #197 an older test failed on main (Ubuntu): a test program that another test's process still held open ("Text file busy", seen here, inferred for the check). The owner chose on 2026-12-28 to merge the fix (#199) and then this tracker change.
 
 ## Operational checklist
 
