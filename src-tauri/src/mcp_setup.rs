@@ -240,13 +240,15 @@ mod tests {
             "C:/my %TEMP% dir",
             "C:/a|b",
             "C:/work(old)",
+            // a pair is a pair: it is not known which names are set
+            "C:/my%20dir%20x",
         ] {
             assert!(!c("codex.cmd", bad, true), "{bad}");
             assert!(!c("codex", bad, true), "{bad}");
             assert!(c("codex.exe", bad, true), "{bad}");
             assert!(c("codex", bad, false), "{bad}");
         }
-        for fine in ["C:/R&D and more/it's", "C:/100% done", "C:/my%20dir%20x"] {
+        for fine in ["C:/R&D and more/it's", "C:/100% done"] {
             assert!(c("codex.cmd", fine, true), "{fine}");
         }
     }

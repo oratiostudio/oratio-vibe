@@ -254,34 +254,10 @@ fn prompt_for(tool: Tool, program: &str, prompt: &str, windows: bool) -> String 
     }
 }
 
-/// Whether `cmd.exe` could find a variable in `text`: `%` and a name, up to the next `%` or `:`. One that `exists` counts, and
-/// one that reads like a name, which the owner's PowerShell profile may set. `100% done` and the `%20` of a link are none.
-fn names_variable(text: &str, exists: &dyn Fn(&str) -> bool) -> bool {
-    let parts: Vec<&str> = text.split('%').collect();
-    // `%C3%A9b`: bytes of a link. Only the short ones: a longer one is taken for a name, because a changed link does less
-    // harm than a variable's value.
-    let escape = |n: &str| {
-        n.len() <= 3
-            && n.bytes().take(2).all(|b| b.is_ascii_hexdigit())
-            && n.bytes().take(2).any(|b| b.is_ascii_digit())
-    };
-    let like_a_name = |n: &str| {
-        n.len() > 1
-            && n.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && !n.ends_with(['-', '.'])
-            && !escape(n)
-            && n.chars()
-                .all(|c| c.is_alphanumeric() || "_()-.".contains(c))
-    };
-    // the first and the last part have a `%` on one side only
-    parts.iter().skip(1).rev().skip(1).any(|part| {
-        let name = part.split(':').next().unwrap_or_default();
-        !name.is_empty() && (exists(name) || like_a_name(name))
-    })
-}
-
-fn is_set(name: &str) -> bool {
-    std::env::var_os(name).is_some()
+/// Whether `cmd.exe` could find a variable in `text`: that takes two `%`. Which names are set is not known here, because the owner's
+/// PowerShell profile can set some, so every pair counts, also in `5% or 6%`.
+fn holds_variable(text: &str) -> bool {
+    text.matches('%').count() > 1
 }
 
 /// The prompt as it survives the way to a program on Windows. PowerShell hands a double quote inside an argument on as it
@@ -292,7 +268,7 @@ pub fn windows_prompt(program: &str, prompt: String) -> String {
     if !is_batch(program) {
         return p;
     }
-    let p = if names_variable(&p, &is_set) {
+    let p = if holds_variable(&p) {
         p.replace('%', "\u{ff05}")
     } else {
         p
@@ -308,7 +284,7 @@ pub fn windows_prompt(program: &str, prompt: String) -> String {
 /// PowerShell leaves out the quotes because there is no space, the end of the command or of a block in the `.cmd` file.
 /// For paths, which cannot be reworded.
 pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
-    let variables = names_variable(&args.join(" "), &is_set);
+    let variables = holds_variable(&args.join(" "));
     let misread = |a: &&&str| {
         variables && a.contains('%')
             || !a.contains(char::is_whitespace) && a.contains(['&', '|', '<', '>', '^', '(', ')'])
@@ -319,6 +295,15 @@ pub fn check_windows_args(program: &str, args: &[&str]) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// The same for the prompt of a hand-off, which holds paths that the tool has to open: rewording one would send it to a file that is not
+/// there.
+pub fn check_windows_paths(tool: Tool, program: &str, prompt: &str) -> Result<(), String> {
+    if tool != Tool::ClaudeDesktop && is_batch(program) && holds_variable(prompt) {
+        return Err("Windows would misread the % signs in the path of the hand-off or of the lead prompt, so nothing was started. Rename that file or folder, or copy the prompt and paste it in a session.".into());
+    }
+    Ok(())
 }
 
 /// An error when Windows would run `program` elsewhere than in `dir`: `cmd.exe` cannot work in a network folder, and goes
@@ -991,38 +976,13 @@ mod tests {
     }
 
     #[test]
-    fn a_variable_is_told_from_an_ordinary_percent_sign() {
-        let set = |name: &str| ["1P", "my var"].contains(&name);
-        for yes in [
-            "%GITHUB_TOKEN%",
-            "a%TEMP:~0,3%",
-            "50% %1P%",
-            "%my var%",
-            "%x%PATH%",
-            "%CD%",
-            "%PAT%",
-            "%MY-TOKEN%",
-            "%A1_KEY%",
-            "%E2ETOKEN%",
-        ] {
-            assert!(names_variable(yes, &set), "{yes}");
-        }
-        for no in [
-            "",
-            "100%",
-            "%TEMP",
-            "50% or 60%",
-            "%s and %d and %s",
-            "20%-30%",
-            "%Y-%m-%d",
-            "%d.%d.%d",
-            "%d%% in %s%s",
-            "https://x/a%C3%A9b",
-            "a%20b%20c.md",
-            "%%",
-        ] {
-            assert!(!names_variable(no, &set), "{no}");
-        }
+    fn a_hand_off_whose_path_cmd_would_change_is_not_started() {
+        let check = |tool, program: &str, prompt: &str| check_windows_paths(tool, program, prompt);
+        let bad = "Follow C:/data/%team%/run.md";
+        assert!(check(Tool::Copilot, "copilot.cmd", bad).is_err());
+        assert!(check(Tool::Copilot, "copilot.exe", bad).is_ok());
+        assert!(check(Tool::ClaudeDesktop, "claude.cmd", bad).is_ok());
+        assert!(check(Tool::Copilot, "copilot.cmd", "Follow C:/100%/run.md").is_ok());
     }
 
     #[test]
@@ -1035,9 +995,8 @@ mod tests {
             assert!(!line.contains('%'), "{line}");
             assert!(line.ends_with("'send \u{ff05}GITHUB_TOKEN\u{ff05} & 100\u{ff05}'"));
             assert!(c(program, "a&calc").ends_with("'Task: a&calc'"));
-            for fine in ["read docs/100% done.md", "see a%20b%20c.md, 5% or 6%"] {
-                assert!(c(program, fine).ends_with(&format!("'{fine}'")), "{fine}");
-            }
+            assert!(c(program, "read docs/100% done.md").ends_with("'read docs/100% done.md'"));
+            assert!(!c(program, "a%1PASSWORD%").contains('%'));
         }
         assert!(c(r"C:\n\copilot.exe", "to 100% now").ends_with("'to 100% now'"));
     }

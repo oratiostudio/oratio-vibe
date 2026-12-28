@@ -920,8 +920,9 @@ async fn approve_run(
             ..Launch::default()
         };
         let opened = if start {
-            // Of this text only the two paths can hold a `%`. The launcher rewords one that `cmd.exe` would take for a variable, and
-            // leaves any other path as it is.
+            if cfg!(windows) {
+                launch::check_windows_paths(t, &program, &prompt)?;
+            }
             let given = launch::clean_prompt(&prompt);
             start::start(
                 data(),
