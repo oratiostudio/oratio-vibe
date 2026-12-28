@@ -141,6 +141,7 @@ Spec: [docs/specs/org-view.md](docs/specs/org-view.md); section numbers below re
 - [x] D4 Runner usage in the cost, forecast and programme views, ledger export and job read tools, depends on C2 (PR #92)
 - [x] E1 Docs and an example workflow for the GitHub Actions mode on private repositories (docs/github-actions-mode.md; not run on GitHub) (PR #96)
 - [x] E2 README, SECURITY.md and CONTRIBUTING.md for the project runner (PR #99)
+- [ ] C10 Show, approve and pass on the whole row and its "Done when" check: in some table layouts the runner approves a task that was never shown (asked for by the owner on 2026-12-27, before the first real run)
 
 ## Managed program (docs/specs/managed-program.md)
 
@@ -197,7 +198,7 @@ AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
 - [x] AR1 Agent roles spec and roadmap rows (PR #135)
 - [x] AR2 A command that starts the runner, `project-runner run` (spec 6), depends on AR1 Agent roles spec, and after AO12 (PR #136)
 - [x] AR3 The builder gets the error text of a failed check (spec 6), depends on AR1 Agent roles spec (PR #137)
-- [ ] AR4 First real run on a test repository (spec 6), depends on AR2 A command that starts the runner, after AR3, and after owner work: the test repository, its rule and the token
+- [ ] AR4 First real run on a test repository (spec 6), depends on AR2 A command that starts the runner, after AR3, and after C10, and after owner work: the test repository, its rule and the token
 - [ ] AR5 Private repositories: the runner signs in as a GitHub App (spec 6), depends on Decide on AR5, and after AR4
 - [ ] AR6 Runner settings and a Start button in the app (spec 6), depends on Decide on AR6, and after AR4
 - [ ] AR7 Flows as saved files (spec 5), depends on Decide on AR7, and after AR4
