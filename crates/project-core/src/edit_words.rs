@@ -88,6 +88,11 @@ fn is_whole(words: &str) -> bool {
     even("**") && even("__") && even("`") && closed('[', ']') && closed('(', ')')
 }
 
+/// Whether a table row still has its cells: a `\` at the end of a text would join it with the next one.
+fn cells_stay(old: &str, new: &str) -> bool {
+    cells(old, true).len() == cells(new, true).len()
+}
+
 /// In a table a pipe in a cell is written `\|`.
 fn unescaped(cell: &str) -> String {
     cell.trim().replace("\\|", "|")
@@ -340,6 +345,9 @@ pub(super) fn plan_item(
         Part::Text => (ix, with_text(f, ix, it, was, &new)?),
         Part::Check => with_check(f, ix, it, was, &new)?,
     };
+    if it.kind == Kind::Table && !cells_stay(f.lines[at], &own) {
+        return Err(UNREAD.into());
+    }
     let text = f.with_line(at, &own);
     let after = parse::parse_markdown(f.name, &text, role);
     if after.len() != before.len() {
@@ -545,8 +553,8 @@ pub(super) fn plan_goal(
     if says.is_none() && (part == Part::Text || !new.is_empty()) {
         return Err("Write what it should say".into());
     }
-    let cell = new.replace('|', "\\|");
-    let own = match (part, at.table) {
+    let (cell, table) = (new.replace('|', "\\|"), at.table);
+    let own = match (part, table) {
         (Part::Text, true) => put_cell(l, at.text, &cell),
         (Part::Text, false) => put(l, at.text, &new),
         (Part::Check, true) => {
@@ -554,7 +562,10 @@ pub(super) fn plan_goal(
             put_cell(l, c, if new.is_empty() { "—" } else { &cell })
         }
         (Part::Check, false) => match (at.mark, at.check) {
-            (Some(m), Some(c)) if new.is_empty() => put(l, m.start..c.end, ""),
+            (Some(m), Some(c)) if new.is_empty() => match is_whole(&l[m.start..c.end]) {
+                true => put(l, m.start..c.end, ""),
+                false => return Err(MARKS.into()),
+            },
             (_, Some(c)) => {
                 let blank = if l[..c.start].ends_with(' ') { "" } else { " " };
                 put(l, c, &format!("{blank}{new}"))
@@ -569,6 +580,9 @@ pub(super) fn plan_goal(
             }
         },
     };
+    if table && !cells_stay(l, &own) {
+        return Err(UNREAD.into());
+    }
     let text = f.with_line(ix, &own);
     let (after, now_unnamed) = goals::parse_all(f.name, &text);
     let mut want = before.clone();
@@ -578,9 +592,16 @@ pub(super) fn plan_goal(
         Part::Check => mine.check = says.clone(),
     }
     // a full stop at the end of the outcome is not lost when a check comes after it
+    // a long outcome is shortened together with the id before it
+    let words = parse::plain(&new);
+    let shortened = |a: &Goal| {
+        let start = a.text.strip_suffix('…');
+        part == Part::Text && start.is_some_and(|s| s.chars().count() > 200 && words.starts_with(s))
+    };
     let same = |(a, b): (&Goal, &Goal)| {
         let bare = |s: &str| s.trim_end_matches('.').to_string();
         a == b
+            || a.id == id && shortened(a) && (a.line, &a.check) == (b.line, &b.check)
             || part == Part::Check
                 && a.id == id
                 && (&a.id, a.line, &a.check) == (&b.id, b.line, &b.check)

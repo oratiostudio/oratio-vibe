@@ -160,7 +160,7 @@ fn a_comment_that_is_there_is_never_made_visible() {
 fn a_mark_that_opens_or_closes_outside_the_words_is_never_cut() {
     let list =
         "- [ ] Sell\n  **Done when: one is sold**\n- [ ] Bake\n  **Done when:** it is **hot**\n";
-    let goals = "- [G1 Fast](a.md)\n- [G2](b.md) Calm\n- __G3 Safe__\n- G4 Small. **Check: x**\n- G5 Big (success check: y)\n- [G6] See [it](c.md)\n";
+    let goals = "- [G1 Fast](a.md)\n- [G2](b.md) Calm\n- __G3 Safe__\n- G4 Small. **Check: x**\n- G5 Big (success check: y)\n- [G6] See [it](c.md)\n- **G7 Thin. Check:** x\n";
     let t = with(&[("ROADMAP.md", list), ("GOALS.md", goals)]);
     assert_eq!(now_of(&t, &item(&t, "Sell")).check, None);
     assert_eq!(why(&t, &edit(&t, "Sell", Part::Check, "two")), MARKS);
@@ -178,6 +178,9 @@ fn a_mark_that_opens_or_closes_outside_the_words_is_never_cut() {
     for id in ["G4", "G5"] {
         assert_eq!(why(&t, &goal_edit(&t, id, Part::Check, "z")), MARKS, "{id}");
     }
+    assert_eq!(why(&t, &goal_edit(&t, "G7", Part::Check, "")), MARKS);
+    let e = goal_edit(&t, "G7", Part::Check, "y");
+    assert_eq!(becomes(&t, &e), "- **G7 Thin. Check:** y");
     let e = goal_edit(&t, "G4", Part::Text, "Tiny");
     assert_eq!(becomes(&t, &e), "- G4 Tiny. **Check: x**");
     let e = goal_edit(&t, "G6", Part::Text, "Look");
@@ -390,6 +393,40 @@ fn a_goal_changes_in_its_own_place() {
     ] {
         let e = goal_edit(&t, id, part, to);
         assert!(why(&t, &e).contains(says), "{to}: {}", why(&t, &e));
+    }
+}
+
+#[test]
+fn a_long_goal_in_a_list_can_be_saved() {
+    let t = with(&[("GOALS.md", "- G1 Fast. Success check: 1 s\n")]);
+    let long = "words ".repeat(60).trim().to_string();
+    let e = goal_edit(&t, "G1", Part::Text, &long);
+    assert_eq!(becomes(&t, &e), format!("- G1 {long}. Success check: 1 s"));
+    let e = goal_edit(&t, "G1", Part::Text, &format!("{long}. Check: 2 s"));
+    assert_eq!(why(&t, &e), UNREAD);
+}
+
+#[test]
+fn a_backslash_never_joins_two_cells() {
+    let row = "|ID|Task|Status|\n|--|--|--|\n|B1|One|todo|\n";
+    let goals = "|ID|Goal|Check|\n|--|--|--|\n|G1|Fast|1 s|\n";
+    let t = with(&[("BACKLOG.md", row), ("GOALS.md", goals)]);
+    for (e, line) in [
+        (
+            edit(&t, "One", Part::Text, "To C:\\"),
+            "|B1|To C:\\ now|todo|",
+        ),
+        (
+            goal_edit(&t, "G1", Part::Text, "To C:\\"),
+            "|G1|To C:\\ now|1 s|",
+        ),
+    ] {
+        assert_eq!(why(&t, &e), UNREAD);
+        let mut e = e;
+        if let Edit::Words { to, .. } | Edit::Goal { to, .. } = &mut e {
+            to.push_str(" now");
+        }
+        assert_eq!(becomes(&t, &e), line);
     }
 }
 
