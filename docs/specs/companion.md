@@ -210,7 +210,7 @@ speed checks for the kind of app, and which of them the project says are done. T
 - **Read safely.** As the Discovery file: no link is followed, at most 200 KB of UTF-8 text, code blocks and comments are not read. A note is
   shown with at most 300 characters.
 - **Said:** a missing file, a file that was not read, and each check that is not done or not mentioned. A template to copy has every check of
-  the kind unticked.
+  the kind unticked; with a file there already, only the checks no line names, so that adding them unticks nothing.
 - **Read-only.** The app writes no quality file. Nothing of the page is in a hand-off, prompt, MCP answer or export, and it uses no network.
   Under Hide private the notes and file places are hidden; the app's own checks, ids and ticks stay.
 - **Known limits.** One kind for each repository. The lists cannot be changed or added to by a project. A tick has no date and does not expire.

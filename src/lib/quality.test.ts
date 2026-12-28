@@ -10,9 +10,9 @@ import type { Project } from "./types";
 const page: Quality = {
   kind: "web", file: "docs/QUALITY.md", unread: null, others: 2, template: "- [ ] WEB-SEC1\n",
   checks: [
-    { id: "WEB-SEC1", area: "security", text: "Served over HTTPS.", said: "done", note: "llama curl", line: 3 },
-    { id: "WEB-PRIV1", area: "privacy", text: "Says what is kept.", said: "notDone", note: null, line: 5 },
-    { id: "WEB-SPEED1", area: "speed", text: "Fast.", said: "missing", note: null, line: null },
+    { id: "WEB-SEC1", area: "security", text: "Served over HTTPS.", said: "done", note: "llama curl", cut: true, line: 3 },
+    { id: "WEB-PRIV1", area: "privacy", text: "Says what is kept.", said: "notDone", note: null, cut: false, line: 5 },
+    { id: "WEB-SPEED1", area: "speed", text: "Fast.", said: "missing", note: null, cut: false, line: null },
   ],
 };
 const nothing = () => {};
@@ -21,7 +21,7 @@ const html = (q: Quality, masked = false) => renderToStaticMarkup(createElement(
 describe("the Quality bar page", () => {
   it("shows the checks of the kind and what the project says", () => {
     const out = html(page);
-    for (const t of ["Website or web app", "1 of 3 checks are ticked. 2 are not.", "not counted", "Security", "Served over HTTPS.", "Done, says the project", "llama curl", "docs/QUALITY.md:3", "Not done", "Not mentioned", "Copy template"]) expect(out).toContain(t);
+    for (const t of ["Website or web app", "1 of 3 checks are ticked. 2 are not.", "not counted", "Security", "Served over HTTPS.", "Done, says the project", "llama curl", "Shortened", "lines that are missing from docs/QUALITY.md", "docs/QUALITY.md:3", "Not done", "Not mentioned", "Copy template"]) expect(out).toContain(t);
     expect(out).not.toContain("Accessibility");
   });
   it("says when the kind is not known", () => {
@@ -31,9 +31,9 @@ describe("the Quality bar page", () => {
     expect(out).not.toContain("Copy template");
   });
   it("says when there is no file, and why one was not read", () => {
-    const none = { ...page, file: null, checks: page.checks.map((c) => ({ ...c, said: "missing" as const, note: null, line: null })) };
+    const none = { ...page, file: null, checks: page.checks.map((c) => ({ ...c, said: "missing" as const, note: null, cut: false, line: null })) };
     expect(html(none)).toContain("no QUALITY.md or docs/QUALITY.md yet");
-    const link = html({ ...none, file: "QUALITY.md", unread: "link" });
+    const link = html({ ...none, file: "QUALITY.md", unread: "link", template: "- [ ] WEB-SEC1\n" });
     expect(link).toContain("QUALITY.md was not read: it is a link");
     expect(link).toContain("Not read");
     expect(link).not.toContain("Copy template");

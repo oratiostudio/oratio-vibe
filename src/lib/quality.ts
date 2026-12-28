@@ -4,7 +4,7 @@ import words from "../../crates/project-core/src/survey.json";
 
 export type Area = "security" | "privacy" | "accessibility" | "speed";
 export type Said = "done" | "notDone" | "missing";
-export interface Check { id: string; area: Area; /** The app's own words. */ text: string; said: Said; note: string | null; line: number | null }
+export interface Check { id: string; area: Area; /** The app's own words. */ text: string; said: Said; note: string | null; /** The note says more. */ cut: boolean; line: number | null }
 export interface Quality {
   /** null: the owner has not picked one of the kinds. */
   kind: string | null;
@@ -19,7 +19,7 @@ const WHY_UNREAD = { link: "it is a link, or is reached through one", tooLong: "
 
 export const kindLabel = (kind: string): string => words.questions.find((q) => q.id === "kind")?.choices.find((c) => c.id === kind)?.label ?? kind;
 
-export interface Row { id: string; text: string; state: string; done: boolean; note: string | null; where: string }
+export interface Row { id: string; text: string; state: string; done: boolean; note: string | null; cut: boolean; where: string }
 
 /** The checks by area as they may be shown. Masked, nothing of the file's text is in them. */
 export function areas(q: Quality, masked: boolean): { area: Area; label: string; rows: Row[] }[] {
@@ -27,7 +27,7 @@ export function areas(q: Quality, masked: boolean): { area: Area; label: string;
     area, label: AREA_LABELS[area],
     rows: q.checks.filter((c) => c.area === area).map((c) => ({
       id: c.id, text: c.text, done: c.said === "done", state: q.unread ? "Not read" : SAID_TEXT[c.said],
-      note: c.note === null ? null : masked ? HIDDEN_TEXT : c.note,
+      note: c.note === null ? null : masked ? HIDDEN_TEXT : c.note, cut: !masked && c.cut,
       where: masked || c.line === null ? "" : `${q.file}:${c.line}`,
     })),
   })).filter((a) => a.rows.length > 0);

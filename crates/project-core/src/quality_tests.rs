@@ -123,3 +123,48 @@ fn follows_no_link() {
     assert_eq!(q.unread, Some(Unread::Link));
     assert_eq!(check(&q, "WEB-SEC1").said, Said::Missing);
 }
+
+#[test]
+fn what_is_copied_into_a_file_unticks_nothing() {
+    let md = "- [x] TOOL-SEC1: yes\n";
+    let dir = with("QUALITY.md", md);
+    let q = page(dir.path(), Some("tool"));
+    assert!(!q.template.contains("TOOL-SEC1") && !q.template.contains("# Quality bar"));
+    fs::write(dir.path().join("QUALITY.md"), format!("{md}{}", q.template)).unwrap();
+    let q = page(dir.path(), Some("tool"));
+    assert_eq!(check(&q, "TOOL-SEC1").said, Said::Done);
+    assert!(q.checks.iter().all(|c| c.said != Said::Missing));
+    assert_eq!(q.template, "");
+}
+
+#[test]
+fn a_long_note_says_that_it_is_cut() {
+    let md = format!(
+        "- [x] WEB-SEC1: {}\n- [x] WEB-SEC2: short\n",
+        "a".repeat(301)
+    );
+    let dir = with("QUALITY.md", &md);
+    let q = page(dir.path(), Some("web"));
+    let one = check(&q, "WEB-SEC1");
+    assert_eq!((one.note.as_ref().unwrap().len(), one.cut), (300, true));
+    assert!(!check(&q, "WEB-SEC2").cut);
+}
+
+#[test]
+fn the_kind_is_the_survey_answer_in_the_record() {
+    let (dir, data) = (with("QUALITY.md", ""), tempfile::tempdir().unwrap());
+    let project = Project {
+        name: "app".into(),
+        path: dir.path().to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let say = |choice, text| {
+        survey::answer(data.path(), &project, "kind", choice, text, &[], 1).unwrap();
+        read(data.path(), &project).unwrap()
+    };
+    assert_eq!(read(data.path(), &project).unwrap().kind, None);
+    let q = say(Some("phone"), None);
+    assert_eq!(q.kind.as_deref(), Some("phone"));
+    assert!(q.checks.iter().all(|c| c.id.starts_with("PHONE-")));
+    assert_eq!(say(None, Some("A watch face")), Quality::default());
+}

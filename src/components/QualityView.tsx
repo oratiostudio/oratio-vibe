@@ -56,15 +56,16 @@ export function QualityBody({ page, masked, onReadiness }: { page: Quality; mask
                   <p>{r.done ? "✓ " : "○ "}{r.text}</p>
                   <p className="muted small">{r.state} · <code>{r.id}</code>{r.where && <> · <code>{r.where}</code></>}</p>
                   {r.note && <p className="dtext">{r.note}</p>}
+                  {r.cut && <p className="muted small">Shortened: the file says more.</p>}
                 </li>
               ))}
             </ul>
           </section>
         ))}
       </div>
-      {!page.unread && page.checks.some((x) => x.said === "missing") && (
+      {!page.unread && page.template !== "" && (
         <details className="dtemplate">
-          <summary>{page.file === null ? "Template for QUALITY.md" : `Template: add the lines that are missing to ${page.file}, and make no second file`}</summary>
+          <summary>{page.file === null ? "Template for QUALITY.md" : `Template: the lines that are missing from ${page.file}, to add to it. Make no second file`}</summary>
           <pre className="starterbox" tabIndex={0}>{page.template}</pre>
           <div className="actions">
             <Button leadingVisual={CopyIcon} onClick={() => c.copy(page.template, page.template)}>{c.done === page.template ? "Copied ✓" : "Copy template"}</Button>

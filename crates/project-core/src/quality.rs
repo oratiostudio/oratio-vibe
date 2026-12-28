@@ -59,6 +59,8 @@ pub struct Check {
     pub said: Said,
     /// What the file says behind the id.
     pub note: Option<String>,
+    /// The note says more.
+    pub cut: bool,
     pub line: Option<u32>,
 }
 
@@ -74,7 +76,8 @@ pub struct Quality {
     pub checks: Vec<Check>,
     /// Checkbox lines of the file that are not in the form or name no check of this list.
     pub others: u32,
-    /// The file to copy, with every check unticked. Empty when the kind is not known.
+    /// What to copy, unticked: the whole file, or for a file that is there only the checks no line names, so that adding them unticks
+    /// nothing. Empty when the kind is not known or nothing is missing.
     pub template: String,
 }
 
@@ -99,10 +102,10 @@ fn page(root: &Path, kind: Option<&str>) -> Quality {
                 text: b.text.clone(),
                 said: Said::Missing,
                 note: None,
+                cut: false,
                 line: None,
             })
             .collect(),
-        template: template(list),
         ..Quality::default()
     };
     for rel in FILES {
@@ -113,6 +116,12 @@ fn page(root: &Path, kind: Option<&str>) -> Quality {
         }
         page.file = Some(rel.into());
         break;
+    }
+    let named = page.checks.iter().filter(|c| c.said != Said::Missing);
+    let named: Vec<&str> = named.map(|c| c.id.as_str()).collect();
+    let missing: Vec<&Built> = list.iter().filter(|b| !named.contains(&&*b.id)).collect();
+    if !missing.is_empty() {
+        page.template = template(&missing, page.file.is_none());
     }
     page
 }
@@ -142,20 +151,19 @@ fn mark(page: &mut Quality, md: &str) {
             check.said = if done { Said::Done } else { Said::NotDone };
             check.line = Some(number);
             let note: String = c.get(3).map_or("", |m| m.as_str()).trim().into();
-            let note: String = note
-                .chars()
-                .filter(|c| !unseen(*c))
-                .take(MAX_NOTE)
-                .collect();
+            let note: String = note.chars().filter(|c| !unseen(*c)).collect();
+            check.cut = note.chars().count() > MAX_NOTE;
+            let note: String = note.chars().take(MAX_NOTE).collect();
             check.note = (!note.is_empty()).then_some(note);
         }
     }
 }
 
-fn template(list: &[Built]) -> String {
-    let mut out = String::from(
-        "# Quality bar\n\n<!-- Tick a check when you have tried it, and say how behind a colon. Keep each id. -->\n",
-    );
+fn template(list: &[&Built], whole: bool) -> String {
+    let mut out = String::new();
+    if whole {
+        out.push_str("# Quality bar\n\n<!-- Tick a check when you have tried it, and say how behind a colon. Keep each id. -->\n");
+    }
     let mut area = None;
     for b in list {
         if area != Some(b.area) {
