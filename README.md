@@ -842,7 +842,7 @@ A list row works too: `- G1 Opens fast. Success check: under one second`. A goal
 - Value is `high`, `medium` or `low`; effort is `small`, `medium` or `large`; a goal is an id. Put the marks at the very end of the row. In a table, use columns named Goal, Value and Effort, after the first column. Anything written in another way is read as text.
 - What stands above the cut line is in the first release. The first cut line of a file counts. In a table it is a row that says only `| Cut line: first release | | |`.
 - With [Edit items](#change-and-add-items) on, **Change the text** can write the marks. The cut line and new columns are written in the file.
-- Nothing is ordered by them: the queue and the priorities P0 to P3 are as before. A mark does not change an item's text or its approval.
+- Nothing is ordered by them: the queue and the priorities P0 to P3 are as before. A mark in a list row or an empty cell does not change an item's text or its approval.
 - Text is hidden like item text. Full rules: [docs/specs/companion.md](docs/specs/companion.md), section 10.
 
 ### Decisions and risks

@@ -5,17 +5,21 @@
 
 use crate::parse::{clean, is_blank, is_code_in_text, norm};
 use regex::Regex;
+use serde::Serialize;
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::OnceLock;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
     /// Ids, with a ", " between them. Not whether there are such goals.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
     /// `high`, `medium` or `low`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     /// `small`, `medium` or `large`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
 }
 
@@ -40,7 +44,9 @@ fn read(field: &str, said: &str) -> Option<String> {
     let words: &[&str] = match field {
         "goal" => {
             let all = said.split(',').map(str::trim).collect::<Vec<_>>();
-            return ids.is_match(said).then(|| all.join(", "));
+            // an open question, a pull request or a priority is no goal: it can hold the row, so it stays in its text
+            let other = crate::queue::stops(said) || crate::org::priority_of(said).is_some();
+            return (ids.is_match(said) && !other).then(|| all.join(", "));
         }
         "value" => &["high", "medium", "low"],
         _ => &["small", "medium", "large"],
@@ -130,7 +136,9 @@ impl Columns {
         }
         for (n, name) in &self.at {
             let at = cells[*n].clone();
-            if let Some(said) = read(name, &clean(&line[at.clone()])) {
+            // a link is no mark: nobody would see where it goes
+            let said = line[at.clone()].trim().trim_matches(['*', '_', '`']);
+            if let Some(said) = read(name, said) {
                 *marks.field(name) = Some(said);
                 own.to_mut()
                     .replace_range(at.clone(), &" ".repeat(at.len()));

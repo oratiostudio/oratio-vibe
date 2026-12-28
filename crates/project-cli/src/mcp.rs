@@ -2167,6 +2167,9 @@ mod tests {
             assert_eq!(row.get("goal").is_some(), open, "{row}");
             assert_eq!(row.get("value").is_some(), open, "{row}");
             assert!(row.get("effort").is_none());
+            let row = serde_json::to_value(org::row(p, &p.items[0])).unwrap();
+            assert_eq!(row.get("goal").is_some(), open, "{row}");
+            assert!(row.get("effort").is_none());
         }
         let all = ps.len() as u64;
         project_core::share::apply(&mut ps, None);

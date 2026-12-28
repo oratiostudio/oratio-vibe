@@ -1059,6 +1059,12 @@ pub(crate) mod tests {
         assert!(done.is_named("Docs", std::slice::from_ref(&done)));
         assert!(!done.is_named("Docs", &[done.clone(), one.clone()]));
         assert!(!done.is_named("Docs", &[done.clone(), read("i3", "- [ ] Docs")]));
+        // a log can say it with its marks, but what is the text of a row names that row
+        let high = "Docs (value: high)";
+        assert!(one.is_named(high, std::slice::from_ref(&one)));
+        let quoted = read("i5", "- [ ] Docs `(value: high)`");
+        assert!(quoted.is_named(high, &[one.clone(), quoted.clone()]));
+        assert!(!one.is_named(high, &[one.clone(), quoted]));
     }
 
     #[test]

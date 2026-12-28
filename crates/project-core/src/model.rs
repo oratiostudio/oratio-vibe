@@ -119,9 +119,14 @@ impl Item {
     /// Whether a run ledger that names its rows by their text means this one, of `all` items of the project. Words that another row of a
     /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
-        // whoever wrote the log can have copied the marks at the end of the row
-        let row = crate::marks::split_end(row).0;
-        let named = |i: &Item| row == i.text || row == i.title();
+        let is = |row: &str, i: &Item| row == i.text || row == i.title();
+        // where it is no row as it stands, whoever wrote the log can have copied the marks at the end of one
+        let as_written = is(row, self) || all.iter().any(|i| is(row, i));
+        let row = match as_written {
+            true => row,
+            false => crate::marks::split_end(row).0,
+        };
+        let named = |i: &Item| is(row, i);
         let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && named(i);
         named(self) && !all.iter().any(other)
     }

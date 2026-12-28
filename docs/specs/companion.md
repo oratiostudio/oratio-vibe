@@ -145,9 +145,9 @@ Which goal an item is for, its rough value and effort, and what is in the first 
 | Cut line | `<!-- cut line: first release -->` on a line of its own | A row that says only `Cut line: first release` | The first one in a file. What stands above it is in the first release |
 
 - **One rule.** Marks are taken out before anything else is read. A row with marks is read as the same row without them, and a cell with a mark as an empty
-  one. So its text, hash, name, approval, what it waits for and what blocks it are the same, and writing or changing a mark changes none of them.
-- **All else is text**, as before CA7: another word (`(value: 5)`), a mark in the middle of a row, in code or in an acceptance check, two of one kind, a mark after
-  which less than three characters would name the row. The first column of a table names the row and is never a mark, whatever it is called.
+  one. So its text, hash, name, approval, what it waits for and what blocks it are the same, and writing or changing a mark in a list row or an empty cell changes none of them.
+- **All else is text**, as before CA7: another word (`(value: 5)`), a mark in the middle of a row, in code or in an acceptance check, two of one kind, a mark without
+  which less than three characters would name the row, a link, and an id that can hold a row: an open question, a pull request or P0 to P3. The first column of a table names the row and is never a mark, whatever it is called.
 - **Shown** in Plan, Priorities: the open items above the cut line, below it, and in files without one, each with goal, value, effort and what is missing: no goal,
   an unknown goal, no value, no effort. An item's page says the same. That no file has a cut line is said too.
 - **Nothing is ordered or decided by it.** The queue, the lead runner and P0 to P3 are as before. An approval does not cover a mark, and a mark starts and allows nothing.
@@ -158,6 +158,11 @@ Which goal an item is for, its rough value and effort, and what is in the first 
 - **Known limits.**
   - A row that had such a mark or cell before this version gets another text and hash once. An approval of it has to be given again, and a branch or log that
     was named with the words of the mark may not be found.
+  - A `—` or `-` in a Value, Effort or Goal cell is part of what an approval covers, as before. Writing a mark over it makes the approval out of date.
+  - In Add items, marks with a check or an item to wait for behind them are not at the end, so they are text. Add the marks afterwards.
+  - A mark in a tracker of owner work, decisions or risks is left out of the text and not shown in Priorities, which lists roadmap items.
+  - A `(goal: G12)` is no longer a name by which a row that says "depends on G12" finds the item.
+  - A branch that an agent names with the words of a mark may not be found as the item's.
   - Rows that differ only in their marks are the same item twice, as two equal rows were before.
   - A word that cannot be read is not reported as such: the item has "no value". In one of the first two cells of a row it is also part of the text, as any cell.
   - In a row with more or fewer cells than its header no cell is a mark. Of a list row that goes on in further lines, only the first line can end in marks.

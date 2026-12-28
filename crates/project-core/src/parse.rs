@@ -1463,6 +1463,9 @@ mod tests {
             "Door (value: 5)",
             "Door (goal: speed)",
             "Door (goal: G1 and A2)",
+            "Door (goal: OQ-3)",
+            "Door (goal: PR12)",
+            "Door (goal: P1)",
             "Door (value: high) (value: low)",
             "Door (value: high) (risk: low)",
             "Door(value: high)",
@@ -1507,6 +1510,11 @@ mod tests {
             (
                 "| Task | Value | Value | Status |",
                 "| Door | high | low | todo |",
+                "Door — high",
+            ),
+            (
+                "| Task | Value | Status |",
+                "| Door | [high](https://example.com) | todo |",
                 "Door — high",
             ),
             // a cell too many: nothing says which is which
