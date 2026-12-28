@@ -196,7 +196,27 @@ Which goal an item is for, its rough value and effort, and what is in the first 
   A repository that is not checked out is not read. The page is read when it opens, with each update of the project and with "Read again", not when only an image changes. Each time, the images of all approved
   changes are read again, without a cache, so many large ones make it slow.
 
-## 12. Not in this spec
+## 12. CA10: the Quality bar
+
+`crates/project-core/src/quality.rs`. Plan, Quality bar shows a short built-in list (`quality.json`) of security, privacy, accessibility and
+speed checks for the kind of app, and which of them the project says are done. The app runs none of them and checks no tick.
+
+- **The kind** is the owner's answer to "What kind of app is it?" of the survey ([guided-start.md, section 4](guided-start.md)): website or web
+  app, phone app, desktop app or game, service, script or library, or documents only. With no answer, or one in own words, there are no checks,
+  and the page says where to answer.
+- **Read from** `QUALITY.md` in the root, or else `docs/QUALITY.md`. A check counts only as `- [x] ID` or `- [ ] ID` at the start of a line,
+  optionally followed by `: a note`, for example `- [x] WEB-SEC1: tried with curl`. Of two lines for one check, one that is not ticked counts.
+  Other checkbox lines, and ids of another kind, are counted and not used.
+- **Read safely.** As the Discovery file: no link is followed, at most 200 KB of UTF-8 text, code blocks and comments are not read. A note is
+  shown with at most 300 characters.
+- **Said:** a missing file, a file that was not read, and each check that is not done or not mentioned. A template to copy has every check of
+  the kind unticked.
+- **Read-only.** The app writes no quality file. Nothing of the page is in a hand-off, prompt, MCP answer or export, and it uses no network.
+  Under Hide private the notes and file places are hidden; the app's own checks, ids and ticks stay.
+- **Known limits.** One kind for each repository. The lists cannot be changed or added to by a project. A tick has no date and does not expire.
+  A repository that is not checked out is not read. The page is read when it opens and with each update of the project.
+
+## 13. Not in this spec
 
 - Fetching on a click (CA13).
 - Ordering the queue by value and effort, more than one release (CA12), and setting the cut line in the app.
