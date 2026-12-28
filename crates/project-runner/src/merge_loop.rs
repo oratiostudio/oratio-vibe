@@ -1516,6 +1516,8 @@ impl Runner<'_> {
             named = found.items.clone();
             for it in named.iter_mut().filter(|i| i.kind == Kind::Table) {
                 it.bare = Some(it.source.name.clone());
+                // it is of the short text, and would be read in place of the name
+                it.full_text = None;
             }
         }
         if [&items, &named]

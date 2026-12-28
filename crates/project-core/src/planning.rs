@@ -60,12 +60,13 @@ impl Planned {
             "goal" => {
                 let ids = crate::goals::ids_in(&whole);
                 self.goal.get_or_insert(match value.len() < whole.len() {
-                    // of a long text the ids are what counts
-                    true if !ids.is_empty() => {
+                    // a long text keeps its ids
+                    true => {
                         let ids: Vec<_> = ids.into_iter().take(MAX_IDS).collect();
-                        ids.join(", ")
+                        format!("{value}… {}", ids.join(", "))
+                            .trim_end()
+                            .to_string()
                     }
-                    true => format!("{value}…"),
                     false => value,
                 });
             }
@@ -201,6 +202,18 @@ pub(crate) fn marks(columns: &[Option<&'static str>], cells: &[(usize, &str)]) -
 /// two rows apart.
 pub(crate) fn without_marks(text: &str) -> String {
     without_marks_but(text, "")
+}
+
+/// Whether a goal is given as ids alone, and not as words that can hold what only looks like one.
+pub(crate) fn is_goal_ids(said: &str) -> bool {
+    is_mark("goal", said)
+}
+
+/// What a text says in its `(goal: …)`.
+pub(crate) fn goal_in(text: &str) -> Option<String> {
+    let mut marks = rough().captures_iter(text);
+    let goal = marks.find(|c| field_of(&c[1]) == Some("goal"));
+    goal.map(|c| c[2].trim().to_string())
 }
 
 /// What `line` has between backticks.
@@ -450,7 +463,7 @@ mod tests {
             let text = format!("- [ ] Six (goal: {} {end})\n", "x".repeat(MAX_FIELD - 3));
             read_text(&text)[0].goal.clone().unwrap()
         };
-        assert_eq!(long("G12, G3"), "G12, G3");
+        assert_eq!(crate::goals::ids_in(&long("G12, G3")).len(), 2);
         assert!(long("days").ends_with(" da…"), "{}", long("days"));
         // a text that goes on in the next line has them at its end; an owner is read from the first line, as before
         let got = &read_text(

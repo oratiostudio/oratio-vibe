@@ -249,13 +249,7 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
         } else {
             ""
         };
-        let all = [
-            branch_text(it),
-            it.unmarked(),
-            &it.text,
-            title,
-            &it.source.name,
-        ];
+        let all = [branch_text(it), it.unmarked(), &it.text, title];
         let mut texts = all.into_iter();
         return texts
             .any(|t| !t.is_empty() && (branch_words(t) == words || words_with_marks(t) == words));
@@ -1121,6 +1115,15 @@ pub(crate) mod tests {
         }
         assert!(all[0].is_named("Sell bread", &all[..1]));
         assert!(all[0].is_named("Sell bread (value: low)", &all[..1]));
+        // another goal can be another row, which is gone
+        let goal = |g: &str| read(&format!("- [ ] Write tests (goal: {g})\n"));
+        assert!(!goal("G2").is_named("Write tests (goal: G1)", &[goal("G2")]));
+        assert!(goal("G2").is_named("Write tests", &[goal("G2")]));
+        // a check tells two rows apart
+        assert!(!branch_names_item(
+            "queue/sell-bread-j3a1",
+            &read("- [ ] Sell bread (done when: tests pass)\n")
+        ));
         // a bracket that is no level tells rows apart, and a goal is no name of the row that is for it
         assert!(!branch_names_item(
             "queue/set-the-timeout-value-30s-j3a1",

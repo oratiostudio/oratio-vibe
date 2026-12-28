@@ -716,3 +716,16 @@ fn a_quoted_mark_tells_two_items_apart_when_one_is_added() {
     let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Read\n")]);
     assert!(new_text(&t, &add(quoted)).is_ok());
 }
+
+#[test]
+fn a_change_of_a_mark_makes_no_two_rows_the_same() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "# Roadmap\n- [ ] Write tests (goal: G1)\n- [ ] Write tests (goal: G2)\n",
+    )]);
+    let to = |text: &str| new_text(&t, &edit(&t, "Write tests (goal: G2)", Part::Text, text));
+    assert!(to("Write tests (goal: G1)")
+        .unwrap_err()
+        .contains("in the list already"));
+    assert!(to("Write tests (goal: G3)").is_ok());
+}

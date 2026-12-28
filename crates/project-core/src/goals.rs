@@ -357,8 +357,15 @@ fn goals_of(it: &Item, planned: &BTreeMap<String, Planned>) -> BTreeSet<String> 
 fn with_goal(it: &Item, planned: &BTreeMap<String, Planned>) -> String {
     let goal = planned.get(&it.id).and_then(|p| p.goal.as_deref());
     let mut out = it.whole().to_string();
-    for id in ids_in(goal.unwrap_or_default()) {
-        out.push_str(&format!("; goal {id}"));
+    let goal = goal.unwrap_or_default();
+    // "Pass SOC2 by Q3" names no goal that is missing
+    let word = if crate::planning::is_goal_ids(goal) {
+        "goal "
+    } else {
+        ""
+    };
+    for id in ids_in(goal) {
+        out.push_str(&format!("; {word}{id}"));
     }
     out
 }

@@ -181,6 +181,12 @@ fn a_goal_column_ties_an_item_wherever_it_stands() {
     let cited: Vec<_> = g.cited.values().map(|v| v.join(" ")).collect();
     assert_eq!(cited, ["G2", "G1", "G1"]);
     assert_eq!((g.unknown.len(), g.unknown[0].goal.as_str()), (1, "G9"));
+    // words of a goal are no ids that are missing
+    let text = "# Roadmap\n| Task | Goal | Status |\n|---|---|---|\n| Audit log | Pass SOC2 by Q3 | todo |\n";
+    let role = crate::parse::role_for("ROADMAP.md").unwrap();
+    let words = crate::parse::parse_markdown("ROADMAP.md", text, &role);
+    let said = crate::planning::read_from(&words, |_| Some(text.to_string())).planned;
+    assert!(tie(read(t.path()), &words, &said).unknown.is_empty());
     // and the hand-off of an approved item has its goal
     let approved = crate::handoff::ApprovedItem {
         id: rows[0].id.clone(),

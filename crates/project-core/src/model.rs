@@ -137,7 +137,13 @@ impl Item {
     /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
         let named = |i: &Item| row == i.text || row == i.title();
-        let was = crate::planning::without_marks(row);
+        // another goal can be another row that is no longer there
+        let goal = crate::planning::goal_in(row);
+        let other = goal.is_some() && goal != crate::planning::goal_in(self.whole());
+        let was = match other {
+            true => row.to_string(),
+            false => crate::planning::without_marks(row),
+        };
         let before = |i: &Item| named(i) || row == i.unmarked() || was == i.name();
         let only = |is: &dyn Fn(&Item) -> bool| {
             let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && is(i);

@@ -386,7 +386,11 @@ pub(super) fn plan_item(
         return Err(UNREAD.into());
     }
     let double = |i: &Item| i.line != line && i.name() == now.name();
-    if now.name() != it.name() && before.iter().any(double) {
+    // a goal, a value or an effort can be what tells two rows apart, but not once they are the same
+    let same = |i: &Item| i.line != line && i.title() == now.title();
+    if now.name() != it.name() && before.iter().any(double)
+        || now.title() != it.title() && before.iter().any(same)
+    {
         return Err(format!("This item is in the list already: {}", now.title()));
     }
     let what = match part {
