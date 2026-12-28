@@ -398,7 +398,7 @@ export function Queue({ p: scanned, useGh, onRefresh, masked, active = true }: {
       </div>
       <p className="muted small" role="status">{unread && "You can approve when the pull requests have been read: one of them may already cover a row. If that takes long, press Refresh."}</p>
       {msg && <Flash variant={msg.ok ? "success" : "danger"} className="topflash">{masked && !msg.ok ? "That did not work." : msg.text}</Flash>}
-      <CopyLater u={toCopy} />
+      <CopyLater u={toCopy} masked={masked} />
       {unsaved && <Flash variant="warning" className="topflash">The approval stands. {masked ? "It could not be saved to the record." : unsaved}</Flash>}
 
       {p.queue.onHold.length > 0 && (

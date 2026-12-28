@@ -357,6 +357,18 @@ fn run_helper(c: &mut Command, limit: Duration, failed: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// An error when a path holds a control character: a terminal would take it as a key, whatever the quotes around it.
+fn typeable(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+    let bad = |s: &str| s.chars().any(char::is_control);
+    if bad(&dir.to_string_lossy()) || bad(program) || args.iter().any(|a| bad(a)) {
+        return Err(
+            "A folder name has a control character in it, so nothing was started. Rename that folder."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// Start `tool` (at `program`, its resolved path) with `prompt` in `dir`, in a new terminal window.
 /// When no terminal can be started, `launched` is false and `command` is what to paste.
 pub fn launch(
@@ -367,6 +379,7 @@ pub fn launch(
     prompt: &str,
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Result<Launched, String> {
+    typeable(dir, program, &tool.args(session))?;
     if tool == Tool::ClaudeDesktop {
         run_helper(
             &mut desktop_process(dir, program),
@@ -518,6 +531,13 @@ mod tests {
             }
         }
         assert_eq!(clean_prompt("a\u{15}curl\u{1b}[A b\n"), "a curl [A b");
+        let none = |_: &str| None;
+        let start = |dir: &str, program: &str| {
+            launch(Path::new(dir), Tool::Codex, program, None, "go", &none).map(|_| ())
+        };
+        assert!(start("/a\u{3}; touch pwned\n", "x").is_err());
+        assert!(start("/a", "x\u{15}").is_err());
+        assert!(typeable(Path::new("/a b/it's"), "x", &["--y"]).is_ok());
     }
 
     #[test]

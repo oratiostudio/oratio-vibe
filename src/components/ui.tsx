@@ -3,6 +3,7 @@ import { Button, Label } from "@primer/react";
 import { CopyIcon } from "@primer/octicons-react";
 import type { Counts, State } from "../lib/types";
 import type { ToCopy } from "../lib/tool";
+import { UNLOCK } from "../lib/board";
 import { LANES, STATE_META } from "../lib/format";
 
 /** Progress ring: the number is always printed, colour is only reinforcement. */
@@ -89,10 +90,17 @@ export function GrowText({ oneLine, onText, ...rest }: { value: string; oneLine?
 }
 
 /** Offers a text again that could not be copied on its own. */
-export function CopyLater({ u }: { u: ToCopy | null }) {
+export function CopyLater({ u, masked }: { u: ToCopy | null; masked: boolean }) {
   const c = useCopy();
+  const [refused, setRefused] = useState<ToCopy | null>(null);
   if (!u) return null;
-  return <Button leadingVisual={CopyIcon} onClick={() => c.copy("later", u.text).catch(() => {})}>{c.done === "later" ? "Copied ✓" : `Copy the ${u.what}`}</Button>;
+  return (
+    <>
+      <Button leadingVisual={CopyIcon} onClick={() => c.copy("later", u.text).then(() => setRefused(null), () => setRefused(u))}>{c.done === "later" ? "Copied ✓" : `Copy the ${u.what}`}</Button>
+      {refused === u && <p className="muted small" role="alert">Copying was refused. {masked ? `${UNLOCK} to see the ${u.what} here and copy it by hand.` : `Copy the ${u.what} by hand:`}</p>}
+      {refused === u && !masked && <pre className="starterbox" tabIndex={0}>{u.text}</pre>}
+    </>
+  );
 }
 
 export function useCopy() {

@@ -137,7 +137,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           </div>
         </header>
         {!p.remoteOnly && <PromptPreview path={p.path} task={projectPrompt(p)} useGh={useGh} masked={masked} label="Plan next: preview exactly what the agent receives" />}
-        {msg && <Flash className="topflash">{msg} <CopyLater u={toCopy} /></Flash>}
+        {msg && <Flash className="topflash">{msg}</Flash>}
+        <CopyLater u={toCopy} masked={masked} />
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
