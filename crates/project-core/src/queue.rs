@@ -224,11 +224,16 @@ pub fn branch_text(it: &Item) -> &str {
     }
 }
 
+/// The words of the runner's branch for an item with this [`branch_text`]. Without plain words in it they are a hash of it.
+pub fn branch_words(text: &str) -> String {
+    job_slug(text).unwrap_or_else(|| format!("item-{}", item_hash(text)))
+}
+
 /// An agent-named branch (`claude/…`, `codex/…`) whose name carries at least two significant words of the item and nothing else,
-/// or the runner's `queue/` branch for exactly this item (see [`job_slug`]).
+/// or the runner's `queue/` branch for exactly this item (see [`branch_words`]).
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
-        return job_slug(branch_text(it)).is_some_and(|s| s == without_job_tag(rest));
+        return branch_words(branch_text(it)) == without_job_tag(rest);
     }
     let Some(rest) = AGENT_PREFIXES
         .iter()

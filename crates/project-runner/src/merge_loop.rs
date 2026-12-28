@@ -42,7 +42,7 @@ use crate::store::{self, database_file, Job, Mark, StaleRun, Store};
 use crate::supervise::{self, TurnEnd};
 use crate::worktree::{self, Identity, JobWorktree, Origin, Refused};
 use project_core::events::{self, FeedState, PollStatus};
-use project_core::model::{Branch, Item, Pr, Project, State as ItemState};
+use project_core::model::{Branch, Item, Kind, Pr, Project, State as ItemState};
 use project_core::queue::{
     branch_names_item, branch_text, build_queue_with, unfinished_dependency,
 };
@@ -1476,6 +1476,9 @@ impl Runner<'_> {
         let items = crate::approve::items(&file, &tracker);
         let mut found = Vec::new();
         for (n, item) in items.iter().enumerate() {
+            if item.source.unread {
+                continue;
+            }
             let text = approved_text(item);
             if pass
                 .store
@@ -1506,9 +1509,15 @@ impl Runner<'_> {
         repo: &Repo,
         found: &Approved,
         pushed: &[String],
+        left: &[String],
     ) -> Option<&'static str> {
-        let item = &found.items[found.at];
-        if unfinished_dependency(&found.items, item).is_some() {
+        // The short text of a table row can lack what it waits for, so here it is called by all its cells.
+        let mut items = found.items.clone();
+        for item in items.iter_mut().filter(|i| i.kind == Kind::Table) {
+            item.bare = Some(item.source.name.clone());
+        }
+        let item = &items[found.at];
+        if unfinished_dependency(&items, item).is_some() {
             return Some("it depends on an item that is not done");
         }
         let gh = pass.gh.as_ref();
@@ -1534,10 +1543,15 @@ impl Runner<'_> {
         let Ok(Value::Array(pulls)) = json(gh, &url, "pull requests") else {
             return Some("cannot read the pull requests");
         };
-        // What the runner's own earlier jobs and attempts left is not another's claim.
-        let own = |b: &str| pushed.contains(&branch_mark(b));
+        // What this job's own earlier attempts left is not another's claim, and nor is what earlier jobs did,
+        // unless a pull request is open for it now.
+        let heads = || pulls.iter().filter_map(|p| p["head"]["ref"].as_str());
+        let own = |b: &str| {
+            let mark = branch_mark(b);
+            pushed.contains(&mark) || left.contains(&mark) && !heads().any(|h| h == b)
+        };
         let project = Project {
-            items: found.items.clone(),
+            items: items.clone(),
             branches: branches
                 .into_iter()
                 .filter(|b| *b != repo.branch && !own(b))
@@ -1663,7 +1677,8 @@ impl Runner<'_> {
                 }
                 Err(NotApproved::Unreadable) => return Ok(Some(Pause::Unreadable)),
             };
-            if let Some(why) = self.held(pass, repo, &found, &left) {
+            let pushed = pass.store.marks(job.id, Mark::Branch)?;
+            if let Some(why) = self.held(pass, repo, &found, &pushed, &left) {
                 pass.note(&repo.name, Some(job.id), why);
                 continue;
             }

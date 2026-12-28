@@ -184,7 +184,9 @@ fn shown(s: &str, max: usize) -> String {
 
 fn candidate(read: &Read, item: &Item) -> Candidate {
     let (row, check) = parts(item);
-    let whole = showable(row, ROW_CHARS) && check.is_none_or(|c| showable(c, MAX_CHECK));
+    let whole = !item.source.unread
+        && showable(row, ROW_CHARS)
+        && check.is_none_or(|c| showable(c, MAX_CHECK));
     let check = check.map(|c| shown(c, MAX_CHECK));
     Candidate {
         item_id: item.id.clone(),
@@ -665,6 +667,15 @@ pub(crate) mod tests {
                 ("Export\nDone when: ", None)
             );
         }
+    }
+
+    #[test]
+    fn a_check_that_announces_an_unread_block_is_not_approved() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        *hub.tracker.borrow_mut() =
+            "- [ ] Export\n  Done when: these pass:\n  ```\n  cargo test\n  ```\n".to_string();
+        assert_eq!(list(d.path(), &hub).items[0].digest, None);
     }
 
     #[test]

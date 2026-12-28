@@ -834,7 +834,7 @@ impl Body {
         let source = Source {
             row: squash(line),
             name: plain(&join(named)),
-            check: None,
+            ..Default::default()
         };
         Body {
             whole,
@@ -916,7 +916,7 @@ struct Below {
     indent: usize,
     /// It is no list row, so a list right below it, as far in as it is, is what it means.
     list: bool,
-    /// That list has begun, or has to come: the line says nothing itself. Then an empty line does not part them.
+    /// That list has begun, or has to come: the line says nothing itself, or announces it. Then an empty line does not part them.
     begun: bool,
     /// The rows of that list can have checkboxes, though those are items too: the line announces them.
     boxes: bool,
@@ -934,8 +934,8 @@ impl Below {
         let row = is_list_row(line.trim_start());
         let more = is_more_text(line) && !ends_text(line);
         let same = indent == self.indent && row && !ends_text(line);
-        let boxed = line.trim_start().get(1..).map(str::trim_start);
-        let boxed = boxed.is_some_and(|t| t.starts_with('['));
+        static BOX: OnceLock<Regex> = OnceLock::new();
+        let boxed = re(&BOX, r"^\s*(?:[-*+]|\d+[.)])\s+\[[ xX~/\-]\]\s").is_match(line);
         let listed =
             self.list && same && (self.boxes || !boxed) && done_when::line_below(line).is_none();
         self.begun |= listed;
@@ -985,7 +985,13 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         if let Some(item) = goes_on {
             go_on(&mut items[item].source.row, line);
         }
-        below.retain_mut(|b| b.takes(line, indent));
+        below.retain_mut(|b| {
+            let takes = b.takes(line, indent);
+            let source = &mut items[b.item].source;
+            let more = source.check.as_ref().is_some_and(|c| c.ends_with(':'));
+            source.unread |= !takes && more && indent == b.indent;
+            takes
+        });
         for b in &below {
             go_on(items[b.item].source.check.get_or_insert_default(), line);
         }
@@ -1163,12 +1169,13 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                     // one that is nested in another of the same row was read with it
                     if !gone && below.iter().all(|b| b.item != at) {
                         go_on(it.source.check.get_or_insert_default(), said);
+                        let boxes = said.is_empty() || said.trim_end().ends_with(':');
                         below.push(Below {
                             item: at,
                             indent,
                             list: !is_list_row(line.trim_start()),
-                            begun: said.is_empty(),
-                            boxes: said.is_empty() || said.trim_end().ends_with(':'),
+                            begun: boxes,
+                            boxes,
                             open: true,
                         });
                     }
@@ -1842,6 +1849,10 @@ mod tests {
                 "- [ ] One\n  Done when: a\n    - b\n\n  - no\n",
                 vec![with("One", "a - b")],
             ),
+            (
+                "- [ ] One\n  Done when: all of\n  - [x](y) a\n  - b\n",
+                vec![with("One", "all of - [x](y) a - b")],
+            ),
             // a subtask is no part of a check that does not announce it
             (
                 "- [ ] One\n  Done when: a\n  - [ ] Two\n",
@@ -1877,6 +1888,23 @@ mod tests {
             ),
         ] {
             assert_eq!(read(&format!("# Roadmap\n{md}")), want, "{md}");
+        }
+    }
+
+    #[test]
+    fn a_check_that_announces_what_is_not_read_says_so() {
+        let role = role_for("ROADMAP.md").unwrap();
+        for (below, unread) in [
+            ("Done when: these pass:\n  ```\n  a\n  ```\n", true),
+            ("Done when: these pass:\n\n  | a |\n", true),
+            ("Done when: these pass:\n    ```\n    a\n    ```\n", false),
+            ("Done when: these pass:\n\n  - a\n  > b\n", false),
+            ("Done when: a\n  ```\n  b\n  ```\n", false),
+            ("Done when: a:\n- [ ] Two\n", false),
+        ] {
+            let md = format!("# Roadmap\n- [ ] One\n  {below}");
+            let it = parse_markdown("ROADMAP.md", &md, &role).remove(0);
+            assert_eq!(it.source.unread, unread, "{below}");
         }
     }
 

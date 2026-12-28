@@ -292,7 +292,8 @@ one text (`approve::approved_text`), as the file has it, with formatting and lin
   empty. One that stands in the row is so shown twice.
 
 A row longer than 240 characters, a check longer than 300, either with hidden or invisible characters, or an empty "Done when:"
-line with nothing that could be read below it cannot be approved.
+line with nothing that could be read below it cannot be approved. Nor can one that ends in ":" before a block that is not read,
+such as a code block that is not indented further.
 Other lines under the row, the headings and the names of a table's columns are not shown and not covered. A change to any of the
 text makes approving refuse, and stops an approved job for the owner at its launch or next further turn. A changed Status cell
 does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned
@@ -302,7 +303,8 @@ stop it there, since a job that needs a decision holds its repository. The recor
 short text without its check. While a job is under way, or failed and about to be tried again, no other job is queued for an item
 of that text, unless the row that the job was approved for still stands beside it. A branch that an earlier job left is no claim
 against an item, unless its pull request is still open. The branch of a table row
-whose first cells hold fewer than two plain words is named after all its cells, or else `queue/item-` and the job. The item hashes of trackers (`queue::item_hash`) are unchanged.
+whose first cells hold fewer than two plain words is named after all its cells, or else after a hash. What a
+table row waits for is read from all its cells before a launch. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never
 into a repository: state, pull request, tokens (input, output and cache creation) and agent minutes (time launching or

@@ -31,7 +31,7 @@ use crate::credentials::Token;
 use crate::settings::Enabled;
 use crate::state::State;
 use crate::store::Job;
-use project_core::queue::job_slug;
+use project_core::queue::branch_words;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
@@ -607,7 +607,7 @@ fn clone_name(job: i64) -> String {
 }
 
 /// A fresh worktree on a new `queue/` branch from the up to date default branch, for the job's current
-/// attempt. `item_text` only chooses the branch's words ([`job_slug`]): it is the scan's text of the item, so
+/// attempt. `item_text` only chooses the branch's words ([`branch_words`]): it is the scan's text of the item, so
 /// that the branch holds that item, and the caller checks it against the approval.
 pub fn create(
     enabled: &Enabled,
@@ -743,8 +743,7 @@ fn no_nested_repository(worktree: &Path) -> Result<(), Refused> {
 
 /// The names of a job's worktree and branch for its current attempt.
 fn attempt_names(job: &Job, item_text: &str) -> Result<(String, String), Refused> {
-    // Few or no plain words, as in "Fix it". Such a branch does not say which item it is for.
-    let words = job_slug(item_text).unwrap_or_else(|| "item".into());
+    let words = branch_words(item_text);
     let slug = format!("{words}-j{}a{}", job.id, job.attempts);
     let branch = format!("{PREFIX}{slug}");
     Ok((slug, branch))

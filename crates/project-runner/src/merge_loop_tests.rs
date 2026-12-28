@@ -995,6 +995,21 @@ fn claimed_and_waiting_items_are_left_queued() {
 }
 
 #[test]
+fn a_table_row_waits_for_what_a_later_cell_names() {
+    let row = "| A1 | P1 | Export the report, depends on A2 | todo |";
+    for (state_of_a2, turns) in [("todo", 0), ("done", 1)] {
+        let mut w = World::new();
+        w.hub.tracker(&format!(
+            "| ID | Priority | Task | Status |\n|---|---|---|---|\n{row}\n| A2 | P1 | Import the data | {state_of_a2} |\n"
+        ));
+        let mut s = w.store();
+        w.approve(&mut s, row);
+        w.tick(&mut s);
+        assert_eq!(w.turns(), turns, "{state_of_a2}");
+    }
+}
+
+#[test]
 fn what_a_stopped_job_left_does_not_hold_its_item_when_it_is_approved_again() {
     let mut w = World::new();
     let (mut s, id) = w.opened();
@@ -1010,6 +1025,12 @@ fn what_a_stopped_job_left_does_not_hold_its_item_when_it_is_approved_again() {
     w.hub
         .tracker(&format!("- [ ] {ITEM}\n  Done when: it opens\n"));
     let again = w.approve(&mut s, &format!("{ITEM}\nDone when: it opens"));
+    // Its pull request was opened again.
+    let open = format!(r#"[{{"number":7,"head":{{"ref":"{branch}"}}}}]"#);
+    w.hub.set("repos/o/a/pulls", open);
+    w.tick(&mut s);
+    assert_eq!((w.turns(), state(&s, again)), (1, State::Queued));
+    w.hub.set("repos/o/a/pulls", "[]");
     w.tick(&mut s);
     assert_eq!((w.turns(), s.job(again).unwrap().attempts), (2, 1));
 }
