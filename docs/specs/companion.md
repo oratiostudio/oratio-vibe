@@ -148,13 +148,15 @@ owners, due dates and milestones are (`crates/project-core/src/planning.rs`); an
   an unknown goal, no value, no effort, a word that cannot be read. An item's page says the same. That no file has a cut line is said too.
 - **Nothing is ordered or decided by it.** The queue, the lead runner and P0 to P3 are as before.
 - **No new write.** The marks go into an item's text with the edit of section 9, or by hand. The cut line and the columns are written by hand.
-- **A mark hides nothing.** An item's text and hash are made as before, so an approval of a text that a mark was added to is out of date. The title leaves out
+- **A mark hides nothing.** An item's text and hash are made as before, so an approval of a text that a mark was added to is out of date. Only where the first two
+  cells of a table row are both marks, its text is of the next ones, or many rows would have the same. The title leaves out
   the cells of these three columns, so that they do not push out words such as "blocked by" or "depends on". Only a cell that holds nothing but the mark is
-  left out: other words there stay part of the row. A Goal column that is itself the name of the row is no mark. A branch that the lead runner made before the mark was written still claims the item.
+  left out: other words there stay part of the row. A Goal column that is itself the name of the row is no mark. Branches, unfinished jobs of the lead runner, run logs and the check
+  for an item that is there already know the item by its words without marks, so writing or changing one starts nothing twice.
 - **The cut line is no item**, and the rows around it are read as if it were not there. A comment ends a table on GitHub, so a table has the row.
 - **Private as an item's text.** Under Hide private the words that could not be read are left out; ids and levels stay. In answers for a repository that is not
   shared all of it is left out but the place of the cut line. MCP has no field for it: what stands in an item's text goes out with that text.
-- **Limits.** In a table the marks in brackets are read from the cells that make up the title. Put them at the end of a text: one in front hides an id at the start.
+- **Limits.** Put the marks at the end of a text: one in front hides an id at the start. In a row with more or fewer cells than its table no cell is taken for a mark.
   Of a repository that is not checked out, the goal, value, effort and cut line are read, but not owners and dates, as before.
 
 ## 11. Not in this spec

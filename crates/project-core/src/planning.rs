@@ -45,6 +45,8 @@ pub struct Planned {
 }
 
 const MAX_FIELD: usize = 80;
+/// The most goals kept of a text that is longer than that.
+const MAX_IDS: usize = 20;
 
 impl Planned {
     /// The first value of a field stands: a column is read before the text of the row.
@@ -52,15 +54,20 @@ impl Planned {
         let Some(value) = crate::goals::said(value) else {
             return;
         };
-        let cut = value.chars().count() > MAX_FIELD;
-        let mut value: String = value.chars().take(MAX_FIELD).collect();
+        let whole = value;
+        let value: String = whole.chars().take(MAX_FIELD).collect();
         match field {
             "goal" => {
-                // an id that was cut is not taken for another one
-                if cut {
-                    value.push('…');
-                }
-                self.goal.get_or_insert(value);
+                let ids = crate::goals::ids_in(&whole);
+                self.goal.get_or_insert(match value.len() < whole.len() {
+                    // of a long text the ids are what counts
+                    true if !ids.is_empty() => {
+                        let ids: Vec<_> = ids.into_iter().take(MAX_IDS).collect();
+                        ids.join(", ")
+                    }
+                    true => format!("{value}…"),
+                    false => value,
+                });
             }
             "value" | "effort" => {
                 let (good, bad) = match field {
@@ -264,12 +271,18 @@ fn columns(text: &str) -> Cells {
     out
 }
 
-/// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
-fn tokens(planned: &mut Planned, text: &str, line: &str) {
+fn dates() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| {
-        Regex::new(r"(?i)\((owner|due|milestone|goals?|value|effort):\s*([^()]+)\)").unwrap()
-    });
+    R.get_or_init(|| Regex::new(r"(?i)\((owner|due|milestone):\s*([^()]+)\)").unwrap())
+}
+
+fn rough() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?i)\((goals?|value|effort):\s*([^()]+)\)").unwrap())
+}
+
+/// `line` is the row as the file has it: a token that it only quotes, between backticks, is not one.
+fn tokens(planned: &mut Planned, r: &Regex, text: &str, line: &str) {
     let quoted: String = line
         .split('`')
         .skip(1)
@@ -319,7 +332,10 @@ pub(crate) fn read_from(items: &[Item], text_of: impl Fn(&str) -> Option<String>
             planned.put(field, value);
         }
         let line = text.lines().nth((it.line as usize).saturating_sub(1));
-        tokens(&mut planned, it.whole(), line.unwrap_or_default());
+        tokens(&mut planned, dates(), it.whole(), line.unwrap_or_default());
+        // at the end of a text that can go on over more lines, and in any cell
+        let row = &it.source;
+        tokens(&mut planned, rough(), &row.name, &row.row);
         if planned != Planned::default() {
             out.planned.insert(it.id.clone(), planned);
         }
@@ -412,12 +428,20 @@ mod tests {
         let own =
             "# Roadmap\n\n| Goal | Owner | Status |\n|---|---|---|\n| Open fast | Ann | todo |\n";
         assert_eq!(read_text(own)[0].goal, None);
-        // an id that was cut off is not another one
-        let long = format!("- [ ] Six (goal: {}G12)\n", "x".repeat(MAX_FIELD - 3) + " ");
-        let goal = read_text(&long)[0].goal.clone().unwrap();
-        assert!(
-            goal.ends_with("G1…") && crate::goals::ids_in(&goal).is_empty(),
-            "{goal}"
+        // the id at the end of a long text counts, and one that is cut is not another one
+        let long = |end: &str| {
+            let text = format!("- [ ] Six (goal: {} {end})\n", "x".repeat(MAX_FIELD - 3));
+            read_text(&text)[0].goal.clone().unwrap()
+        };
+        assert_eq!(long("G12, G3"), "G12, G3");
+        assert!(long("days").ends_with(" da…"), "{}", long("days"));
+        // a text that goes on in the next line has them at its end; an owner is read from the first line, as before
+        let got = &read_text(
+            "- [ ] Cache it so that it\n  opens fast (goal: G1) (value: high) (owner: Ann)\n",
+        )[0];
+        assert_eq!(
+            (said(got)[0].as_str(), said(got)[1].as_str(), &got.owner),
+            ("G1", "high", &None)
         );
     }
 

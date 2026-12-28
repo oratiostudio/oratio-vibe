@@ -441,6 +441,7 @@ fn with_state(f: &File, ix: usize, to: State) -> Result<String, String> {
         row.get(status_cell(&row, col, header.len())).cloned()
     };
     // the word this table uses, where it is only a word
+    let rows = rows.filter(|i| !parse::is_cut_line(f.lines[*i]));
     let used = rows.filter_map(at).find(|c| {
         status_state(c) == Some(to)
             && c.chars().count() <= 20
@@ -1045,10 +1046,11 @@ fn plan_add(
         .collect::<Result<Vec<_>, _>>()?;
     let before = parse::parse_markdown(f.name, f.text, role);
     // the same work with another acceptance check is the same item
-    let title = |t: &str| clean(&crate::done_when::split(t).0);
+    // and so it is with another goal, value or effort
+    let title = |t: &str| planning::without_marks(&clean(&crate::done_when::split(t).0));
     for (n, t) in items.iter().enumerate() {
         let text = title(t);
-        if before.iter().any(|i| i.title() == text) || items[..n].iter().any(|o| title(o) == text) {
+        if before.iter().any(|i| i.name() == text) || items[..n].iter().any(|o| title(o) == text) {
             return Err(format!("This item is in the list already: {text}"));
         }
     }

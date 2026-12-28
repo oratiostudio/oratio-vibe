@@ -4,6 +4,7 @@
 use crate::depends::{in_other_projects, is_called, queueable, Named};
 use crate::model::{Branch, Item, Project, State, WorktreeInfo};
 use crate::parse::{any, block_words, has, norm, pr_refs};
+use crate::planning::without_marks;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -215,17 +216,27 @@ pub fn job_slug(item_text: &str) -> Option<String> {
     (words >= 2).then_some(out)
 }
 
-/// The text of an item that the runner's branch for it takes its words from: the short one, or where a table row's first cells have too few
-/// words, all its cells.
+/// The text of an item that the runner's branch for it takes its words from: the short one, without the cells of its goal, value and effort, or
+/// where a table row's first cells have too few words, all its cells.
 pub fn branch_text(it: &Item) -> &str {
-    match job_slug(&it.text) {
-        Some(_) => &it.text,
+    let text = match it.source.marked {
+        true => it.title(),
+        false => &it.text,
+    };
+    match job_slug(&without_marks(text)) {
+        Some(_) => text,
         None => &it.source.name,
     }
 }
 
-/// The words of the runner's branch for an item with this [`branch_text`]. Without plain words in it they are a hash of it.
+/// The words of the runner's branch for an item with this [`branch_text`]. Without plain words in it they are a hash of it. What it says of
+/// its goal, value and effort is left out: it can change while the branch is there.
 pub fn branch_words(text: &str) -> String {
+    let own = without_marks(text);
+    words_with_marks(if own.is_empty() { text } else { &own })
+}
+
+fn words_with_marks(text: &str) -> String {
     job_slug(text).unwrap_or_else(|| format!("item-{}", item_hash(text)))
 }
 
@@ -234,13 +245,10 @@ pub fn branch_words(text: &str) -> String {
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
         let words = without_job_tag(rest);
-        // a goal, a value or an effort can have been written into the row after the branch was made
-        let before = || {
-            let texts = [it.text.as_str(), it.title(), &it.source.name];
-            let mut texts = texts.map(crate::planning::without_marks).into_iter();
-            texts.any(|t| !t.is_empty() && branch_words(&t) == words)
-        };
-        return branch_words(branch_text(it)) == words || before();
+        // a goal, a value or an effort can have been written into the row after the branch was made, and an older version took their words too
+        let mut texts = [branch_text(it), &it.text, it.title(), &it.source.name].into_iter();
+        return texts
+            .any(|t| !t.is_empty() && (branch_words(t) == words || words_with_marks(t) == words));
     }
     let Some(rest) = AGENT_PREFIXES
         .iter()
@@ -248,12 +256,13 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     else {
         return false;
     };
-    let (bw, item_words) = (words(rest), words(it.title()));
+    let title = it.name();
+    let (bw, item_words) = (words(rest), words(&title));
     if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
         return false;
     }
     // a branch for what this row waits for is not work on this row
-    let (own, named) = crate::depends::own_and_named(it.title());
+    let (own, named) = crate::depends::own_and_named(&title);
     let (own, named) = (words(&own), words(&named));
     bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
@@ -1044,6 +1053,32 @@ pub(crate) mod tests {
                 &read("- [ ] Sell cake (value: medium)\n")
             ));
         }
+        // nor does another mark, or none, let go of it
+        let (high, low) = (
+            read("- [ ] Sell bread (value: high)\n"),
+            read("- [ ] Sell bread (value: low)\n"),
+        );
+        let branch = format!("queue/{}-j3a1", branch_words(branch_text(&high)));
+        assert!(
+            branch_names_item(&branch, &low)
+                && branch_names_item(&branch, &read("- [ ] Sell bread\n"))
+        );
+        let cell = |v| table(" Value |", "---|", &format!("Sell | {v} | fresh bread"));
+        let branch = format!("queue/{}-j3a1", branch_words(branch_text(&cell("high"))));
+        assert!(branch_names_item(&branch, &cell("medium")), "{branch}");
+        // the words of a mark are not those of the item
+        assert!(!branch_names_item("claude/high-value", &high));
+        assert!(branch_names_item("claude/sell-bread", &high));
+        // an older version took them for a branch
+        assert!(branch_names_item("queue/sell-bread-value-high-j3a1", &high));
+        // a run log that names the item as it was called before
+        let mut all = vec![high.clone(), low.clone()];
+        for (n, i) in all.iter_mut().enumerate() {
+            i.id = format!("i{n}");
+        }
+        assert!(all[0].is_named("Sell bread", &all[..1]));
+        assert!(!all[0].is_named("Sell bread", &all), "two are called that");
+        assert!(all[0].is_named("Sell bread (value: high)", &all));
     }
 
     #[test]

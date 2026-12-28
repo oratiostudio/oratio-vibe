@@ -270,7 +270,7 @@ pub fn approve<G: GitHub>(
                 repository: &read.repository,
                 item_id: &item.id,
                 tracker_file: &read.file,
-                name: item.title(),
+                name: &item.name(),
                 short_text: &item.text,
                 item_text: &approved_text(item),
                 others: &others,
@@ -767,6 +767,29 @@ pub(crate) mod tests {
             .apply(6, crate::state::Event::Fail(failed), 8)
             .unwrap();
         assert_eq!(approve(0), Err(Refusal::Duplicate));
+    }
+
+    #[test]
+    fn a_goal_a_value_or_an_effort_needs_a_new_approval_and_makes_no_second_job() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        let put = |text: &str| *hub.tracker.borrow_mut() = text.to_string();
+        let first = || list(d.path(), &hub).items.remove(0).digest.unwrap();
+        put("- [ ] Sell bread\n");
+        let plain = first();
+        assert_eq!(confirm(d.path(), &hub, "i0", &plain), Ok(1));
+        for text in [
+            "- [ ] Sell bread (value: high)\n",
+            "- [ ] Sell bread (goal: G1) (value: low)\n",
+            "| Task | Value | Status |\n|---|---|---|\n| Sell bread | high | todo |\n",
+        ] {
+            put(text);
+            assert_eq!(confirm(d.path(), &hub, "i0", &plain), Err(Refusal::Changed));
+            assert_eq!(
+                confirm(d.path(), &hub, "i0", &first()),
+                Err(Refusal::Duplicate)
+            );
+        }
     }
 
     #[test]

@@ -385,8 +385,8 @@ pub(super) fn plan_item(
     if !as_given || now.kind != it.kind || now.depends != it.depends {
         return Err(UNREAD.into());
     }
-    let double = |i: &Item| i.line != line && i.title() == now.title();
-    if now.title() != it.title() && before.iter().any(double) {
+    let double = |i: &Item| i.line != line && i.name() == now.name();
+    if now.name() != it.name() && before.iter().any(double) {
         return Err(format!("This item is in the list already: {}", now.title()));
     }
     let what = match part {

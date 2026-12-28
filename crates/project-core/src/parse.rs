@@ -627,7 +627,7 @@ pub(crate) fn status_cell(cells: &[String], ix: usize, width: usize) -> usize {
 }
 
 /// Whether a line is the cut line for the first release: `<!-- cut line: first release -->`, or a table row that says only
-/// `Cut line: first release`. It is no item, and everything around it is read as if it were not there.
+/// `Cut line: first release`. It is no item. A table is read as if it were not there, and a list as if the line were empty.
 pub fn is_cut_line(line: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let r = re(
@@ -673,6 +673,23 @@ impl Checks {
             width: names.len(),
             names,
         }
+    }
+
+    /// Which of these cells of a row, as [`split_row`] makes them, are marks. None where the row has more or fewer cells than the table.
+    fn marks_in(&self, line: &str, filled: &[(usize, &str)]) -> Vec<usize> {
+        if self.marks.iter().all(Option::is_none) {
+            return vec![];
+        }
+        let cells = done_when::cells(line);
+        if cells.len() != self.width {
+            return vec![];
+        }
+        // a cell with a `\|` is several of them
+        let each = self.marks.iter().zip(&cells);
+        let columns: Vec<_> = each
+            .flat_map(|(mark, (_, n))| std::iter::repeat_n(*mark, *n))
+            .collect();
+        planning::marks(&columns, filled)
     }
 }
 
@@ -1108,9 +1125,12 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     for (i, raw) in lines.iter().enumerate() {
         let line = *raw;
         let ln = i + 1;
-        if !in_code && is_cut_line(line) {
-            continue;
-        }
+        let line = match !in_code && is_cut_line(line) {
+            // a table goes on after it, and a list as after an empty line
+            true if table.is_some() || line.trim_start().starts_with('|') => continue,
+            true => "",
+            false => line,
+        };
         let indent = indentation(line);
         goes_on = goes_on.filter(|at| {
             let row = lines[items[*at].line as usize - 1];
@@ -1276,16 +1296,20 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             .filter(|(ix, c)| Some(*ix) != ix_status && !is_blank(c))
                             .map(|(ix, c)| (ix, c.as_str()))
                             .collect();
-                        let whole = join(filled.iter().take(2).map(|(_, c)| *c));
                         // the title is of the first two cells beside the marks, so that a mark takes the place of no words of the row
-                        let columns: &[_] = match checks.width == width {
-                            true => &checks.marks,
-                            false => &[],
-                        };
-                        let marks = planning::marks(columns, &filled);
+                        let marks = checks.marks_in(line, &filled);
                         let own = filled.iter().filter(|(n, _)| !marks.contains(n));
                         let own: Vec<_> = own.take(2).copied().collect();
-                        let body = Body::of_cells(whole, &own, ix_status, line, &checks);
+                        // the text and the hash stay of the first two, unless those are only marks: many rows can have the same
+                        let first = filled.get(..2).unwrap_or(&filled);
+                        let marked = first.iter().filter(|(n, _)| marks.contains(n)).count();
+                        let first = match marked < first.len() {
+                            true => first,
+                            false => &own,
+                        };
+                        let whole = join(first.iter().map(|(_, c)| *c));
+                        let mut body = Body::of_cells(whole, &own, ix_status, line, &checks);
+                        body.source.marked = marked > 0 && body.own != body.whole;
                         if st != State::Done && body.says_blocked() {
                             st = State::Blocked;
                         }
@@ -1960,6 +1984,7 @@ mod tests {
     }
 
     /// What the queue, the holds and the claims go by.
+    #[allow(clippy::type_complexity)]
     fn judged(all: &[Item]) -> Vec<(String, State, Vec<u32>, Option<String>, Vec<String>, String)> {
         let named = crate::depends::Named::new(all);
         let one = |i: &Item| {
@@ -2011,6 +2036,8 @@ mod tests {
         ] {
             for at in 0..=4 {
                 let marked = table(Some((at, head, cell)));
+                let texts: std::collections::BTreeSet<_> = marked.iter().map(|i| &i.hash).collect();
+                assert_eq!(texts.len(), marked.len(), "{head} at {at}");
                 assert_eq!(judged(&marked), judged(&plain), "{head} at {at}");
                 for (m, p) in marked.iter().zip(&plain) {
                     // an approval goes by the hash of the text: either both stay, or neither does
@@ -2074,6 +2101,36 @@ mod tests {
             .state,
             State::Blocked
         );
+        // where cells were shifted, nothing says which is the goal; one with an escaped pipe shifts none
+        assert_eq!(
+            one("| Task | Goal | Status |", "| Merge A1 | A2 | G1 | todo |").title(),
+            "Merge A1 — A2"
+        );
+        assert_eq!(
+            one(
+                "| ID | Value | Task | Status |",
+                "| A1 | high | a \\| b blocked by Bo | todo |"
+            )
+            .state,
+            State::Todo
+        );
+        assert_eq!(
+            one(
+                "| ID | Value | Task | Status |",
+                "| A1 | high | blocked by a \\| b | todo |"
+            )
+            .state,
+            State::Blocked
+        );
+        // rows with the same marks in front are told apart
+        let it = one(
+            "| Value | Effort | Task | Status |",
+            "| high | small | Shed | todo |",
+        );
+        assert_eq!(
+            (it.text.as_str(), it.title(), it.source.marked),
+            ("Shed", "Shed", false)
+        );
         // the text and the hash of a file that had such a column are what they were
         let it = one("| Task | Effort | Status |", "| Shed | S | todo |");
         assert_eq!((it.text.as_str(), it.title()), ("Shed — S", "Shed"));
@@ -2120,7 +2177,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_line_is_no_item_and_everything_around_it_is_read_as_without_it() {
+    fn a_cut_line_is_no_item_and_the_rows_around_it_are_read_as_without_it() {
         let list = "# Roadmap\n- [ ] One and\nmore\nCUT- [ ] Two\nCUT  Done when: it runs\nCUT  - [ ] Three, depends on One\n\n## Next\nCUT- Four\n";
         let table = "# Roadmap\n| Task | Done when | Status |\nCUT|---|---|---|\n| One | a | todo |\nCUT| Two | b | |\n";
         let read = |md: &str| -> Vec<_> {
@@ -2150,6 +2207,13 @@ mod tests {
                 assert_eq!(read(&with), read(&md.replace("CUT", "")), "{cut}");
             }
         }
+        // what is written right below it belongs to no row
+        let md = "# Roadmap\n- [ ] One\n  Done when: it runs\n<!-- cut line: first release -->\nAll this is blocked by legal.\n";
+        let it = roadmap(md).remove(0);
+        assert_eq!(
+            (it.source.row.as_str(), it.source.check.as_deref()),
+            ("One", Some("it runs"))
+        );
         assert_eq!(cut_line("a\n```\n<!-- cut line: first release -->\n```\n| Cut line: first release | |\n<!-- cut line: first release -->\n"), Some(5));
         for no in [
             "- [ ] Cut line: first release",

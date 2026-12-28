@@ -653,3 +653,31 @@ fn marks_of_a_priority_are_written_with_the_text_and_leave_the_checks_as_they_ar
         .unwrap()
         .contains("| B2 | low | Wide gate | wide | todo |"));
 }
+
+#[test]
+fn a_mark_makes_no_other_item_and_a_cut_line_gives_no_word_for_a_state() {
+    let t = with(&[(
+        "ROADMAP.md",
+        "# Roadmap\n- [ ] Shed (value: high)\n- [ ] Lamp\n\n| Task | Value | Status |\n|---|---|---|\n| Roof | high | done |\n| Cut line: first release | | |\n| Gate | low | todo |\n",
+    )]);
+    let said = new_text(&t, &edit(&t, "Lamp", Part::Text, "Shed")).unwrap_err();
+    assert!(said.contains("in the list already"), "{said}");
+    let add = Edit::Add {
+        file: "ROADMAP.md".into(),
+        after: 3,
+        section: Some("Roadmap".into()),
+        items: vec!["Shed (value: low)".into()],
+    };
+    let said = new_text(&t, &add).unwrap_err();
+    assert!(said.contains("in the list already"), "{said}");
+    let i = item(&t, "Roof");
+    let state = Edit::State {
+        file: i.file,
+        line: i.line,
+        hash: i.hash,
+        to: State::Todo,
+    };
+    assert!(new_text(&t, &state)
+        .unwrap()
+        .contains("| Roof | high | todo |"));
+}

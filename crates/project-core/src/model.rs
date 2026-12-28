@@ -78,6 +78,8 @@ pub struct Source {
     pub task_elsewhere: bool,
     /// Of such a row, where nothing says which cell is the one of its "Depends on" column: those that can be, with a "," between them.
     pub waits: Option<String>,
+    /// Of a table row: a cell of [`Item::text`] is a goal, a value or an effort, which [`Item::title`] leaves out.
+    pub marked: bool,
     /// Of a list row: it ends inside a `(done when: …`, so what is below it can be more of the check.
     pub unclosed: bool,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
@@ -90,6 +92,11 @@ impl Item {
     /// What the row says, without its acceptance check: what is shown, passed on and judged.
     pub fn title(&self) -> &str {
         self.bare.as_deref().unwrap_or(&self.text)
+    }
+
+    /// The title without its `(goal: …)`, `(value: …)` and `(effort: …)`: what the row was called before one was written, or another one.
+    pub fn name(&self) -> String {
+        crate::planning::without_marks(self.title())
     }
 
     /// The item as all cells of its row say it, where those of its short text do not name the task: what it waits for, cites or is
@@ -118,8 +125,13 @@ impl Item {
     /// tracker has too name none of them.
     pub fn is_named(&self, row: &str, all: &[Item]) -> bool {
         let named = |i: &Item| row == i.text || row == i.title();
-        let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && named(i);
-        named(self) && !all.iter().any(other)
+        let before = |i: &Item| named(i) || row == i.name();
+        let only = |is: &dyn Fn(&Item) -> bool| {
+            let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && is(i);
+            is(self) && !all.iter().any(other)
+        };
+        // or it was named before a goal, a value or an effort was written into it
+        only(&named) || !named(self) && only(&before)
     }
 }
 
