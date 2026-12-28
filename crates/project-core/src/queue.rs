@@ -215,11 +215,25 @@ pub fn job_slug(item_text: &str) -> Option<String> {
     (words >= 2).then_some(out)
 }
 
+/// The text of an item that the runner's branch for it takes its words from: the short one, or where a table row's first cells have too few
+/// words, all its cells.
+pub fn branch_text(it: &Item) -> &str {
+    match job_slug(&it.text) {
+        Some(_) => &it.text,
+        None => &it.source.name,
+    }
+}
+
+/// The words of the runner's branch for an item with this [`branch_text`]. Without plain words in it they are a hash of it.
+pub fn branch_words(text: &str) -> String {
+    job_slug(text).unwrap_or_else(|| format!("item-{}", item_hash(text)))
+}
+
 /// An agent-named branch (`claude/…`, `codex/…`) whose name carries at least two significant words of the item and nothing else,
-/// or the runner's `queue/` branch for exactly this item (see [`job_slug`]).
+/// or the runner's `queue/` branch for exactly this item (see [`branch_words`]).
 pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
-        return job_slug(&it.text).is_some_and(|s| s == without_job_tag(rest));
+        return branch_words(branch_text(it)) == without_job_tag(rest);
     }
     let Some(rest) = AGENT_PREFIXES
         .iter()
@@ -560,7 +574,7 @@ pub(crate) mod tests {
             full_text: None,
             depends: None,
             bare: None,
-            task_elsewhere: false,
+            source: Default::default(),
             done_when: None,
         }
     }

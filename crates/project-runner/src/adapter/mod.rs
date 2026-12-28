@@ -33,7 +33,7 @@ pub struct JobSpec {
     /// A folder of the runner's, outside the worktree, for the job's isolated `gh` and git settings.
     pub scratch: PathBuf,
     pub item_id: String,
-    /// The tracker row. It goes in as delimited data.
+    /// The whole tracker row, and its acceptance check on a line of its own. It goes in as delimited data.
     pub item_text: String,
     /// The tracker file, relative to the repository root.
     pub tracker_file: String,

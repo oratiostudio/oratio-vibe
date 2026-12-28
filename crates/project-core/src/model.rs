@@ -60,16 +60,53 @@ pub struct Item {
     /// The acceptance check of the row (see `done_when`). As private as `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
-    /// Of a table row: the cells that make up `text` do not name the task, and a later one does or may. Who is shown only `text` has not
-    /// seen what the row is.
+    /// The row as the file has it, for an approval. As private as `text`, and in no answer.
     #[serde(skip)]
+    pub source: Source,
+}
+
+/// What an approval of an item covers, as the file has it: Markdown's marks, link targets and all. Each is one line, however long, with
+/// its white space collapsed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    /// Every cell of a table row, or a list row with the lines its text goes on in. Without the mark of a checkbox.
+    pub row: String,
+    /// The words of `row` without its Status cell, its acceptance check and Markdown's marks. A ";" ends each cell.
+    /// Where the row has cells too many, nothing says which is the check, and none is left out.
+    pub name: String,
+    /// Of a table row: the cells that make up [`Item::text`] do not name the task, and a later one does or may.
     pub task_elsewhere: bool,
+    /// Of such a row, where nothing says which cell is the one of its "Depends on" column: those that can be, with a "," between them.
+    pub waits: Option<String>,
+    /// Of a list row: it ends inside a `(done when: …`, so what is below it can be more of the check.
+    pub unclosed: bool,
+    /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
+    /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`, but it is
+    /// here if it goes on in a further line. One that is longer than [`crate::MAX_CHECK`] may be cut, but not to less than that.
+    pub check: Option<String>,
 }
 
 impl Item {
     /// What the row says, without its acceptance check: what is shown, passed on and judged.
     pub fn title(&self) -> &str {
         self.bare.as_deref().unwrap_or(&self.text)
+    }
+
+    /// The item as all cells of its row say it, where those of its short text do not name the task: what it waits for, cites or is
+    /// blocked by can stand in any of them. Any other item is as it was.
+    pub fn by_all_cells(&self) -> Item {
+        let mut it = self.clone();
+        if self.source.task_elsewhere {
+            it.refs = crate::parse::pr_refs(&self.source.name);
+            if it.state != State::Done && crate::parse::says_blocked(&self.source.name) {
+                it.state = State::Blocked;
+            }
+            it.bare = Some(self.source.name.clone());
+            // it is of the short text, and would be read in place of the name
+            it.full_text = None;
+            it.depends = it.depends.or_else(|| self.source.waits.clone());
+        }
+        it
     }
 
     /// The same, as long as the row is.

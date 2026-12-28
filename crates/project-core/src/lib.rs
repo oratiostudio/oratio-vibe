@@ -73,6 +73,7 @@ pub mod visibility;
 pub mod worktrees;
 
 pub use discover::{discover, Found};
+pub use done_when::MAX_CHECK;
 pub use model::*;
 pub use queue::{build_queue, Queue};
 pub use scan::{scan_project, ScanOptions};

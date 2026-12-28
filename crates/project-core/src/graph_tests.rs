@@ -20,7 +20,7 @@ fn row(n: usize, text: &str, state: State) -> Item {
         full_text: None,
         depends: None,
         bare: None,
-        task_elsewhere: false,
+        source: Default::default(),
         done_when: None,
     }
 }

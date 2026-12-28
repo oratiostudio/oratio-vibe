@@ -180,7 +180,7 @@ export type RunnerRefused = { type: "refused"; reason: "off" | "invalid" | "notE
 export type RunnerLive =
   | { type: "live"; jobs: LiveJob[]; running: number; truncated: boolean; stopped: boolean; repositories: string[]; paused: string[]; limits?: JobLimits | null }
   | RunnerRefused;
-/** One unfinished tracker row. `digest` is null when it cannot be shown in full, so it cannot be approved. */
+/** One unfinished tracker row: `text` is all of it, with its acceptance check on a second line. `digest` is null when it cannot be shown in full, so it cannot be approved. */
 export interface RunnerCandidate { itemId: string; text: string; line: number; section: string; digest: string | null }
 export type RunnerCandidates =
   | { type: "candidates"; repository: string; file: string; branch: string; prompt: string; items: RunnerCandidate[]; truncated: boolean }
