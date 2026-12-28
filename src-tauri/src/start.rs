@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn the_check_of_an_item_stays_out_of_the_prompt_of_a_private_project() {
-        let task = "Pick up \"Ship (done when: llamas)\". Its check, copied from the tracker: «llamas». In the pull request, say.";
+        let task = "Pick up \"Ship (done when: llamas)\" (ROADMAP.md:2). Its check, copied from the tracker: «llamas». In the pull request, say.";
         let private = Some("schema = 1\nvisibility = \"private\"\n");
         for (manifest, open) in [(None, false), (private, false), (PUBLIC, true)] {
             let (t, p) = with_brief(manifest, "x");

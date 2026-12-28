@@ -222,7 +222,7 @@ export function AddItems({ p, start = [], edit, returnTo, onClose }: { p: Projec
               <form className="survey-own" onSubmit={(e) => { e.preventDefault(); if (at && items.length && !problem && edit.on && !c.busy) void c.show({ type: "add", file: at.file, after: at.after, section: at.section, items }); }}>
                 <label><span>Items, one on each line</span><textarea rows={6} readOnly={c.busy} value={text} onChange={(e) => { setText(e.target.value); setLeaving(false); }} /></label>
                 <label><span>Done when (optional)</span><textarea rows={2} readOnly={c.busy} disabled={written.length > 1} value={check} onChange={(e) => { setCheck(e.target.value); setLeaving(false); }} /></label>
-                <span className="hsub">{written.length > 1 ? "For one item at a time. With several, end a line with (done when: …) to give it a check." : "How you will know that it works."}</span>
+                <span className="hsub">{written.length > 1 ? "For one item at a time. With several, end a line with (done when: …) to give it a check." : `How you will know that it works. With the item, at most ${MAX_ITEM_TEXT} characters.`}</span>
                 {problem && <span role="alert">⚠ {problem}</span>}
                 <label className="iplace"><span>Where</span><Select value={keys[n]} onChange={(e) => setPicked(e.target.value)}>{info.places.map((x, i) => <Select.Option key={keys[i]} value={keys[i]}>{placeText(x)}</Select.Option>)}</Select></label>
                 {before.length > 0 && <WaitFor before={before} names={on} disabled={c.busy} onNames={setNames} />}

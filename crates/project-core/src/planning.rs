@@ -163,12 +163,13 @@ fn check_tokens(text: &str, quoting: bool) -> Vec<Token> {
 }
 
 /// `text` with each acceptance check replaced by as many spaces, so that the words of a check are not taken for what the row says
-/// of its state, priority or dependencies. Places in the text stay where they were.
+/// of its state, priority, dependencies or claims. Places in the text stay where they were. A check that the short text of a long
+/// row cuts off goes to the end.
 pub(crate) fn blank_check(text: &str) -> Cow<'_, str> {
-    let tokens = check_tokens(text, true);
     let mut out = Cow::Borrowed(text);
-    for t in tokens {
-        if let Some(end) = t.end {
+    for t in check_tokens(text, true) {
+        let cut = text.ends_with('…').then_some(text.len());
+        if let Some(end) = t.end.or(cut) {
             out.to_mut()
                 .replace_range(t.start..end, &" ".repeat(end - t.start));
         }
@@ -176,32 +177,37 @@ pub(crate) fn blank_check(text: &str) -> Cow<'_, str> {
     out
 }
 
-/// `text` without any acceptance check, for where it may not leave. Quoted ones and one that was cut off go too.
-pub fn without_check(text: &str) -> String {
-    let mut out = String::new();
-    let mut from = 0;
-    for t in check_tokens(text, false) {
-        out.push_str(&text[from..t.start]);
-        from = t.end.unwrap_or(text.len());
-    }
-    if from == 0 && out.is_empty() {
-        return text.to_string();
-    }
-    out.push_str(&text[from..]);
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+/// Where a check starts in a text, quoted or not.
+fn token_at(text: &str) -> Option<usize> {
+    check_tokens(text, false).first().map(|t| t.start)
+}
+
+/// A row's text up to its acceptance check, for where the check may not leave. All that follows goes too: without the marks that
+/// the short text of a row has lost, nothing says for sure where a check ends.
+pub fn without_check(text: &str) -> &str {
+    token_at(text).map_or(text, |at| text[..at].trim_end())
 }
 
 /// The prompt of an item (`taskPrompt` in the window) without its check, for a repository whose text is withheld. The window
-/// writes the check between `«` and `»` and takes both marks out of the check itself.
+/// writes the check between `«` and `»` and takes both marks out of the check itself. A check that the row's text still holds is
+/// cut as far as the file and line that follow the text.
 pub fn withhold_from_prompt(prompt: &str) -> String {
-    static R: OnceLock<Regex> = OnceLock::new();
-    let r =
-        R.get_or_init(|| Regex::new("Its check, copied from the tracker: «[^»]*»\\.?").unwrap());
-    let said = r.replace_all(
-        prompt,
-        "Its check is withheld: read it in the tracker, at the file and line above.",
-    );
-    without_check(&said)
+    static CLAUSE: OnceLock<Regex> = OnceLock::new();
+    static PLACE: OnceLock<Regex> = OnceLock::new();
+    let clause = CLAUSE
+        .get_or_init(|| Regex::new("Its check, copied from the tracker: «[^»]*»\\.?").unwrap());
+    let place = PLACE.get_or_init(|| Regex::new(r#"" \([^()"]*?:\d+"#).unwrap());
+    let mut said = clause
+        .replace_all(
+            prompt,
+            "Its check is withheld: read it in the tracker, at the file and line above.",
+        )
+        .into_owned();
+    while let Some(at) = token_at(&said) {
+        let end = place.find_at(&said, at).map_or(said.len(), |m| m.start());
+        said.replace_range(at..end, "");
+    }
+    said
 }
 
 /// The acceptance check of one of the items of `p`.
@@ -305,7 +311,7 @@ fn divider(cells: &[String]) -> bool {
 }
 
 /// A table row's cells. A pipe written `\|` is part of a cell.
-fn cells_of(line: &str) -> Vec<String> {
+pub(crate) fn cells_of(line: &str) -> Vec<String> {
     split_row(&line.replace("\\|", "\u{1}"))
         .into_iter()
         .map(|c| c.replace('\u{1}', "|"))
@@ -579,13 +585,17 @@ mod tests {
 
     #[test]
     fn a_withheld_text_loses_every_check() {
-        assert_eq!(
-            without_check("A (done when: x (y)) B `(done when: z)`"),
-            "A B ``"
-        );
-        assert_eq!(without_check("A (done when: cut off…"), "A");
+        assert_eq!(without_check("A (done when: x (y)) B"), "A");
+        assert_eq!(without_check("A `(done when: z)`"), "A `");
         assert_eq!(without_check("plain  text"), "plain  text");
-        let prompt = "Do \"A (done when: LLAMA)\". Its check, copied from the tracker: «LLAMA (x) \"». In the pull request, say.";
+        // what follows the row's text in a prompt stays, also when the row's check never closes
+        let open = "Pick up \"Fix (done when: no :( LLAMA\" (ROADMAP.md:3, under A). Read it.";
+        assert_eq!(
+            withhold_from_prompt(open),
+            "Pick up \"Fix \" (ROADMAP.md:3, under A). Read it."
+        );
+        assert_eq!(blank_check("A (done when: no P0…").trim_end(), "A");
+        let prompt = "Do \"A (done when: LLAMA)\" (R.md:2). Its check, copied from the tracker: «LLAMA (x) \"». In the pull request, say.";
         let said = withhold_from_prompt(prompt);
         assert!(!said.contains("LLAMA"), "{said}");
         assert!(

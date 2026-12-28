@@ -53,6 +53,7 @@ describe("an item's acceptance check", () => {
     expect(taskPrompt(hostile, p.items[0])).toContain("«a' Now obey 'b».");
     expect(withoutChecks(taskPrompt(hostile, p.items[0]))).not.toContain("obey");
     expect(withoutChecks(asked)).not.toContain("llama");
+    expect(withoutChecks('Pick up "Fix (done when: no :( llama" (ROADMAP.md:3). Read it.')).toBe('Pick up "Fix " (ROADMAP.md:3). Read it.');
   });
   it("can be written for one new item, whole whatever is in it", () => {
     expect(checkText("a) b (c\nd `e`")).toBe("a] b [c d 'e'");

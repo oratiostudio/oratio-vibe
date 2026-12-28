@@ -617,7 +617,8 @@ fn make(
     if text.chars().count() < 3 || text.starts_with('(') {
         return None;
     }
-    let refs = pr_refs(&text);
+    // a number that the acceptance check names is not a pull request of the row
+    let refs = pr_refs(&crate::planning::blank_check(&text));
     let hash = crate::queue::item_hash(&text);
     let row_id = row_id(&text);
     Some(Item {
@@ -659,6 +660,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
     let mut table: Option<(Option<usize>, usize, usize, bool)> = None;
     let mut waits_col = None;
     let mut check_cols: Vec<usize> = Vec::new();
+    let mut under_list = false;
     let mut legend = false;
 
     let lines: Vec<&str> = text.lines().collect();
@@ -672,6 +674,9 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
             continue;
         }
         let ln = i + 1;
+        let below_row = under_list;
+        under_list = is_list_row(line.trim_start())
+            || (under_list && (line.starts_with([' ', '\t']) || line.trim().is_empty()));
         let section = || {
             heads
                 .iter()
@@ -737,7 +742,11 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
 
         if line.trim_start().starts_with('|') {
-            let cells = split_row(line);
+            // with a check column, a `\|` in a check must not shift the cells, or the check would pass for text
+            let cells = match table {
+                Some(_) if !check_cols.is_empty() => crate::planning::cells_of(line),
+                _ => split_row(line),
+            };
             match table {
                 None => {
                     // header row: look for a status-like column
@@ -809,7 +818,13 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             .collect();
                         // the acceptance check is no part of the text, unless the row says nothing else
                         let check = |ix: &usize| cells.len() == width && check_cols.contains(ix);
-                        let only = said.iter().all(|(ix, _)| check(ix));
+                        let rest: Vec<&str> = said
+                            .iter()
+                            .filter(|(ix, _)| !check(ix))
+                            .map(|(_, c)| *c)
+                            .collect();
+                        // a short key alone is no item: the check stays as the rest of its text
+                        let only = clean(&rest.join(" — ")).chars().count() < 3;
                         let parts: Vec<&str> = said
                             .iter()
                             .filter(|(ix, _)| only || !check(ix))
@@ -838,7 +853,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         table = None;
 
         // the acceptance check of the row above, not an item of its own
-        if crate::planning::check_line(line).is_some() {
+        if below_row && crate::planning::check_line(line).is_some() {
             continue;
         }
 
@@ -1100,6 +1115,13 @@ mod tests {
                 ],
                 "{head}"
             );
+            // a short key is no item without it, and a pipe in a check does not bring the check in
+            let md = format!("| Phase | Status | {head} |\n|---|---|---|\n| M1 | todo | it opens |\n| Ship | todo | secret a \\| b |\n");
+            let got: Vec<String> = parse_markdown("PLAN.md", &md, &role())
+                .into_iter()
+                .map(|i| i.text)
+                .collect();
+            assert_eq!(got, ["M1 — it opens", "Ship"], "{head}");
         }
     }
 

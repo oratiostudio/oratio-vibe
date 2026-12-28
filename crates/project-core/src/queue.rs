@@ -193,7 +193,7 @@ const MAX_JOB_SLUG: usize = 48;
 /// The words of the runner's branch for an item: plain words only, never its text as it stands, and at least two. The runner
 /// names its branches with this and [`branch_names_item`] reads them back with it.
 pub fn job_slug(item_text: &str) -> Option<String> {
-    let lower = item_text.to_lowercase();
+    let lower = crate::planning::blank_check(item_text).to_lowercase();
     let mut out = String::new();
     let mut words = 0;
     for w in lower.split(|c: char| !c.is_alphanumeric()) {
@@ -227,12 +227,14 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     else {
         return false;
     };
-    let (bw, item_words) = (words(rest), words(&it.text));
+    // the words of an acceptance check claim nothing
+    let text = crate::planning::blank_check(&it.text);
+    let (bw, item_words) = (words(rest), words(&text));
     if bw.len() < 2 || !bw.iter().all(|w| item_words.contains(w)) {
         return false;
     }
     // a branch for what this row waits for is not work on this row
-    let (own, named) = crate::depends::own_and_named(&it.text);
+    let (own, named) = crate::depends::own_and_named(&text);
     let (own, named) = (words(&own), words(&named));
     bw.iter().all(|w| own.contains(w)) || !bw.iter().all(|w| named.contains(w))
 }
@@ -899,6 +901,17 @@ pub(crate) mod tests {
             ),
         ]));
         assert_eq!(ids(&q), vec!["i0", "i1"]);
+    }
+
+    #[test]
+    fn the_words_of_a_check_claim_nothing() {
+        let it = item(1, "Docs (done when: the export opens)", State::Todo, vec![]);
+        assert!(!branch_names_item("claude/export-opens", &it));
+        assert_eq!(
+            job_slug("Write docs (done when: the export opens)"),
+            job_slug("Write docs")
+        );
+        assert!(!crate::depends::is_called(&it, " export "));
     }
 
     #[test]

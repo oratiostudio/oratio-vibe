@@ -224,7 +224,7 @@ pub fn render_handoff(r: &RunRecord, share_money: bool) -> String {
     // where the text of the repository may not leave, neither does a check that a row repeats
     let withheld = r.brief.as_ref().is_some_and(|b| b.withheld);
     let row = |s: &str| match withheld {
-        true => sanitize(&crate::planning::without_check(s)),
+        true => sanitize(crate::planning::without_check(s)),
         false => sanitize(s),
     };
     o.push_str(&format!(

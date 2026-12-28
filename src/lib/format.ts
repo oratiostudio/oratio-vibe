@@ -67,7 +67,8 @@ export function withoutCheck(text: string): string {
 
 /** The prompt of an item without its check, for when the app could not say whether it may leave. As `withhold_from_prompt`. */
 export const withoutChecks = (prompt: string): string =>
-  withoutCheck(prompt.replace(/Its check, copied from the tracker: «[^»]*»\.?/g, "Its check is withheld: read it in the tracker, at the file and line above."));
+  prompt.replace(/Its check, copied from the tracker: «[^»]*»\.?/g, "Its check is withheld: read it in the tracker, at the file and line above.")
+    .replace(/\(done when:.*?(?=" \([^()"]*?:\d+|$)/gi, "");
 
 export function taskPrompt(p: Project, it: Item): string {
   const check = p.planned?.[it.id]?.doneWhen;
