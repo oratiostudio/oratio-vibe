@@ -31,6 +31,14 @@ export function DiscoveryView({ p, masked }: { p: Project; masked: boolean }) {
   );
 }
 
+/** With a file there already, a second one would hide it: say what to do in that one. */
+function templateSummary({ file, parts }: Discovery): string {
+  if (!file) return "Template for DISCOVERY.md";
+  return parts.some((e) => e.line === null)
+    ? `Template: add the headings that are missing to ${file}, and make no second file`
+    : `Template: write below the empty headings in ${file}, and make no second file`;
+}
+
 /** Without the effect that reads, so it renders in a test. */
 export function DiscoveryBody({ page, masked }: { page: Discovery; masked: boolean }) {
   const c = useCopy();
@@ -53,7 +61,7 @@ export function DiscoveryBody({ page, masked }: { page: Discovery; masked: boole
       </div>
       {!page.unread && cards.some((v) => v.none) && (
         <details className="dtemplate">
-          <summary>{page.file ? `Template: add the headings that are missing to ${page.file}, and make no second file` : "Template for DISCOVERY.md"}</summary>
+          <summary>{templateSummary(page)}</summary>
           <pre className="starterbox" tabIndex={0}>{template}</pre>
           <div className="actions">
             <Button leadingVisual={CopyIcon} onClick={() => c.copy(template, template)}>{c.done === template ? "Copied ✓" : "Copy template"}</Button>

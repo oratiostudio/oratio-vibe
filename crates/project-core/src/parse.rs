@@ -458,7 +458,7 @@ pub fn clean(s: &str) -> String {
 }
 
 /// Links reduced to their label.
-fn labels(s: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn labels(s: &str) -> std::borrow::Cow<'_, str> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     re(&LINK, r"\[([^\]]*)\]\([^)]*\)").replace_all(s, "$1")
 }

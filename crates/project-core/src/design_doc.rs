@@ -113,7 +113,8 @@ pub(crate) fn shown(md: &str) -> Vec<(u32, String)> {
             let t = line.trim_start();
             let mark = ['`', '~'].into_iter().find_map(|c| {
                 let n = t.chars().take_while(|x| *x == c).count();
-                (n >= 3).then_some((c, n))
+                // "```npm i``` fails" is inline code, not a fence
+                (n >= 3 && (c == '~' || !t[n..].contains('`'))).then_some((c, n))
             });
             match (fence, mark) {
                 // a shorter one, or one with a word behind it, is part of the block
@@ -650,6 +651,12 @@ mod tests {
             let md = format!("````md\n{inner}\n## Purpose\nSample\n````\n## Users\nReaders\n");
             assert_eq!(texts(&md), [None, some(6, "Readers"), None], "{inner}");
         }
+    }
+
+    #[test]
+    fn inline_code_at_the_start_of_a_line_opens_no_block() {
+        let md = "## Purpose\n```npm i``` fails.\n## Users\nReaders\n";
+        assert_eq!(texts(md)[1], some(3, "Readers"));
     }
 
     #[test]

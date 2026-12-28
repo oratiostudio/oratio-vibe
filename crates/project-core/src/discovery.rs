@@ -6,7 +6,7 @@
 
 use crate::design_doc::{front_matter, is_heading, shown};
 use crate::goals::said;
-use crate::parse::plain;
+use crate::parse::{is_separator, plain, split_row};
 use crate::program_lead::unseen;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -183,6 +183,34 @@ fn heading(line: &str) -> Option<&str> {
     (line.len() - l.len() <= 3 && is_heading(l)).then_some(l)
 }
 
+/// A line without its links and bold marks. Backticks and underscores stay: `__init__.py` is a name.
+fn words(line: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let bold = R.get_or_init(|| Regex::new(r"\*\*(\S(?:.*?\S)??)\*\*").unwrap());
+    let linked = crate::parse::labels(line);
+    let bare = bold.replace_all(&linked, "$1");
+    bare.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The words of a `#` heading. "C#" keeps its sign: marks that close a heading stand apart.
+fn title(line: &str) -> &str {
+    let l = line.trim_start_matches('#').trim();
+    let open = l.trim_end_matches('#');
+    let l = match open.is_empty() || open.ends_with([' ', '\t']) {
+        true => open,
+        false => l,
+    };
+    l.trim_end_matches([':', ' ', '\t'])
+}
+
+/// Whether `next` underlines `line`, which makes a heading of it. Below a list, a quote or a table it is a rule.
+fn is_underlined(line: &str, next: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let other = R.get_or_init(|| Regex::new(r"^\s*(?:(?:[-*+>]|\d+[.)])\s|\|)").unwrap());
+    let rule = next.len() > 1 && (next.chars().all(|c| c == '=') || next.chars().all(|c| c == '-'));
+    rule && !other.is_match(line) && !line.trim().chars().all(|c| c == '-' || c == '=')
+}
+
 /// Whether a line of text says something: "- TBD." and an empty box do not.
 fn says(line: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
@@ -214,6 +242,7 @@ fn parse(md: &str) -> Vec<Entry> {
         let mut below = heads[n + 1..].iter().peekable();
         let (mut out, mut left, mut cut, mut any) = (vec![], MAX_TEXT, false, false);
         let mut skipped: Option<usize> = None;
+        let mut blank = false;
         for (at, (_, l)) in lines.iter().enumerate().skip(start + 1) {
             let head = below.next_if(|h| h.0 == at);
             if let Some((_, other, names)) = head {
@@ -227,13 +256,24 @@ fn parse(md: &str) -> Vec<Entry> {
             if skipped.is_some() {
                 continue;
             }
+            if l.trim().is_empty() {
+                // one between two lines of text keeps paragraphs apart
+                blank = !out.is_empty();
+                continue;
+            }
+            let next = lines.get(at + 1).map_or("", |(_, l)| l.trim());
+            // a heading that is underlined ends the part too
+            if is_underlined(l, next) {
+                break;
+            }
             // rules and the line below a table's header say nothing
             if l.chars().all(|c| c.is_whitespace() || "|-:=*_".contains(c)) {
                 continue;
             }
+            let header = l.contains('|') && next.contains('|') && is_separator(&split_row(next));
             let l: String = l.chars().filter(|c| !unseen(*c)).collect();
             let l = match head {
-                Some(_) => format!("{}:", plain(l.trim_matches(['#', ' ', '\t', ':']))),
+                Some(_) => format!("{}:", words(title(&l))),
                 None => {
                     // the indent tells a point below another one
                     let indent: String = l
@@ -241,13 +281,14 @@ fn parse(md: &str) -> Vec<Entry> {
                         .take_while(|c| c.is_whitespace())
                         .take(MAX_INDENT)
                         .collect();
-                    let text = plain(&l);
-                    any |= says(&text);
+                    let text = words(&l);
+                    // the names of a table's columns are no answer
+                    any |= !header && says(&text);
                     indent + &text
                 }
             };
-            // the line break counts too
-            let gap = usize::from(!out.is_empty());
+            // the line breaks count too
+            let gap = usize::from(!out.is_empty()) + usize::from(blank);
             if left <= gap {
                 cut = true;
                 break;
@@ -255,6 +296,9 @@ fn parse(md: &str) -> Vec<Entry> {
             let kept: String = l.chars().take(left - gap).collect();
             cut |= kept.len() < l.len();
             left -= gap + kept.chars().count();
+            if std::mem::take(&mut blank) {
+                out.push(String::new());
+            }
             out.push(kept);
         }
         match any {

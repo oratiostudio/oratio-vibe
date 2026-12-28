@@ -28,6 +28,8 @@ describe("the Discovery page", () => {
   it("points to the file that is there, so that no second one hides it", () => {
     expect(html(page)).toContain("add the headings that are missing to docs/DISCOVERY.md, and make no second file");
     expect(html(empty)).toContain("Template for DISCOVERY.md");
+    const headed = { ...page, parts: page.parts.map((e) => ({ ...e, line: 1 })) };
+    expect(html(headed)).toContain("write below the empty headings in docs/DISCOVERY.md");
   });
   it("says what to do when there is no file, with the template", () => {
     const out = html(empty);

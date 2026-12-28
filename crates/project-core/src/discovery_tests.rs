@@ -167,3 +167,29 @@ fn line_breaks_count_towards_the_limit() {
     let p = &parse(&md)[1];
     assert!(p.cut && p.text.as_ref().unwrap().chars().count() <= MAX_TEXT);
 }
+
+#[test]
+fn names_stay_as_written_and_paragraphs_stay_apart() {
+    let md = "## Problem\n\n`__init__.py` is **missing**.\n\n\nSee [this](u).\n\n## Target user\n### Teams using C#\nSmall ones.\n### Shops ###\nTwo.\n";
+    assert_eq!(
+        texts(md)[..2],
+        [
+            some("Teams using C#:\nSmall ones.\nShops:\nTwo."),
+            some("`__init__.py` is missing.\n\nSee this."),
+        ]
+    );
+}
+
+#[test]
+fn an_underlined_heading_ends_a_part_and_a_rule_does_not() {
+    let md = "## Problem\nSlow.\n\nRelease notes\n-------------\nv1 shipped.\n## Evidence\n- One\n---\nTwo\n";
+    assert_eq!(texts(md)[1..3], [some("Slow."), some("- One\nTwo")]);
+}
+
+#[test]
+fn an_empty_table_is_no_answer() {
+    let md = "## Evidence\n| Who | What |\n|---|---|\n| | |\n";
+    assert_eq!(texts(md)[2], None);
+    let md = "## Evidence\n| Who | What |\n|---|---|\n| Ann | Lost it |\n";
+    assert_eq!(texts(md)[2], some("| Who | What |\n| Ann | Lost it |"));
+}
