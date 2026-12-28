@@ -243,11 +243,10 @@ pub fn branch_names_item(branch: &str, it: &Item) -> bool {
     if let Some(rest) = branch.strip_prefix(RUNNER_PREFIX) {
         let words = without_job_tag(rest);
         // a goal, a value or an effort can have been written into the row after the branch was made, and an older version took their words too
-        // the title leaves out a check, which can be what tells two rows apart
-        let title = if it.done_when.is_none() {
-            it.title()
-        } else {
-            ""
+        // the title leaves out a check, which can be what tells two rows apart. An item that comes back from the window has no `source`
+        let title = match &it.done_when {
+            Some(check) => &format!("{} {check}", it.title()),
+            None => it.title(),
         };
         let all = [branch_text(it), it.unmarked(), &it.text, title];
         let mut texts = all.into_iter();
@@ -1086,6 +1085,8 @@ pub(crate) mod tests {
         let branch = format!("queue/{}-j3a1", branch_words(branch_text(&was)));
         assert!(branch_names_item(&branch, &now), "{branch}");
         assert!(now.is_named(&was.text, std::slice::from_ref(&now)));
+        let sent: Item = serde_json::from_str(&serde_json::to_string(&now).unwrap()).unwrap();
+        assert!(branch_names_item(&branch, &sent), "{branch}");
         // which tells two rows apart
         let other = of("| Task | Value | Done when | Status |\n|---|---|---|---|\n| Sell bread | low | import opens | todo |\n");
         assert!(!branch_names_item(&branch, &other));

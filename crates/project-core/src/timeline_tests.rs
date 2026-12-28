@@ -635,3 +635,13 @@ fn rows_that_differ_only_in_their_goal_are_ticked_apart() {
     };
     assert_eq!((at("G1"), at("G2")), (Some(T0 + 3 * DAY), Some(T0 + DAY)));
 }
+
+#[test]
+fn a_row_for_another_goal_is_no_sign_that_this_one_was_ticked() {
+    let role = parse::role_for("ROADMAP.md").unwrap();
+    let read = |text: &str| parse::parse_markdown("ROADMAP.md", text, &role);
+    let before = read("- [x] Write tests (goal: G1)\n- [ ] Write tests (goal: G2)\n");
+    let row = read("- [x] Write tests (goal: G3)\n").remove(0);
+    assert!(!ticked_in(&before, &row));
+    assert!(ticked_in(&before[..1], &row));
+}

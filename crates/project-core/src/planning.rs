@@ -265,7 +265,7 @@ fn columns(text: &str) -> Cells {
     let lines: Vec<&str> = text.lines().collect();
     for (n, line) in lines.iter().enumerate() {
         let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
+        if (t.starts_with("```") || t.starts_with("~~~")) && !crate::parse::is_code_in_text(line) {
             in_code = !in_code;
         }
         if !in_code && is_cut_line(line) {
@@ -279,10 +279,7 @@ fn columns(text: &str) -> Cells {
         if divider(&cells) {
             continue;
         }
-        if lines
-            .get(n + 1)
-            .is_some_and(|next| divider(&cells_of(next)))
-        {
+        if crate::parse::divided(&lines, n) {
             width = cells.len();
             at = fields(&cells)
                 .into_iter()
@@ -458,6 +455,9 @@ mod tests {
         let own =
             "# Roadmap\n\n| Goal | Owner | Status |\n|---|---|---|\n| Open fast | Ann | todo |\n";
         assert_eq!(read_text(own)[0].goal, None);
+        // code in a line opens no block, and a cut line under the header hides no table
+        let table = "```x``` is code\n\n| Task | Goal | Status |\n<!-- cut line: first release -->\n|---|---|---|\n| Shed | G1 | todo |\n";
+        assert_eq!(read_text(table)[0].goal.as_deref(), Some("G1"));
         // the id at the end of a long text counts, and one that is cut is not another one
         let long = |end: &str| {
             let text = format!("- [ ] Six (goal: {} {end})\n", "x".repeat(MAX_FIELD - 3));

@@ -682,7 +682,8 @@ fn call(name: &str, a: &Value, ps: &[Project]) -> Result<Value, String> {
                 }
                 for i in &p.items {
                     let s = serde_json::to_value(i.state).unwrap();
-                    if [Some(i.title()), i.done_when.as_deref()]
+                    // the text has the goal, value and effort that a title leaves out
+                    if [Some(i.title()), Some(&i.text), i.done_when.as_deref()]
                         .iter()
                         .flatten()
                         .any(|t| t.to_lowercase().contains(&q))
@@ -2137,6 +2138,21 @@ mod tests {
             "the cached scan must not keep the old setting"
         );
         std::env::remove_var("PROJECT_EXPLORER_DATA");
+    }
+
+    #[test]
+    fn a_goal_that_the_title_leaves_out_is_found_only_where_text_is_shared() {
+        let role = project_core::parse::role_for("ROADMAP.md").unwrap();
+        let md = "# Roadmap\n| Task | Goal | Status |\n|---|---|---|\n| Shed | G77 | todo |\n";
+        let f = fixture();
+        let mut ps = f.projects.clone();
+        for p in &mut ps {
+            p.items = project_core::parse::parse_markdown("ROADMAP.md", md, &role);
+        }
+        assert_eq!(ps[0].items[0].title(), "Shed");
+        project_core::share::apply(&mut ps, None);
+        let v = call("search_items", &json!({"query": "G77"}), &ps).unwrap();
+        assert_eq!(v["total"], 1, "{v}");
     }
 
     #[test]

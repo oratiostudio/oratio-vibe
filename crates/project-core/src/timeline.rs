@@ -434,6 +434,10 @@ fn ticked_in(items: &[Item], row: &Item) -> bool {
     let mut same: Vec<&Item> = items.iter().filter(|i| marked_key(i) == marked).collect();
     if same.is_empty() {
         same = items.iter().filter(|i| key(i) == wanted).collect();
+        // rows that only their goals tell apart: nothing says which one it was
+        if same.len() > 1 {
+            same.clear();
+        }
     }
     if !same.is_empty() {
         let here = same.iter().any(|i| i.section == row.section);

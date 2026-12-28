@@ -646,6 +646,13 @@ pub(crate) fn starts_table(lines: &[&str], at: usize) -> bool {
     divides(at) == Some(false) && divides(at + 1) == Some(true)
 }
 
+/// Whether the line under a table's header follows line `at`, a cut line between them left out.
+pub(crate) fn divided(lines: &[&str], at: usize) -> bool {
+    let mut next = lines.iter().skip(at + 1).filter(|l| !is_cut_line(l));
+    next.next()
+        .is_some_and(|l| l.trim_start().starts_with('|') && planning::divider(&split_row(l)))
+}
+
 /// The number of the first cut line, from 1. One in a code block is only quoted.
 pub(crate) fn cut_line(text: &str) -> Option<u32> {
     let mut in_code = false;
@@ -997,7 +1004,7 @@ fn ends_text(line: &str) -> bool {
 }
 
 /// Whether a line begins with code between three backticks or more, which opens no block: the marks close in the line itself.
-fn is_code_in_text(line: &str) -> bool {
+pub(crate) fn is_code_in_text(line: &str) -> bool {
     let text = line.trim_start();
     text.starts_with("```") && text.trim_start_matches('`').contains('`')
 }
@@ -1263,6 +1270,10 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                                 ],
                             )
                         });
+                    if !divided(&lines, i) {
+                        // `planning` reads no marks there, so they stay words of the row
+                        checks.marks.clear();
+                    }
                     table = Some((status_col, ln, cells.len(), taskish));
                 }
                 Some(_) if legend => {}
@@ -2237,6 +2248,9 @@ mod tests {
                 ("Two".to_string(), State::Done)
             ]
         );
+        // where no line under the header says that it is a table, no cell is taken for a mark
+        let md = "# Roadmap\n| Task | Goal | Status |\n| Shed | G1 | todo |\n";
+        assert_eq!(roadmap(md)[0].title(), "Shed — G1");
         // what is written right below it belongs to no row
         let md = "# Roadmap\n- [ ] One\n  Done when: it runs\n<!-- cut line: first release -->\nAll this is blocked by legal.\n";
         let it = roadmap(md).remove(0);
