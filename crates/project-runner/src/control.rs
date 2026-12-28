@@ -406,6 +406,7 @@ mod tests {
                     name: &text,
                     short_text: &text,
                     item_text: &text,
+                    others: &[],
                     prompt: b"prompt",
                 },
                 n as i64,

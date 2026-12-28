@@ -147,7 +147,10 @@ fn is_hidden(c: char) -> bool {
 /// The two parts of what is approved: the whole row, and its check wherever the parser found it.
 fn parts(item: &Item) -> (&str, Option<&str>) {
     let below = item.source.check.as_deref().filter(|c| !c.is_empty());
-    (&item.source.row, below.or(item.done_when.as_deref()))
+    // A "Done when:" line of which nothing could be read is shown as it is, and cannot be approved.
+    let unread = item.source.check.as_deref();
+    let check = below.or(item.done_when.as_deref()).or(unread);
+    (&item.source.row, check)
 }
 
 /// The row on one line, and its check on the next. No part has a line break of its own (see
@@ -242,6 +245,8 @@ pub fn approve<G: GitHub>(
         .find(|i| i.id == item_id && i.state != ItemState::Done)
         .filter(|i| candidate(&read, i).digest.as_deref() == Some(confirmed))
         .ok_or(Refusal::Changed)?;
+    let others = read.items.iter().filter(|i| i.id != item.id);
+    let others: Vec<String> = others.map(approved_text).collect();
     let refusal = |e| match e {
         store::Error::Duplicate => Refusal::Duplicate,
         store::Error::Off(_) => Refusal::Off,
@@ -257,9 +262,10 @@ pub fn approve<G: GitHub>(
                 repository: &read.repository,
                 item_id: &item.id,
                 tracker_file: &read.file,
-                name: &item.source.name,
+                name: item.title(),
                 short_text: &item.text,
                 item_text: &approved_text(item),
+                others: &others,
                 prompt: read.prompt.as_bytes(),
             },
             now,
@@ -279,7 +285,8 @@ pub fn explain(refusal: Refusal) -> &'static str {
         }
         Refusal::Changed => {
             "there is no such unfinished item as it was shown (it may have changed, be longer than \
-             240 characters, have a check longer than 300, or be unsafe to show)"
+             240 characters, have a check that is longer than 300 or \
+             that cannot be read, or be unsafe to show)"
         }
         Refusal::Duplicate => "the item already has a job that is not done",
         Refusal::Unsupported | Refusal::Unavailable | Refusal::NotPossible => {
@@ -647,6 +654,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_check_that_cannot_be_read_is_not_approved_as_none() {
+        let d = folder(Some(ON));
+        let hub = Hub::default();
+        for below in ["", "  ```\n  cargo test\n  ```\n", "\n  it opens\n"] {
+            *hub.tracker.borrow_mut() = format!("- [ ] Export\n  Done when:\n{below}");
+            let item = list(d.path(), &hub).items.remove(0);
+            assert_eq!(
+                (item.text.as_str(), item.digest),
+                ("Export\nDone when: ", None)
+            );
+        }
+    }
+
+    #[test]
     fn an_item_whose_status_changed_is_not_approved_twice_while_its_job_is_under_way() {
         let d = folder(Some(ON));
         let hub = Hub::default();
@@ -684,6 +705,30 @@ pub(crate) mod tests {
         put("| Area | Priority | Task | Status |\n|---|---|---|---|\n| Backend | P1 | Export | todo |\n| Backend | P1 | Import | todo |\n");
         assert_eq!(approve(0), Ok(2));
         assert_eq!(approve(1), Ok(3));
+        // Two items that differ only in their checks, and a cell that is filled in while the job is under way.
+        put("- [ ] Test (done when: a)\n- [ ] Test (done when: b)\n");
+        assert_eq!(approve(0), Ok(4));
+        assert_eq!(approve(1), Ok(5));
+        let row = |pr: &str| {
+            format!(
+                "| ID | Task | Status | PR |\n|---|---|---|---|\n| A1 | Print it | todo | {pr} |\n"
+            )
+        };
+        put(&row(""));
+        assert_eq!(approve(0), Ok(6));
+        put(&row("#12"));
+        assert_eq!(approve(0), Err(Refusal::Duplicate));
+        // A failed job is tried again by the runner itself.
+        let mut store = Store::open(d.path()).unwrap();
+        let was = "| A1 | Print it | todo | |";
+        store
+            .launch(6, DEFAULT_FILE, was, b"Lead the work.", 8)
+            .unwrap();
+        let failed = crate::state::FailReason::SetupError;
+        store
+            .apply(6, crate::state::Event::Fail(failed), 8)
+            .unwrap();
+        assert_eq!(approve(0), Err(Refusal::Duplicate));
     }
 
     #[test]

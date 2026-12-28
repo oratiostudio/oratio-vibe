@@ -70,6 +70,7 @@ fn counts_locks_and_hides_characters_that_steer_a_terminal() {
                 name: "one",
                 short_text: "one",
                 item_text: "one",
+                others: &[],
                 prompt: b"p",
             },
             1,

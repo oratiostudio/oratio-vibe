@@ -183,6 +183,7 @@ fn setup(limits: &str) -> (tempfile::TempDir, Store, i64) {
                 name: "one",
                 short_text: "one",
                 item_text: "one",
+                others: &[],
                 prompt: b"prompt",
             },
             1,

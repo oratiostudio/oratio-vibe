@@ -33,6 +33,7 @@ fn approval<'a>(repo: &'a str, text: &'a str) -> Approval<'a> {
         name: text,
         short_text: text,
         item_text: text,
+        others: &[],
         prompt: b"prompt",
     }
 }

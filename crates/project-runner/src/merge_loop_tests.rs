@@ -362,6 +362,7 @@ impl World {
             name: item,
             short_text: item,
             item_text: item,
+            others: &[],
             prompt: PROMPT.as_bytes(),
         };
         store.approve(&approval, 1).unwrap()
@@ -1024,6 +1025,7 @@ fn abandoned(w: &World, branch: Option<&str>) -> (Store, i64) {
         name: ITEM,
         short_text: ITEM,
         item_text: ITEM,
+        others: &[],
         prompt: PROMPT.as_bytes(),
     };
     // Approved on 2026-01-01.

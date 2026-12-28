@@ -291,15 +291,17 @@ one text (`approve::approved_text`), as the file has it, with formatting and lin
   line below the row with the lines its text goes on in and what is nested in it, also where the "Done when:" line itself is
   empty. One that stands in the row is so shown twice.
 
-A row longer than 240 characters, a check longer than 300, or either with hidden or invisible characters cannot be approved.
+A row longer than 240 characters, a check longer than 300, either with hidden or invisible characters, or an empty "Done when:"
+line with nothing that could be read below it cannot be approved.
 Other lines under the row, the headings and the names of a table's columns are not shown and not covered. A change to any of the
 text makes approving refuse, and stops an approved job for the owner at its launch or next further turn. A changed Status cell
 does so too; a checkbox that changes from `[ ]` to `[~]` does not. In the prompt the text stands between the data marks, cleaned
 line by line. The stored hash has a scheme of its own, so an approval from before this change matches nothing: its job
 waits for the owner. An item is approved again once its job is not under way: stop the job, or let it ask for a decision, and
-stop it there, since a job that needs a decision holds its repository. The record also keeps a hash of the row without its
-status and check, so that an item whose status or check changed is not queued twice while its job is under way. A branch
-that a job the owner stopped has left is no claim against that item, once its pull request is closed. The branch of a table row
+stop it there, since a job that needs a decision holds its repository. The record also keeps a hash of the item's
+short text without its check. While a job is under way, or failed and about to be tried again, no other job is queued for an item
+of that text, unless the row that the job was approved for still stands beside it. A branch that an earlier job left is no claim
+against an item, unless its pull request is still open. The branch of a table row
 whose first cells hold fewer than two plain words is named after all its cells, or else `queue/item-` and the job. The item hashes of trackers (`queue::item_hash`) are unchanged.
 
 **As built (D4).** The usage figures are the counters `supervise::run_turn` writes (C5). The merge loop calls it. After each change the runner writes one ledger per repository to `runner-ledgers/` in the app's data folder, never

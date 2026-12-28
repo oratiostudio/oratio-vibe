@@ -833,7 +833,7 @@ impl Body {
         let named = named.map(|n| split[n].0.trim()).filter(|c| !is_blank(c));
         let source = Source {
             row: squash(line),
-            name: squash(&join(named)),
+            name: plain(&join(named)),
             check: None,
         };
         Body {
@@ -918,6 +918,8 @@ struct Below {
     list: bool,
     /// That list has begun, or has to come: the line says nothing itself. Then an empty line does not part them.
     begun: bool,
+    /// The rows of that list can have checkboxes, though those are items too: the line announces them.
+    boxes: bool,
     /// Whether the line before was text that can go on.
     open: bool,
 }
@@ -932,7 +934,10 @@ impl Below {
         let row = is_list_row(line.trim_start());
         let more = is_more_text(line) && !ends_text(line);
         let same = indent == self.indent && row && !ends_text(line);
-        let listed = self.list && same && done_when::line_below(line).is_none();
+        let boxed = line.trim_start().get(1..).map(str::trim_start);
+        let boxed = boxed.is_some_and(|t| t.starts_with('['));
+        let listed =
+            self.list && same && (self.boxes || !boxed) && done_when::line_below(line).is_none();
         self.begun |= listed;
         let takes = indent > self.indent || listed || self.open && more;
         self.open = row || more;
@@ -1163,6 +1168,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
                             indent,
                             list: !is_list_row(line.trim_start()),
                             begun: said.is_empty(),
+                            boxes: said.is_empty() || said.trim_end().ends_with(':'),
                             open: true,
                         });
                     }
@@ -1224,7 +1230,7 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
     }
     for it in items.iter_mut().filter(|i| i.kind != Kind::Table) {
-        it.source.name = squash(&done_when::split(&it.source.row).0);
+        it.source.name = plain(&done_when::split(&it.source.row).0);
     }
     items
 }
@@ -1836,6 +1842,15 @@ mod tests {
                 "- [ ] One\n  Done when: a\n    - b\n\n  - no\n",
                 vec![with("One", "a - b")],
             ),
+            // a subtask is no part of a check that does not announce it
+            (
+                "- [ ] One\n  Done when: a\n  - [ ] Two\n",
+                vec![with("One", "a"), row("Two")],
+            ),
+            (
+                "- [ ] One\n  Done when: all:\n  - [ ] Two\n",
+                vec![with("One", "all: - [ ] Two"), row("Two")],
+            ),
             // a rule or a closing tag ends the text
             ("- [ ] One\n---\nno\n", vec![row("One")]),
             ("- [ ] One\n* * *\nno\n", vec![row("One")]),
@@ -1880,7 +1895,7 @@ mod tests {
                 "| ID | Pri | Task | Status | Done when |\n|---|---|---|---|---|\n| A1 | P1 | Export (done when: a) | todo | b |\n",
                 "A1 — P1 — Export",
             ),
-            ("- [ ] One (done when: a)\n  two\n  Done when: b\n", "One two"),
+            ("- [ ] [One](https://e.org) (done when: a)\n  two\n  Done when: b\n", "One two"),
         ] {
             assert_eq!(name(md), want, "{md}");
         }

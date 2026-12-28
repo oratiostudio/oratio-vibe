@@ -1534,7 +1534,7 @@ impl Runner<'_> {
         let Ok(Value::Array(pulls)) = json(gh, &url, "pull requests") else {
             return Some("cannot read the pull requests");
         };
-        // What this job's own earlier attempts left is not another's claim.
+        // What the runner's own earlier jobs and attempts left is not another's claim.
         let own = |b: &str| pushed.contains(&branch_mark(b));
         let project = Project {
             items: found.items.clone(),
@@ -1633,13 +1633,11 @@ impl Runner<'_> {
         {
             return Ok(Some(Pause::ParkedPullRequest));
         }
-        // What a job left that the owner has since put aside is no claim on an item they approved again.
-        let aside = |j: &&Job| {
-            matches!(j.state, State::Parked | State::Blocked | State::Failed)
-                && j.pr.is_none_or(|p| p.closed)
-        };
+        // No job is under way here, so a branch that one left is no claim on what was approved, unless its pull
+        // request is still open.
+        let over = |j: &&Job| j.merged || j.pr.is_none_or(|p| p.closed);
         let mut left = Vec::new();
-        for job in jobs.iter().filter(aside) {
+        for job in jobs.iter().filter(over) {
             left.extend(pass.store.marks(job.id, Mark::Branch)?);
         }
         for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
@@ -1665,9 +1663,7 @@ impl Runner<'_> {
                 }
                 Err(NotApproved::Unreadable) => return Ok(Some(Pause::Unreadable)),
             };
-            let mut pushed = pass.store.marks(job.id, Mark::Branch)?;
-            pushed.extend(left.iter().cloned());
-            if let Some(why) = self.held(pass, repo, &found, &pushed) {
+            if let Some(why) = self.held(pass, repo, &found, &left) {
                 pass.note(&repo.name, Some(job.id), why);
                 continue;
             }
