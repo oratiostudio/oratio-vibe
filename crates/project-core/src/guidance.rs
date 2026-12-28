@@ -5,12 +5,12 @@
 //! for a repository that is not public and not shared. A note is as private as an item's text.
 
 use crate::brief::{self, no_marks};
-use crate::manifest::{self, Visibility};
+use crate::manifest::{self, ManifestState, Visibility};
 use crate::model::Project;
 use crate::{ai_drafts, exposure, git, record, settings, share, visibility};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const VERSION: u32 = 1;
 /// The longest text of a note, in characters.
@@ -83,7 +83,7 @@ struct Contents {
     notes: Vec<Note>,
 }
 
-fn file(data_dir: &Path) -> std::path::PathBuf {
+fn file(data_dir: &Path) -> PathBuf {
     data_dir.join("guidance.json")
 }
 
@@ -99,32 +99,71 @@ fn listed(main: &str, folder: &str) -> bool {
         .any(|p| want.is_some() && real(p) == want)
 }
 
-/// Whether `folder` is the checkout of a git folder that stands elsewhere and says so itself, as a submodule's does: git lists that git
-/// folder, not the checkout. Without that word any folder could claim to be it, so a plain `--separate-git-dir` checkout is its own.
-fn separate(main: &str, folder: &str) -> bool {
-    let main = Path::new(main);
-    let ask = |dir: &Path, args: &[&str]| git::run(dir, args).map(|out| out.trim().to_string());
-    let real = |p: std::path::PathBuf| std::fs::canonicalize(p).ok();
-    let dir = Path::new(folder);
-    let own = ask(dir, &["rev-parse", "--git-dir"]).ok();
-    let own = own.and_then(|g| real(dir.join(g)));
-    own.is_some()
-        && own == real(main.to_path_buf())
-        && ask(main, &["config", "--get", "core.worktree"])
-            .is_ok_and(|w| real(main.join(w)) == real(dir.to_path_buf()))
+fn ask(dir: &Path, args: &[&str]) -> Option<String> {
+    Some(git::run(dir, args).ok()?.trim().to_string())
 }
 
-/// What names a project here: the main folder of the repository, so that a worktree has the same notes. A folder that only points at
-/// another repository's checkout, which does not list it as its worktree, is its own.
-fn key(project: &Path) -> String {
+/// The checkout that a git folder names as its own, as a submodule's does.
+fn named_checkout(git_dir: &Path) -> Option<PathBuf> {
+    let named = ask(git_dir, &["config", "--get", "core.worktree"])?;
+    std::fs::canonicalize(git_dir.join(named)).ok()
+}
+
+/// Whether `folder` is the checkout of a git folder that stands elsewhere and says so itself: git lists that git folder, not the
+/// checkout. Without that word any folder could claim to be it, so a plain `--separate-git-dir` checkout is its own.
+fn separate(main: &Path, folder: &Path) -> bool {
+    let own = ask(folder, &["rev-parse", "--git-dir"]);
+    let own = own.and_then(|g| std::fs::canonicalize(folder.join(g)).ok());
+    own.is_some()
+        && own == std::fs::canonicalize(main).ok()
+        && named_checkout(main) == std::fs::canonicalize(folder).ok()
+}
+
+/// Which folder of a repository says whether the text of its notes may leave.
+enum Gate {
+    /// The folder that asks: it is the checkout itself.
+    Own,
+    /// The main checkout, for a worktree.
+    Main(PathBuf),
+    /// A bare repository has no checkout to share, so the owner shares its worktrees one by one.
+    Bare,
+}
+
+/// A folder's repository, found out once for each question, so that a git that fails halfway cannot open what it found before.
+struct Repo {
+    /// What names the project here: the main folder of the repository, so that a worktree has the same notes. A folder that only points
+    /// at another repository's checkout, which does not list it as its worktree, is its own.
+    key: String,
+    gate: Gate,
+}
+
+fn repo_of(project: &Path) -> Repo {
     let here = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
-    let main = record::main_root(&here);
+    let key = record::main_root(&here);
     let own = record::plain(&here);
-    if main == own || listed(&main, &own) || separate(&main, &own) {
-        main
+    let main = Path::new(&key);
+    let gate = if key != own && listed(&key, &own) {
+        if ask(main, &["rev-parse", "--is-bare-repository"]).as_deref() == Some("true") {
+            Gate::Bare
+        } else {
+            Gate::Main(match main.join(".git").exists() {
+                true => main.to_path_buf(),
+                false => named_checkout(main).unwrap_or_else(|| main.to_path_buf()),
+            })
+        }
+    } else if key == own || separate(main, &here) {
+        Gate::Own
     } else {
-        own
-    }
+        return Repo {
+            key: own,
+            gate: Gate::Own,
+        };
+    };
+    Repo { key, gate }
+}
+
+fn key(project: &Path) -> String {
+    repo_of(project).key
 }
 
 /// Every note, in the order they were written. A file that cannot be read is an error: it is never written over.
@@ -155,17 +194,18 @@ pub fn list(data_dir: &Path, project: &Path) -> Result<Vec<Note>, String> {
     Ok(notes)
 }
 
-fn open_of(data_dir: &Path, project: &Path) -> Result<Vec<Note>, String> {
+/// The open notes, and whose they are where there are any.
+fn open_of(data_dir: &Path, project: &Path) -> Result<(Vec<Note>, Gate), String> {
     let mut notes = all(data_dir)?;
     notes.retain(|n| n.done.is_none());
     // no open note anywhere: git need not be asked which project this is
     if notes.is_empty() {
-        return Ok(notes);
+        return Ok((notes, Gate::Own));
     }
-    let key = key(project);
-    notes.retain(|n| n.project == key);
+    let repo = repo_of(project);
+    notes.retain(|n| n.project == repo.key);
     newest_first(&mut notes);
-    Ok(notes)
+    Ok((notes, repo.gate))
 }
 
 /// How many notes are open for each of `projects`. Folders of one repository share their notes, which count once, for the first.
@@ -327,32 +367,48 @@ fn told(mut n: Note) -> Note {
 
 /// Whether the repository of `folder` lets the text of its notes out, whatever this worktree of it says: the notes are the repository's,
 /// so a worktree on an older or a contributor's branch cannot open them. `github` is what GitHub says of it now or at the scan.
-fn repository_open(folder: &Path, data_dir: &Path, github: impl FnOnce() -> Visibility) -> bool {
-    let own = record::plain(&std::fs::canonicalize(folder).unwrap_or_else(|_| folder.into()));
-    let key = key(folder);
-    // the checkout itself: the caller asks it
-    if key == own || separate(&key, &own) {
-        return true;
-    }
-    let main = Path::new(&key);
-    // a bare repository has no checkout to share, so the owner shares its worktrees one by one
-    let shared = exposure::share_enabled(Some(data_dir), main)
-        || (!main.join(".git").exists() && exposure::share_enabled(Some(data_dir), folder));
-    shared || visibility::combined(&manifest::read(main), github()) == Visibility::Public
+fn repository_open(
+    gate: &Gate,
+    folder: &Path,
+    data_dir: &Path,
+    github: impl FnOnce() -> Visibility,
+) -> bool {
+    let (shares, said) = match gate {
+        Gate::Own => return true,
+        Gate::Main(main) => (main.as_path(), manifest::read(main)),
+        Gate::Bare => (folder, ManifestState::Absent),
+    };
+    exposure::share_enabled(Some(data_dir), shares)
+        || visibility::combined(&said, github()) == Visibility::Public
 }
 
-fn gated(found: Result<Vec<Note>, String>, open: impl FnOnce() -> bool) -> ForAgent {
+fn github_now(root: &Path, use_gh: bool) -> Visibility {
+    match use_gh {
+        true => visibility::origin_visibility(root),
+        false => Visibility::Unknown,
+    }
+}
+
+/// Whether an agent in `root` gets the text of the notes, for the window.
+pub fn text_open(root: &Path, data_dir: &Path, use_gh: bool) -> bool {
+    share::root_text_open(root, Some(data_dir), use_gh)
+        && repository_open(&repo_of(root).gate, root, data_dir, || {
+            github_now(root, use_gh)
+        })
+}
+
+fn gated(found: Result<(Vec<Note>, Gate), String>, open: impl FnOnce(&Gate) -> bool) -> ForAgent {
     match found {
         Err(_) => ForAgent {
             unreadable: true,
             ..ForAgent::default()
         },
-        Ok(notes) if notes.is_empty() => ForAgent::default(),
-        Ok(notes) if open() => ForAgent {
+        Ok((notes, _)) if notes.is_empty() => ForAgent::default(),
+        Ok((notes, gate)) if open(&gate) => ForAgent {
             notes: notes.into_iter().map(told).collect(),
             ..ForAgent::default()
         },
-        Ok(notes) => ForAgent {
+        Ok((notes, _)) => ForAgent {
             withheld: notes.iter().map(|n| n.kind).collect(),
             ..ForAgent::default()
         },
@@ -364,12 +420,9 @@ pub fn for_agent(root: &Path, data_dir: Option<&Path>, use_gh: bool) -> ForAgent
     let Some(data) = data_dir else {
         return ForAgent::default();
     };
-    gated(open_of(data, root), || {
+    gated(open_of(data, root), |gate| {
         share::root_text_open(root, Some(data), use_gh)
-            && repository_open(root, data, || match use_gh {
-                true => visibility::origin_visibility(root),
-                false => Visibility::Unknown,
-            })
+            && repository_open(gate, root, data, || github_now(root, use_gh))
     })
 }
 
@@ -379,8 +432,8 @@ pub fn for_output(p: &Project, data_dir: Option<&Path>) -> ForAgent {
     match data_dir {
         Some(data) if !p.remote_only => {
             let root = Path::new(&p.path);
-            gated(open_of(data, root), || {
-                brief::open_now(p) && repository_open(root, data, || p.github_visibility)
+            gated(open_of(data, root), |gate| {
+                brief::open_now(p) && repository_open(gate, root, data, || p.github_visibility)
             })
         }
         _ => ForAgent::default(),

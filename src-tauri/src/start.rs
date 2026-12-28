@@ -30,8 +30,11 @@ pub fn prompt_for(project: &Path, data_dir: Option<&Path>, use_gh: bool, task: &
     let left = room.saturating_sub(task.chars().count() + 1);
     // the notes leave room for the line that says where to ask for the brief
     let least = brief.for_prompt(MIN_PROMPT_FORM).chars().count() + 1;
-    let notes =
-        guidance::for_agent(project, data_dir, use_gh).for_prompt(left.saturating_sub(least));
+    let found = guidance::for_agent(project, data_dir, use_gh);
+    let mut notes = found.for_prompt(left.saturating_sub(least));
+    if notes.is_empty() {
+        notes = found.for_prompt(left);
+    }
     let left = match notes.is_empty() {
         true => left,
         false => left.saturating_sub(notes.chars().count() + 1),
@@ -443,6 +446,20 @@ mod tests {
             if (1..4).contains(&given) {
                 assert!(full.contains("left out: ") && full.contains("get_guidance"));
             }
+        }
+    }
+
+    #[test]
+    fn that_there_are_notes_is_said_before_where_the_brief_is() {
+        let (t, p) = with_brief(PUBLIC, "Track llamas");
+        let (dir, data) = (Path::new(&p.path), t.path().join("data"));
+        note(&data, dir, &"stay ".repeat(150), 1);
+        let room = MAX_PROMPT - launches::ask(&launches::new_id()).chars().count() - 2;
+        for left in 110..400 {
+            let task = "x".repeat(room - left);
+            let prompt = prompt_for(dir, Some(&data), false, &task);
+            assert!(prompt.contains("get_guidance"), "{left}");
+            assert!(left < 230 || prompt.contains("get_brief"), "{left}");
         }
     }
 

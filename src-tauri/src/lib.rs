@@ -557,7 +557,7 @@ async fn notes_cmd(
     blocking(move || {
         Ok(NotesPage {
             notes: guidance::list(&data, &dir)?,
-            open: project_core::share::root_text_open(&dir, Some(&data), use_gh),
+            open: guidance::text_open(&dir, &data, use_gh),
         })
     })
     .await?

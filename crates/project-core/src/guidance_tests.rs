@@ -294,11 +294,18 @@ fn a_worktree_that_still_says_public_does_not_open_the_notes_of_a_private_main_c
 
 #[test]
 fn a_worktree_of_a_bare_repository_does_not_open_the_notes_by_itself() {
+    // a bare repository of its own name, and one that stands as `.git` beside its worktrees
+    for name in ["repo.git", "proj/.git"] {
+        bare_repository(name);
+    }
+}
+
+fn bare_repository(name: &str) {
     let (t, data, app) = fixture("public");
     git(&app, &["init", "-q"]);
     git(&app, &["add", "-A"]);
     git(&app, &["commit", "-q", "-m", "x"]);
-    let bare = t.path().join("repo.git");
+    let bare = t.path().join(name);
     git(
         t.path(),
         &[
@@ -340,6 +347,43 @@ fn a_worktree_of_a_bare_repository_does_not_open_the_notes_by_itself() {
     let real = old.canonicalize().unwrap();
     exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
     assert_eq!((got(&old).notes.len(), got(&one).notes.len()), (1, 0));
+}
+
+#[test]
+fn a_worktree_of_a_submodule_asks_the_submodules_checkout() {
+    let (t, data, app) = fixture("public");
+    let store = t.path().join("store.git");
+    git(
+        &app,
+        &["init", "-q", "--separate-git-dir", store.to_str().unwrap()],
+    );
+    git(&app, &["add", "-A"]);
+    git(&app, &["commit", "-q", "-m", "x"]);
+    git(&app, &["config", "core.worktree", app.to_str().unwrap()]);
+    let wt = t.path().join("wt");
+    git(
+        &app,
+        &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "w"],
+    );
+    write(&data, &app, "llama", 1);
+    let got = |dir: &Path| for_agent(dir, Some(&data), false).notes.len();
+    assert_eq!((got(&app), got(&wt)), (1, 1));
+    assert!(text_open(&wt, &data, false));
+    let private = "schema = 1\nvisibility = \"private\"\n";
+    fs::write(app.join(".agentic/project.toml"), private).unwrap();
+    assert_eq!((got(&app), got(&wt)), (0, 0));
+    assert!(!text_open(&wt, &data, false));
+    // GitHub's word does not overrule the checkout's
+    let p = Project {
+        path: wt.to_string_lossy().into_owned(),
+        manifest: manifest::read(&wt),
+        github_visibility: Visibility::Public,
+        ..Project::default()
+    };
+    assert!(for_output(&p, Some(&data)).notes.is_empty());
+    let real = app.canonicalize().unwrap();
+    exposure::set_share(&data, real.to_str().unwrap(), true).unwrap();
+    assert_eq!((got(&app), got(&wt)), (1, 1));
 }
 
 #[test]
