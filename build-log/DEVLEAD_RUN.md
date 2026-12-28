@@ -23,13 +23,14 @@ Queue: CA1 to CA4 of `ROADMAP.md`, approved by the owner on 2026-12-27. Shared d
 
 - Hold back auto-merge of the lead runner for changes to `.grok/`, as for other tools' settings (`REVIEW_PATHS` in `crates/project-runner/src/preflight.rs`).
 - Decide whether Copilot's own co-author line counts as work it made. Today it counts as "involved".
+- A checkout made with `git init --separate-git-dir` into another folder's `.git` is listed under that other folder (`crates/project-core/src/discover.rs`), so its own "private" is not read. Older than the run.
 
 ## Review results
 
 - CA1: security review without a high or medium finding. Final code review: 4 defects fixed, then 8 of 9 findings on the fixes; declined: `%NAME%` in the name of a lead-prompt file on Windows, because replacing it breaks the path.
 
 - CA3: security review without a high or medium finding. Final code review: 2 defects fixed. Declined: branch prefixes for Grok and Antigravity, none is documented.
-- CA4: an independent security review found one medium issue (a worktree of a bare repository could open private notes), fixed. The code reviews' findings are fixed. Declined: the notes page waits for the GitHub visibility lookup; a half-typed note is lost on a change of tab; a note on a row without an id leaves the item's page when the row's text changes; where git does not say where the main checkout is, GitHub's answer counts.
+- CA4: an independent security review found one medium issue (a worktree of a bare repository could open private notes), fixed. The code reviews' findings are fixed. Declined: the notes page waits for the GitHub visibility lookup; a half-typed note is lost on a change of tab; a note on a row without an id leaves the item's page when the row's text changes.
 
 ## Cleanup
 
