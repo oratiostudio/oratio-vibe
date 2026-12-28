@@ -138,7 +138,8 @@ fn key(item: &Item) -> String {
 
 /// The same with its goal, value and effort: they can be all that tells two rows apart.
 fn marked_key(item: &Item) -> String {
-    known_by(&item.text)
+    // the text can be of a priority and a value alone, and then the key says which row it is
+    format!("{}\n{}", known_by(&item.text), key(item))
 }
 
 fn known_by(text: &str) -> String {

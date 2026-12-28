@@ -1137,6 +1137,11 @@ pub(crate) mod tests {
         let goal = |g: &str| read(&format!("- [ ] Write tests (goal: {g})\n"));
         assert!(!goal("G2").is_named("Write tests (goal: G1)", &[goal("G2")]));
         assert!(goal("G2").is_named("Write tests", &[goal("G2")]));
+        let checked = read("- [ ] Sell bread (value: high) (done when: it runs)\n");
+        assert!(checked.is_named(
+            "Sell bread (done when: it runs)",
+            std::slice::from_ref(&checked)
+        ));
         // a check tells two rows apart
         assert!(!branch_names_item(
             "queue/sell-bread-j3a1",

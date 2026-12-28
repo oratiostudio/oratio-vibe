@@ -645,3 +645,27 @@ fn a_row_for_another_goal_is_no_sign_that_this_one_was_ticked() {
     assert!(!ticked_in(&before, &row));
     assert!(ticked_in(&before[..1], &row));
 }
+
+#[test]
+fn rows_whose_first_cells_are_alike_are_ticked_apart() {
+    let t = repo();
+    let r = t.path();
+    let table = |a: &str, b: &str| {
+        format!("| Priority | Value | Task | Status |\n|---|---|---|---|\n| P1 | high | Build the shed | {a} |\n| P1 | high | Paint the door | {b} |\n")
+    };
+    commit(r, T0, &table("todo", "todo"), "a");
+    commit(r, T0 + DAY, &table("todo", "done"), "door");
+    commit(r, T0 + 2 * DAY, &table("done", "done"), "shed");
+    let got = read(&scan(r), &activity(vec![]));
+    let at = |t: &str| {
+        got.done
+            .iter()
+            .find(|d| d.text.contains(t))
+            .unwrap()
+            .done_at
+    };
+    assert_eq!(
+        (at("door"), at("shed")),
+        (Some(T0 + DAY), Some(T0 + 2 * DAY))
+    );
+}

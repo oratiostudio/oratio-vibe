@@ -146,7 +146,12 @@ impl Item {
             true => row.to_string(),
             false => crate::planning::without_marks(row),
         };
-        let before = |i: &Item| named(i) || row == i.unmarked() || was == i.name();
+        let before = |i: &Item| {
+            named(i)
+                || row == i.unmarked()
+                || was == i.name()
+                || was == crate::planning::without_marks(i.unmarked())
+        };
         let only = |is: &dyn Fn(&Item) -> bool| {
             let other = |i: &Item| i.id != self.id && crate::depends::queueable(i) && is(i);
             is(self) && !all.iter().any(other)

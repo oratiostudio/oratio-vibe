@@ -755,4 +755,33 @@ fn a_cut_line_is_no_header_and_ends_what_belongs_to_a_row() {
         text.contains("One x\n- [ ] Two x\n  <!-- cut line"),
         "{text}"
     );
+    // a note below the line stays with its row
+    let note = "# Roadmap\n- [ ] One x\n  <!-- cut line: first release -->\n  - a note of One x\n";
+    let t = with(&[("ROADMAP.md", note)]);
+    let add = Edit::Add {
+        file: "ROADMAP.md".into(),
+        after: 4,
+        section: Some("Roadmap".into()),
+        items: vec!["Two x".into()],
+    };
+    let text = new_text(&t, &add).unwrap();
+    assert!(
+        text.ends_with("  - a note of One x\n- [ ] Two x\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_priority_before_the_marks_can_be_changed() {
+    let t = with(&[("ROADMAP.md", "# Roadmap\n- [ ] Shed P1 (value: high)\n")]);
+    let i = item(&t, "Shed");
+    let to = Edit::Priority {
+        file: i.file,
+        line: i.line,
+        hash: i.hash,
+        to: Some("P2".into()),
+    };
+    assert!(new_text(&t, &to)
+        .unwrap()
+        .contains("- [ ] Shed P2 (value: high)"));
 }

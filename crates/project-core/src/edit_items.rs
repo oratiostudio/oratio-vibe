@@ -690,7 +690,9 @@ fn with_priority(f: &File, ix: usize, it: &Item, to: Option<&str>) -> Result<Str
             &MANY,
             r"\bP[0-3]\s*(?:[/,&+–—-]|\b(?:or|and|to)\b)\s*P[0-3]\b",
         );
-        if many.is_match(&masked) || !stands_apart(&masked[..m.start()], &masked[m.end()..]) {
+        // a goal, a value or an effort after it is no word of the sentence
+        let after = planning::without_marks(&masked[m.end()..]);
+        if many.is_match(&masked) || !stands_apart(&masked[..m.start()], &after) {
             return Err(IN_TEXT.into());
         }
         let at = body.start + m.start()..body.start + m.end();
