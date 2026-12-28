@@ -940,6 +940,7 @@ impl Below {
         let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
         if self.fence {
             self.fence = !fence;
+            self.open = false;
             return true;
         }
         if line.trim().is_empty() {
@@ -955,8 +956,10 @@ impl Below {
         let listed =
             self.list && same && (self.boxes || !boxed) && done_when::line_below(line).is_none();
         self.begun |= listed;
-        let takes = indent > self.indent || listed || self.open && more;
-        self.open = row || more;
+        // a code block, a table or a quote right below is what the text before it speaks of
+        let block = fence || line.trim_start().starts_with(['|', '>']);
+        let takes = indent > self.indent || listed || self.open && (more || block);
+        self.open = row || more || block;
         self.fence = takes && fence;
         takes
     }
@@ -1254,7 +1257,12 @@ pub fn parse_markdown(rel_path: &str, text: &str, role: &FileRole) -> Vec<Item> 
         }
     }
     for it in items.iter_mut().filter(|i| i.kind != Kind::Table) {
-        it.source.name = plain(&done_when::split(&it.source.row).0);
+        let (own, check) = done_when::split(&it.source.row);
+        it.source.name = plain(&own);
+        // one in the row that goes on in a further line of it
+        if it.source.check.is_none() && check != it.done_when {
+            it.source.check = check;
+        }
     }
     items
 }
@@ -1874,6 +1882,19 @@ mod tests {
             (
                 "- [ ] One\n  - Done when: run\n    ```sh\na\n\nb\n    ```\nno\n",
                 vec![with("One", "run ```sh a b ```")],
+            ),
+            // so do a block right below, and a check in the row
+            (
+                "- [ ] One\n  Done when: a\n  ```\n  b\n  ```\n\n  no\n",
+                vec![with("One", "a ``` b ```")],
+            ),
+            (
+                "- [ ] One\n  Done when: a\n  | b |\n  |---|\n  | c |\n",
+                vec![with("One", "a | b | |---| | c |")],
+            ),
+            (
+                "- [ ] One (done when: a\n  b)\n",
+                vec![with("One (done when: a b)", "a b")],
             ),
             // what only looks like a list or a table
             (

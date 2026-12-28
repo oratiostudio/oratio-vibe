@@ -664,7 +664,7 @@ pub(crate) mod tests {
     fn a_check_that_cannot_be_read_is_not_approved_as_none() {
         let d = folder(Some(ON));
         let hub = Hub::default();
-        for below in ["", "  ```\n  cargo test\n  ```\n", "\n  it opens\n"] {
+        for below in ["", "\n  ```\n  cargo test\n  ```\n", "\n  it opens\n"] {
             *hub.tracker.borrow_mut() = format!("- [ ] Export\n  Done when:\n{below}");
             let item = list(d.path(), &hub).items.remove(0);
             assert_eq!(
@@ -680,11 +680,11 @@ pub(crate) mod tests {
         let hub = Hub::default();
         for (tracker, open) in [
             (
-                "- [ ] Export\n  Done when: these pass:\n  ```\n  a\n  ```\n",
+                "- [ ] Export\n  Done when: these pass:\n\n  ```\n  a\n  ```\n",
                 false,
             ),
             (
-                "- [ ] Export\n  Done when: **these pass:**\n```\na\n```\n",
+                "- [ ] Export\n  Done when: **these pass:**\n\n```\na\n```\n",
                 false,
             ),
             ("- [ ] Export\n\tDone when: these pass:\n  - a\n", false),

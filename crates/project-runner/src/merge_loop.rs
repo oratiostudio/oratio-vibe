@@ -1509,15 +1509,16 @@ impl Runner<'_> {
         left: &[String],
     ) -> Option<&'static str> {
         let item = &found.items[found.at];
-        // The short text of a table row can lack what it waits for: that may stand in a later cell.
-        let mut cells = item.clone();
-        if item.kind == Kind::Table {
-            cells.bare = Some(item.source.name.clone());
+        // The short text of a table row can lack its task, and so what it waits for or what another names it by.
+        let mut cells = found.items.clone();
+        for item in cells.iter_mut().filter(|i| i.kind == Kind::Table) {
+            item.bare = Some(item.source.name.clone());
         }
-        if [item, &cells]
-            .iter()
-            .any(|i| unfinished_dependency(&found.items, i).is_some())
-        {
+        let waits = |items: &[Item]| {
+            unfinished_dependency(items, item).is_some()
+                || unfinished_dependency(items, &cells[found.at]).is_some()
+        };
+        if waits(&found.items) || waits(&cells) {
             return Some("it depends on an item that is not done");
         }
         let gh = pass.gh.as_ref();

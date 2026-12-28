@@ -74,7 +74,8 @@ pub struct Source {
     /// The words of `row` without its Status cell, its acceptance check and Markdown's marks. A ";" ends each cell.
     pub name: String,
     /// The acceptance check, where it stands below the row: all of it, so also what is nested in its line. It can say more than
-    /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`.
+    /// [`Item::done_when`], which is only that line, and be there without it. One in the row is in `row`, and in `done_when`, but it is
+    /// here if it goes on in a further line.
     pub check: Option<String>,
 }
 

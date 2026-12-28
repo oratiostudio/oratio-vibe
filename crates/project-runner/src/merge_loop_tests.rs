@@ -1003,6 +1003,11 @@ fn a_table_row_waits_for_what_any_cell_names() {
             "| A2 | P1 | Import the data |",
         ),
         (
+            "| ID | Priority | Task | Status |",
+            "| A1 | P1 | Export, depends on Import the data | todo |",
+            "| A2 | P1 | Import the data |",
+        ),
+        (
             "| ID | Task | Owner | Status |",
             "| A1 | Export, depends on Import the data | Bo | todo |",
             "| A2 | Import the data | Al |",
