@@ -97,10 +97,9 @@ pub enum Edit {
         was: String,
         to: String,
     },
-    /// The section that says what the product will not do. `line` is that of its heading.
+    /// The section that says what the product will not do.
     NotFor {
         file: String,
-        line: u32,
         was: String,
         to: String,
     },
@@ -1067,7 +1066,7 @@ pub fn plan(root: &Path, bytes: &[u8], edit: &Edit, now: i64) -> Result<Change, 
             to,
             ..
         } => words::plan_goal(root, &f, (*line, id), *part, was, to)?,
-        Edit::NotFor { line, was, to, .. } => words::plan_not_for(root, &f, *line, was, to)?,
+        Edit::NotFor { was, to, .. } => words::plan_not_for(root, &f, was, to)?,
         _ => plan_row(root, &f, edit, now)?,
     };
     if text.len() as u64 > MAX_FILE {

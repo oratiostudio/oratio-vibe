@@ -725,7 +725,6 @@ mod tests {
         use edit_items::Part::{Check, Text};
         let not_for = Edit::NotFor {
             file: to("DESIGN.md"),
-            line: 2,
             was: to("- No tea"),
             to: to("- No jam"),
         };

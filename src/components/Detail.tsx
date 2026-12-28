@@ -48,7 +48,7 @@ export function Detail({ p, useGh, wts, look, sel, opened, onSelect, onClose, ma
       footer={it && <Actions key={key} masked={masked} p={p} useGh={useGh} file={it.kind === "issue" ? undefined : it.file} line={it.kind === "issue" ? undefined : it.line} prompt={taskPrompt(p, it)} item={it} />}
     >
       <div key={key}>
-        {sel.t === "item" && (it ? <ItemDetail {...common} it={it} edit={edit} /> : <p className="muted">That item is gone after the last scan.</p>)}
+        {sel.t === "item" && (it ? <ItemDetail {...common} it={it} edit={edit} opened={key} /> : <p className="muted">That item is gone after the last scan.</p>)}
         {sel.t === "pr" && <PrDetail {...common} look={look} n={sel.n} />}
         {sel.t === "branch" && <BranchDetail {...common} name={sel.name} />}
         {sel.t === "worktree" && <WorktreeDetail {...common} w={wts.find((x) => x.path === sel.path)} />}
@@ -164,7 +164,7 @@ const FOUND_AS: Record<Item["kind"], string> = {
   issue: "A GitHub issue (read-only, not in run queues)", spec: "The Status line of a spec file",
 };
 
-function ItemDetail({ p, useGh, it, onSelect, masked, edit }: Common & { it: Item; edit?: Editing }) {
+function ItemDetail({ p, useGh, it, onSelect, masked, edit, opened }: Common & { it: Item; edit?: Editing; /** Another one when the owner opens something. */ opened: string }) {
   const c = useCopy();
   const check = masked ? undefined : it.doneWhen;
   const v = itemView(it, masked);
@@ -187,7 +187,7 @@ function ItemDetail({ p, useGh, it, onSelect, masked, edit }: Common & { it: Ite
         {check && <p className="dnote">Done when: {check}</p>}
         {!check && !masked && canEdit(it) && <p className="muted small">No acceptance check is written down.</p>}
         {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
-        {edit && !masked && canEdit(it) && <ItemEdit key={`${it.file}:${it.line}`} p={p} it={it} edit={edit} />}
+        {edit && !masked && canEdit(it) && <ItemEdit key={opened} p={p} it={it} edit={edit} />}
         {!p.remoteOnly && <GuidanceNotes p={p} useGh={useGh} masked={masked} item={it} />}
       </div>
       <aside className="dside" aria-label="About this item">

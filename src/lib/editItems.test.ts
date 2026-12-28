@@ -65,7 +65,7 @@ describe("editing items", () => {
   });
   it("changes words only where the app can, and reads nothing before the click", () => {
     let reads = 0;
-    const draw = (off: boolean) => renderToStaticMarkup(createElement(ChangeWords, { project: "/s", edit, button: "Change the text", label: "Text", hint: "h", max: 300, off, read: async () => { reads++; return { was: "", make: (to: string) => ({ type: "notFor" as const, file: "D.md", line: 1, was: "", to }) }; } }));
+    const draw = (off: boolean) => renderToStaticMarkup(createElement(ChangeWords, { project: "/s", edit, button: "Change the text", label: "Text", hint: "h", max: 300, off, read: async () => { reads++; return { was: "" }; }, make: ({ was }: { was: string }, to: string) => ({ type: "notFor" as const, file: "D.md", was, to }) }));
     expect(draw(false)).toContain("<button");
     expect(draw(true)).toMatch(/only be changed in the file/);
     expect(draw(true)).not.toContain("<button");

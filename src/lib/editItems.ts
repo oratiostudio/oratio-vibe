@@ -11,12 +11,12 @@ export type Edit =
   // `was`: the words as they were read, so that a change made in the file meanwhile is seen
   | ({ type: "words"; hash: string; part: WordPart; was: string; to: string } & At)
   | ({ type: "goal"; id: string; part: WordPart; was: string; to: string } & At)
-  | ({ type: "notFor"; was: string; to: string } & At);
+  | { type: "notFor"; file: string; was: string; to: string };
 export type WordPart = "text" | "check";
 /** As the file has them. null: only to be changed in the file. A check that is not written down is empty. */
 export interface Words { text: string | null; check: string | null }
-/** What the product will not do. `line` is that of the heading. */
-export interface NotForWords { file: string; line: number; text: string }
+/** What the product will not do. */
+export interface NotForWords { file: string; text: string }
 /** What would change, as shown before it is saved. */
 export interface Change { file: string; /** From 1. */ line: number; above: string[]; removed: string[]; added: string[]; below: string[]; digest: string }
 /** The states and priorities it can be given; `null` takes the priority away. */

@@ -127,13 +127,16 @@ export function ItemEdit({ p, it, edit }: { p: Project; it: Item; edit: Editing 
       {row && <ItemChoices row={row} chosen={c.plan?.edit} busy={c.saving} onState={(to) => void c.show({ type: "state", ...at, to })} onPriority={(to) => void c.show({ type: "priority", ...at, to })} onKeep={c.drop} />}
       <p className="sr" role="status">{c.plan ? "The change is shown below. It is not saved yet." : ""}</p>
       <Confirm c={c} onCancel={() => box.current?.focus()} />
-      {row && (["text", "check"] as const).map((part) => (
-        <ChangeWords key={part} project={p.path} edit={edit} {...ITEM_WORDS[part]} off={row[part] === null}
-          read={async () => { const was = row[part] ?? ""; return { was, make: (to) => ({ type: "words", ...at, part, was, to }) }; }} />
+      {(["text", "check"] as const).map((part) => (
+        <ChangeWords key={part} project={p.path} edit={edit} {...ITEM_WORDS[part]} off={row?.[part] === null} wait={!row}
+          read={async () => ({ was: known((await api.itemRow(p.path, it))[part]) })} make={({ was }, to) => ({ type: "words", ...at, part, was, to })} />
       ))}
+      {!it.rowId && row && <p className="hsub">This item has no id, such as A1. Notes that you wrote on it do not follow it when its words change.</p>}
     </section>
   );
 }
+
+const known = (words: string | null, why = "This can only be changed in the file.") => { if (words === null) throw new Error(why); return words; };
 
 const ITEM_WORDS: Record<WordPart, WordsKind> = {
   text: { button: "Change the text", label: "Text", hint: "An id at the start stays as it is. If you approved a run with the old words, approve it again.", max: MAX_WORDS },
@@ -151,11 +154,8 @@ export function GoalEdit({ p, goal, edit }: { p: Pick<Project, "path">; goal: { 
     <div className="iwords">
       {(["text", "check"] as const).map((part) => (
         <ChangeWords key={part} project={p.path} edit={edit} {...GOAL_WORDS[part]} of={goal.id}
-          read={async () => {
-            const was = (await api.goalWords(p.path, at))[part];
-            if (was === null) throw new Error(part === "check" ? "This table has no column for the success check. Add one in the file, such as Success check." : "This can only be changed in the file.");
-            return { was, make: (to) => ({ type: "goal", ...at, part, was, to }) };
-          }} />
+          read={async () => ({ was: known((await api.goalWords(p.path, at))[part], part === "check" ? "This table has no column for the success check. Add one in the file, such as Success check." : undefined) })}
+          make={({ was }, to) => ({ type: "goal", ...at, part, was, to })} />
       ))}
     </div>
   );
@@ -166,16 +166,16 @@ export function NotForEdit({ p, edit }: { p: Pick<Project, "path">; edit: Editin
   return (
     <ChangeWords project={p.path} edit={edit} button="Change this" label="What it will not do" of="What it will not do" rows={6} max={MAX_SECTION}
       hint="The whole section below its heading, as the file has it."
-      read={async () => { const { file, line, text: was } = await api.notForWords(p.path); return { was, make: (to) => ({ type: "notFor", file, line, was, to }) }; }} />
+      read={async () => { const { file, text } = await api.notForWords(p.path); return { was: text, file }; }} make={({ was, file = "" }, to) => ({ type: "notFor", file, was, to })} />
   );
 }
 
 interface WordsKind { button: string; label: string; hint: string; max: number; /** They can be taken away. */ optional?: boolean; rows?: number }
-/** The words as the file has them, and the change of them to others. */
-interface Read { was: string; make: (to: string) => Edit }
+/** The words as the file has them, and which one it is where the caller does not know. */
+interface Read { was: string; file?: string }
 
 /** One change of words: read them from the file, write others, see the change, save it. */
-export function ChangeWords({ project, edit, button, label, hint, max, optional = false, rows = 3, of, off, read }: WordsKind & { project: string; edit: Editing; /** Whose words, for a button that is there more than once. */ of?: string; /** The app cannot change them. */ off?: boolean; read: () => Promise<Read> }) {
+export function ChangeWords({ project, edit, button, label, hint, max, optional = false, rows = 3, of, off, wait, read, make }: WordsKind & { project: string; edit: Editing; /** Whose words, for a button that is there more than once. */ of?: string; /** The app cannot change them. */ off?: boolean; /** Not known yet. */ wait?: boolean; read: () => Promise<Read>; /** With the place where the words are now, which can be another one than when they were read. */ make: (r: Read, to: string) => Edit }) {
   const [open, setOpen] = useState<(Read & { to: string }) | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const c = useChange(project, edit, () => setOpen(null));
@@ -189,14 +189,14 @@ export function ChangeWords({ project, edit, button, label, hint, max, optional 
   if (!open) return (
     <div ref={box} tabIndex={-1} className="ianswer">
       {c.saved && <SavedNote saved={c.saved} />}
-      {off ? <p className="hsub">{label}: can only be changed in the file.</p> : <Button aria-label={of && `${button}: ${of}`} onClick={start}>{button}</Button>}
+      {off ? <p className="hsub">{label}: can only be changed in the file.</p> : <Button aria-label={of && `${button}: ${of}`} disabled={wait} onClick={start}>{button}</Button>}
       {failed && <Flash variant="danger"><span role="alert">{failed}</span></Flash>}
     </div>
   );
   const problem = wordsProblem(open.to, open.was, max, optional);
   return (
     <div className="ianswer" ref={box} tabIndex={-1}>
-      <form className="survey-own" onSubmit={(ev) => { ev.preventDefault(); if (!problem && !c.busy) void c.show(open.make(open.to)); }}>
+      <form className="survey-own" onSubmit={(ev) => { ev.preventDefault(); if (!problem && !c.busy) void c.show(make(open, open.to)); }}>
         <WordsField label={label} hint={hint} rows={rows} to={open.to} readOnly={c.saving} problem={open.to === open.was ? null : problem} onTo={(to) => { setOpen({ ...open, to }); c.drop(); }} />
         {!c.plan && <div className="survey-acts"><Button type="submit" variant="primary" disabled={!!problem || c.busy}>Show the change</Button><Button type="button" onClick={shut}>Cancel</Button></div>}
       </form>

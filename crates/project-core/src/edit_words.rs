@@ -36,8 +36,6 @@ pub struct Words {
 #[serde(rename_all = "camelCase")]
 pub struct Section {
     pub file: String,
-    /// Of the heading.
-    pub line: u32,
     pub text: String,
 }
 
@@ -45,13 +43,16 @@ const UNREAD: &str =
     "The app cannot write this so that it is read back as you gave it. Reword it, or change it in the file";
 const SAME: &str = "These are the words that are there now";
 const MORE_LINES: &str = "This goes on over more than one line. Change it in the file";
-const HIDDEN: &str = "This stands in a comment or a code block. Change it in the file";
+const HIDDEN: &str =
+    "This stands in a comment or a code block, or has a comment in it. Change it in the file";
 const NO_TEXT: &str =
     "Nothing says for sure which column of this row is its text. Change it in the file";
 
+/// Refuses a line that a reader does not see, or that holds a comment: its words cannot be shown as they are.
 fn own_line(f: &File, ix: usize) -> Result<(), String> {
-    match f.inside().get(ix) {
-        Some(false) => Ok(()),
+    let comment = |l: &&str| l.contains("<!--") || l.contains("-->");
+    match (f.inside().get(ix), f.lines.get(ix).filter(|l| !comment(l))) {
+        (Some(false), Some(_)) => Ok(()),
         _ => Err(HIDDEN.into()),
     }
 }
@@ -150,6 +151,7 @@ fn check_spot(f: &File, ix: usize, it: &Item) -> Result<Spot, String> {
             if done_when::said(said) != it.done_when {
                 continue;
             }
+            own_line(f, below)?;
             if f.goes_on(below) {
                 return Err(MORE_LINES.into());
             }
@@ -461,6 +463,7 @@ pub fn goal(root: &Path, file: &str, line: u32, id: &str) -> Result<Words, Strin
     let f = File::of(file, &bytes)?;
     let all = goals::parse(file, f.text);
     let g = find_goal(&all, line, id)?;
+    own_line(&f, line as usize - 1)?;
     let at = goal_spans(&f, g)?;
     let l = f.lines[line as usize - 1];
     Ok(Words {
@@ -597,8 +600,11 @@ fn rest_stays(root: &Path, f: &File, new: &str) -> Result<(), String> {
 
 /// The section that says what the product will not do: the line of its heading, and its lines without empty ones around them.
 fn not_for(f: &File) -> Result<(u32, Range<usize>), String> {
-    let [_, _, section] = design_doc::read(f.text).sections;
+    let [purpose, users, section] = design_doc::read(f.text).sections;
     let s = section.ok_or(STALE)?;
+    if [purpose, users].iter().flatten().any(|o| o.line == s.line) {
+        return Err("One heading covers this and what the product is for or who uses it. Give it a heading of its own in the file".into());
+    }
     let empty = |i: &usize| {
         let l = f.lines[*i];
         l.chars().all(|c| c.is_whitespace() || "-=*_".contains(c))
@@ -640,9 +646,9 @@ pub fn section(root: &Path) -> Result<Section, String> {
     let file = not_for_file(root)?;
     let bytes = read(root, &file)?;
     let f = File::of(&file, &bytes)?;
-    let (line, at) = not_for(&f)?;
+    let (_, at) = not_for(&f)?;
     let text = f.lines[at].join("\n");
-    Ok(Section { file, line, text })
+    Ok(Section { file, text })
 }
 
 /// A new line of a section. One that is there already stays as it is, whatever is in it.
@@ -663,16 +669,15 @@ fn section_line(l: &str, old: &[&str]) -> Result<String, String> {
 pub(super) fn plan_not_for(
     root: &Path,
     f: &File,
-    line: u32,
     was: &str,
     to: &str,
 ) -> Result<(String, Noted), String> {
     if not_for_file(root)? != f.name {
         return Err(STALE.into());
     }
-    let (head, at) = not_for(f)?;
+    let (line, at) = not_for(f)?;
     let old = &f.lines[at.clone()];
-    if head != line || old.join("\n") != was {
+    if old.join("\n") != was {
         return Err(STALE.into());
     }
     if to.chars().count() > MAX_SECTION {
@@ -724,6 +729,17 @@ pub(super) fn plan_not_for(
         return Err(UNREAD.into());
     }
     rest_stays(root, f, &text)?;
+    // the manifest can name the same file for the goals
+    let goals = |text: &str| {
+        let (all, unnamed) = goals::parse_all(f.name, text);
+        let at = |g| Goal { line: 0, ..g };
+        (all.into_iter().map(at).collect::<Vec<_>>(), unnamed)
+    };
+    if is_goals_file(root, f.name).is_ok() && goals(f.text) != goals(&text) {
+        return Err(
+            "A goal would be read from these lines too. Reword it, or change it in the file".into(),
+        );
+    }
     let hashes = [old.join("\n"), new.join("\n")].map(|t| crate::queue::item_hash(&t));
     Ok((text, Noted::row("notFor", None, hashes.to_vec())))
 }

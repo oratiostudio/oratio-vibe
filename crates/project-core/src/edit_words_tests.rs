@@ -145,6 +145,18 @@ fn a_comment_cannot_begin_in_new_words() {
 }
 
 #[test]
+fn a_comment_that_is_there_is_never_made_visible() {
+    let list = "- [ ] Fix it <!-- Bo -->\n- [ ] Sell\n  Done when: sold <!-- x -->\n";
+    let goals = "- G1 Fast <!-- Bo -->\n- G2 Calm\n";
+    let t = with(&[("ROADMAP.md", list), ("GOALS.md", goals)]);
+    assert_eq!(now_of(&t, &item(&t, "Fix")), Words::default());
+    assert_eq!(why(&t, &edit(&t, "Fix", Part::Text, "Fix all")), HIDDEN);
+    assert_eq!(now_of(&t, &item(&t, "Sell")).check, None);
+    assert_eq!(goal(t.path(), "GOALS.md", 1, "G1").unwrap_err(), HIDDEN);
+    assert_eq!(why(&t, &goal_edit(&t, "G1", Part::Text, "Faster")), HIDDEN);
+}
+
+#[test]
 fn words_that_changed_since_the_owner_read_them_are_left() {
     // the item's hash is that of a shortened text
     let row = format!("- [ ] {}", "word ".repeat(60));
@@ -355,7 +367,6 @@ fn not_for_edit(t: &TempDir, to: &str) -> Edit {
     let s = section(t.path()).unwrap();
     Edit::NotFor {
         file: s.file,
-        line: s.line,
         was: s.text,
         to: to.into(),
     }
@@ -366,7 +377,7 @@ fn what_it_will_not_do_changes_only_there() {
     for md in [DESIGN.to_string(), DESIGN.replace('\n', "\r\n")] {
         let t = with(&[("docs/DESIGN.md", &md)]);
         let s = section(t.path()).unwrap();
-        assert_eq!((s.file.as_str(), s.line), ("docs/DESIGN.md", 6));
+        assert_eq!(s.file, "docs/DESIGN.md");
         assert_eq!(s.text, "- No cakes  \n- No\ttea");
         let end = if md.contains('\r') { "\r\n" } else { "\n" };
         for (to, was, new) in [
@@ -425,18 +436,24 @@ fn a_section_that_would_say_more_or_something_else_is_refused() {
         let t = with(&[("DESIGN.md", &format!("# Shop\n## Non-goals\n{body}\n"))]);
         assert!(section(t.path()).is_err(), "{body}");
     }
+    let both = "# Shop\n\n## Goals and non-goals\n- No tea\n";
+    let t = with(&[("DESIGN.md", both)]);
+    assert!(section(t.path())
+        .unwrap_err()
+        .contains("heading of its own"));
+    // lines that came above it do not matter: the words are the same
+    let t = with(&[("DESIGN.md", DESIGN)]);
+    let e = not_for_edit(&t, "No jam");
+    let more = DESIGN.replace("Bread", "Bread\nand rolls");
+    fs::write(t.path().join("DESIGN.md"), more).unwrap();
+    assert!(new_text(&t, &e).is_ok());
     // another file than the one the brief reads
     let t = with(&[("DESIGN.md", DESIGN), ("README.md", DESIGN)]);
-    let Edit::NotFor { line, was, to, .. } = not_for_edit(&t, "No jam") else {
+    let Edit::NotFor { was, to, .. } = not_for_edit(&t, "No jam") else {
         unreachable!()
     };
     let file = "README.md".into();
-    let e = Edit::NotFor {
-        file,
-        line,
-        was,
-        to,
-    };
+    let e = Edit::NotFor { file, was, to };
     assert_eq!(why(&t, &e), STALE);
 }
 
@@ -452,6 +469,11 @@ fn a_goals_file_named_in_the_manifest_can_change_and_work_items_in_a_design_cann
     ]);
     let e = goal_edit(&t, "G1", Part::Text, "Faster");
     assert_eq!(becomes(&t, &e), "- G1 Faster");
+    // the first row with an id has it
+    let both = "# Shop\n## Non-goals\n- No tea\n## Goals\n- G1 Fast\n";
+    let t = with(&[(at, &manifest("PRD.md", "goals")), ("PRD.md", both)]);
+    let e = not_for_edit(&t, "- No tea\n- G1 is not about ads");
+    assert!(why(&t, &e).contains("A goal"));
     let design = "# Shop\n## Non-goals\n- [ ] No tea\n";
     let t = with(&[
         (at, &manifest("DESIGN.md", "roadmap")),
