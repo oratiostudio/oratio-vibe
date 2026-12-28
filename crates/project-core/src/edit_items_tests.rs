@@ -689,6 +689,30 @@ fn a_new_item_keeps_its_check_whatever_is_in_it() {
         Some("a [b] | c ] is not blocked, depends on One, x P0")
     );
     assert_eq!(crate::org::priority_of(rows[1].title()), None);
+    // the same item is not added again with another check, or without one
+    for again in [
+        "Two (done when: it flies)",
+        "Two",
+        "One (done when: it runs)",
+    ] {
+        let e = add_under("ROADMAP.md", 3, Some("Next"), &[again]);
+        let e = match e {
+            Edit::Add {
+                file,
+                section,
+                items,
+                ..
+            } => Edit::Add {
+                file,
+                after: 4,
+                section,
+                items,
+            },
+            e => e,
+        };
+        let why = preview(t.path(), &e, NOW).unwrap_err();
+        assert!(why.contains("in the list already"), "{why}");
+    }
 }
 
 #[test]

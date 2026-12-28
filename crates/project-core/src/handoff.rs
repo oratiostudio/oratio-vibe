@@ -35,8 +35,9 @@ pub fn from_tracker(root: &std::path::Path, items: &mut [ApprovedItem]) {
         let same = |r: &&crate::Item| {
             r.file == a.file && r.hash == a.hash && r.section == a.section && r.text == a.text
         };
-        let at_its_line = rows.iter().find(|r| same(r) && r.line == a.line);
-        if let Some(r) = at_its_line.or_else(|| rows.iter().find(same)) {
+        // of equal rows, the one with the check that was shown, as in `queue::changed_rows`; then the one at its line
+        let other = |r: &&crate::Item| (r.done_when != a.done_when, r.line != a.line);
+        if let Some(r) = rows.iter().filter(same).min_by_key(other) {
             (a.done_when, a.bare) = (r.done_when.clone(), r.bare.clone());
         }
     }
@@ -563,6 +564,34 @@ mod tests {
             .unwrap()
             .oratio_run
             .is_none());
+    }
+
+    #[test]
+    fn of_equal_rows_each_keeps_the_check_it_was_shown_with() {
+        let t = tempfile::tempdir().unwrap();
+        let rows = "- [ ] Write tests\n  Done when: A\n- [ ] Write tests\n  Done when: B\n";
+        let write = |above: &str| {
+            std::fs::write(t.path().join("ROADMAP.md"), format!("# R\n{above}{rows}")).unwrap()
+        };
+        write("");
+        let shown = crate::scan::task_rows(t.path()).into_iter();
+        let mut items: Vec<ApprovedItem> = shown
+            .map(|i| ApprovedItem {
+                id: i.id,
+                text: i.text,
+                hash: i.hash,
+                file: i.file,
+                line: i.line,
+                section: i.section,
+                done_when: i.done_when,
+                bare: i.bare,
+            })
+            .collect();
+        // now the first is where the second was
+        write("one\n\n");
+        from_tracker(t.path(), &mut items);
+        let checks: Vec<_> = items.iter().map(|i| i.done_when.as_deref()).collect();
+        assert_eq!(checks, [Some("A"), Some("B")]);
     }
 
     #[test]

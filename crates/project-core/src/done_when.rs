@@ -102,6 +102,11 @@ fn tokens(text: &str) -> Vec<(Range<usize>, bool)> {
     out
 }
 
+/// Whether a raw text ends inside a check.
+pub(crate) fn is_open(raw: &str) -> bool {
+    tokens(raw).last().is_some_and(|(_, closed)| !closed)
+}
+
 /// A raw text without its checks, and the first of them that says something.
 pub(crate) fn split(raw: &str) -> (String, Option<String>) {
     let (mut own, mut check) = (String::new(), None);
@@ -269,7 +274,7 @@ mod tests {
     #[test]
     fn a_row_of_a_table_has_its_first_two_cells_without_the_check() {
         let long = "LLAMA ".repeat(60);
-        let md = format!("# Roadmap\n| Task | Done when | Cost | Status |\n|---|---|---|---|\n| Shed | LLAMA stands \\| dry | $90 | todo |\n| Door (done when: LLAMA token) | LLAMA shuts | $90 | todo |\n| Roof | LLAMA a | pipe | $90 | todo |\n| Wall | {long} | $90 | todo |\n| Gate | - | $90 | todo |\n\n| ID | Task | Done when | Status |\n|---|---|---|---|\n| A1 | Lamp (done when: LLAMA \\| lit) | | todo |\n\n| Done when | Task | Status |\n|---|---|---|\n| LLAMA first | | todo |\n| LLAMA P0 | Hedge | todo |\n");
+        let md = format!("# Roadmap\n| Task | Done when | Cost | Status |\n|---|---|---|---|\n| Shed | LLAMA stands \\| dry | $90 | todo |\n| Door (done when: LLAMA token) | LLAMA shuts | $90 | todo |\n| Roof | LLAMA a | pipe | $90 | todo |\n| Wall | {long} | $90 | todo |\n| Gate | - | $90 | todo |\n| Path (done when: a | LLAMA) | | $90 | todo |\n\n| ID | Task | Done when | Status |\n|---|---|---|---|\n| A1 | Lamp (done when: LLAMA \\| lit) | | todo |\n\n| Done when | Task | Status |\n|---|---|---|\n| LLAMA first | | todo |\n| LLAMA P0 | Hedge | todo |\n");
         let got = rows(&md);
         let titles: Vec<&str> = got.iter().map(|i| i.title()).collect();
         let none = "(a row with only an acceptance check)";
@@ -279,6 +284,7 @@ mod tests {
             "Roof",
             "Wall",
             "Gate — $90",
+            "Path",
             "A1 — Lamp",
             none,
             "Hedge",
@@ -289,7 +295,7 @@ mod tests {
             checks[..3],
             [Some("LLAMA stands | dry"), Some("LLAMA shuts"), None]
         );
-        assert_eq!(checks[5], Some("LLAMA | lit"));
+        assert_eq!(checks[6], Some("LLAMA | lit"));
         // the text and the hash are what they always were
         assert_eq!(got[1].text, "Door (done when: LLAMA token) — LLAMA shuts");
         assert_eq!(got[1].hash, crate::queue::item_hash(&got[1].text));

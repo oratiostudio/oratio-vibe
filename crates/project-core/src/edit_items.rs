@@ -961,9 +961,11 @@ fn plan_add(
         .map(|t| one_line(t, "An item"))
         .collect::<Result<Vec<_>, _>>()?;
     let before = parse::parse_markdown(f.name, f.text, role);
+    // the same work with another acceptance check is the same item
+    let title = |t: &str| clean(&crate::done_when::split(t).0);
     for (n, t) in items.iter().enumerate() {
-        let text = clean(t);
-        if before.iter().any(|i| i.text == text) || items[..n].iter().any(|o| clean(o) == text) {
+        let text = title(t);
+        if before.iter().any(|i| i.title() == text) || items[..n].iter().any(|o| title(o) == text) {
             return Err(format!("This item is in the list already: {text}"));
         }
     }

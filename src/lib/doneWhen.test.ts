@@ -5,11 +5,11 @@ import { Detail } from "../components/Detail";
 import { Board } from "../components/ProjectView";
 import { itemView } from "./board";
 import { checkedLines, checkText } from "./editItems";
-import { buildApproval, queueKey } from "./run";
+import { buildApproval, changedSince, queueKey } from "./run";
 import { compose, recompose } from "./follow";
 import { taskPrompt, titleOf } from "./format";
 import { needsYou, priorityOf } from "./org";
-import type { Item, Project } from "./types";
+import type { Item, Project, RunRecord } from "./types";
 
 const item = (id: string, text: string, line: number, more = {}) => ({ id, text, rowId: null, state: "todo", kind: "checkbox", file: "ROADMAP.md", line, section: "", refs: [], tag: null, hash: id, ...more });
 const p = {
@@ -64,6 +64,10 @@ describe("an item's acceptance check", () => {
     expect([...c.included]).toEqual(["i1"]);
     expect(c.dropped).toBe(1);
     expect(queueKey({ items: now }, queue.ready)).not.toBe(queueKey(p, queue.ready));
+  });
+  it("counts as a change of an approved row, but not for a run saved without one", () => {
+    const since = (doneWhen?: string) => changedSince(p, { items: [{ ...p.items[0], doneWhen }] } as unknown as RunRecord).length;
+    expect([since("the llama (all of it) eats"), since("it runs"), since()]).toEqual([0, 1, 0]);
   });
   it("is not what the row says of itself", () => {
     const it = { ...p.items[0], text: "Ship (done when: no P0 is open)", bare: "Ship", rowId: null };

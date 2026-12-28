@@ -58,10 +58,10 @@ export function buildApproval(p: Project, order: string[], included: Set<string>
 
 /**
  * Approved items whose tracker row is no longer there as approved. Ids shift between scans, so rows are
- * matched by file and text hash: a row that was edited or finished no longer matches.
+ * matched by file, text hash and, where one was approved, acceptance check: a row that was edited or finished no longer matches.
  */
 export function changedSince(p: Project, rec: RunRecord): ApprovedItem[] {
-  return rec.items.filter((a) => !p.items.some((i) => i.file === a.file && i.hash === a.hash));
+  return rec.items.filter((a) => !p.items.some((i) => i.file === a.file && i.hash === a.hash && (a.doneWhen === undefined || i.doneWhen === a.doneWhen)));
 }
 
 export const LEDGER_META: Record<LedgerStatus, { glyph: string; label: string; lane: "now" | "next" | "blocked" | "done" }> = {

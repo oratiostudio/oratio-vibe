@@ -361,6 +361,7 @@ fn open_worktree_in_vscode(project: String, worktree: String) -> Result<String, 
 
 /// Start the chosen AI tool in one worktree's folder. `item` is the row the prompt is about, for the record.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one flat argument per field the UI sends
 async fn open_worktree_in_claude(
     app: tauri::AppHandle,
     project: String,

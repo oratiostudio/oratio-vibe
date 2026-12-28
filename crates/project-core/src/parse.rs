@@ -656,7 +656,12 @@ impl Body {
         at.dedup();
         // with cells too many, a cell can be that much further on than its column
         let extra = cells.len().saturating_sub(table.width);
-        let is_check = |at: usize| table.cols.iter().any(|c| (*c..=c + extra).contains(&at));
+        let near = |c: usize, at: usize| (c..=c + extra).contains(&at);
+        // a check with a plain `|` in it goes on in the next cells
+        let goes_on =
+            |c: usize, at: usize| c < at && near(c, at) && done_when::is_open(&cells[c].0);
+        let is_check =
+            |at: usize| table.cols.iter().any(|c| near(*c, at)) || (0..at).any(|c| goes_on(c, at));
         let split: Vec<_> = cells.iter().map(|(c, _)| done_when::split(c)).collect();
         let whole = join(text.iter().map(|(_, c)| *c));
         let own = match at
