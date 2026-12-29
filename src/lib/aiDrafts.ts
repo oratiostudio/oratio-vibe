@@ -9,7 +9,11 @@ export interface AiDraft {
   texts: { purpose?: string; users?: string; notFor?: string }; goals: About["goals"]; items: string[];
   /** The folder of the project that the owner created from it. */ project: string | null;
 }
-export interface AiDrafts { on: boolean; drafts: AiDraft[]; error: string | null }
+export interface AiDrafts {
+  on: boolean; drafts: AiDraft[];
+  /** Whether AI tools may propose decisions and risks. */ propose: boolean; /** The project's name for each one that waits. */ proposed: string[];
+  error: string | null;
+}
 
 const DAY = 86_400;
 /** Days without a change after which deleting is offered. */

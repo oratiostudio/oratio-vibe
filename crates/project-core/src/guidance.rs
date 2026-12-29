@@ -194,7 +194,7 @@ fn repo_of(project: &Path) -> Repo {
     Repo { key: own, gate }
 }
 
-fn key(project: &Path) -> String {
+pub(crate) fn key(project: &Path) -> String {
     repo_of(project).key
 }
 
@@ -476,6 +476,16 @@ pub fn for_output(p: &Project, data_dir: Option<&Path>) -> ForAgent {
         }
         _ => ForAgent::default(),
     }
+}
+
+/// What names the repository of a project that was scanned and whose share switch was applied, when its text is open to an agent that asks
+/// now: the same rule as for the text of the notes. `None` when it is closed.
+pub(crate) fn open_repository(p: &Project, data_dir: &Path) -> Option<String> {
+    let root = Path::new(&p.path);
+    let repo = repo_of(root);
+    let open =
+        brief::open_now(p) && repository_open(&repo.gate, root, data_dir, || p.github_visibility);
+    open.then_some(repo.key)
 }
 
 /// "2 open notes (correction, stop this)".

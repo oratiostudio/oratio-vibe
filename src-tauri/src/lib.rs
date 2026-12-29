@@ -15,6 +15,7 @@ use project_core::ledger::{read_ledger, Ledger};
 use project_core::memo::Memo;
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
+use project_core::proposals::{self, Proposal};
 use project_core::quality::{self, Quality};
 use project_core::record;
 use project_core::saved::Store;
@@ -1145,7 +1146,11 @@ fn append_adopter_snippet(project: String) -> Result<String, String> {
 struct AiDrafts {
     on: bool,
     drafts: Vec<project_core::ai_drafts::Idea>,
-    /// Why the drafts could not be read.
+    /// Whether they may propose decisions and risks: a switch of its own.
+    propose: bool,
+    /// The project's name for each decision or risk that is proposed.
+    proposed: Vec<String>,
+    /// Why the drafts or the proposals could not be read.
     error: Option<String>,
 }
 
@@ -1154,10 +1159,16 @@ fn ai_drafts(data: &Path) -> AiDrafts {
         Ok(all) => (all, None),
         Err(e) => (vec![], Some(e)),
     };
+    let (proposed, unread) = match proposals::all(data) {
+        Ok(all) => (all.into_iter().map(|p| p.name).collect(), None),
+        Err(e) => (vec![], Some(e)),
+    };
     AiDrafts {
         on: project_core::ai_drafts::allowed(data),
         drafts,
-        error,
+        propose: proposals::allowed(data),
+        proposed,
+        error: error.or(unread),
     }
 }
 
@@ -1173,6 +1184,28 @@ fn allow_ai_drafts_cmd(app: tauri::AppHandle, on: bool) -> Result<AiDrafts, Stri
     let data = data_dir(&app)?;
     project_core::ai_drafts::allow(&data, on)?;
     Ok(ai_drafts(&data))
+}
+
+/// Let connected AI tools propose decisions and risks over MCP, or stop that. Off until the owner turns it on here.
+#[tauri::command]
+fn allow_proposals_cmd(app: tauri::AppHandle, on: bool) -> Result<AiDrafts, String> {
+    let data = data_dir(&app)?;
+    proposals::allow(&data, on)?;
+    Ok(ai_drafts(&data))
+}
+
+/// The decisions and risks that AI tools proposed for a project. Read-only.
+#[tauri::command]
+async fn proposals_cmd(app: tauri::AppHandle, project: String) -> Result<Vec<Proposal>, String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || proposals::list(&data, &dir)).await?
+}
+
+/// Discard one proposal from the app's data folder, on the owner's click.
+#[tauri::command]
+fn discard_proposal_cmd(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    proposals::remove(&data_dir(&app)?, &id)
 }
 
 /// Delete one draft from the app's data folder, on the owner's click. The project made from it, if any, stays as it is.
@@ -2331,6 +2364,9 @@ pub fn run() {
             ai_drafts_cmd,
             allow_ai_drafts_cmd,
             remove_ai_draft_cmd,
+            allow_proposals_cmd,
+            proposals_cmd,
+            discard_proposal_cmd,
             link_ai_draft_cmd,
             lacking_files_cmd,
             preview_project_files_cmd,
@@ -2465,6 +2501,7 @@ mod tests {
             include_str!("../../crates/project-core/src/try_it.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),
+            include_str!("../../crates/project-core/src/proposals.rs"),
             include_str!("start.rs"),
             include_str!("../../crates/project-core/src/export.rs"),
             include_str!("../../crates/project-core/src/audit.rs"),

@@ -17,7 +17,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   launchers, in particular the shell command built for "Open in Claude";
 - a launcher that can be pointed outside a project folder, or at a link that is not `https://github.com/`;
 - anything that lets repository content run code or reach the app's IPC commands (e.g. via the webview or a Mermaid label);
-- ways to make the MCP server write anything but project drafts in the app's data folder, or write those while the owner's switch is off, or to act on a folder other than the one it was started with, including through
+- ways to make the MCP server write anything but project drafts and proposed decisions and risks in the app's data folder, or write either while the owner's switch for it is off, or to act on a folder other than the one it was started with, including through
   prompt injection in roadmap text, branch names or commit messages;
 - a manifest (`.agentic/project.toml`) that is read from outside its repository, a path in it that escapes the repository, or text in it that reaches a command or the webview;
 - item text, headings, pull request titles or ledger item names of a private or unknown-visibility repository reaching an MCP answer, the command line or an exported report without the owner's per-repository switch;
@@ -69,6 +69,12 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   window does. Text is cleaned (characters that show nothing are taken out), capped and shown as text, a link in place of the file is refused, and at most 20 drafts with 200 items each
   are kept. Tests cover the switch, the limits and that nothing is written into a project. As with the allow lists, the switch is a default
   for well-behaved callers, not a barrier against a program that can write the owner's files itself.
+- A fourth tool, `propose_decision_or_risk`, saves proposed decisions and risks (`crates/project-core/src/proposals.rs`) in the app's data folder,
+  under a switch of its own, "Let connected AI tools propose decisions and risks", read at every call in the same way. It takes a project of the scan
+  that is public or that the owner shared; for any other it is refused. A proposal counts as nothing: the app reads decisions and risks only
+  from the project's files, no tool gives a proposal back, and the app does not write it into a project. Text is cleaned and capped as above,
+  a link in place of the file is refused, and at most 20 wait in a project and 200 in all. The row that the owner copies stays one row: line
+  breaks are taken out, pipes escaped, and a `<` that could begin HTML set apart. Its words are still an AI's, so the owner reads them first.
 - Guidance notes (`crates/project-core/src/guidance.rs`) are one file in the app's data folder, `guidance.json`, written only by commands of
   the app's window: at most 20 open and 50 finished notes per project, 1000 characters each. The MCP server only reads it: `get_guidance`
   returns a project's open notes, and `get_project`, `get_queue`, `next_item`, `get_item` and `get_brief` say how many there are. For a
@@ -175,7 +181,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
   never an instruction, the run hand-off puts item text and the project brief in delimited data blocks (the prompt of a single item does so with the brief; the item's own text
-  is its task and stands outside them), and the server can write nothing but project drafts, which decide nothing, so an injected row can at
+  is its task and stands outside them), and the server can write nothing but project drafts and proposed decisions and risks, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency

@@ -909,6 +909,7 @@ Program page lists them for a whole group. With [Edit items](#change-and-add-ite
 - A plain bullet with neither a box nor a date is taken as explanation and is not listed. At most 500 rows are read.
 - What is missing is shown as not recorded. A row with more cells than its table has columns is left out, because which cell is which cannot be told.
 - Text is hidden like item text: with **Hide private**, and in command-line output for a repository that is not shared.
+- What an AI tool [proposed](#let-an-ai-tool-propose-decisions-and-risks) stands above the list and is not part of it.
 
 ## Toolchain
 
@@ -1122,7 +1123,7 @@ Root defaults to `$PROJECT_EXPLORER_ROOT`, then `~/GitHub`, then `$HOME`. For `o
 
 ## Use it from an AI app (MCP)
 
-The same snapshot as an MCP server, so an agent can ask what is in flight. It is read-only, but for [drafts of new projects](#let-an-ai-tool-draft-a-project), which are off until you allow them:
+The same snapshot as an MCP server, so an agent can ask what is in flight. It is read-only, but for [drafts of new projects](#let-an-ai-tool-draft-a-project) and [proposed decisions and risks](#let-an-ai-tool-propose-decisions-and-risks), which are off until you allow each:
 
 ```bash
 cargo build --release -p project-cli
@@ -1135,7 +1136,7 @@ your shell, with where `project-cli` was found on your `PATH`, and with `--no-gh
 another program. Claude Code adds the server for the folder the command is run in, so its command goes to the project's folder first.
 To change the command later, for example after turning "GitHub PRs" off, remove the old server first (Claude Code: `claude mcp remove project-explorer`).
 
-Tools. All but the last three are read-only and carry `readOnlyHint`:
+Tools. All but the last four are read-only and carry `readOnlyHint`:
 
 | Tool | Returns |
 |---|---|
@@ -1154,6 +1155,7 @@ Tools. All but the last three are read-only and carry `readOnlyHint`:
 | `get_item` | One row by its hash or row id (for example `Q54`) |
 | `get_cleanup_candidates` | Finished worktrees and branches with worktree-core's evidence and the exact worktree-explorer call to make (`remove_worktree` or `delete_branch`); it removes nothing itself, and worktree-explorer re-checks and may refuse |
 | `draft_project`, `suggest_answer`, `suggest_items` | Save a draft of a new project for you to confirm in the app; see [below](#let-an-ai-tool-draft-a-project). Refused until you allow it |
+| `propose_decision_or_risk` | Saves one proposed decision or risk of a project for you to confirm; see [below](#let-an-ai-tool-propose-decisions-and-risks). Refused until you allow it, and for a private repository that is not shared |
 
 How an answer behaves:
 
@@ -1162,7 +1164,7 @@ How an answer behaves:
 - **Freshness.** Every answer from a scan carries `scannedAt`. Scans are reused for 60 s; pass `refresh=true` to scan again.
 - **Stable references.** Rows carry `file:line`, a text hash and their row id when they have one; `get_item` takes a hash or a row id.
 - **Helpful errors.** An unknown project or org name returns the closest names.
-- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. Apart from project drafts, the server writes nothing.
+- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. Apart from project drafts and proposed decisions and risks, the server writes nothing.
 
 Any MCP client that starts a stdio server works. In a client's JSON config (adjust the two paths):
 
@@ -1182,6 +1184,18 @@ Turn on **Projects, AI drafts, Let connected AI tools draft projects**. Then ask
 - **Limits.** 20 drafts, 200 items in one. A draft that did not change for 30 days is marked, so you can delete it. Nothing is deleted by itself.
 - Drafts are in `project-drafts.json` in the app's data folder, and nothing is written into a project. Turning the switch off stops new suggestions at once and
   keeps the drafts.
+
+### Let an AI tool propose decisions and risks
+
+Turn on **Projects, AI drafts, Let connected AI tools propose decisions and risks**. It is a switch of its own and off until you turn it on. An agent can then
+propose a decision with its answer, or a risk with what could be done about it, for a project you scan.
+
+- **A proposal counts as nothing.** Home shows a line while one waits. It stands above the log in the project, under **Plan**, **Decisions and risks**, and is in no count, brief or prompt.
+- **You confirm it in your own file.** **Copy row** copies one table row for `DECISIONS.md` or `RISKS.md`; the table heading it needs is shown beside it. The row of a decision
+  says that you decided it today. The app writes nothing into the project. **Discard** deletes the proposal, also after you copied it.
+- **Private repositories.** For a private or internal repository, or one of unknown visibility, a proposal is refused unless its share switch is on.
+- **Limits.** 20 proposals wait in a project and 200 in all. They are in `proposals.json` in the app's data folder. Turning the switch off keeps them.
+- Full rules: [docs/specs/companion.md](docs/specs/companion.md), section 14.
 
 Private repositories give counts and ids, not text, unless you share them per repository: see [Private repositories](#private-repositories-and-what-leaves-the-machine).
 

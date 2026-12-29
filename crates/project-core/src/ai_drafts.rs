@@ -1,6 +1,6 @@
 //! Projects that a connected AI tool drafts and the owner confirms (docs/specs/guided-start.md, section 7).
 //!
-//! The one thing the MCP server may write, and only while the owner's switch is on: one file in the app's data folder. A draft holds
+//! The MCP server may write them only while the owner's switch is on: one file in the app's data folder. A draft holds
 //! suggestions. Nothing here answers a question of the survey, accepts the notice or creates a file of a project: the window does that, on
 //! the owner's click, through [`crate::survey`] and `project_files`.
 //!
@@ -98,16 +98,24 @@ pub(crate) fn load(path: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
 
 /// Whether the owner allows it. Missing, unreadable or malformed means no.
 pub fn allowed(data_dir: &Path) -> bool {
-    let saved = load(&switch_file(data_dir), 1000).ok().flatten();
+    is_on(&switch_file(data_dir))
+}
+
+/// Only for the window.
+pub fn allow(data_dir: &Path, on: bool) -> Result<(), String> {
+    turn(&switch_file(data_dir), on)
+}
+
+pub(crate) fn is_on(switch: &Path) -> bool {
+    let saved = load(switch, 1000).ok().flatten();
     saved
         .and_then(|b| serde_json::from_slice::<Switch>(&b).ok())
         .is_some_and(|s| s.v == VERSION && s.on)
 }
 
-/// Only for the window.
-pub fn allow(data_dir: &Path, on: bool) -> Result<(), String> {
+pub(crate) fn turn(switch: &Path, on: bool) -> Result<(), String> {
     let bytes = serde_json::to_vec(&Switch { v: VERSION, on }).map_err(|e| e.to_string())?;
-    settings::replace_file(&switch_file(data_dir), &bytes)
+    settings::replace_file(switch, &bytes)
 }
 
 /// Every draft, in the order they were started. A file that cannot be read is an error: it is never written over.
@@ -158,7 +166,7 @@ fn visible(s: &str) -> String {
 }
 
 /// One line of text from an AI.
-fn line(s: &str, what: &str, most: usize) -> Result<String, String> {
+pub(crate) fn line(s: &str, what: &str, most: usize) -> Result<String, String> {
     let s = crate::pull_view::plain_text(&sanitize(&visible(s))).replace("<!--", "< !--");
     sized(s, what, most)
 }
@@ -180,7 +188,7 @@ fn prose(s: &str, what: &str) -> Result<String, String> {
     sized(lines.collect::<Vec<_>>().join("\n"), what, MAX_TEXT)
 }
 
-fn new_id(name: &str) -> String {
+pub(crate) fn new_id(name: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
