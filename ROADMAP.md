@@ -246,7 +246,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 
 ## Companion app, stage 3: learn from use
 
-- [ ] CA14 Feedback inbox: issues and pasted notes turned into items tied to goals
+- [x] CA14 Feedback inbox: issues and pasted notes turned into items tied to goals. Not tried yet in the desktop app or with real issues of others. The app does not remember which feedback became an item, and closes or answers no issue (PR #214)
 - [ ] CA15 Goal results: the owner records the measured value against each success check, with no telemetry
 - [ ] CA16 Operate checklist: monitoring, backup and incident items for apps that run a service
 - [ ] CA17 Look back: after a milestone, turn lessons into new agent rules

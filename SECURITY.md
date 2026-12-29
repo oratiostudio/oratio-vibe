@@ -80,6 +80,10 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   from the project's files, no tool gives a proposal back, and the app does not write it into a project. Text is cleaned and capped as above,
   a link in place of the file is refused, and at most 20 wait in a project and 200 in all. The row that the owner copies stays one row: line
   breaks are taken out, pipes escaped, and a `<` that could begin HTML set apart. Its words are still an AI's, so the owner reads them first.
+- The Feedback page (`crates/project-core/src/feedback.rs`) shows issue titles and texts that anyone can write. They are read with one fixed `gh issue list`
+  when the page is open, shown as plain text, not kept, and in no hand-off, prompt, MCP answer or export. A title that becomes an item loses every
+  sign that Markdown or a tracker row gives a meaning, and is read back before it is offered; one that would still say more than its words is left out.
+  Tests cover hostile titles. The owner sees the row before it is saved. Pasted notes are one file in the app's data folder, `feedback.json`, with limits, and a link in its place is refused.
 - Guidance notes (`crates/project-core/src/guidance.rs`) are one file in the app's data folder, `guidance.json`, written only by commands of
   the app's window: at most 20 open and 50 finished notes per project, 1000 characters each. The MCP server only reads it: `get_guidance`
   returns a project's open notes, and `get_project`, `get_queue`, `next_item`, `get_item` and `get_brief` say how many there are. For a
