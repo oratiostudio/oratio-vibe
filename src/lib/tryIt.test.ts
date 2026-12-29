@@ -15,7 +15,7 @@ const p = {
   items: [item("A1", "done"), item("A2", "done", "the llama ate"), item("A3", "todo", "the llama slept"), item("A4", "partial", "a llama cut…"), item("A5", "todo", "x", { kind: "codeTodo" })],
 } as unknown as Project;
 const at = "2026-12-28T12:00:00Z";
-const none: Marks = { items: {}, goals: {} };
+const none: Marks = { items: {}, goals: {}, unsure: false };
 const html = (marks: Marks | null, masked = false, onAdd?: () => void) => renderToStaticMarkup(createElement(TryItBody, { p, marks, masked, onMark: () => {}, onItem: () => {}, onAdd }));
 const row = (r: Partial<Try>): Try => ({ on: "item", id: "x", rowId: "A2", title: "A2 Feed", check: "it ate", ...r });
 
@@ -33,12 +33,19 @@ describe("the Try it page", () => {
     expect(html(null)).not.toMatch(/Passed: |Not tried/);
   });
   it("shows each mark, and that a changed check has to be tried again", () => {
-    const out = html({ items: { A2: { state: "pass", at }, A3: { state: "changed" } }, goals: { G1: { state: "fail", at } } });
+    const out = html({ items: { A2: { state: "pass", at }, A3: { state: "changed" } }, goals: { G1: { state: "fail", at } }, unsure: true });
+    expect(out).toContain("Some of your marks are not shown");
+    expect(html(none)).not.toContain("not shown");
     for (const t of ["✓ Passed, marked on 2026-12-28", "try it again", "✕ Failed, marked on 2026-12-28"]) expect(out).toContain(t);
     expect(out.match(/aria-pressed="true"/g)).toHaveLength(2);
   });
+  it("takes no press while a mark is saved", () => {
+    const out = renderToStaticMarkup(createElement(TryItBody, { p, marks: none, masked: false, busy: true, onMark: () => {}, onItem: () => {} }));
+    expect(out.match(/<button[^>]*disabled=""[^>]*aria-pressed|<button[^>]*aria-pressed[^>]*disabled=""/g)).toHaveLength(6);
+    expect(html(none)).not.toContain('disabled=""');
+  });
   it("offers a new item for a fail: to add with Edit items on, else to copy", () => {
-    const failed: Marks = { items: { A2: { state: "fail", at } }, goals: {} };
+    const failed: Marks = { items: { A2: { state: "fail", at } }, goals: {}, unsure: false };
     const on = html(failed, false, () => {});
     expect(on).toContain("Add an item to fix this…");
     expect(on).not.toContain("Copy the item");
@@ -49,7 +56,7 @@ describe("the Try it page", () => {
     expect(html(none, false, () => {})).not.toContain("Add an item");
   });
   it("hides the project's text and offers nothing under Hide private", () => {
-    const out = html({ items: { A2: { state: "fail", at } }, goals: {} }, true, () => {});
+    const out = html({ items: { A2: { state: "fail", at } }, goals: {}, unsure: false }, true, () => {});
     expect(out).not.toMatch(/llama|Add an item|Copy the item|aria-pressed/i);
     for (const t of ["A2: Private item", "✕ Failed"]) expect(out).toContain(t);
   });
@@ -69,6 +76,9 @@ describe("the new item for a fail", () => {
   it("can always be added as it is", () => {
     const all = [row({}), row({ check: "y".repeat(299) }), row({ check: "opens :) (done when: twice)" }), row({ rowId: null, title: `Feed \`the ${"very ".repeat(50)}big\` one` })];
     for (const r of all) expect(itemsProblem([fixText(r, at)])).toBeNull();
+    // words that would be read as another check, or not as the same one
+    expect(fixText(row({ rowId: null, title: "Read (done when: x) in rows" }), at)).toBe('Fix "Read [done when: x) in rows": it failed its check on 2026-12-28 (done when: it ate)');
+    for (const check of ["src/**/*.ts builds", "`a` runs", "__tests__ pass"]) expect(fixText(row({ check }), at)).toBe("Fix A2: it failed its check on 2026-12-28");
     expect(fixText(all[1], at)).toBe("Fix A2: it failed its check on 2026-12-28");
     expect(fixText(all[3], at)).toMatch(/^Fix "Feed the very .*…": it failed its check on 2026-12-28 \(done when: it ate\)$/);
   });

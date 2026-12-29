@@ -162,6 +162,27 @@ fn a_mark_of_another_repository_in_the_same_folder_does_not_count() {
         "https://github.com/a/cake.git",
     ]);
     assert_eq!(f.marks().items.get(&f.item(1)), None);
+    assert!(!f.marks().unsure);
+    // no address: it is said that marks are left out
+    git(&["remote", "remove", "origin"]);
+    assert!(f.marks().unsure);
+    assert_eq!(f.marks().items.get(&f.item(1)), None);
+}
+
+#[test]
+fn rows_with_one_id_and_other_checks_have_their_own_marks() {
+    let mut f = fix(
+        "- [x] C1 Export (done when: it opens)\n- [x] C1 Import (done when: ten rows load)\n",
+        None,
+    );
+    f.say(On::Item, &f.item(0), Some(Verdict::Pass)).unwrap();
+    assert_eq!(f.marks().items.get(&f.item(1)), None);
+    f.say(On::Item, &f.item(1), Some(Verdict::Fail)).unwrap();
+    assert_eq!(f.marks().items[&f.item(0)], pass());
+    assert_eq!(f.marks().items[&f.item(1)], fail());
+    f.p.items.remove(0);
+    f.p.items[0].done_when = Some("all rows load".into());
+    assert_eq!(f.marks().items[&f.item(0)], Mark::Changed);
 }
 
 /// The form that `fixText` in `src/lib/tryIt.ts` gives.

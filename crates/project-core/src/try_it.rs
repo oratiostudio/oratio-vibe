@@ -50,6 +50,8 @@ pub enum Mark {
 pub struct Marks {
     pub items: BTreeMap<String, Mark>,
     pub goals: BTreeMap<String, Mark>,
+    /// There are marks for a repository, and it cannot be told whether it is this one, so they are left out.
+    pub unsure: bool,
 }
 
 /// One line of the record.
@@ -139,20 +141,24 @@ pub fn read(data_dir: &Path, project: &Project) -> Result<Marks, String> {
     if events.is_empty() {
         return Ok(out);
     }
-    let said = standing(events.iter(), slug_of(project).as_deref());
-    for (id, t) in targets(project) {
-        let mut of_it = said.iter().filter(|(l, _)| t.is_of(l)).peekable();
-        if of_it.peek().is_none() {
-            continue;
-        }
+    let slug = slug_of(project);
+    out.unsure = slug.is_none() && events.iter().any(|e| e.data["repo"].is_string());
+    let said = standing(events.iter(), slug.as_deref());
+    let all = targets(project);
+    for (id, t) in &all {
+        let mut of_it = said.iter().filter(|(l, _)| t.is_of(l));
+        // a tracker can use one id twice: the mark of the other row does not say that this check changed
+        let of_other = |l: &Line| all.iter().any(|(_, o)| o.is_of(l) && o.check == l.check);
+        let old = of_it.clone().any(|(l, _)| !of_other(l));
         let mark = match of_it.find(|(l, _)| l.check == t.check) {
             Some((l, at)) if l.result == Some(Verdict::Pass) => Mark::Pass { at: at.clone() },
             Some((_, at)) => Mark::Fail { at: at.clone() },
-            None => Mark::Changed,
+            None if old => Mark::Changed,
+            None => continue,
         };
         match t.on {
-            On::Item => out.items.insert(id.into(), mark),
-            On::Goal => out.goals.insert(id.into(), mark),
+            On::Item => out.items.insert(id.to_string(), mark),
+            On::Goal => out.goals.insert(id.to_string(), mark),
         };
     }
     Ok(out)

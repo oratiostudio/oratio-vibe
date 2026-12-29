@@ -232,11 +232,11 @@ speed checks for the kind of app, and which of them the project says are done. T
 - **Not given to agents.** Marks are in no hand-off, prompt, MCP answer or export. Under Hide private titles and checks are masked and nothing can be marked; ids and states stay.
 - **Known limits.**
   - An item without an id whose text changes, a check in its row included, is shown as not tried.
-  - Two items with one id and the same check share a mark. A check that gets its old words back has its old mark back.
+  - Two items with one id share a mark when their checks are the same; when one of the two checks changes, the other one can say so too. A check that gets its old words back has its old mark back.
   - Of a check below its row only the first line is shown and marked. White space and Markdown marks are not part of the words.
-  - The new item carries the check only when both fit in 300 characters. Of an item without an id it quotes the title, in which words such as "depends on" are read as in any item. A second one for the same item on the same day is refused as a duplicate.
+  - The new item carries the check only when both fit in 300 characters and the check has no Markdown marks, such as `**` in a path, that would be read differently in the new row. Of an item without an id it quotes the title, in which words such as "depends on" are read as in any item. A second one for the same item on the same day is refused as a duplicate.
   - The mark does not know the item that was added for it. The audit export does not list marks.
-  - A repository that is not checked out has no marks.
+  - Without a readable GitHub address, marks made for one are left out, and the page says so. A repository that is not checked out has no marks.
 
 ## 14. Not in this spec
 
