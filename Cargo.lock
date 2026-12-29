@@ -2727,7 +2727,7 @@ dependencies = [
 
 [[package]]
 name = "project-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "project-core",
  "serde_json",
@@ -2736,7 +2736,7 @@ dependencies = [
 
 [[package]]
 name = "project-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "regex",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "project-explorer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "project-core",
  "project-runner",
@@ -2769,7 +2769,7 @@ dependencies = [
 
 [[package]]
 name = "project-runner"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -2790,7 +2790,7 @@ dependencies = [
 
 [[package]]
 name = "project-watch"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "project-core",
  "runner-link",
@@ -2946,7 +2946,7 @@ dependencies = [
 
 [[package]]
 name = "runner-link"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.4.4",
  "libc",

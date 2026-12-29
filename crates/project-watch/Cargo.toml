@@ -1,6 +1,6 @@
 [package]
 name = "project-watch"
-version = "0.2.0"
+version = "0.3.0"
 description = "Decides when to look at each project again, so that the app's pages update by themselves. Reads only."
 license = "MIT"
 edition = "2021"

@@ -1,6 +1,6 @@
 [package]
 name = "runner-link"
-version = "0.2.0"
+version = "0.3.0"
 description = "The local socket between the Oratio Vibe app and its lead runner: protocol, authentication and transport."
 license = "MIT"
 edition = "2021"

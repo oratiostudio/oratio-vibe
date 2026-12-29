@@ -1,6 +1,6 @@
 [package]
 name = "project-explorer"
-version = "0.2.0"
+version = "0.3.0"
 description = "A product and program management tool for people who build with AI, to track their work, code and costs."
 license = "MIT"
 edition = "2021"
