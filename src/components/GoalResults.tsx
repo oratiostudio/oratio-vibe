@@ -96,7 +96,7 @@ export function GoalValues({ goal, masked, state }: { goal: Goal; masked: boolea
 function Record({ goal, busy, record }: { goal: string; busy: boolean; record: ResultState["record"] }) {
   const [text, setText] = useState("");
   return (
-    <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && text.trim()) void record(goal, text).then((ok) => { if (ok) setText(""); }); }}>
+    <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && text.trim()) void record(goal, text).then((ok) => { if (ok) setText((now) => (now === text ? "" : now)); }); }}>
       <TextInput value={text} maxLength={MAX_VALUE} aria-label={`Measured value of ${goal}`} placeholder="Measured value" onChange={(e) => setText(e.target.value)} />
       <Button type="submit" disabled={busy || !text.trim()} aria-label={`Record the value of ${goal}`}>Record value</Button>
     </form>

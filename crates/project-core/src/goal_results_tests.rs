@@ -105,7 +105,15 @@ fn a_value_is_for_the_words_of_the_check() {
 fn only_one_short_line_against_a_whole_check_is_recorded() {
     let f = fix();
     let long = "x".repeat(MAX_VALUE + 1);
-    for bad in ["", "  ", "a\nb", "a\u{2028}b", "a\u{202e}b", long.as_str()] {
+    for bad in [
+        "",
+        "  ",
+        "\u{fe0f}",
+        "a\nb",
+        "a\u{2028}b",
+        "a\u{202e}b",
+        long.as_str(),
+    ] {
         assert!(f.say("G1", bad).is_err(), "{bad:?}");
     }
     for goal in ["G2", "G3", "G9"] {
@@ -113,6 +121,7 @@ fn only_one_short_line_against_a_whole_check_is_recorded() {
     }
     assert_eq!(f.text(), "");
     f.say("G1", &"é".repeat(MAX_VALUE)).unwrap();
+    f.say("G1", "9 of 10 ✔\u{fe0f}").unwrap();
 }
 
 #[test]
@@ -124,8 +133,9 @@ fn values_of_another_repository_are_not_shown() {
     std::fs::write(file, text).unwrap();
     let all = read(f.data.path(), &f.p).unwrap();
     assert!(all.goals.is_empty() && all.unsure);
+    // taking back asks git nothing, and then there is nothing left to be unsure about
     f.take("G1", 1);
-    assert_eq!(f.text().lines().count(), 1);
+    assert_eq!(read(f.data.path(), &f.p).unwrap(), Results::default());
 }
 
 #[test]

@@ -71,17 +71,20 @@ pub(crate) fn valid(data: &Value) -> bool {
 
 /// One line of text with something to see in it, and no character that hides or reorders what is shown.
 fn allowed(value: &str) -> bool {
-    let odd = |c: char| c.is_control() || unseen(c) || matches!(c, '\u{2028}' | '\u{2029}');
-    !value.trim().is_empty() && value.chars().count() <= MAX_VALUE && !value.chars().any(odd)
+    // the two signs that pick how an emoji is drawn come with "✔️" and "⚠️", and are nothing to see alone
+    let style = |c: char| matches!(c, '\u{fe0e}' | '\u{fe0f}');
+    let odd = |c: char| {
+        c.is_control() || (unseen(c) && !style(c)) || matches!(c, '\u{2028}' | '\u{2029}')
+    };
+    value.chars().any(|c| !c.is_whitespace() && !style(c))
+        && value.chars().count() <= MAX_VALUE
+        && !value.chars().any(odd)
 }
 
 /// The value lines that were not taken back, oldest first.
-fn standing<'a>(
-    events: impl Iterator<Item = &'a Event>,
-    repo: Option<&str>,
-) -> Vec<(Line, &'a Event)> {
+fn standing(events: &[Event]) -> Vec<(Line, &Event)> {
     let mut out: Vec<(Line, &Event)> = vec![];
-    for e in events.filter(|e| e.kind == KIND && belongs(e, repo)) {
+    for e in events.iter().filter(|e| e.kind == KIND) {
         let Ok(l) = Line::deserialize(&e.data) else {
             continue;
         };
@@ -101,14 +104,16 @@ pub fn read(data_dir: &Path, project: &Project) -> Result<Results, String> {
         return Ok(out);
     }
     let slug = slug_of(project);
-    out.unsure = slug.is_none() && events.iter().any(|e| e.data["repo"].is_string());
+    let all = standing(&events);
+    out.unsure = slug.is_none() && all.iter().any(|(_, e)| e.data["repo"].is_string());
     let checks: BTreeSet<(&str, String)> = project
         .goals
         .list
         .iter()
         .filter_map(|g| Some((g.id.as_str(), digest_of(g.check.as_deref()?)?)))
         .collect();
-    for (l, e) in standing(events.iter(), slug.as_deref()).into_iter().rev() {
+    let mine = all.into_iter().filter(|(_, e)| belongs(e, slug.as_deref()));
+    for (l, e) in mine.rev() {
         let (Some(check), Some(value)) = (l.check, l.value) else {
             continue;
         };
@@ -164,7 +169,8 @@ pub fn record(
     add(data_dir, project, line, now)
 }
 
-/// Take a value back. Its line stays in the record, and the value is not shown any more. Only a value that is shown can be taken back.
+/// Take a value back. Its line stays in the record, and the value is not shown any more. Does not ask which repository it is for, so that
+/// it holds also when git does not answer: the line is named by its `seq`.
 pub fn take_back(
     data_dir: &Path,
     project: &Project,
@@ -173,7 +179,7 @@ pub fn take_back(
     now: i64,
 ) -> Result<(), String> {
     let events = record::events_of(data_dir, project, KIND)?;
-    let there = standing(events.iter(), slug_of(project).as_deref())
+    let there = standing(&events)
         .iter()
         .any(|(l, e)| e.seq == seq && l.goal == id);
     if !there {

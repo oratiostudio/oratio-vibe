@@ -1,3 +1,4 @@
+import { localDay } from "./record";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,6 +9,7 @@ import type { Goal } from "./types";
 // Every piece of repository text and every value here says "llama", so one match is one leak.
 const goal = (check: string | null): Goal => ({ id: "G1", text: "A llama", check, file: "GOALS.md", line: 1 });
 const at = "2026-12-28T12:00:00Z";
+const day = localDay(new Date(at));
 const state = (values: Value[] | null, more: Partial<ResultState> = {}): ResultState => ({
   results: values && { goals: values.length ? { G1: values } : {}, unsure: false },
   readError: null, saveError: null, remote: false, busy: false,
@@ -24,7 +26,8 @@ describe("goal results", () => {
   });
   it("shows the latest value with its date, the earlier ones and which check changed", () => {
     const out = html(goal("llama count"), state(two));
-    expect(out).toMatch(/Latest value: 8 llamas .*recorded on 2026-12-28.*Earlier values \(1\).*7 llamas.*earlier wording/);
+    expect(out).toMatch(/Latest value: 8 llamas .*recorded on .*Earlier values \(1\).*7 llamas.*earlier wording/);
+    expect(out).toContain(`recorded on ${day}`);
     expect(out.match(/earlier wording/g)).toHaveLength(1);
     expect(out.match(/aria-label="Take back the value of G1/g)).toHaveLength(2);
   });
@@ -42,6 +45,6 @@ describe("goal results", () => {
   it("hides values under Hide private and offers nothing", () => {
     const out = html(goal("llama count"), state(two), true);
     expect(out).not.toMatch(/llama|<input|<button/);
-    expect(out).toContain("recorded on 2026-12-28");
+    expect(out).toContain(`recorded on ${day}`);
   });
 });
