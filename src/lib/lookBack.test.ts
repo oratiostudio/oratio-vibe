@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LookBackBody } from "../components/LookBackView";
-import { lookedAt, type LookBackPage } from "./lookBack";
+import { lookedAt, unlisted, type LookBackPage } from "./lookBack";
 import { GROUPS } from "./projectTabs";
 import type { Item, Project } from "./types";
 
@@ -29,6 +29,9 @@ describe("the Look back page", () => {
       { name: "llama one", done: 1, total: 1, finished: true },
       { name: "llama two", done: 1, total: 2, finished: false },
     ]);
+  });
+  it("counts a pasted list line without its marker", () => {
+    expect(["- a", " 12) a", "- [ ] a", "-5", "1.5 s", "-"].map(unlisted)).toEqual(["a", "a", "a", "-5", "1.5 s", ""]);
   });
   it("takes a lesson only for a finished milestone, and shows each as a rule to copy", () => {
     const out = html(page());

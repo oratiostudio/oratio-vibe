@@ -8,6 +8,8 @@ export interface LookBackPage { milestones: Record<string, Lesson[]>; unread: "l
 
 /** As in `look_back.rs`. */
 export const MAX_LESSON = 200;
+/** The words without a list marker and task box in front, as `look_back.rs` saves them. */
+export const unlisted = (text: string): string => text.trim().replace(/^(?:[-*+]|\d{1,9}[.)])(?:\s+|$)/, "").replace(/^\[[ xX]\](?:\s+|$)/, "");
 
 export interface LookedAt { name: string; done: number; total: number; finished: boolean }
 

@@ -3,7 +3,7 @@ import { Button, TextInput } from "@primer/react";
 import { CopyIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { errorText, UNLOCK } from "../lib/board";
-import { lookedAt, MAX_LESSON, type Lesson, type LookBackPage, type LookedAt } from "../lib/lookBack";
+import { lookedAt, MAX_LESSON, unlisted, type Lesson, type LookBackPage, type LookedAt } from "../lib/lookBack";
 import { HIDDEN_TEXT } from "../lib/org";
 import { localDay } from "../lib/record";
 import type { Project } from "../lib/types";
@@ -47,7 +47,7 @@ export function LookBackView({ p, masked }: { p: Project; masked: boolean }) {
       {read?.error != null && <p className="pnote" role="alert">The lessons could not be read{!masked && `: ${errorText(read.error, masked)}`}</p>}
       {saveError !== null && <p className="pnote" role="alert">It was not saved{!masked && `: ${errorText(saveError, masked)}`}</p>}
       {!remote && !read && <p className="pnote" role="status">Reading…</p>}
-      <LookBackBody milestones={lookedAt(p)} page={remote ? null : read?.page ?? null} masked={masked} busy={busy} onAdd={(m, lesson) => save(() => api.addLesson(p, m, lesson))} onTakeBack={(seq) => void save(() => api.takeBackLesson(p, seq))} />
+      {!remote && <LookBackBody milestones={lookedAt(p)} page={read?.page ?? null} masked={masked} busy={busy} onAdd={(m, lesson) => save(() => api.addLesson(p, m, lesson))} onTakeBack={(seq) => void save(() => api.takeBackLesson(p, seq))} />}
     </section>
   );
 }
@@ -71,7 +71,8 @@ function Milestone({ m, title, lessons, ready, masked, busy, onAdd, onTakeBack }
   const [text, setText] = useState("");
   const c = useCopy();
   // counted in characters, as the app's own side does; a long paste is said, not cut
-  const long = [...text.trim()].length > MAX_LESSON;
+  const words = unlisted(text);
+  const long = [...words].length > MAX_LESSON;
   return (
     <li>
       <h3>{title}</h3>
@@ -96,9 +97,9 @@ function Milestone({ m, title, lessons, ready, masked, busy, onAdd, onTakeBack }
         </ul>
       )}
       {!masked && ready && m.finished && (
-        <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && !long && text.trim()) void onAdd(m.name, text).then((ok) => { if (ok) setText(""); }); }}>
+        <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && !long && words) void onAdd(m.name, text).then((ok) => { if (ok) setText(""); }); }}>
           <TextInput value={text} aria-label={`Lesson from ${m.name}`} placeholder="What should an agent do differently?" onChange={(e) => setText(e.target.value)} />
-          <Button type="submit" disabled={busy || long || !text.trim()} aria-label={`Add the lesson from ${m.name}`}>Add lesson</Button>
+          <Button type="submit" disabled={busy || long || !words} aria-label={`Add the lesson from ${m.name}`}>Add lesson</Button>
           {long && <span className="small" role="alert">⚠ A lesson has at most {MAX_LESSON} characters.</span>}
         </form>
       )}

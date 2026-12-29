@@ -115,6 +115,47 @@ fn a_lesson_is_one_bounded_line() {
 }
 
 #[test]
+fn a_pasted_list_line_gets_one_marker() {
+    for typed in [
+        "- Run tests",
+        "* Run tests",
+        "+ Run tests",
+        "1. Run tests",
+        "12) Run tests",
+        "- [ ] Run tests",
+        "[x] Run tests",
+    ] {
+        let f = fix();
+        f.say("v1", typed).unwrap();
+        assert_eq!(f.of("v1")[0].rule, "- Run tests", "{typed}");
+    }
+    for typed in [
+        "-5 is a bad limit",
+        "1.5 seconds at most",
+        "[id] stays in the path",
+        "é. stays",
+    ] {
+        let f = fix();
+        f.say("v1", typed).unwrap();
+        assert_eq!(f.of("v1")[0].text, typed);
+    }
+    for bare in ["-", "1.", "- [ ]"] {
+        assert!(fix().say("v1", bare).is_err(), "{bare}");
+    }
+}
+
+#[test]
+fn nothing_is_added_beside_lessons_of_an_unreadable_address() {
+    let f = fix();
+    let line = json!({"by": "owner", "milestone": digest("v1"), "lesson": "old", "repo": "o/r"});
+    let file = record::record_file(f.data.path(), &f.p);
+    record::add_line(&file, NOW, |_| Ok(Some((KIND, line)))).unwrap();
+    // the folder has no `origin`
+    assert!(f.page().unsure);
+    assert!(f.say("v1", "old").unwrap_err().contains("GitHub address"));
+}
+
+#[test]
 fn a_lesson_is_taken_back_and_its_line_stays() {
     let f = fix();
     f.say("v1", "first").unwrap();

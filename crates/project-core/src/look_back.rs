@@ -168,6 +168,27 @@ fn finished(project: &Project, milestone: &str) -> bool {
     rows.peek().is_some() && rows.all(|i| i.state == State::Done)
 }
 
+/// What follows `marker`, when it stands as a word of its own.
+fn after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(marker)?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim_start())
+}
+
+/// The words of a lesson without the list marker (`-`, `*`, `+`, `1.`, `1)`) and the task box in front of them.
+fn unlisted(text: &str) -> &str {
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let numbered = (1..=9).contains(&digits) && text[digits..].starts_with(['.', ')']);
+    let text = ["-", "*", "+"]
+        .iter()
+        .find_map(|m| after(text, m))
+        .or_else(|| after(text, text.get(..digits + 1).filter(|_| numbered)?))
+        .unwrap_or(text);
+    ["[ ]", "[x]", "[X]"]
+        .iter()
+        .find_map(|m| after(text, m))
+        .unwrap_or(text)
+}
+
 /// Save a lesson of a finished milestone. Only for the window: nothing an agent can call may reach this.
 pub fn add(
     data_dir: &Path,
@@ -176,12 +197,8 @@ pub fn add(
     lesson: &str,
     now: i64,
 ) -> Result<(), String> {
-    let lesson = lesson.trim();
-    // typed as a list line already: the rule gets one marker, not two
-    let lesson = match lesson.strip_prefix(['-', '*', '+']) {
-        Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => rest.trim(),
-        _ => lesson,
-    };
+    // typed or pasted as a list line already: the rule gets one marker, not two
+    let lesson = unlisted(lesson.trim());
     if !allowed(lesson) {
         return Err(format!(
             "a lesson is one line of 1 to {MAX_LESSON} characters, without hidden characters"
@@ -200,6 +217,17 @@ pub fn add(
             .into_iter()
             .filter(|s| s.milestone == milestone && belongs(s.event, slug.as_deref()))
             .collect();
+        // lessons that are hidden here would be written again, and past the limit
+        if slug.is_none()
+            && standing(&log.events)
+                .iter()
+                .any(|s| s.event.data["repo"].is_string())
+        {
+            return Err(
+                "the GitHub address of this project could not be read, so no lesson is added now"
+                    .into(),
+            );
+        }
         if mine.iter().any(|s| s.lesson == lesson) {
             return Ok(None);
         }
