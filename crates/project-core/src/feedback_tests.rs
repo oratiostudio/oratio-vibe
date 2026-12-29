@@ -100,8 +100,8 @@ fn a_hostile_title_says_nothing_but_its_words() {
             (" (issue 12)", "GitHub issue 12"),
             ("", "Pasted feedback 3f2a"),
         ] {
-            let (text, worded) = item(title, source, name);
-            whole += usize::from(worded);
+            let (text, words) = item(title, source, name);
+            whole += usize::from(words != Words::Named);
             assert!(is_plain(&text), "{title}: {text}");
             assert!(
                 !text.contains(['<', '>', '`', '\\', '|', '#', '@', '*', '_', '[', ':', '/']),
@@ -136,7 +136,7 @@ fn a_hostile_title_says_nothing_but_its_words() {
 #[test]
 fn a_plain_title_keeps_its_words() {
     let said = |t: &str| item(t, " (issue 7)", "GitHub issue 7");
-    let same = |a: &str, b: &str| assert_eq!(said(a), (b.to_string(), true));
+    let same = |a: &str, b: &str| assert_eq!(said(a), (b.to_string(), Words::Kept));
     same(
         "Export doesn't open in v1.2, why?",
         "Export doesn't open in v1.2, why? (issue 7)",
@@ -156,7 +156,11 @@ fn a_plain_title_keeps_its_words() {
         "See PR 12",
         "??",
     ] {
-        assert_eq!(said(held), ("GitHub issue 7".to_string(), false), "{held}");
+        assert_eq!(
+            said(held),
+            ("GitHub issue 7".to_string(), Words::Named),
+            "{held}"
+        );
     }
     let (long, _) = said(&"very ".repeat(100));
     assert!(long.ends_with("very… (issue 7)"), "{long}");
@@ -166,20 +170,20 @@ fn a_plain_title_keeps_its_words() {
 #[test]
 fn a_note_is_kept_once_and_can_be_removed() {
     let (_t, data, root) = bakery();
-    assert_eq!(page(&data, &root).unwrap().notes, []);
+    assert_eq!(page(&data, &root).notes, []);
     assert!(!data.exists(), "reading writes nothing");
     let text = "  The bread\tis cold\u{202e}\r\n\r\n\r\nPlease fix G2  ";
     add(&data, &root, text, NOW).unwrap();
     add(&data, &root, text, NOW + 1).unwrap();
     add(&data, &root, "Second", NOW + 2).unwrap();
-    let got = page(&data, &root).unwrap();
+    let got = page(&data, &root);
     assert_eq!(got.notes.len(), 2);
     assert_eq!(got.notes[0].text, "Second", "newest first");
     let first = &got.notes[1];
     assert_eq!(first.text, "The bread is cold\n\nPlease fix G2");
     assert_eq!(
-        (first.item.as_str(), first.worded),
-        ("The bread is cold", true)
+        (first.item.as_str(), first.words),
+        ("The bread is cold", Words::Kept)
     );
     assert_eq!(first.at, iso_utc(NOW));
     // P1 is a priority, so an item cannot be marked with it
@@ -188,11 +192,11 @@ fn a_note_is_kept_once_and_can_be_removed() {
     // another project neither sees nor removes it
     let other = root.with_file_name("other");
     std::fs::create_dir(&other).unwrap();
-    assert_eq!(page(&data, &other).unwrap().notes, []);
+    assert_eq!(page(&data, &other).notes, []);
     remove(&data, &other, &first.id).unwrap();
-    assert_eq!(page(&data, &root).unwrap().notes.len(), 2);
+    assert_eq!(page(&data, &root).notes.len(), 2);
     remove(&data, &root, &first.id).unwrap();
-    assert_eq!(page(&data, &root).unwrap().notes.len(), 1);
+    assert_eq!(page(&data, &root).notes.len(), 1);
     // nothing in the project
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
     assert_eq!(
@@ -238,7 +242,9 @@ fn a_damaged_file_is_not_written_over() {
     std::fs::create_dir(&data).unwrap();
     for bad in ["{", r#"{"v":2,"notes":[]}"#] {
         std::fs::write(file(&data), bad).unwrap();
-        assert!(page(&data, &root).is_err());
+        let got = page(&data, &root);
+        assert!(got.unread.is_some() && got.notes.is_empty());
+        assert_eq!(got.goals.len(), 2, "the issues can still be tied");
         assert!(add(&data, &root, "Cold", NOW).is_err());
         assert!(remove(&data, &root, "x").is_err());
         assert_eq!(std::fs::read_to_string(file(&data)).unwrap(), bad);
@@ -253,7 +259,9 @@ fn a_link_in_place_of_the_file_is_refused() {
     let other = t.path().join("other.json");
     std::fs::write(&other, r#"{"v":1,"notes":[]}"#).unwrap();
     std::os::unix::fs::symlink(&other, file(&data)).unwrap();
-    assert!(page(&data, &root).is_err());
+    let got = page(&data, &root);
+    assert!(got.unread.is_some() && got.notes.is_empty());
+    assert_eq!(got.goals.len(), 2, "the issues can still be tied");
     assert!(add(&data, &root, "Cold", NOW).is_err());
     assert_eq!(
         std::fs::read_to_string(&other).unwrap(),
@@ -292,8 +300,8 @@ fn issues_are_asked_for_with_one_fixed_query() {
     assert_eq!((a.text.as_str(), a.cut), ("Hello\n<b>x</b>", false));
     assert_eq!(a.item, "Bread is cold goal g2 (issue 12)");
     assert_eq!(
-        (b.item.as_str(), b.worded, b.cut),
-        ("GitHub issue 11", false, true)
+        (b.item.as_str(), b.words, b.cut),
+        ("GitHub issue 11", Words::Named, true)
     );
     assert_eq!(b.text.len(), MAX_TEXT);
 

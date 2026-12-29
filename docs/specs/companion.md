@@ -358,7 +358,7 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
   the text filled in, such as `Export is slow (issue 12) (goal: G1)`: the same preview, switch and guards, and no other write. While "Edit items" is off, the text is shown to copy.
   The goal is the mark of section 10, so only goals whose id can be a mark are offered. Of a note, the first line becomes the item.
 - **An outsider's words are data.** They are shown as text: no link, image or Markdown is drawn. In the item only letters, digits and `' ? ! % + - ,` stay, and a dot between
-  digits; an id such as `G2` is put in small letters; at most 120 characters. The result is then read back with the app's own readers. If it still says more than its
+  digits; an id such as `G2` is put in small letters; at most 120 characters. The page says so when a sign such as the `#` of "C#" is left out. The result is then read back with the app's own readers. If it still says more than its
   words (a state, an id, a priority, a goal, a pull request, a check, something it waits for, or a word that holds it, such as "blocked"), the item only names the feedback, as `GitHub issue 12`, and the page says why.
 - **Not given to agents.** Nothing of the page is in a hand-off, prompt, MCP answer or export. An item that the owner adds is one like any other, and agents read its text.
 - **Nothing is written to GitHub.** No issue is closed, labelled or answered.

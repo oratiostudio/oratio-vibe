@@ -66,8 +66,18 @@ pub struct Entry {
     pub at: String,
     /// The new item, without a goal.
     pub item: String,
-    /// `false`: the words would say more in an item than they should, so `item` only names the feedback.
-    pub worded: bool,
+    pub words: Words,
+}
+
+/// What of the feedback's words the new item has.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Words {
+    Kept,
+    /// Without signs that can be part of what it says, such as the `#` of "C#".
+    Signs,
+    /// None: they would say more in an item than they should, or are too few, so it only names the feedback.
+    Named,
 }
 
 /// A goal that an item can be marked with.
@@ -81,6 +91,8 @@ pub struct Choice {
 pub struct Page {
     /// Newest first.
     pub notes: Vec<Entry>,
+    /// Why the notes could not be read. The goals are there all the same, for the issues.
+    pub unread: Option<String>,
     pub goals: Vec<Choice>,
 }
 
@@ -174,8 +186,11 @@ pub fn remove(data_dir: &Path, project: &Path, id: &str) -> Result<(), String> {
 }
 
 /// The notes of one project, and the goals its files have now.
-pub fn page(data_dir: &Path, project: &Path) -> Result<Page, String> {
-    let mut notes = all(data_dir)?;
+pub fn page(data_dir: &Path, project: &Path) -> Page {
+    let (mut notes, unread) = match all(data_dir) {
+        Ok(notes) => (notes, None),
+        Err(e) => (vec![], Some(e)),
+    };
     if !notes.is_empty() {
         let key = guidance::key(project);
         notes.retain(|n| n.project == key);
@@ -183,14 +198,14 @@ pub fn page(data_dir: &Path, project: &Path) -> Result<Page, String> {
     let entry = |n: Note| {
         let first = n.text.lines().next().unwrap_or_default();
         let name = format!("Pasted feedback {}", n.id.get(..4).unwrap_or_default());
-        let (item, worded) = item(first, "", &name);
+        let (item, words) = item(first, "", &name);
         Entry {
             issue: None,
             title: String::new(),
             cut: false,
             at: iso_utc(n.created),
             item,
-            worded,
+            words,
             id: n.id,
             text: n.text,
         }
@@ -200,7 +215,8 @@ pub fn page(data_dir: &Path, project: &Path) -> Result<Page, String> {
         marks::split_end(&row).1.goal.as_deref() == Some(id)
     };
     let goals = goals::read(project).into_iter().filter(|g| can(&g.id));
-    Ok(Page {
+    Page {
+        unread,
         notes: notes.into_iter().rev().map(entry).collect(),
         goals: goals
             .map(|g| Choice {
@@ -208,7 +224,7 @@ pub fn page(data_dir: &Path, project: &Path) -> Result<Page, String> {
                 text: g.text,
             })
             .collect(),
-    })
+    }
 }
 
 /// The open issues of the repository that `origin` names on github.com. Uses the network, so only when the owner opens the page or asks,
@@ -273,7 +289,7 @@ fn ask(gh: &Path, repo: &str) -> Result<Issues, String> {
     let entry = |i: Issue| {
         let title: String = shown(&i.title.replace(['\r', '\n'], " "));
         let source = format!(" (issue {})", i.number);
-        let (item, worded) = item(&title, &source, &format!("GitHub issue {}", i.number));
+        let (item, words) = item(&title, &source, &format!("GitHub issue {}", i.number));
         Entry {
             id: format!("issue {}", i.number),
             issue: Some(i.number),
@@ -282,7 +298,7 @@ fn ask(gh: &Path, repo: &str) -> Result<Issues, String> {
             text: shown(&i.body.chars().take(MAX_TEXT).collect::<String>()),
             at: i.created_at,
             item,
-            worded,
+            words,
         }
     };
     Ok(Issues {
@@ -292,11 +308,19 @@ fn ask(gh: &Path, repo: &str) -> Result<Issues, String> {
     })
 }
 
-/// The new item for feedback with these words, and whether it has them. `name` is for words that cannot be in it.
-fn item(words: &str, source: &str, name: &str) -> (String, bool) {
+/// The new item for feedback with these words. `name` is for words that cannot be in it.
+fn item(words: &str, source: &str, name: &str) -> (String, Words) {
     match plain(words) {
-        Some(own) if is_plain(&format!("{own}{source}")) => (format!("{own}{source}"), true),
-        _ => (name.to_string(), false),
+        Some(own) if is_plain(&format!("{own}{source}")) => {
+            // brackets, quotes and marks of Markdown say nothing by themselves
+            let lost = |c: char| "#$&/<=>@\\^{|}~".contains(c);
+            let kept = match words.contains(lost) {
+                true => Words::Signs,
+                false => Words::Kept,
+            };
+            (format!("{own}{source}"), kept)
+        }
+        _ => (name.to_string(), Words::Named),
     }
 }
 
@@ -331,7 +355,7 @@ fn plain(title: &str) -> Option<String> {
         .collect();
     let one = words.join(" ");
     let one = one.trim_start_matches(|c: char| c.is_ascii_punctuation() || c == ' ');
-    let one = one.trim_end_matches(['\'', '%', '+', '-', ',', ' ']);
+    let one = one.trim_end_matches(['\'', '-', ',', ' ']);
     let mut out: String = one.chars().take(MAX_ITEM).collect();
     if out.len() < one.len() {
         out.truncate(out.trim_end().len());

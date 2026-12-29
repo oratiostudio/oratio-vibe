@@ -655,7 +655,7 @@ async fn mark_tried_cmd(
 async fn feedback_cmd(app: tauri::AppHandle, project: String) -> Result<feedback::Page, String> {
     let dir = project_dir(&project)?;
     let data = data_dir(&app)?;
-    blocking(move || feedback::page(&data, &dir)).await?
+    blocking(move || feedback::page(&data, &dir)).await
 }
 
 /// The open issues of this project, asked of GitHub now. Read-only. Only the Feedback page calls it, and nothing keeps the answer.

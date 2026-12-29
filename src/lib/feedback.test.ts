@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Entries, FeedbackView } from "../components/FeedbackView";
 import { checkedLines, itemLines, itemsProblem, waitingLines } from "./editItems";
-import { chosenGoal, goalItem, NO_GOAL, type Choice, type Entry } from "./feedback";
+import { chosenGoal, goalItem, MAX_FEEDBACK, NO_GOAL, tooLong, type Choice, type Entry } from "./feedback";
 import { GROUPS, viewsOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of text here says "llama", so one match is one leak.
-const issue: Entry = { id: "issue 12", issue: 12, title: "Llama <img src=x onerror=alert(1)> **bold**", text: "Feed the llama\n[click](https://example.invalid)", cut: true, at: "2026-12-28T12:00:00Z", item: "Llama bold (issue 12)", worded: true };
-const note: Entry = { id: "3f2a", issue: null, title: "", text: "The llama is blocked", cut: false, at: "2026-12-28T12:00:00Z", item: "Pasted feedback 3f2a", worded: false };
+const issue: Entry = { id: "issue 12", issue: 12, title: "Llama <img src=x onerror=alert(1)> **bold**", text: "Feed the llama\n[click](https://example.invalid)", cut: true, at: "2026-12-28T12:00:00Z", item: "Llama bold (issue 12)", words: "signs" };
+const note: Entry = { id: "3f2a", issue: null, title: "", text: "The llama is blocked", cut: false, at: "2026-12-28T12:00:00Z", item: "Pasted feedback 3f2a", words: "named" };
 const goals: Choice[] = [{ id: "G1", text: "A happy llama" }];
 const html = (o: Partial<Parameters<typeof Entries>[0]> = {}) => renderToStaticMarkup(createElement(Entries, { label: "All", list: [issue, note], goals, masked: false, busy: false, ...o }));
 
@@ -20,6 +20,7 @@ describe("the Feedback page", () => {
     expect(out).toContain("[click](https://example.invalid)");
     expect(out).not.toMatch(/<img|<a |<strong/);
     expect(out).toContain("The text goes on");
+    expect(out.match(/signs of the title are left out/g)).toHaveLength(1);
     expect(out.match(/would mean something else/g)).toHaveLength(1);
   });
   it("makes no item before a goal is chosen", () => {
@@ -50,6 +51,15 @@ describe("the Feedback page", () => {
     expect(view({}, true)).not.toContain("<textarea");
     expect(view({ remoteOnly: true })).toContain("not checked out here");
     expect(view({ remoteOnly: true })).not.toContain("<textarea");
+  });
+});
+
+describe("a pasted text", () => {
+  it("is not cut without a word", () => {
+    expect(tooLong(` ${"🦙".repeat(MAX_FEEDBACK)} `)).toBe(0);
+    expect(tooLong("x".repeat(MAX_FEEDBACK + 3))).toBe(3);
+    const view = renderToStaticMarkup(createElement(FeedbackView, { p: { path: "/x" } as unknown as Project, useGh: false, masked: false }));
+    expect(view).not.toMatch(/maxlength/i);
   });
 });
 

@@ -3,7 +3,7 @@ import { Button, FormControl, Select, Textarea } from "@primer/react";
 import { CopyIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { errorText, UNLOCK } from "../lib/board";
-import { chosenGoal, goalItem, MAX_FEEDBACK, NO_GOAL, type Choice, type Entry, type FeedbackPage, type Issues } from "../lib/feedback";
+import { chosenGoal, goalItem, MAX_FEEDBACK, NO_GOAL, tooLong, type Choice, type Entry, type FeedbackPage, type Issues } from "../lib/feedback";
 import { HIDDEN_TEXT } from "../lib/org";
 import { localDay } from "../lib/record";
 import type { Project } from "../lib/types";
@@ -25,9 +25,10 @@ export function FeedbackView({ p, useGh, masked, onAdd }: { p: Project; useGh: b
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const over = tooLong(text);
   const { path } = p;
   const remote = !!p.remoteOnly;
-  const read = useCallback(() => api.feedback(path).then((v) => { setPage(v); setErr(null); }, (e) => setErr(said(e))), [path]);
+  const read = useCallback(() => api.feedback(path).then((v) => { setPage(v); setErr(v.unread); }, (e) => setErr(said(e))), [path]);
   // with each update, because the goals are the project's
   useEffect(() => { if (!remote) void read(); }, [p, remote, read]);
   // not with an update: GitHub is asked when the page opens and on the button
@@ -53,17 +54,18 @@ export function FeedbackView({ p, useGh, masked, onAdd }: { p: Project; useGh: b
         <div className="noteform">
           <FormControl>
             <FormControl.Label>Paste feedback</FormControl.Label>
-            <Textarea block rows={3} maxLength={MAX_FEEDBACK} value={text} onChange={(e) => setText(e.target.value)} />
+            <Textarea block rows={3} value={text} onChange={(e) => setText(e.target.value)} />
             <FormControl.Caption>The first line becomes the item. Kept in the app, not in the project. At most {MAX_FEEDBACK} characters.</FormControl.Caption>
           </FormControl>
-          <Button disabled={busy || !text.trim()} onClick={() => write(api.addFeedback(path, text), () => setText(""))}>Keep it</Button>
+          {over > 0 && <p className="small" role="alert">⚠ {over} character{over === 1 ? "" : "s"} too long. Shorten it, or keep it in parts.</p>}
+          <Button disabled={busy || !text.trim() || over > 0} onClick={() => write(api.addFeedback(path, text), () => setText((now) => (now === text ? "" : now)))}>Keep it</Button>
         </div>
       )}
       {failed !== null && <p className="pnote" role="alert">Not saved{!masked && `: ${failed}`}</p>}
       {err !== null && <p className="pnote" role="alert">The pasted feedback could not be read{!masked && `: ${errorText(err, masked)}`}</p>}
       {!remote && !page && err === null && <p className="pnote" role="status">Reading…</p>}
       {page && !page.goals.length && <p className="pnote">No goal was found that an item can be tied to, so items are added without one. Goals are read from <code>GOALS.md</code>.</p>}
-      {page && <Entries label="Pasted" list={page.notes} goals={page.goals} masked={masked} busy={busy} onAdd={onAdd} onRemove={(id) => write(api.removeFeedback(path, id))} />}
+      {page && page.unread === null && <Entries label="Pasted" list={page.notes} goals={page.goals} masked={masked} busy={busy} onAdd={onAdd} onRemove={(id) => write(api.removeFeedback(path, id))} />}
       {!remote && (
         <>
           {useGh
@@ -102,7 +104,8 @@ function Row({ e, goals, masked, busy, onAdd, onRemove }: { e: Entry; goals: Cho
       <p><b>{name}</b>{e.issue !== null && <>: <span className="notetext">{e.title}</span> <span className="muted small">{day}</span></>}</p>
       {e.text && <p className="notetext">{e.text}{e.cut && "…"}</p>}
       {e.cut && <p className="muted small">The text goes on. Read the rest on GitHub.</p>}
-      {!e.worded && <p className="muted small">The words of this one would mean something else in the list, such as “blocked” or “depends on”, or are too few. The item only names it: write what to do in your own words.</p>}
+      {e.words === "signs" && <p className="muted small">Some signs of the title are left out of the item, such as the # of C#. Check that it still says the same.</p>}
+      {e.words === "named" && <p className="muted small">The words of this one would mean something else in the list, such as “blocked” or “depends on”, or are too few. The item only names it: write what to do in your own words.</p>}
       <div className="survey-acts">
         {goals.length > 0 && (
           <Select aria-label={`Goal for: ${name}`} value={goal} onChange={(x) => setPicked(x.target.value)}>
