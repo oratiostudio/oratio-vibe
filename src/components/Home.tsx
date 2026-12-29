@@ -39,7 +39,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
   const flight = useMemo(() => {
     const rows: FlightRow[] = atWork(work, here, !scope);
     for (const p of here) {
-      for (const pr of draftPulls(p)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, id: p.items.find((i) => i.refs.includes(pr.number))?.id, kind: "pr", away: isAway(p, pr) });
+      for (const pr of draftPulls(p)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr", away: isAway(p, pr) });
       for (const it of p.items.filter((i) => i.state === "partial")) rows.push({ p, text: titleOf(it), id: it.id, kind: "item" });
     }
     return rows;

@@ -28,6 +28,10 @@ use std::time::{Duration, Instant};
 
 const NETWORK_TIME: Duration = Duration::from_secs(120);
 const LOCAL_TIME: Duration = Duration::from_secs(30);
+/// Long, because stopping git while it saves can leave its lock files behind.
+const SAVE_TIME: Duration = Duration::from_secs(600);
+/// What git gets to clean up after itself when its time is over.
+const GRACE: Duration = Duration::from_secs(5);
 const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 const TRACKING: &str = "refs/remotes/origin/";
 const NEW: &str = "refs/new/";
@@ -70,7 +74,7 @@ pub fn run(data: &Path, project: &str) -> Result<Fetched, String> {
         .map_err(|_| "This project is not one the current scan found, so it is not fetched.")?;
     // git fetches from the first address when there are several
     let origin = query(&dir, &["config", "--get-all", "remote.origin.url"])
-        .map_err(|_| "This project has no origin to fetch from.")?;
+        .map_err(|_| "This project has no origin to fetch from, or its folder belongs to another user of this computer, which the app does not fetch.")?;
     let source = github(origin.lines().next().unwrap_or_default())?;
     fetch(data, &dir, &source, NETWORK_TIME)
 }
@@ -81,16 +85,16 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
         .try_lock()
         .map_err(|_| "Another fetch is still running. Try again when it is done.")?;
     let common = checked(dir)?;
-    let before = refs(query(
-        dir,
+    let before = refs(ask(
+        &common,
         &[
             "for-each-ref",
             "--format=%(objectname) %(refname)",
             TRACKING,
         ],
     )?);
-    let local = refs(query(
-        dir,
+    let local = refs(ask(
+        &common,
         &[
             "for-each-ref",
             "--format=%(objectname) %(refname)",
@@ -150,7 +154,7 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
 
     let (orders, fetched) = orders(&before, &new);
     if !orders.is_empty() {
-        let mut c = git(dir, "none")?;
+        let mut c = within(&common)?;
         // --no-deref: a tracking ref that points at a branch is replaced, and the branch stays
         c.args([
             "update-ref",
@@ -159,7 +163,9 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
             "fetch: Oratio Vibe",
             "--stdin",
         ]);
-        output(c, orders, LOCAL_TIME).map_err(|_| {
+        output(c, orders, SAVE_TIME).map_err(|e| match e {
+            Failed::TimedOut => "Saving the new positions took too long and was stopped. Run git fetch in a terminal: it says what is in the way.",
+            Failed::Said(_) =>
             "The new positions could not be saved, so none was. Something else may be using the repository, or a branch that was deleted on GitHub is in the way, or two names there differ only in upper and lower case: run git fetch --prune in a terminal."
         })?;
     }
@@ -171,7 +177,10 @@ fn orders(before: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> 
     let (mut text, mut fetched) = (String::new(), Fetched::default());
     for (name, sha) in new {
         // refs/remotes/origin/HEAD says which branch is the default one, and is no branch
-        let Some(branch) = name.strip_prefix(NEW).filter(|b| *b != "HEAD") else {
+        let branch = name
+            .strip_prefix(NEW)
+            .filter(|b| *b != "HEAD" && readable(b));
+        let Some(branch) = branch else {
             continue;
         };
         let to = format!("{TRACKING}{branch}");
@@ -189,15 +198,20 @@ fn orders(before: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> 
     }
     // the scan reads one of these as a claim on its item, and nothing else would ever end that
     for (name, old) in before {
-        let gone = name
-            .strip_prefix(TRACKING)
-            .is_some_and(|b| b.starts_with("queue/") && !new.contains_key(&format!("{NEW}{b}")));
+        let gone = name.strip_prefix(TRACKING).is_some_and(|b| {
+            b.starts_with("queue/") && readable(b) && !new.contains_key(&format!("{NEW}{b}"))
+        });
         if gone {
             text.push_str(&format!("delete {name} {old}\n"));
             fetched.gone += 1;
         }
     }
     (text, fetched)
+}
+
+/// False for a name that was not UTF-8: it was changed when it was read, and written back it would name another ref.
+fn readable(name: &str) -> bool {
+    !name.contains(char::REPLACEMENT_CHARACTER)
 }
 
 /// Lines of `<object> <ref>`, by ref.
@@ -216,8 +230,8 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     );
     let common = PathBuf::from(common.map_err(unread)?.trim_end_matches(['\r', '\n']));
-    let facts = query(
-        dir,
+    let facts = ask(
+        &common,
         &[
             "rev-parse",
             "--is-shallow-repository",
@@ -228,7 +242,7 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
     if facts.split_whitespace().collect::<Vec<_>>() != ["false", "sha1"] {
         return Err("This is a shallow clone or uses another object format, which the app does not fetch. Use git fetch in a terminal.".into());
     }
-    let mut c = git(dir, "none")?;
+    let mut c = within(&common)?;
     c.args(["config", "--name-only", "--list"]);
     let keys = output(c, String::new(), LOCAL_TIME).map_err(|e| unread(e.words()))?;
     for key in keys.lines().map(str::to_ascii_lowercase) {
@@ -241,9 +255,16 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
         {
             return Err("This is a partial clone, which the app does not fetch. Use git fetch in a terminal.".into());
         }
+        // the download would make files that the others who share it cannot change
+        if key == "core.sharedrepository" {
+            let set = ask(&common, &["config", "--get", &key])?;
+            if !["false", "umask", "0"].contains(&set.trim()) {
+                return Err("Several users share this repository (core.sharedRepository), so the app does not fetch it. Use git fetch in a terminal.".into());
+            }
+        }
         // this one can also be the address of another repository, whose refs would be written then
         if key == "extensions.refstorage" {
-            let set = query(dir, &["config", "--get-all", &key])?;
+            let set = ask(&common, &["config", "--get-all", &key])?;
             if set.lines().any(|v| !["files", "reftable"].contains(&v)) {
                 return Err(EXTENSION.into());
             }
@@ -263,23 +284,24 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
             return Err(EXTENSION.into());
         }
     }
-    let own = [
-        "objects",
-        "refs",
-        "refs/remotes",
-        "logs",
-        "logs/refs",
-        "logs/refs/remotes",
-        "reftable",
-    ];
-    let is_link = |p: &Path| p.is_symlink();
-    let linked = own.iter().any(|p| is_link(&common.join(p)))
+    // git also writes the log of HEAD when that is on the ref it moves
+    let head = ask(
+        &common,
+        &["symbolic-ref", "--quiet", "--no-recurse", "HEAD"],
+    );
+    if head.is_ok_and(|h| !h.starts_with("refs/heads/")) {
+        return Err("What is checked out here is not a branch of your own, so the app does not fetch it. Use git fetch in a terminal.".into());
+    }
+    let is_link = |p: &str| common.join(p).is_symlink();
+    let linked = ["objects", "refs", "logs", "reftable", "packed-refs"]
+        .into_iter()
+        .any(is_link)
         // new objects go into the folders right below
         || std::fs::read_dir(common.join("objects"))
-            .is_ok_and(|all| all.flatten().any(|e| is_link(&e.path())))
-        || ["refs/remotes/origin", "logs/refs/remotes/origin"]
+            .is_ok_and(|all| all.flatten().any(|e| e.path().is_symlink()))
+        || ["refs", "logs", "reftable"]
             .iter()
-            .any(|p| is_link(&common.join(p)) || holds_link(&common.join(p)));
+            .any(|p| holds_link(&common.join(p)));
     if linked {
         return Err("A folder inside the repository's git folder is a link, so the app does not write there.".into());
     }
@@ -369,6 +391,9 @@ fn git(dir: &Path, protocol: &str) -> Result<Command, String> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "")
+        // for the reflog: no text of the repository's configuration is written
+        .env("GIT_COMMITTER_NAME", "Oratio Vibe")
+        .env("GIT_COMMITTER_EMAIL", "oratio-vibe@localhost")
         .env("GIT_ALLOW_PROTOCOL", protocol)
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
@@ -385,6 +410,20 @@ fn git(dir: &Path, protocol: &str) -> Result<Command, String> {
 /// A read-only question to the repository.
 fn query(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut c = git(dir, "none")?;
+    c.args(args);
+    output(c, String::new(), LOCAL_TIME).map_err(|e| e.words())
+}
+
+/// git on exactly this git folder, not on one that it looks for: what was checked is what is written.
+fn within(common: &Path) -> Result<Command, String> {
+    let mut c = git(common, "none")?;
+    c.env("GIT_DIR", shown(common));
+    Ok(c)
+}
+
+/// [`query`], [`within`] a git folder.
+fn ask(common: &Path, args: &[&str]) -> Result<String, String> {
+    let mut c = within(common)?;
     c.args(args);
     output(c, String::new(), LOCAL_TIME).map_err(|e| e.words())
 }
@@ -453,6 +492,11 @@ fn output(mut c: Command, input: String, limit: Duration) -> Result<String, Fail
             Ok(Some(s)) => break s,
             Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(10)),
             _ => {
+                tree.terminate();
+                let end = Instant::now() + GRACE;
+                while matches!(child.try_wait(), Ok(None)) && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
                 tree.kill();
                 let _ = child.kill();
                 let _ = child.wait();

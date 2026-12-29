@@ -191,7 +191,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
           {tab === "guardrails" && <><GuardrailsView p={p} useGh={useGh} masked={masked} />{isDesktop && <SessionGuard key={p.path} path={p.path} />}</>}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
-          {tab === "git" && <FetchButton key={p.path} p={p} onDone={onRefresh} />}
+          {/* stays, so that what came of a fetch is still there on return */}
+          <div hidden={tab !== "git"}><FetchButton key={p.path} p={p} onDone={onRefresh} /></div>
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
           {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}

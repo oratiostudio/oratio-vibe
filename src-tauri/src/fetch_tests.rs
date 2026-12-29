@@ -83,10 +83,16 @@ impl Fix {
     fn fetch(&self) -> Result<Fetched, String> {
         self.from(&self.source(), NETWORK_TIME)
     }
+    fn at(&self, dir: &Path) -> Result<Fetched, String> {
+        self.of(dir, &self.source(), NETWORK_TIME)
+    }
     fn from(&self, source: &Source, limit: Duration) -> Result<Fetched, String> {
+        self.of(&self.project(), source, limit)
+    }
+    fn of(&self, dir: &Path, source: &Source, limit: Duration) -> Result<Fetched, String> {
         // the lock is for the whole program, and tests run side by side
         loop {
-            match fetch(&self.data(), &self.project(), source, limit) {
+            match fetch(&self.data(), dir, source, limit) {
                 Err(e) if e.starts_with("Another fetch") => {
                     std::thread::sleep(Duration::from_millis(20))
                 }
@@ -200,14 +206,7 @@ fn a_worktree_fetches_into_its_repository() {
         &["worktree", "add", "-q", &wt.to_string_lossy(), "mine"],
     );
     let before = f.rest();
-    loop {
-        match fetch(&f.data(), &wt, &f.source(), NETWORK_TIME) {
-            Err(e) if e.starts_with("Another fetch") => {
-                std::thread::sleep(Duration::from_millis(20))
-            }
-            other => break assert_eq!(other.unwrap().moved, 1),
-        }
-    }
+    assert_eq!(f.at(&wt).unwrap().moved, 1);
     assert_eq!(f.rest(), before);
     assert_eq!(f.tracking("main"), f.tip());
 }
@@ -290,6 +289,7 @@ fn hooks_in_the_configuration_partial_and_shallow_clones_are_refused() {
         ("hook.x.command", "defines hooks"),
         ("Hook.x.event", "defines hooks"),
         ("remote.other.promisor", "partial clone"),
+        ("core.sharedRepository", "Several users"),
     ] {
         let f = Fix::new();
         // by an included file too
@@ -341,11 +341,79 @@ fn a_linked_folder_in_the_git_folder_is_refused() {
         let git = f.project().join(".git");
         let at = git.join(at);
         let _ = std::fs::remove_dir_all(&at);
+        let _ = std::fs::remove_file(&at);
         std::os::unix::fs::symlink(git.join("refs/heads"), &at).unwrap();
         let heads = sh(&f.project(), &["for-each-ref", "refs/heads"]);
         assert!(f.fetch().unwrap_err().contains("is a link"));
         assert_eq!(sh(&f.project(), &["for-each-ref", "refs/heads"]), heads);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_file_of_refs_is_refused() {
+    let f = Fix::new();
+    let (at, other) = (
+        f.project().join(".git/packed-refs"),
+        f.dir.path().join("other"),
+    );
+    std::fs::rename(&at, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &at).unwrap();
+    assert!(f.fetch().unwrap_err().contains("is a link"));
+}
+
+/// With HEAD on the ref that moves, git writes HEAD's log as well, with the name in the repository's configuration.
+#[cfg(unix)]
+#[test]
+fn the_log_of_head_writes_to_no_other_file() {
+    let f = Fix::new();
+    let (p, rc) = (f.project(), f.dir.path().join("rc"));
+    let head = |to: &str| std::fs::write(p.join(".git/HEAD"), format!("ref: {to}\n")).unwrap();
+    std::fs::write(&rc, "mine\n").unwrap();
+    sh(&p, &["config", "user.name", "x; touch llama; #"]);
+    let log = p.join(".git/logs/HEAD");
+    std::fs::remove_file(&log).unwrap();
+    std::os::unix::fs::symlink(&rc, &log).unwrap();
+    for to in ["refs/remotes/origin/main", "refs/heads/main"] {
+        head(to);
+        assert!(f.fetch().is_err(), "{to}");
+    }
+    std::fs::remove_file(&log).unwrap();
+    head("refs/remotes/origin/main");
+    assert!(f.fetch().unwrap_err().contains("not a branch"));
+    assert_eq!(std::fs::read_to_string(&rc).unwrap(), "mine\n");
+
+    // nor does the name reach the log that is written
+    head("refs/heads/main");
+    f.fetch().unwrap();
+    let log = std::fs::read_to_string(p.join(".git/logs/refs/remotes/origin/main")).unwrap();
+    assert!(
+        log.contains("Oratio Vibe") && !log.contains("llama"),
+        "{log}"
+    );
+}
+
+/// A worktree has a HEAD and a log of its own, which are not touched.
+#[cfg(unix)]
+#[test]
+fn the_head_of_a_worktree_writes_to_no_other_file() {
+    let f = Fix::new();
+    let (wt, rc) = (
+        f.dir.path().join("scan").join("wt"),
+        f.dir.path().join("rc"),
+    );
+    sh(
+        &f.project(),
+        &["worktree", "add", "-q", &wt.to_string_lossy(), "mine"],
+    );
+    std::fs::write(&rc, "mine\n").unwrap();
+    let own = f.project().join(".git/worktrees/wt");
+    std::fs::write(own.join("HEAD"), "ref: refs/remotes/origin/main\n").unwrap();
+    let _ = std::fs::remove_file(own.join("logs/HEAD"));
+    std::fs::create_dir_all(own.join("logs")).unwrap();
+    std::os::unix::fs::symlink(&rc, own.join("logs/HEAD")).unwrap();
+    assert_eq!(f.at(&wt).unwrap().moved, 1);
+    assert_eq!(std::fs::read_to_string(&rc).unwrap(), "mine\n");
 }
 
 #[test]
@@ -642,4 +710,26 @@ fn a_runner_branch_that_is_gone_no_longer_holds_its_item() {
     assert_eq!(f.rest(), before);
     let left = ["for-each-ref", "refs/remotes/origin/queue/"];
     assert_eq!(sh(&f.project(), &left), "");
+}
+
+/// Stopped with a signal it can act on, git takes its lock files away.
+#[cfg(unix)]
+#[test]
+fn a_program_that_is_out_of_time_can_clean_up() {
+    let t = tempfile::tempdir().unwrap();
+    let lock = t.path().join("x.lock");
+    let mut c = Command::new("/bin/sh");
+    let script = r#"trap 'rm "$0"; exit 1' TERM; : > "$0"; while :; do sleep 0.1; done"#;
+    c.args(["-c", script]).arg(&lock);
+    assert!(output(c, String::new(), Duration::from_secs(1)).is_err());
+    assert!(!lock.exists());
+}
+
+#[test]
+fn a_name_that_is_not_utf_8_is_left_alone() {
+    let odd = |to: &str| format!("{to}queue/caf\u{fffd}");
+    let one = |name: String| BTreeMap::from([(name, "1".to_string())]);
+    let none = BTreeMap::new();
+    assert_eq!(orders(&none, &one(odd(NEW))).0, "");
+    assert_eq!(orders(&one(odd(TRACKING)), &none).0, "");
 }
