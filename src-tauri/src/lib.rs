@@ -7,6 +7,7 @@ use project_core::discovery::{self, Discovery};
 use project_core::export::{self, Format};
 use project_core::exposure;
 use project_core::feedback;
+use project_core::goal_results;
 use project_core::guidance::{self, ItemRef, Kind, Note};
 use project_core::handoff::{
     handoff_prompt, iso_utc, render_handoff, ApprovedItem, CostFigure, HeldItem, Limits, RunRecord,
@@ -648,6 +649,43 @@ async fn mark_tried_cmd(
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || try_it::mark(&data, &project, on, &id, result, now_secs())).await?
+}
+
+/// The values the owner measured for the goals of this project. Window only, like the two below.
+#[tauri::command]
+async fn goal_results_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+) -> Result<goal_results::Results, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || goal_results::read(&data, &project)).await?
+}
+
+/// Record the value measured for one goal. Adds a line to the record; nothing is written into the project.
+#[tauri::command]
+async fn record_goal_result_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    id: String,
+    value: String,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || goal_results::record(&data, &project, &id, &value, now_secs())).await?
+}
+
+/// Take one recorded value back. Also only a line in the record.
+#[tauri::command]
+async fn take_back_goal_result_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    id: String,
+    seq: u64,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || goal_results::take_back(&data, &project, &id, seq, now_secs())).await?
 }
 
 /// The feedback the owner pasted for this project, and the goals an item can be marked with. Read-only. Window only, like the three below.
@@ -2491,6 +2529,9 @@ pub fn run() {
             withdraw_screens_cmd,
             tried_cmd,
             mark_tried_cmd,
+            goal_results_cmd,
+            record_goal_result_cmd,
+            take_back_goal_result_cmd,
             feedback_cmd,
             feedback_issues_cmd,
             add_feedback_cmd,
@@ -2562,6 +2603,7 @@ mod tests {
             include_str!("../../crates/project-core/src/release.rs"),
             include_str!("../../crates/project-core/src/design_review.rs"),
             include_str!("../../crates/project-core/src/try_it.rs"),
+            include_str!("../../crates/project-core/src/goal_results.rs"),
             include_str!("../../crates/project-core/src/feedback.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),

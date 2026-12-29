@@ -247,7 +247,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 ## Companion app, stage 3: learn from use
 
 - [x] CA14 Feedback inbox: issues and pasted notes turned into items tied to goals. Not tried yet in the desktop app or with real issues of others. The app does not remember which feedback became an item, and closes or answers no issue (PR #214)
-- [ ] CA15 Goal results: the owner records the measured value against each success check, with no telemetry
+- [x] CA15 Goal results: the owner records the measured value against each success check, with no telemetry. Not tried yet in the desktop app or on Windows. The owner measures; there is no field for the day of measuring, a taken back value stays in the record file, and the values of a removed goal are not shown (PR #215)
 - [ ] CA16 Operate checklist: monitoring, backup and incident items for apps that run a service
 - [ ] CA17 Look back: after a milestone, turn lessons into new agent rules
 

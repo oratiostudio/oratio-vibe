@@ -19,6 +19,7 @@ import type { Quality } from "./quality";
 import type { Rollback } from "./release";
 import type { Review, Screens } from "./designReview";
 import type { Marks, On, Verdict } from "./tryIt";
+import type { Results } from "./goals";
 import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
@@ -111,6 +112,11 @@ export const api = {
   tried: (project: Project): Promise<Marks> => (isDesktop ? invoke<Marks>("tried_cmd", { project }) : needsDesktop("Your marks")),
   /** `project`: as it was shown, so that the mark is for the words on the page. `result`: null takes the mark back. */
   markTried: (project: Project, on: On, id: string, result: Verdict | null): Promise<void> => (isDesktop ? invoke<void>("mark_tried_cmd", { project, on, id, result }) : needsDesktop("Marking a check")),
+  /** The values the owner measured for the goals. Window only, like the two below. */
+  goalResults: (project: Project): Promise<Results> => (isDesktop ? invoke<Results>("goal_results_cmd", { project }) : needsDesktop("Your values")),
+  /** `project`: as it was shown, so that the value is for the check on the page. */
+  recordGoalResult: (project: Project, id: string, value: string): Promise<void> => (isDesktop ? invoke<void>("record_goal_result_cmd", { project, id, value }) : needsDesktop("Recording a value")),
+  takeBackGoalResult: (project: Project, id: string, seq: number): Promise<void> => (isDesktop ? invoke<void>("take_back_goal_result_cmd", { project, id, seq }) : needsDesktop("Taking a value back")),
   /** The feedback the owner pasted, and the goals an item can be marked with. Window only, like the three below. */
   feedback: (project: string): Promise<FeedbackPage> => (isDesktop ? invoke<FeedbackPage>("feedback_cmd", { project }) : needsDesktop("The Feedback page")),
   /** The open GitHub issues, asked for now. Only for the Feedback page. */

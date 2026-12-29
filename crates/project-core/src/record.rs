@@ -1,14 +1,15 @@
 //! The permanent record (managed program spec 5.1): one append-only JSON Lines file per project in `<app data>/record/`,
 //! holding what the Landed view saw, later corrections, run approvals, sessions started from the app
 //! ([`crate::launches`]), spot checks ([`crate::spot`]), the owner's answers about the project ([`crate::survey`]), approvals of screens
-//! ([`crate::design_review`]), what the owner said after trying a check ([`crate::try_it`]) and how far back the reads reached.
+//! ([`crate::design_review`]), what the owner said after trying a check ([`crate::try_it`]), the values
+//! the owner measured for goals ([`crate::goal_results`]) and how far back the reads reached.
 //!
 //! Writes go to the app's own data folder only, never into a repository. The record file is opened in append mode and
 //! **no code path rewrites, truncates or deletes it**. A lock file beside it keeps two windows from interleaving or
 //! writing the same fact twice. A damaged line is left where it is, counted and reported.
 //!
-//! It holds titles, numbers, commit ids, states, item ids, agent names, the owner's spot check notes and survey answers. No bodies, diffs, file names or contents,
-//! money, or account names. It is one computer's copy and is not tamper-proof.
+//! It holds titles, numbers, commit ids, states, item ids, agent names, the owner's spot check notes, survey answers and goal values. No bodies, diffs, file names or contents,
+//! and the app adds no money or account names: what the owner types is kept as typed. It is one computer's copy and is not tamper-proof.
 //!
 //! **Unknown never replaces known.** A fact that was unknown and is now known is a `changed` line. A fact that was known
 //! and cannot be read now (offline, rate limited, lookups off) is not recorded as a change.
@@ -17,6 +18,7 @@ use crate::activity::parse_iso;
 use crate::design_review;
 use crate::edit_items;
 use crate::git;
+use crate::goal_results;
 use crate::guardrails;
 use crate::handoff::{iso_utc, ApprovedItem, RunRecord};
 use crate::landed::{slug_of, Files, Landed, Row, NO_DEFAULT};
@@ -428,6 +430,7 @@ fn known_kind(kind: &str) -> bool {
             | edit_items::KIND
             | design_review::KIND
             | try_it::KIND
+            | goal_results::KIND
     )
 }
 
@@ -445,6 +448,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         edit_items::KIND => edit_items::valid(data),
         design_review::KIND => design_review::valid(data),
         try_it::KIND => try_it::valid(data),
+        goal_results::KIND => goal_results::valid(data),
         _ => data.is_object(),
     }
 }

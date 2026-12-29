@@ -16,6 +16,16 @@ use std::path::Path;
 
 pub(crate) const KIND: &str = "tried";
 
+/// What stands for the words of a check in the record. `None` where its end is cut off ("…"): a line would cover words that were not
+/// shown.
+pub(crate) fn digest_of(check: &str) -> Option<String> {
+    if check.ends_with('…') {
+        return None;
+    }
+    let digest = Sha256::digest(check.as_bytes());
+    Some(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum On {
@@ -82,14 +92,12 @@ struct Target {
 }
 
 impl Target {
-    /// `None` where there is no check, or where its end is cut off ("…"): a mark would cover words that were not shown.
+    /// `None` where there is no check, or one that [`digest_of`] refuses.
     fn new(on: On, id: String, check: Option<&str>) -> Option<Target> {
-        let check = check.filter(|c| !c.ends_with('…'))?;
-        let digest = Sha256::digest(check.as_bytes());
         Some(Target {
             on,
             id,
-            check: digest.iter().map(|b| format!("{b:02x}")).collect(),
+            check: digest_of(check?)?,
         })
     }
 
