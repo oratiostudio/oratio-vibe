@@ -117,6 +117,57 @@ fn a_mark_for_another_repository_is_left_out() {
     assert_eq!(f.of("INC2").done, None);
 }
 
+fn set_origin(f: &Fix, repo: &str) {
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&f.p.path)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    let _ = std::process::Command::new("git")
+        .args(["remote", "remove", "origin"])
+        .current_dir(&f.p.path)
+        .output();
+    let url = format!("https://github.com/{repo}.git");
+    git(&["remote", "add", "origin", &url]);
+}
+
+/// The record is named by the folder, which can hold another repository later.
+#[test]
+fn taking_back_leaves_the_mark_of_another_repository() {
+    let f = fix();
+    set_origin(&f, "me/one");
+    f.on(true);
+    f.say("BAK1", true, "one").unwrap();
+    set_origin(&f, "me/two");
+    assert_eq!(f.of("BAK1").done, None);
+    f.say("BAK1", true, "two").unwrap();
+    f.say("BAK1", false, "").unwrap();
+    assert_eq!(f.of("BAK1").done, None);
+    set_origin(&f, "me/one");
+    assert_eq!(f.of("BAK1").done.unwrap().note.as_deref(), Some("one"));
+}
+
+/// A mark that was taken back is not one that is left out.
+#[test]
+fn nothing_is_unsure_once_the_mark_is_taken_back() {
+    let f = fix();
+    set_origin(&f, "me/one");
+    f.on(true);
+    f.say("MON1", true, "").unwrap();
+    let origin = f._dir.path().join(".git/config");
+    let config = std::fs::read_to_string(&origin).unwrap();
+    std::fs::write(&origin, config.replace("github.com", "example.com")).unwrap();
+    assert!(f.page().unsure);
+    std::fs::write(&origin, &config).unwrap();
+    f.say("MON1", false, "").unwrap();
+    std::fs::write(&origin, config.replace("github.com", "example.com")).unwrap();
+    assert!(!f.page().unsure);
+}
+
 #[test]
 fn bad_notes_and_lines_are_refused() {
     let f = fix();

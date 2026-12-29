@@ -392,9 +392,9 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, the values you record for goals, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, the values you record for goals, the Operate checklist you switched on with your marks and their notes, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
   changed or added from the app (file, line, id and what was set, not the text):
-  no prompts, descriptions or file contents. The app adds no money or account names; your notes, answers and goal values are kept as you typed them.
+  no prompts, descriptions or file contents. The app adds no money or account names; your notes, answers, goal values and Operate notes are kept as you typed them.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.
 - The app never deletes it. To delete it, quit the app and delete the file (and the `.lock` file beside it) by hand; the view

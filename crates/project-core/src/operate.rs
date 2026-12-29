@@ -13,6 +13,7 @@ use crate::try_it::digest_of;
 use crate::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -121,6 +122,22 @@ fn last<'a>(events: &'a [Event], id: &str, repo: Option<&str>) -> Option<(Entry,
         .find(|(l, _)| l.id.as_deref() == Some(id))
 }
 
+/// Whether a mark that was made for a repository was not taken back.
+fn stands_elsewhere(events: &[Event]) -> bool {
+    let mut marks = BTreeMap::new();
+    for e in events.iter().filter(|e| e.kind == KIND) {
+        if let Ok(Entry {
+            id: Some(id), done, ..
+        }) = Entry::deserialize(&e.data)
+        {
+            marks.insert((id, e.data["repo"].as_str()), done);
+        }
+    }
+    marks
+        .iter()
+        .any(|((_, repo), done)| repo.is_some() && *done == Some(true))
+}
+
 /// The page of a project.
 pub fn read(data_dir: &Path, project: &Project) -> Result<Page, String> {
     let events = record::events_of(data_dir, project, KIND)?;
@@ -132,7 +149,7 @@ pub fn read(data_dir: &Path, project: &Project) -> Result<Page, String> {
         return Ok(out);
     }
     let slug = slug_of(project);
-    out.unsure = slug.is_none() && events.iter().any(|e| e.data["repo"].is_string());
+    out.unsure = slug.is_none() && stands_elsewhere(&events);
     for b in lines() {
         let mark = last(&events, &b.id, slug.as_deref()).filter(|(l, _)| l.done == Some(true));
         let now = digest_of(&b.text);
@@ -201,24 +218,24 @@ pub fn mark(
             "a note is one line of at most {MAX_NOTE} characters, without hidden characters"
         ));
     }
-    // taking back names no repository, so that it holds also when git does not answer
-    let slug = done.then(|| slug_of(project)).flatten();
+    let slug = slug_of(project);
     let check = digest_of(&line.text);
     add(data_dir, project, now, |log| {
         if !switched(&log.events) {
             return Err("the checklist is off for this project".into());
         }
-        let before = if done {
-            last(&log.events, id, slug.as_deref())
-        } else {
-            // whichever repository it was for
-            let mine = log.events.iter().rev().filter(|e| e.kind == KIND);
-            mine.filter_map(|e| Some((Entry::deserialize(&e.data).ok()?, e.at.as_str())))
-                .find(|(l, _)| l.id.as_deref() == Some(id))
-        };
-        let was = before.map(|(l, _)| (l.done == Some(true), l.check, l.note));
-        let same = match &was {
-            Some((true, c, n)) => done && *c == check && n.as_deref() == note,
+        // the mark that the page showed; when git does not answer now, the last one of this line
+        let mut mine = log.events.iter().rev().filter(|e| {
+            e.kind == KIND && ((!done && slug.is_none()) || belongs(e, slug.as_deref()))
+        });
+        let before = mine.find_map(|e| {
+            let l = Entry::deserialize(&e.data).ok()?;
+            (l.id.as_deref() == Some(id)).then(|| (l, e.data["repo"].as_str()))
+        });
+        let same = match &before {
+            Some((l, _)) if l.done == Some(true) => {
+                done && l.check == check && l.note.as_deref() == note
+            }
             _ => !done,
         };
         if same {
@@ -232,8 +249,11 @@ pub fn mark(
             done: Some(done),
             note: note.map(String::from),
         });
-        // the folder can hold another repository later
-        entry["repo"] = json!(slug);
+        // the folder can hold another repository later; a mark is taken back for the one it was made for
+        entry["repo"] = match before {
+            Some((_, of)) if !done => json!(of),
+            _ => json!(slug),
+        };
         Ok(Some(entry))
     })
 }
