@@ -149,14 +149,7 @@ fn names(dir: &Path) -> Vec<String> {
 fn only_tracking_refs_and_objects_change() {
     let f = Fix::new();
     let before = f.rest();
-    assert_eq!(
-        f.fetch().unwrap(),
-        Fetched {
-            moved: 1,
-            added: 2,
-            gone: 0
-        }
-    );
+    assert_eq!(f.fetch().unwrap(), Fetched { moved: 1, added: 2 });
     assert_eq!(f.rest(), before);
     for branch in ["main", "mine", "agent/work"] {
         assert_eq!(f.tracking(branch), f.tip(), "{branch}");
@@ -188,13 +181,32 @@ fn only_what_is_missing_is_downloaded() {
     assert_eq!(names(&f.project().join(".git/objects/pack")), packs);
 }
 
+/// Every ref that was there still is, whatever is gone on the remote and whatever the configuration asks for.
 #[test]
-fn a_branch_that_was_deleted_on_the_remote_stays() {
+fn no_ref_is_ever_removed() {
     let f = Fix::new();
+    for branch in ["queue/add-export-j1a1", "gone/packed"] {
+        sh(&f.remote(), &["branch", branch]);
+    }
     f.fetch().unwrap();
-    sh(&f.remote(), &["branch", "-D", "agent/work"]);
-    f.fetch().unwrap();
-    assert!(!f.tracking("agent/work").is_empty());
+    sh(&f.project(), &["pack-refs", "--all"]);
+    sh(&f.project(), &["config", "fetch.prune", "true"]);
+    sh(&f.project(), &["config", "remote.origin.prune", "true"]);
+    let refs = || sh(&f.project(), &["for-each-ref"]);
+    let before = refs();
+    for branch in ["queue/add-export-j1a1", "gone/packed", "agent/work", "mine"] {
+        sh(&f.remote(), &["branch", "-D", branch]);
+    }
+    sh(&f.remote(), &["tag", "-d", "v1"]);
+    assert_eq!(f.fetch().unwrap(), Fetched::default());
+    assert_eq!(refs(), before);
+    // and with something to save as well
+    std::fs::write(f.remote().join("a.txt"), "three\n").unwrap();
+    sh(&f.remote(), &["commit", "-q", "-am", "third"]);
+    assert_eq!(f.fetch().unwrap().moved, 1);
+    let name = |l: &str| l.split_whitespace().last().unwrap().to_string();
+    let names = |all: &str| all.lines().map(name).collect::<Vec<_>>();
+    assert_eq!(names(&refs()), names(&before));
 }
 
 #[test]
@@ -438,16 +450,9 @@ fn orders_leave_out_head_and_expect_the_old_position() {
     let (text, fetched) = orders(&before, &new);
     assert_eq!(
         text,
-        "update refs/remotes/origin/a 2 1\ncreate refs/remotes/origin/c 3\ndelete refs/remotes/origin/queue/old-j1a1 1\n"
+        "update refs/remotes/origin/a 2 1\ncreate refs/remotes/origin/c 3\n"
     );
-    assert_eq!(
-        fetched,
-        Fetched {
-            moved: 1,
-            added: 1,
-            gone: 1
-        }
-    );
+    assert_eq!(fetched, Fetched { moved: 1, added: 1 });
 }
 
 #[test]
@@ -698,21 +703,6 @@ fn a_program_that_git_leaves_behind_does_not_hold_it_up() {
     assert!(start.elapsed() < Duration::from_secs(20));
 }
 
-#[test]
-fn a_runner_branch_that_is_gone_no_longer_holds_its_item() {
-    let f = Fix::new();
-    sh(&f.remote(), &["branch", "queue/add-export-j1a1"]);
-    f.fetch().unwrap();
-    assert_eq!(f.tracking("queue/add-export-j1a1"), f.tip());
-    sh(&f.remote(), &["branch", "-D", "queue/add-export-j1a1"]);
-    let before = f.rest();
-    assert_eq!(f.fetch().unwrap().gone, 1);
-    assert_eq!(f.rest(), before);
-    let left = ["for-each-ref", "refs/remotes/origin/queue/"];
-    assert_eq!(sh(&f.project(), &left), "");
-}
-
-/// Stopped with a signal it can act on, git takes its lock files away.
 #[cfg(unix)]
 #[test]
 fn a_program_that_is_out_of_time_can_clean_up() {

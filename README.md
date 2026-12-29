@@ -656,7 +656,7 @@ Under **Advanced, Branches & PRs**:
 - **Fetch from GitHub** downloads what is new, so that "behind the default branch" is up to date. It runs only when you click. It changes none
   of your branches, tags or files, only git's record of the branches on GitHub (`refs/remotes/origin/`). It then reads the project again.
 - It works for an `origin` on github.com, over https, with the sign-in of the `gh` command where one is needed. Branches that were deleted on
-  GitHub stay, but for those of the lead runner. Full rules and limits: [docs/specs/companion.md](docs/specs/companion.md), section 17.
+  GitHub stay, and one of the lead runner keeps its item on hold until you run `git fetch --prune`. Full rules and limits: [docs/specs/companion.md](docs/specs/companion.md), section 17.
 
 ## Lead runner (`project-runner`)
 

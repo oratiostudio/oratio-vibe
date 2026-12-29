@@ -25,11 +25,11 @@ export function tiedItems(p: Pick<Project, "items">, g: Graph): Map<number, Item
   return out;
 }
 
-export interface Fetched { moved: number; added: number; /** Runner branches that are gone on GitHub. */ gone: number }
+export interface Fetched { moved: number; added: number }
 
 const branches = (n: number) => `${n} ${n === 1 ? "branch" : "branches"}`;
 
 export function fetchedText(f: Fetched): string {
-  const said = [f.moved > 0 && `${branches(f.moved)} moved`, f.added > 0 && `${branches(f.added)} new here`, f.gone > 0 && `${f.gone} runner ${f.gone === 1 ? "branch" : "branches"} gone`].filter(Boolean);
+  const said = [f.moved > 0 && `${branches(f.moved)} moved`, f.added > 0 && `${branches(f.added)} new here`].filter(Boolean);
   return said.length ? `Fetched: ${said.join(", ")}. Your own branches and files are as they were.` : "Fetched: nothing new on GitHub.";
 }

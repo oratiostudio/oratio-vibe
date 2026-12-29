@@ -44,8 +44,6 @@ pub struct Fetched {
     pub moved: usize,
     /// Branches of `origin` that were not known here.
     pub added: usize,
-    /// The lead runner's branches that are gone on `origin`, so that they no longer hold an item.
-    pub gone: usize,
 }
 
 /// Where to fetch from. The app only ever makes one with [`github`]; the tests use a folder.
@@ -173,6 +171,7 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
 }
 
 /// What to tell `git update-ref`: each position is written only while the one read before still stands.
+/// Nothing is ever deleted, also not what is gone on `origin`.
 fn orders(before: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> (String, Fetched) {
     let (mut text, mut fetched) = (String::new(), Fetched::default());
     for (name, sha) in new {
@@ -194,16 +193,6 @@ fn orders(before: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> 
                 text.push_str(&format!("create {to} {sha}\n"));
                 fetched.added += 1;
             }
-        }
-    }
-    // the scan reads one of these as a claim on its item, and nothing else would ever end that
-    for (name, old) in before {
-        let gone = name.strip_prefix(TRACKING).is_some_and(|b| {
-            b.starts_with("queue/") && readable(b) && !new.contains_key(&format!("{NEW}{b}"))
-        });
-        if gone {
-            text.push_str(&format!("delete {name} {old}\n"));
-            fetched.gone += 1;
         }
     }
     (text, fetched)

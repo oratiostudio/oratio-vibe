@@ -79,8 +79,7 @@ describe("fetching", () => {
     expect(button).not.toContain("click()");
   });
   it("says what came", () => {
-    expect(fetchedText({ moved: 1, added: 2, gone: 0 })).toBe("Fetched: 1 branch moved, 2 branches new here. Your own branches and files are as they were.");
-    expect(fetchedText({ moved: 0, added: 0, gone: 1 })).toContain("1 runner branch gone.");
-    expect(fetchedText({ moved: 0, added: 0, gone: 0 })).toBe("Fetched: nothing new on GitHub.");
+    expect(fetchedText({ moved: 1, added: 2 })).toBe("Fetched: 1 branch moved, 2 branches new here. Your own branches and files are as they were.");
+    expect(fetchedText({ moved: 0, added: 0 })).toBe("Fetched: nothing new on GitHub.");
   });
 });

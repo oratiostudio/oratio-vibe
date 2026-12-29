@@ -310,7 +310,7 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 - **The hand-off** says that an agent may open its pull request early, as a draft.
 - **Fetch from GitHub** is a button. Nothing else calls it: no page load, scan, timer, command line or MCP tool. It takes a project that
   a new search of the saved folder finds.
-- **What it writes:** objects, and `refs/remotes/origin/` with its reflog. No local branch, tag, working file, index, `FETCH_HEAD`,
+- **What it writes:** objects, and `refs/remotes/origin/` with its reflog. It removes no ref. No local branch, tag, working file, index, `FETCH_HEAD`,
   configuration or `origin/HEAD`. All positions are saved, or none, and each only while the one read before still stands.
 - **How the repository's configuration is kept out:** the download runs in an empty temporary git folder in the app's data folder, with its own
   configuration, that shares only the object store. The machine's git configuration and `GIT_*` variables are not used either.
@@ -336,7 +336,8 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
     users share (`core.sharedRepository`) and folders that belong to another user are refused. A repository that only an SSH key can
     read needs `gh` signed in. A proxy or certificate set in git's own configuration is not used.
   - All branches are fetched, also in a clone of a single branch. Branches deleted on GitHub stay, and one that blocks a new name stops the fetch.
-    Only the lead runner's (`queue/`) are removed, because one that is gone would hold its item for ever.
+  - The fetch removes no ref. So a lead runner branch (`queue/`) that was fetched and then deleted on GitHub still holds its item: Hand to agent
+    shows it on hold, "claimed by branch queue/...", and has no button to take it back. `git fetch --prune` in a terminal ends that.
   - On a disk that takes upper and lower case as the same, as on most Macs and Windows, nothing is fetched while two branches on GitHub differ only in that.
   - "Not here" is not said in a folder with 60 local branches or more, because the scan lists only 60. A fork's branch is always "not here".
   - A branch whose name is not UTF-8 is left out.
