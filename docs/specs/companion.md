@@ -438,4 +438,5 @@ Where there is no check or no value, the page says so.
   - The words are not escaped, so a lesson with Markdown or HTML in it is read as such where it is pasted. Read the line before you copy it.
   - A repository that is not checked out has no lessons. Without a readable GitHub address, lessons recorded for one are left out, and the page says so.
   - A taken back lesson stays in the record file.
+  - After the repository on GitHub is renamed or moved and `origin` follows, lessons recorded under the old name are not shown, and nothing says so.
   - While the GitHub address cannot be read, no lesson is added to a project that has lessons recorded for one.

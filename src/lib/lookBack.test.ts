@@ -31,7 +31,7 @@ describe("the Look back page", () => {
     ]);
   });
   it("counts a pasted list line without its marker", () => {
-    expect(["- a", " 12) a", "- [ ] a", "-5", "1.5 s", "-"].map(unlisted)).toEqual(["a", "a", "a", "-5", "1.5 s", ""]);
+    expect(["- a", " 12) a", "- [ ] a", "-5", "1.5 s", "[ ] a", "-"].map(unlisted)).toEqual(["a", "a", "a", "-5", "1.5 s", "[ ] a", ""]);
   });
   it("takes a lesson only for a finished milestone, and shows each as a rule to copy", () => {
     const out = html(page());
@@ -40,6 +40,8 @@ describe("the Look back page", () => {
     expect(out).toContain("- llama first</pre>");
     expect(out).toMatch(/This rule is in AGENTS\.md.*This rule is not in AGENTS\.md/);
     expect(out).toContain('aria-label="Take back the lesson: llama second"');
+    // the app would refuse a lesson here, so none is offered
+    expect(html(page({ unsure: true }))).not.toContain("<input");
   });
   it("says why AGENTS.md was not read, and offers no lesson before the lessons are there", () => {
     expect(html(page({ unread: "link" }))).toContain("it is a link");

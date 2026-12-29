@@ -123,7 +123,7 @@ fn a_pasted_list_line_gets_one_marker() {
         "1. Run tests",
         "12) Run tests",
         "- [ ] Run tests",
-        "[x] Run tests",
+        "1. [x] Run tests",
     ] {
         let f = fix();
         f.say("v1", typed).unwrap();
@@ -131,6 +131,7 @@ fn a_pasted_list_line_gets_one_marker() {
     }
     for typed in [
         "-5 is a bad limit",
+        "[ ] means not started",
         "1.5 seconds at most",
         "[id] stays in the path",
         "é. stays",

@@ -174,19 +174,22 @@ fn after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim_start())
 }
 
-/// The words of a lesson without the list marker (`-`, `*`, `+`, `1.`, `1)`) and the task box in front of them.
+/// The words of a lesson without a list marker (`-`, `*`, `+`, `1.`, `1)`) in front of them, and the task box after it.
 fn unlisted(text: &str) -> &str {
     let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let numbered = (1..=9).contains(&digits) && text[digits..].starts_with(['.', ')']);
-    let text = ["-", "*", "+"]
+    // a box without a marker in front is part of the words
+    let Some(rest) = ["-", "*", "+"]
         .iter()
         .find_map(|m| after(text, m))
         .or_else(|| after(text, text.get(..digits + 1).filter(|_| numbered)?))
-        .unwrap_or(text);
+    else {
+        return text;
+    };
     ["[ ]", "[x]", "[X]"]
         .iter()
-        .find_map(|m| after(text, m))
-        .unwrap_or(text)
+        .find_map(|m| after(rest, m))
+        .unwrap_or(rest)
 }
 
 /// Save a lesson of a finished milestone. Only for the window: nothing an agent can call may reach this.

@@ -59,9 +59,9 @@ export function LookBackBody({ milestones, page, masked, ...acts }: { milestones
       {masked && <p className="pnote">🔒 {UNLOCK} to read, write or copy lessons. This hides them on this screen only.</p>}
       {!milestones.length && <p className="pnote">No item names a milestone. Write <code>(milestone: v1)</code> in a row, or a Milestone column in a table.</p>}
       {page?.unread && <p className="pnote" role="note">⚠ AGENTS.md was not read, because {UNREAD[page.unread]}. The page cannot say which rules are in it.</p>}
-      {page?.unsure && <p className="pnote" role="note">⚠ Some of your lessons are not shown: the GitHub address of this project could not be read, so the app cannot tell whether they are for this repository.</p>}
+      {page?.unsure && <p className="pnote" role="note">⚠ Some of your lessons are not shown: the GitHub address of this project could not be read, so the app cannot tell whether they are for this repository. No lesson can be added until it can.</p>}
       <ul className="hrows goals">
-        {milestones.map((m, n) => <Milestone key={m.name} m={m} title={masked ? `Milestone ${n + 1}` : m.name} lessons={page && Object.hasOwn(page.milestones, m.name) ? page.milestones[m.name] : []} ready={page !== null} masked={masked} {...acts} />)}
+        {milestones.map((m, n) => <Milestone key={m.name} m={m} title={masked ? `Milestone ${n + 1}` : m.name} lessons={page && Object.hasOwn(page.milestones, m.name) ? page.milestones[m.name] : []} ready={page !== null && !page.unsure} masked={masked} {...acts} />)}
       </ul>
     </>
   );
@@ -97,7 +97,7 @@ function Milestone({ m, title, lessons, ready, masked, busy, onAdd, onTakeBack }
         </ul>
       )}
       {!masked && ready && m.finished && (
-        <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && !long && words) void onAdd(m.name, text).then((ok) => { if (ok) setText(""); }); }}>
+        <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && !long && words) void onAdd(m.name, text).then((ok) => { if (ok) setText((now) => (now === text ? "" : now)); }); }}>
           <TextInput value={text} aria-label={`Lesson from ${m.name}`} placeholder="What should an agent do differently?" onChange={(e) => setText(e.target.value)} />
           <Button type="submit" disabled={busy || long || !words} aria-label={`Add the lesson from ${m.name}`}>Add lesson</Button>
           {long && <span className="small" role="alert">⚠ A lesson has at most {MAX_LESSON} characters.</span>}
