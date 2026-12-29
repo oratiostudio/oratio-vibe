@@ -1,7 +1,7 @@
 //! Read-only project scanner. Nothing in this crate writes to a repository:
 //! it only runs `git` and `gh` query commands and reads files, plus the one fixed `claude agents --json`
 //! query in `sessions`. The only writes are the click-gated, guarded starter-prompt and adopter-snippet
-//! files in `starter` and `adopter`. `export`, `record` (with the answers of `survey`), `saved` and `settings` write only into the app's own data folder.
+//! files in `starter` and `adopter`. `export`, `record` (with the answers of `survey`), `saved`, `settings`, `guidance`, `ai_drafts` and `proposals` write only into the app's own data folder.
 
 pub mod activity;
 pub mod adopter;
@@ -51,6 +51,7 @@ pub mod program_lead;
 pub mod programme;
 pub mod project_draft;
 pub mod project_needs;
+pub mod proposals;
 pub mod pull_view;
 pub mod quality;
 pub mod queue;

@@ -1,5 +1,6 @@
 /** Projects that a connected AI tool drafted over MCP, for the owner to confirm (docs/specs/guided-start.md, section 7). */
 import { emptyAbout, type About } from "./newProject";
+import type { Proposal } from "./proposals";
 import { isChanged } from "./survey";
 
 export interface Suggested { choice: string | null; text: string | null; names: string[] }
@@ -9,7 +10,11 @@ export interface AiDraft {
   texts: { purpose?: string; users?: string; notFor?: string }; goals: About["goals"]; items: string[];
   /** The folder of the project that the owner created from it. */ project: string | null;
 }
-export interface AiDrafts { on: boolean; drafts: AiDraft[]; error: string | null }
+export interface AiDrafts {
+  on: boolean; drafts: AiDraft[];
+  /** Whether AI tools may propose decisions and risks. */ propose: boolean; /** Those that wait, of every project. */ proposed: Proposal[];
+  error: string | null;
+}
 
 const DAY = 86_400;
 /** Days without a change after which deleting is offered. */

@@ -134,7 +134,7 @@ cannot. Changing the state or priority of an item is never held back. An item in
 
 ## 7. Over MCP
 
-The MCP server is read-only but for project drafts, and stays unable to write into a repository.
+The MCP server is read-only but for project drafts and proposed decisions and risks ([companion.md, section 14](companion.md#14-ca9-proposed-decisions-and-risks)), and stays unable to write into a repository.
 
 | Tool | Does | Writes |
 |---|---|---|
@@ -202,5 +202,6 @@ Approved by the owner later on 2026-12-24, and now in AGENTS.md: one more docume
 > server may write project drafts, and nothing else, to the app's data folder while the owner's switch for it is on.
 
 On 2026-12-27 the owner widened (b) to goals, what the product will not do and an item's text ([companion.md, section 9](companion.md#9-ca6-edit-direction)).
+On 2026-12-28 the owner widened the last sentence to proposed decisions and risks, under a switch of their own ([section 14](companion.md#14-ca9-proposed-decisions-and-risks) there).
 
 SECURITY.md and the README were changed to match in the pull request of GS6 (PR #152).

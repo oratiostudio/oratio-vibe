@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Label } from "@primer/react";
 import { factsOf, logRows, STATE_WORD, type LogRow } from "../lib/decisions";
-import { HIDDEN_TEXT } from "../lib/org";
+import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { AnswerDecision, type Editing } from "./EditItems";
+import { Proposals } from "./Proposals";
 import type { Project } from "../lib/types";
 
 const FIRST = 50;
@@ -43,6 +44,8 @@ export function DecisionRows({ rows, onOpen, answer }: { rows: LogRow[]; onOpen?
 export function DecisionLog({ p, hidePrivate, edit }: { p: Project; hidePrivate: boolean; edit?: Editing }) {
   const rows = logRows([p], hidePrivate);
   return (
+    <>
+    <Proposals key={p.path} p={p} masked={hidePrivate && isPrivate(p)} />
     <section className="panel" aria-label="Decisions and risks">
       <div className="ph"><h2>Decisions and risks</h2></div>
       <p className="pnote">Read from the project's own files. It holds what was written down: a decision made in a chat and never recorded is not here.</p>
@@ -53,5 +56,6 @@ export function DecisionLog({ p, hidePrivate, edit }: { p: Project; hidePrivate:
         <p className="pnote">Nothing is written down yet. Add a <code>DECISIONS.md</code> or a <code>RISKS.md</code> with a table, for example <code>| Date | Risk | Mitigation | Owner | Status |</code>, and it shows here.</p>
       )}
     </section>
+    </>
   );
 }

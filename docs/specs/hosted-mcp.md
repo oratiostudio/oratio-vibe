@@ -84,7 +84,7 @@ Each tool has a `title` and `readOnlyHint: true`, returns 20 rows unless asked f
 all.
 
 Everything else on the local server stays local: it needs the owner's computer (`get_jobs`, `get_cleanup_candidates`, `get_project_needs`), it
-writes (`draft_project`, `suggest_answer`, `suggest_items`), or nobody has needed it from the cloud yet (`search_items`, `get_dependencies` and
+writes (`draft_project`, `suggest_answer`, `suggest_items`, `propose_decision_or_risk`), or nobody has needed it from the cloud yet (`search_items`, `get_dependencies` and
 the rest; what a row waits for is already in `get_queue`). Another read-only tool can be added later with its own two privacy tests.
 
 Pull request titles are never returned. Anyone on the internet can open one on a public repository, and a title is a good place for an

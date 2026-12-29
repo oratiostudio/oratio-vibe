@@ -19,7 +19,7 @@ describe("drafts from an AI tool", () => {
     expect(waiting(all)).toHaveLength(2);
     expect(waitingText(all, false)).toBe("2 project drafts from an AI tool wait for you: Bakery, Bakery");
     expect(waitingText([draft()], true)).toBe("1 project draft from an AI tool waits for you");
-    const note = (drafts: AiDraft[]) => renderToStaticMarkup(createElement(AiDraftsNote, { state: { on: true, drafts, error: null }, hidePrivate: true, onOpen: () => {} }));
+    const note = (drafts: AiDraft[]) => renderToStaticMarkup(createElement(AiDraftsNote, { state: { on: true, drafts, propose: false, proposed: [], error: null }, hidePrivate: true, onOpen: () => {} }));
     expect(note([draft({ project: "/x" })])).toBe("");
     expect(note([draft()])).not.toContain("Bakery");
   });

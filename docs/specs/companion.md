@@ -90,7 +90,7 @@ one item. It is kept in the app's data folder until the owner marks it done or d
 - **What a note may do:** it steers the work. It does not approve an item, lift a rule of the project or stand for a permission, and the
   answer says so.
 - The app cannot tell whether an agent has read a note, and does not claim it: nothing in MCP reports it, because the MCP server may write only
-  project drafts.
+  project drafts and proposed decisions and risks.
 
 ## 8. CA5: the Discovery page
 
@@ -238,9 +238,39 @@ speed checks for the kind of app, and which of them the project says are done. T
   - The mark does not know the item that was added for it. The audit export does not list marks.
   - Without a readable GitHub address, marks made for one are left out, and the page says so. A repository that is not checked out has no marks.
 
-## 14. Not in this spec
+## 14. CA9: proposed decisions and risks
+
+`crates/project-core/src/proposals.rs`. Over MCP, `propose_decision_or_risk` lets an agent propose one decision or one risk for a listed project. The
+owner decided on 2026-12-28: only under a switch of its own, off by default, only into the app's data folder, and confirmed by copying the row into the project's own file.
+
+| Field | Is |
+|---|---|
+| `name` | A project of the scan, by its name or, where two have the same name, its path |
+| `kind` | `decision` or `risk` |
+| `text` | The question or the risk, at most 300 characters |
+| `answer` | The proposed answer, required for a decision, or the mitigation, at most 600 characters |
+
+- **Refused** while the switch "Let connected AI tools propose decisions and risks" (Projects, AI drafts) is off, for a repository that is private, internal or of unknown
+  visibility unless "share private items" is on (the rule of guidance notes, worktrees included), for one that is not checked out, and with any other field.
+- **Counts as nothing.** The log, "Needs you", the brief, hand-offs, prompts, exports and MCP answers read the project's files, not the proposals. No tool lists a proposal or says
+  what became of it. Home shows one line while something waits, which opens Projects, AI drafts. That dialog lists the proposals of all projects.
+- **Confirmed by hand.** Plan, Decisions and risks shows each with "Copy row" and "Discard". The row has the columns of the files that New project creates: ID, Date, Question, Decision, By and Status, or ID, Date, Risk, Mitigation,
+  Owner and Status. The ID is left empty for the owner, and the heading is shown with it. A decision's row says the day of the copy, "owner" and "Decided", as when the owner answers one in the app; a risk's says "open" and names nobody.
+  There is no "Add to file" button and no write into a project.
+- **Data, not instructions.** Text is one line without characters that show nothing, and is shown as text. In the row every backslash and every pipe is escaped (the app's own log shows such a backslash doubled), and `<` before a letter, `/`, `!`
+  or `?` gets a space, so that neither the row nor its table ends early.
+- **Kept** in `proposals.json`, with the switch in `proposals-allowed.json`. Written under a lock, links refused, a file that cannot be read never written over. At most 20 wait in a
+  project and 200 in all; the same proposal twice is kept once. Worktrees of a repository share them.
+- **Hide private** masks the texts and takes away both buttons. Home then names no project.
+- **Known limits.**
+  - The app cannot tell whether a copied row was pasted, so the owner discards the proposal afterwards. A discarded one can be proposed again.
+  - The row has fixed columns. For a table with others the owner changes it. A link or image in the text stays as Markdown and works once it is in the file.
+  - Proposals made before a repository became private, or before a switch was turned off, stay until they are discarded. Those of a folder that was moved or is no longer scanned are only in AI drafts, with the name the project had.
+  - The permanent record and the audit export do not list proposals. Which tool made one is not known.
+
+## 15. Not in this spec
 
 - Fetching on a click (CA13).
 - Ordering the queue by value and effort, more than one release (CA12), and setting the cut line in the app.
-- Agents that write decisions, risks or answers back (CA9).
+- Agents that write answers to open decisions, or guidance notes, back.
 - Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).
