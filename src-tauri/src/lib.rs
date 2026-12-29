@@ -15,6 +15,7 @@ use project_core::handoff::{
 use project_core::launches::{self, Launch};
 use project_core::ledger::{read_ledger, Ledger};
 use project_core::memo::Memo;
+use project_core::operate;
 use project_core::prices::{self, PriceTable};
 use project_core::programme::{self, Programme};
 use project_core::proposals::{self, Proposal};
@@ -686,6 +687,48 @@ async fn take_back_goal_result_cmd(
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || goal_results::take_back(&data, &project, &id, seq, now_secs())).await?
+}
+
+/// The Operate checklist of this project and the owner's marks on it. Window only, like the three below.
+#[tauri::command]
+async fn operate_cmd(app: tauri::AppHandle, project: Project) -> Result<operate::Page, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || operate::read(&data, &project)).await?
+}
+
+/// Say whether the project runs a service. Adds a line to the record; nothing is written into the project.
+#[tauri::command]
+async fn set_operate_cmd(app: tauri::AppHandle, project: Project, on: bool) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || operate::set_on(&data, &project, on, now_secs())).await?
+}
+
+/// Mark one line of the checklist as done. Also only a line in the record.
+#[tauri::command]
+async fn mark_operate_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    id: String,
+    note: String,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || operate::mark(&data, &project, &id, &note, now_secs())).await?
+}
+
+/// Take back the mark that was shown. Also only a line in the record.
+#[tauri::command]
+async fn take_back_operate_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    id: String,
+    seq: u64,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || operate::take_back(&data, &project, &id, seq, now_secs())).await?
 }
 
 /// The feedback the owner pasted for this project, and the goals an item can be marked with. Read-only. Window only, like the three below.
@@ -2532,6 +2575,10 @@ pub fn run() {
             goal_results_cmd,
             record_goal_result_cmd,
             take_back_goal_result_cmd,
+            operate_cmd,
+            set_operate_cmd,
+            mark_operate_cmd,
+            take_back_operate_cmd,
             feedback_cmd,
             feedback_issues_cmd,
             add_feedback_cmd,
@@ -2604,6 +2651,7 @@ mod tests {
             include_str!("../../crates/project-core/src/design_review.rs"),
             include_str!("../../crates/project-core/src/try_it.rs"),
             include_str!("../../crates/project-core/src/goal_results.rs"),
+            include_str!("../../crates/project-core/src/operate.rs"),
             include_str!("../../crates/project-core/src/feedback.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),

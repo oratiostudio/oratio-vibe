@@ -1,0 +1,11 @@
+[
+  { "id": "MON1", "group": "monitoring", "text": "Something outside the app checks that it answers, and tells you when it does not.", "item": "Check from outside that the app answers, and send an alert when it does not" },
+  { "id": "MON2", "group": "monitoring", "text": "Errors are kept where you can read them later.", "item": "Keep error logs where they can be read later" },
+  { "id": "MON3", "group": "monitoring", "text": "You are told before disk space, a quota or a spending limit runs out.", "item": "Send an alert before disk space, a quota or a spending limit runs out" },
+  { "id": "BAK1", "group": "backup", "text": "The data is copied on a schedule, without anyone having to remember.", "item": "Copy the data to a backup on a schedule" },
+  { "id": "BAK2", "group": "backup", "text": "A copy is kept away from where the app runs.", "item": "Keep a backup copy away from where the app runs" },
+  { "id": "BAK3", "group": "backup", "text": "You have restored from a copy, and the data was there.", "item": "Try restoring the data from a backup" },
+  { "id": "INC1", "group": "incident", "text": "It is written down who acts when the app is down, and how to reach them.", "item": "Write down who acts when the app is down and how to reach them" },
+  { "id": "INC2", "group": "incident", "text": "You know how to go back to the last version that worked.", "item": "Write down how to go back to the last version that worked" },
+  { "id": "INC3", "group": "incident", "text": "You know how you will tell users that something is wrong.", "item": "Write down how users are told that something is wrong" }
+]

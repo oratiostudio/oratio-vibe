@@ -127,6 +127,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
 | Plan | Try it | What to try for each goal and item, and your pass or fail. See [Try it](#try-it). |
 | Plan | Release | What a version holds, the checks before release, a draft of the release notes and how to roll back. See [Release page](#release-page). |
+| Plan | Operate | Monitoring, backup and incident lines for an app that runs a service, done when you mark them. See [Operate checklist](#operate-checklist). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -391,9 +392,9 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, the values you record for goals, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, the values you record for goals, the Operate checklist you switched on with your marks and their notes, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
   changed or added from the app (file, line, id and what was set, not the text):
-  no prompts, descriptions or file contents. The app adds no money or account names; your notes, answers and goal values are kept as you typed them.
+  no prompts, descriptions or file contents. The app adds no money or account names; your notes, answers, goal values and Operate notes are kept as you typed them.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
   was read while the app was running.
 - The app never deletes it. To delete it, quit the app and delete the file (and the `.lock` file beside it) by hand; the view
@@ -637,6 +638,15 @@ The page is not sent to a coding agent; an item you add is read by agents like a
 
 The page only reads: the app releases, tags, publishes and rolls back nothing. It is not sent to a coding agent, and under Hide private
 the project's text is hidden.
+
+## Operate checklist
+
+**Operate**, under Plan, is for a project whose app runs a service. Tick **Runs a service** to see nine lines on monitoring, backup and incidents;
+it is off until you do. A line says **Not done** until you mark it, with a short note if you like, and you can take the mark back.
+**The app checks none of them** and asks no service. **Make an item** turns a missing line into a work item through Add items, or shows the text
+to copy while “Edit items” is off.
+
+Marks are kept in the app's data folder, not in the project, and are not sent to a coding agent. Under Hide private your notes are hidden.
 
 ## Guidance notes
 

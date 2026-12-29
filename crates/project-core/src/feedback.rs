@@ -390,7 +390,7 @@ fn plain(title: &str) -> Option<String> {
 
 /// Whether a new row with this text and a goal is read as just that: work not started, tied to that goal alone, that waits for nothing, is
 /// held by nothing, and has no id, priority, check or pull request.
-fn is_plain(text: &str) -> bool {
+pub(crate) fn is_plain(text: &str) -> bool {
     let row = format!("- [ ] {text} (goal: G1)");
     let role = parse::file_role("ROADMAP.md").expect("a roadmap is a tracker");
     let read = parse::parse_markdown("ROADMAP.md", &row, &role);
