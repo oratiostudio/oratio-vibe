@@ -14,6 +14,7 @@ use project_core::handoff::{
 };
 use project_core::launches::{self, Launch};
 use project_core::ledger::{read_ledger, Ledger};
+use project_core::look_back;
 use project_core::memo::Memo;
 use project_core::operate;
 use project_core::prices::{self, PriceTable};
@@ -729,6 +730,39 @@ async fn take_back_operate_cmd(
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || operate::take_back(&data, &project, &id, seq, now_secs())).await?
+}
+
+/// The lessons of this project's milestones, and whether each rule is in its `AGENTS.md`. Window only, like the two below.
+#[tauri::command]
+async fn look_back_cmd(app: tauri::AppHandle, project: Project) -> Result<look_back::Page, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || look_back::read(&data, &project)).await?
+}
+
+/// Save a lesson of a finished milestone. Adds a line to the record; nothing is written into the project.
+#[tauri::command]
+async fn add_lesson_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    milestone: String,
+    lesson: String,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || look_back::add(&data, &project, &milestone, &lesson, now_secs())).await?
+}
+
+/// Take back the lesson that was shown. Also only a line in the record.
+#[tauri::command]
+async fn take_back_lesson_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    seq: u64,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || look_back::take_back(&data, &project, seq, now_secs())).await?
 }
 
 /// The feedback the owner pasted for this project, and the goals an item can be marked with. Read-only. Window only, like the three below.
@@ -2579,6 +2613,9 @@ pub fn run() {
             set_operate_cmd,
             mark_operate_cmd,
             take_back_operate_cmd,
+            look_back_cmd,
+            add_lesson_cmd,
+            take_back_lesson_cmd,
             feedback_cmd,
             feedback_issues_cmd,
             add_feedback_cmd,
@@ -2652,6 +2689,7 @@ mod tests {
             include_str!("../../crates/project-core/src/try_it.rs"),
             include_str!("../../crates/project-core/src/goal_results.rs"),
             include_str!("../../crates/project-core/src/operate.rs"),
+            include_str!("../../crates/project-core/src/look_back.rs"),
             include_str!("../../crates/project-core/src/feedback.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),

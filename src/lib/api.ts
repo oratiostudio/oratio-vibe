@@ -18,6 +18,7 @@ import type { Discovery } from "./discovery";
 import type { Quality } from "./quality";
 import type { Rollback } from "./release";
 import type { OperatePage } from "./operate";
+import type { LookBackPage } from "./lookBack";
 import type { Review, Screens } from "./designReview";
 import type { Marks, On, Verdict } from "./tryIt";
 import type { Results } from "./goals";
@@ -123,6 +124,10 @@ export const api = {
   setOperate: (project: Project, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_operate_cmd", { project, on }) : needsDesktop("Turning the checklist on")),
   markOperate: (project: Project, id: string, note: string): Promise<void> => (isDesktop ? invoke<void>("mark_operate_cmd", { project, id, note }) : needsDesktop("Marking a line")),
   takeBackOperate: (project: Project, id: string, seq: number): Promise<void> => (isDesktop ? invoke<void>("take_back_operate_cmd", { project, id, seq }) : needsDesktop("Taking a mark back")),
+  /** The lessons of finished milestones. Window only, like the two below. */
+  lookBack: (project: Project): Promise<LookBackPage> => (isDesktop ? invoke<LookBackPage>("look_back_cmd", { project }) : needsDesktop("The Look back page")),
+  addLesson: (project: Project, milestone: string, lesson: string): Promise<void> => (isDesktop ? invoke<void>("add_lesson_cmd", { project, milestone, lesson }) : needsDesktop("Writing a lesson")),
+  takeBackLesson: (project: Project, seq: number): Promise<void> => (isDesktop ? invoke<void>("take_back_lesson_cmd", { project, seq }) : needsDesktop("Taking a lesson back")),
   /** The feedback the owner pasted, and the goals an item can be marked with. Window only, like the three below. */
   feedback: (project: string): Promise<FeedbackPage> => (isDesktop ? invoke<FeedbackPage>("feedback_cmd", { project }) : needsDesktop("The Feedback page")),
   /** The open GitHub issues, asked for now. Only for the Feedback page. */
