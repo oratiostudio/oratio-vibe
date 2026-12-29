@@ -85,9 +85,9 @@ The same view, and each item's page, take your [guidance notes](#guidance-notes)
   (merged, active ≤14 days, idle ≤60, stale), plus open pull requests through `gh` (read-only, 12 s timeout,
   can be switched off under Settings, the gear at the top right).
 - **A folder that is not up to date**: items are read from the folder as it is, on the branch that is checked out. The app never
-  fetches or pulls. A project page says how many commits the folder is behind the default branch, and warns when a file with
+  pulls, and fetches only on your [click](#cloud-agents-and-fetching). A project page says how many commits the folder is behind the default branch, and warns when a file with
   items is newer there (finished work can still show as to do) or was changed on this branch and is not merged yet. Hand to
-  agent repeats the warning beside the approve buttons. It compares with what was last fetched, so newer merges are not seen.
+  agent repeats the warning beside the approve buttons. It compares with what was last fetched, so newer merges are not seen until you fetch.
 - A roadmap item that cites an open PR ("PR 265", "#12") is promoted from Next to Now.
 - **A committed manifest**, `.agentic/project.toml`, lets a repository name extra tracker files (such as `OWNER_ACTIONS.md`), say what kind each is,
   and declare its links to other repositories. Optional; with none, everything works as above. See [The manifest](#the-manifest).
@@ -153,7 +153,7 @@ While the app is running and not paused, it looks at every project in the folder
 | No commit for 14 days, and no change seen since the app started | every 5 minutes | every 30 minutes |
 
 Commits, branches and worktrees are noticed within about 5 seconds in every project, from the times of git's own files. New
-and removed projects are looked for every minute. Your repositories are only read: nothing is fetched. A scan started by a
+and removed projects are looked for every minute. Your repositories are only read: nothing is fetched by itself. A scan started by a
 change on your computer asks GitHub nothing and keeps the last pull requests and issues; when a look at GitHub fails, those
 stay too, and the project's page says how old they are. After failures GitHub is asked less often. A project that cannot be
 read keeps what was known and says so on its card and its page.
@@ -646,6 +646,18 @@ approves no item, lifts no rule of the project and gives no permission, and the 
 
 Only the desktop app writes notes. No MCP tool can write, change or finish one.
 
+## Cloud agents and fetching
+
+Under **Advanced, Branches & PRs**:
+
+- **Under way in draft pull requests** lists open drafts with the items they are for. A cloud agent does not work on this computer, so this is
+  how its work shows before it is done. "Not here" means that the folder has no branch of that name. The hand-off tells an agent that it may
+  open a draft early; the app opens none.
+- **Fetch from GitHub** downloads what is new, so that "behind the default branch" is up to date. It runs only when you click. It changes none
+  of your branches, tags or files, only git's record of the branches on GitHub (`refs/remotes/origin/`). It then reads the project again.
+- It works for an `origin` on github.com, over https, with the sign-in of the `gh` command where one is needed. Branches that were deleted on
+  GitHub stay, and one of the lead runner keeps its item on hold until you run `git fetch --prune`. Full rules and limits: [docs/specs/companion.md](docs/specs/companion.md), section 17.
+
 ## Lead runner (`project-runner`)
 
 A separate binary that is meant to take an approved item to a pull request, follow it, and start the next one after you merge
@@ -968,7 +980,7 @@ app does not write the manifest.
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except the starter prompt, the adopter snippet and the files that New project and Fill the gaps create, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except [Fetch from GitHub](#cloud-agents-and-fetching) on your click, the starter prompt, the adopter snippet and the files that New project and Fill the gaps create, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.
@@ -1008,7 +1020,7 @@ branch has had no commit for 14 days and nothing is running; it stays on hold un
 Cost tracking is optional, off for every project, and about figures that are commercially sensitive: cost, budgets, dollar limits and the price table. Tokens and minutes are usage figures, not money: the app shows them without the cost notice (reading another tool's usage logs has its own opt-in), but they travel by the same paths below, so the MCP server and command line still leave them out unless you allow it. What the app does:
 
 - **It sends nothing anywhere, with one exception that is off until you turn it on:** the [program lead](#the-program-lead) gives Claude Code facts about the projects you ticked, each time you click for a note. The app has no server, account or telemetry and makes no network requests of its own. The only
-  other outbound actions are your clicks (opening a `https://github.com/` link) and two programs it runs. If you leave
+  other outbound actions are your clicks (opening a `https://github.com/` link, or [Fetch from GitHub](#cloud-agents-and-fetching), which runs `git`) and two programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is running, also with its window closed if you let it stay on (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. Opening [Guardrails](#guardrails) asks about the branch rules and security settings. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
   if Claude Code is installed, the Hand to agent view reads your process list to name other coding agents running in that project, and a running lead runner is asked for its jobs over its local socket; the app passes it no project or cost data, and any requests that program makes are its own. "Pause reading by itself" stops all of these (see [With the window closed](#with-the-window-closed)).

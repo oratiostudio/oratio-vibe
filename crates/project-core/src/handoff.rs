@@ -216,7 +216,7 @@ pub fn render_handoff(r: &RunRecord, share_money: bool) -> String {
         o.push_str(&format!(
             "## Pull requests\n\nMake each pull request from a branch of its own, and put this line by itself in its description, so that the owner can\n\
              see which run it came from:\n\n    {}\n\nGive each description a part named \"Done when\": the item's acceptance check and how it was tried. For an item without a\n\
-         check, state the check that you used.\n\n",
+         check, state the check that you used.\n\nYou may open the pull request early, as a draft, so that the owner can see the work under way. Mark it ready for review when it is done.\n\n",
             sanitize(&crate::launches::run_line(id))
         ));
     }
@@ -559,6 +559,7 @@ mod tests {
         assert_eq!(crate::launches::run_ids(&md), ["0123456789abcdef"]);
         let queue = md.find(OPEN).unwrap();
         assert!(md.contains("## Pull requests") && queue > 0);
+        assert!(md.contains("early, as a draft"));
         // an older run record has none
         let old = serde_json::to_value(record()).unwrap();
         assert!(old.get("oratioRun").is_none());

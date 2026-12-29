@@ -13,6 +13,8 @@ export interface FlightRow {
   known?: boolean;
   /** A session that is still open and not at work: its last turn is over, or it was not given any. */
   idle?: boolean;
+  /** A draft pull request with no branch in the project's folder, such as a cloud agent's. */
+  away?: boolean;
   /** Shown when masked. A job's text has only numbers and its state. */
   hidden?: string;
 }
@@ -48,7 +50,7 @@ export function FlightList({ rows, hidePrivate, onOpen }: { rows: FlightRow[]; h
             <span className={`kind ${r.known === false || r.idle ? "" : "success"}`}><span aria-hidden="true">{glyph}</span> {word}</span>
             <div className="hbody">
               <span className="htitle">{text}</span>
-              <span className="hsub">{name}{r.kind === "session" && r.known !== false && (r.idle ? " · finished or idle, still open" : " · working")}</span>
+              <span className="hsub">{name}{r.kind === "session" && r.known !== false && (r.idle ? " · finished or idle, still open" : " · working")}{r.away && " · no branch of it in this folder"}</span>
             </div>
             {r.p && <button className="act" aria-label={`Open: ${text} (${name})`} onClick={() => onOpen(r.p!.path, r.id)}>Open</button>}
           </li>

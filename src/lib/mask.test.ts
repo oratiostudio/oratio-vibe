@@ -41,6 +41,11 @@ describe("Branches & PRs tab", () => {
     for (const t of ["#7", "Private item", "Private branch", "↑1 ↓0", "active"]) expect(html).toContain(t);
     expect(render(Git, { p: project({ gh: "error: llama" }), masked: true, ...sel })).not.toContain("llama");
   });
+  it("masks the title, branch and author in the details of a pull request", () => {
+    const p = project({ prs: [{ number: 7, title: "Llama PR", branch: "claude/llama", isDraft: true, url: "u", updatedAt: "", author: "robot-llama" }] });
+    masks((masked) => render(Detail, { p, useGh: false, wts: [], sel: { t: "pr", n: 7 }, onSelect: () => {}, onClose: () => {}, masked }));
+    expect(render(Detail, { p, useGh: false, wts: [], sel: { t: "pr", n: 7 }, onSelect: () => {}, onClose: () => {}, masked: true })).not.toContain("Author");
+  });
 });
 
 describe("Worktrees tab", () => {

@@ -257,7 +257,7 @@ function PrDetail({ p, n, look, onSelect, masked }: Common & { n: number; look?:
       <dl className="facts">
         {!masked && <><dt>Branch</dt><dd><code>{pr.branch}</code></dd></>}
         <dt>Checks</dt><dd><Checks state={pullChecks(look, n)} /></dd>
-        <dt>Author</dt><dd>{pr.author || "—"}</dd>
+        {!masked && <><dt>Author</dt><dd>{pr.author || "—"}</dd></>}
         <dt>Updated</dt><dd>{pr.updatedAt ? ago(Date.parse(pr.updatedAt) / 1000) : "—"}</dd>
       </dl>
       {items.length > 0 && <h3 className="h3">Roadmap items that cite it</h3>}

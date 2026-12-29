@@ -270,7 +270,6 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 
 ## 15. Not in this spec
 
-- Fetching on a click (CA13).
 - Ordering the queue by value and effort, and setting the cut line in the app.
 - Agents that write answers to open decisions, or guidance notes, back.
 - Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).
@@ -301,3 +300,47 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
   - The notes are item titles, so they can name what should not go out, and an `@name` in one mentions that account where the notes are posted on GitHub.
   - A repository that is not checked out has no milestones, marks or rollback file; only its cut line is read.
 
+## 17. CA13: cloud agents and fetching on a click
+
+`src/lib/cloud.ts`, `src/components/CloudWork.tsx` and `src-tauri/src/fetch.rs`. Advanced, Branches & PRs.
+
+- **Cloud work** shows through open draft pull requests, which the scan already reads. Each is listed with the items that the Graph ties it to
+  (the row's number, the id in the title, or the branch name), its checks, author and age. "Not here" means that the folder has no branch of
+  that name. Home's "Running now" says so too. Dependency bumps are left out. The app opens no pull request.
+- **The hand-off** says that an agent may open its pull request early, as a draft.
+- **Fetch from GitHub** is a button. Nothing else calls it: no page load, scan, timer, command line or MCP tool. It takes a project that
+  a new search of the saved folder finds.
+- **What it writes:** objects, and `refs/remotes/origin/` with its reflog. It removes no ref. No local branch, tag, working file, index, `FETCH_HEAD`,
+  configuration or `origin/HEAD`. All positions are saved, or none, and each only while the one read before still stands.
+- **How the repository's configuration is kept out:** the download runs in an empty temporary git folder in the app's data folder, with its own
+  configuration, that shares only the object store. The machine's git configuration and `GIT_*` variables are not used either.
+
+| Way in | What stops it |
+|---|---|
+| Hooks | `core.hooksPath` is the null device. Hooks defined in the configuration (`hook.*`), which that does not stop: refused |
+| `core.sshCommand`, `ext::`, `remote.*.vcs`, `insteadOf` | The address is made from owner and name as `https://github.com/...`; `GIT_ALLOW_PROTOCOL` allows only https |
+| `remote.origin.fetch`, `tagOpt`, `prune` | Fixed refspec into a namespace of the temporary folder, `--no-tags`, `--no-prune` |
+| Submodules, maintenance, gc, `fsmonitor` | Switched off, and not configured where the download runs |
+| `credential.helper`, `askPass`, prompts | Only `gh auth git-credential`, for github.com alone; no terminal, no window and no `~/.netrc` |
+| `extensions.*`, such as `refStorage` with the address of another repository | Only known ones pass, and `refStorage` only as `files` or `reftable` |
+| A tracking ref that points at a branch, or a link in the git folder | The ref is replaced and not followed; a link where git would write is refused, and so is a folder there that cannot be listed |
+| A git folder that leads on to another (`commondir`), or a `reftable` list that names files elsewhere | Refused |
+| `HEAD` on a tracking ref, so that git also writes the log of `HEAD` | Refused. The name in the reflog is always "Oratio Vibe", never the one in the configuration |
+
+- **Time limit:** 120 seconds for the download, then git and the programs it started are ended. Saving gets ten minutes, and git is asked to stop before it is ended, so that it takes its lock files away.
+- **Errors** are fixed sentences. What git prints, which can hold an address, is never shown.
+- **Hide private** hides titles, branches, authors and item texts. Nothing of this is in an MCP answer.
+- **Known limits.**
+  - A cloud agent that has not opened a draft pull request is not seen, and the app cannot tell a cloud agent from a person on another computer.
+    At most 40 open pull requests are read.
+  - Only an `origin` on github.com. Shallow and partial clones, SHA-256 repositories, those that several
+    users share (`core.sharedRepository`) and folders that belong to another user are refused. A repository that only an SSH key can
+    read needs `gh` signed in. A proxy or certificate set in git's own configuration is not used.
+  - All branches are fetched, also in a clone of a single branch. Branches deleted on GitHub stay, and one that blocks a new name stops the fetch.
+  - The fetch removes no ref. So a lead runner branch (`queue/`) that was fetched and then deleted on GitHub still holds its item: Hand to agent
+    shows it on hold, "claimed by branch queue/...", and has no button to take it back. `git fetch --prune` in a terminal ends that.
+  - On a disk that takes upper and lower case as the same, as on most Macs and Windows, nothing is fetched while two branches on GitHub differ only in that.
+  - "Not here" is not said in a folder with 60 local branches or more, because the scan lists only 60. A fork's branch is always "not here".
+  - A branch whose name is not UTF-8 is left out.
+  - A fetch that was stopped can leave unused objects, which git removes in time.
+  - It does not update the folder: the items are read from the files as they are.
