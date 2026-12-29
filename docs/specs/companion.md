@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
 Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA8 are built too (sections 8
-to 11), CA10 (section 12) and CA11 (section 13). This spec covers CA1 to CA8, CA10 and CA11.
+to 11), CA10 (section 12), CA11 (section 13) and CA12 (section 16). This spec covers CA1 to CA12.
 
 ## 1. Goal
 
@@ -271,6 +271,33 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 ## 15. Not in this spec
 
 - Fetching on a click (CA13).
-- Ordering the queue by value and effort, more than one release (CA12), and setting the cut line in the app.
+- Ordering the queue by value and effort, and setting the cut line in the app.
 - Agents that write answers to open decisions, or guidance notes, back.
 - Lead runner jobs. They keep their own prompt ([lead-runner.md](lead-runner.md)).
+
+## 16. CA12: the Release page
+
+`src/lib/release.ts` and `crates/project-core/src/release.rs`. Plan, Release shows one version at a time.
+
+- **A version** is what the files already say, and nothing new is added for it: the first release is the rows above the cut line (section 10),
+  and every milestone (`Milestone` column or `(milestone: v1)`, [managed-program.md, 6.4](managed-program.md)) is a version too. Only rows of
+  the project's own files count, not issues or code comments. With neither, the page says how to write one.
+- **What it holds:** the done items, and the open ones under the checks. How many open rows say nothing about a version is said: those
+  without a milestone, or for the first release those in a file without a cut line.
+- **Checks before release**, from what is written down and marked: the open items; of all items of the version, the Try it marks that failed,
+  are for other words, are missing or cannot be given, and the items with no "done when"; and the Quality bar ticks of the whole project.
+  The app runs none of them, and gives no verdict on whether to release.
+- **Release notes:** a draft in Markdown from the titles of the done items, shown to copy. Owner, due and milestone marks in brackets are
+  left out, and backslashes, `` ` ``, `*`, `_`, brackets and `<` `>` are escaped. At most 200 items are named.
+- **How to roll back:** `ROLLBACK.md` in the root, or else `docs/ROLLBACK.md`, shown as written, code blocks and comments included. No link is
+  followed, at most 200 KB of UTF-8 text is read and at most 100 lines or 4000 characters are shown. When it is missing or empty the page says
+  so and offers a template (`rollback_template.md`).
+- **Read-only.** The app releases, tags, publishes, pushes, rolls back and runs nothing, and writes nothing. Nothing of the page is in a
+  hand-off, prompt, MCP answer or export. Under Hide private the titles, milestone names, notes and rollback steps are hidden.
+- **Known limits.**
+  - A version has no date, tag or released state, and nothing is read from git tags or GitHub releases.
+  - Goals are not part of the checks, only items are.
+  - Lists show 30 items and count the rest.
+  - The notes are item titles, so they can name what should not go out, and an `@name` in one mentions that account where the notes are posted on GitHub.
+  - A repository that is not checked out has no milestones, marks or rollback file; only its cut line is read.
+

@@ -18,6 +18,7 @@ use project_core::programme::{self, Programme};
 use project_core::proposals::{self, Proposal};
 use project_core::quality::{self, Quality};
 use project_core::record;
+use project_core::release::{self, Rollback};
 use project_core::saved::Store;
 use project_core::settings::{self, Saved};
 use project_core::starter::write_starter;
@@ -561,6 +562,13 @@ async fn quality_cmd(app: tauri::AppHandle, project: Project) -> Result<Quality,
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || quality::read(&data, &project)).await?
+}
+
+/// How to roll back, for the Release page, from the project's `ROLLBACK.md` (read-only, only for this window).
+#[tauri::command]
+async fn rollback_cmd(project: String) -> Result<Rollback, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || release::read(&dir)).await
 }
 
 /// The Design review page: the user flows and which changes have screens, read from the project now. Window only, like the three below.
@@ -2428,6 +2436,7 @@ pub fn run() {
             brief_cmd,
             discovery_cmd,
             quality_cmd,
+            rollback_cmd,
             design_review_cmd,
             screens_cmd,
             approve_screens_cmd,
@@ -2497,6 +2506,7 @@ mod tests {
             include_str!("../../crates/project-core/src/brief.rs"),
             include_str!("../../crates/project-core/src/discovery.rs"),
             include_str!("../../crates/project-core/src/quality.rs"),
+            include_str!("../../crates/project-core/src/release.rs"),
             include_str!("../../crates/project-core/src/design_review.rs"),
             include_str!("../../crates/project-core/src/try_it.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),

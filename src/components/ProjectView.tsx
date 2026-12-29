@@ -42,6 +42,7 @@ import { GuidanceNotes } from "./GuidanceNotes";
 import { PromptPreview } from "./PromptPreview";
 import { MilestonesView } from "./MilestonesView";
 import { PrioritiesView } from "./PrioritiesView";
+import { ReleaseView } from "./ReleaseView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
 import { GuardrailsView } from "./GuardrailsView";
@@ -181,6 +182,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "quality" && <QualityView key={p.path} p={p} masked={masked} onReadiness={() => jump("ready")} />}
           {tab === "try" && <TryItView key={p.path} p={p} masked={masked} onItem={(id) => select({ t: "item", id })} onAdd={canChange && edit.on ? setAdding : undefined} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
+          {tab === "release" && <ReleaseView key={p.path} p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}

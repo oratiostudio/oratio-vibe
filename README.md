@@ -125,6 +125,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
 | Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
 | Plan | Try it | What to try for each goal and item, and your pass or fail. See [Try it](#try-it). |
+| Plan | Release | What a version holds, the checks before release, a draft of the release notes and how to roll back. See [Release page](#release-page). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -607,6 +608,19 @@ them. Where none is written down, the page says so. Try it yourself, then press 
   finishes, starts and blocks nothing. The audit export does not list marks.
 
 The marks are not sent to a coding agent, and under Hide private the texts are hidden and nothing can be marked.
+
+## Release page
+
+**Release**, under Plan, shows one version at a time: the **first release** (the rows above the cut line) or a **milestone**, as your files say it.
+
+- **What it holds and the checks before release:** the open and done items, your Try it marks on them, and the Quality bar ticks of the project.
+  **The app runs none of the checks** and does not say whether to release.
+- **Release notes** are a draft from the titles of the done items, to copy and rewrite.
+- **How to roll back** is read from `ROLLBACK.md`, or else `docs/ROLLBACK.md`. Without one the page offers a
+  [template](crates/project-core/src/rollback_template.md).
+
+The page only reads: the app releases, tags, publishes and rolls back nothing. It is not sent to a coding agent, and under Hide private
+the project's text is hidden.
 
 ## Guidance notes
 
