@@ -249,7 +249,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] CA14 Feedback inbox: issues and pasted notes turned into items tied to goals. Not tried yet in the desktop app or with real issues of others. The app does not remember which feedback became an item, and closes or answers no issue (PR #214)
 - [x] CA15 Goal results: the owner records the measured value against each success check, with no telemetry. Not tried yet in the desktop app or on Windows. The owner measures; there is no field for the day of measuring, a taken back value stays in the record file, and the values of a removed goal are not shown (PR #215)
 - [x] CA16 Operate checklist: monitoring, backup and incident items for apps that run a service. Not tried yet in the desktop app or on Windows. Nine fixed lines that a project cannot change, not reviewed by an operations specialist; the app checks no service, a mark does not age, and it does not remember which lines became items (PR #216)
-- [ ] CA17 Look back: after a milestone, turn lessons into new agent rules
+- [x] CA17 Look back: after a milestone, turn lessons into new agent rules. Not tried yet in the desktop app or on Windows. A rule is copied into `AGENTS.md` by hand: the app writes nothing into the project. Lessons go by the milestone's text, so a renamed milestone shows none, and the check is for one exact line in the root `AGENTS.md`
 
 ## Related work and follow-ups
 

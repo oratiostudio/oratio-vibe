@@ -414,3 +414,26 @@ Where there is no check or no value, the page says so.
   - The app does not remember which lines became items, so the same item can be added twice. An item that is finished does not mark its line.
   - To change a note, take the mark back and mark it again.
   - A repository that is not checked out has no list. Without a readable GitHub address, marks recorded for one are left out, and the page says so.
+
+## 21. CA17: Look back
+
+`crates/project-core/src/look_back.rs`. Plan, Look back shows the project's milestones, as the Release page takes them, and which are finished.
+
+- **Finished** means that the milestone has items and every one of them is done. Only then can a lesson be written.
+- **A lesson** is one line the owner types, at most 200 characters, without control or hidden characters. A milestone has at most 20. It can be taken back.
+- **Kept in the permanent record**, in the app's data folder, and nowhere else: a `lookBack` line with the SHA-256 digest of the milestone's text and the lesson,
+  or the `seq` of a lesson that is taken back. No words of the milestone. Worktrees of a repository share it.
+- **A rule is copied by hand.** Each lesson is shown as `- <lesson>`, the words as typed. The app appends nothing and writes nothing into the project: the only
+  writes into projects stay those the project rules list.
+- **Is it there?** The page reads `AGENTS.md` at the root of the folder, at most as much as the Discovery page reads of a file, and refuses a link. It says whether a line,
+  without the spaces around it, is exactly the rule.
+- **Not given to agents.** Lessons are in no hand-off, prompt, MCP answer or export. Under Hide private milestones and lessons are masked, and nothing can be written,
+  copied or taken back.
+- **Known limits.**
+  - A lesson goes by the milestone's text. When a milestone is renamed or removed, its lessons are not shown; they come back with the same text. Only the first 80
+    characters of a milestone are read, as everywhere in the app.
+  - The check is for one exact line: a rule that was reworded, or marked with `*`, counts as not there, and a line in a code block or comment counts as there. Only the
+    checked-out branch is read, and no `CLAUDE.md` or other file.
+  - The words are not escaped, so a lesson with Markdown or HTML in it is read as such where it is pasted. Read the line before you copy it.
+  - A repository that is not checked out has no lessons. Without a readable GitHub address, lessons recorded for one are left out, and the page says so.
+  - A taken back lesson stays in the record file.
