@@ -9,7 +9,8 @@ export interface Proposal {
 /** Says that one was discarded, so that Home counts again. */
 export const PROPOSALS_CHANGED = "oratio:proposals-changed";
 
-const COLUMNS = { decision: ["Date", "Question", "Decision", "Decided by", "Status"], risk: ["Date", "Risk", "Mitigation", "Owner", "Status"] };
+/** As in the files that New project creates (`project_draft.rs`). */
+const COLUMNS = { decision: ["ID", "Date", "Question", "Decision", "By", "Status"], risk: ["ID", "Date", "Risk", "Mitigation", "Owner", "Status"] };
 export const FILE_OF = { decision: "DECISIONS.md", risk: "RISKS.md" };
 
 /** A text that stays inside its cell: on one line, no pipe that ends the cell, also none behind a backslash, and nothing that begins HTML. */
@@ -20,13 +21,13 @@ const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
 /** The heading that a table for the row needs. */
 export const headingOf = (kind: Proposal["kind"]): string => `${row(COLUMNS[kind])}\n${row(COLUMNS[kind].map(() => "---"))}`;
 
-/** The row as the owner puts it into their file. Doing so is what decides: the day and "owner" are of the copy, as when a decision is answered in the app. */
+/** The row as the owner puts it into their file, without an id, which is theirs to give. Doing so is what decides: the day and "owner" are of the copy, as when a decision is answered in the app. */
 export const proposalRow = (p: Proposal, today = new Date()): string =>
-  row([localDay(today), cell(p.text), cell(p.answer ?? ""), ...(p.kind === "decision" ? ["owner", "Decided"] : ["", "open"])]);
+  row(["", localDay(today), cell(p.text), cell(p.answer ?? ""), ...(p.kind === "decision" ? ["owner", "Decided"] : ["", "open"])]);
 
 /** One line for Home. The names are those of projects, so they are hidden with Hide private. */
-export function proposedText(names: string[], hide: boolean): string {
-  const n = names.length, of = [...new Set(names)];
+export function proposedText(all: Proposal[], hide: boolean): string {
+  const n = all.length, of = [...new Set(all.map((p) => p.name))];
   const where = hide ? "" : ` in ${of.slice(0, 3).join(", ")}${of.length > 3 ? " and more" : ""}`;
-  return `${n} proposed ${n === 1 ? "decision or risk waits" : "decisions and risks wait"} for you${where}. Open the project, then Plan, Decisions and risks`;
+  return `${n} proposed ${n === 1 ? "decision or risk waits" : "decisions and risks wait"} for you${where}`;
 }

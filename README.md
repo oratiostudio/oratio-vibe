@@ -1190,8 +1190,8 @@ Turn on **Projects, AI drafts, Let connected AI tools draft projects**. Then ask
 Turn on **Projects, AI drafts, Let connected AI tools propose decisions and risks**. It is a switch of its own and off until you turn it on. An agent can then
 propose a decision with its answer, or a risk with what could be done about it, for a project you scan.
 
-- **A proposal counts as nothing.** Home shows a line while one waits. It stands above the log in the project, under **Plan**, **Decisions and risks**, and is in no count, brief or prompt.
-- **You confirm it in your own file.** **Copy row** copies one table row for `DECISIONS.md` or `RISKS.md`; the table heading it needs is shown beside it. The row of a decision
+- **A proposal counts as nothing.** Home shows a line while one waits. It stands under **Projects, AI drafts** and above the log in its project (**Plan**, **Decisions and risks**), and is in no count, brief or prompt.
+- **You confirm it in your own file.** **Copy row** copies one table row for `DECISIONS.md` or `RISKS.md`; the table heading it needs is shown beside it, and the ID is yours to give. The row of a decision
   says that you decided it today. The app writes nothing into the project. **Discard** deletes the proposal, also after you copied it.
 - **Private repositories.** For a private or internal repository, or one of unknown visibility, a proposal is refused unless its share switch is on.
 - **Limits.** 20 proposals wait in a project and 200 in all. They are in `proposals.json` in the app's data folder. Turning the switch off keeps them.

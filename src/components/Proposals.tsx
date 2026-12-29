@@ -40,7 +40,7 @@ export function Proposals({ p, masked }: { p: Project; masked: boolean }) {
 }
 
 /** Texts are plain text: an AI wrote them. */
-export function ProposalList({ list, masked, busy, onDiscard }: { list: Proposal[]; masked: boolean; busy: boolean; onDiscard: (id: string) => void }) {
+export function ProposalList({ list, named = false, masked, busy, onDiscard }: { list: Proposal[]; /** Say of which project each is. */ named?: boolean; masked: boolean; busy: boolean; onDiscard: (id: string) => void }) {
   const c = useCopy();
   const [refused, setRefused] = useState<string | null>(null);
   const copy = (x: Proposal) => c.copy(x.id, proposalRow(x)).then(() => setRefused(null), () => setRefused(x.id));
@@ -49,12 +49,12 @@ export function ProposalList({ list, masked, busy, onDiscard }: { list: Proposal
       <ul className="hrows declog">
         {list.map((x) => (
           <li key={x.id}>
-            <p><Label variant="attention">Proposed {x.kind}</Label> <b>{masked ? HIDDEN_TEXT : x.text}</b></p>
+            <p><Label variant="attention">Proposed {x.kind}</Label> {named && !masked && `${x.name}: `}<b>{masked ? HIDDEN_TEXT : x.text}</b></p>
             {x.answer !== null && <p>{x.kind === "risk" ? "Mitigation" : "Proposed answer"}: {masked ? HIDDEN_TEXT : x.answer}</p>}
             <p className="muted small">Proposed {ago(x.created)}</p>
             {!masked && (
               <>
-                <details><summary>Show the row and its table heading</summary><p className="muted small">For {FILE_OF[x.kind]}, or your own file for it. {x.kind === "decision" ? "The row says that you decided it today." : "The row says that the risk is open."} A table with other columns needs the row changed to fit.</p><pre className="starterbox" tabIndex={0}>{`${headingOf(x.kind)}\n${proposalRow(x)}`}</pre></details>
+                <details><summary>Show the row and its table heading</summary><p className="muted small">For {FILE_OF[x.kind]}, or your own file for it. {x.kind === "decision" ? "The row says that you decided it today." : "The row says that the risk is open."} The ID is yours to give. A table with other columns needs the row changed to fit.</p><pre className="starterbox" tabIndex={0}>{`${headingOf(x.kind)}\n${proposalRow(x)}`}</pre></details>
                 {refused === x.id && <p className="muted small" role="alert">Copying was refused. Open &quot;Show the row&quot; and copy it by hand.</p>}
                 <p className="noteacts">
                   <Button aria-label={`Copy row: ${x.text}`} onClick={() => copy(x)}>{c.done === x.id ? "Copied ✓" : "Copy row"}</Button>

@@ -6,6 +6,7 @@ import { ago } from "../lib/format";
 import { rowsText } from "../lib/gaps";
 import { proposedText } from "../lib/proposals";
 import { Modal } from "./Modal";
+import { ProposalList } from "./Proposals";
 import { useCopy } from "./ui";
 
 /** A line on Home while a draft waits, and one while a proposed decision or risk does. */
@@ -14,7 +15,7 @@ export function AiDraftsNote({ state, hidePrivate, onOpen }: { state: AiDrafts |
   return (
     <>
       {waiting(state.drafts).length > 0 && <section className="panel ai-note" aria-label="Project drafts"><span>{waitingText(state.drafts, hidePrivate)}.</span><Button onClick={onOpen}>See drafts</Button></section>}
-      {state.proposed.length > 0 && <section className="panel ai-note" aria-label="Proposed decisions and risks"><span>{proposedText(state.proposed, hidePrivate)}.</span></section>}
+      {state.proposed.length > 0 && <section className="panel ai-note" aria-label="Proposed decisions and risks"><span>{proposedText(state.proposed, hidePrivate)}.</span><Button onClick={onOpen}>See proposals</Button></section>}
     </>
   );
 }
@@ -35,9 +36,10 @@ export function AiDraftsDialog({ state, hidePrivate, onChange, shown, onReview, 
         <h3 ref={head} tabIndex={-1}>Projects drafted by an AI tool</h3>
         <p>An AI tool that is connected over MCP can suggest answers and texts for a new project. Nothing is decided and no file is created until you have looked at it here.</p>
         <label className="ai-switch"><input type="checkbox" checked={state.on} disabled={busy} onChange={(e) => run(api.allowAiDrafts(e.target.checked))} /> <span><b>Let connected AI tools draft projects</b><span className="hsub">They can save drafts in this app&apos;s own folder, and nothing in a project. Turning it off keeps the drafts you have.</span></span></label>
-        <label className="ai-switch"><input type="checkbox" checked={state.propose} disabled={busy} onChange={(e) => run(api.allowProposals(e.target.checked))} /> <span><b>Let connected AI tools propose decisions and risks</b><span className="hsub">For the projects you scan. They are saved in this app&apos;s own folder and count as nothing until you copy a row into the project&apos;s file. You see them in the project, under Plan, Decisions and risks. Turning it off keeps those you have.</span></span></label>
+        <label className="ai-switch"><input type="checkbox" checked={state.propose} disabled={busy} onChange={(e) => run(api.allowProposals(e.target.checked))} /> <span><b>Let connected AI tools propose decisions and risks</b><span className="hsub">For the projects you scan. They are saved in this app&apos;s own folder and count as nothing until you copy a row into the project&apos;s file. You see them here and in the project, under Plan, Decisions and risks. Turning it off keeps those you have.</span></span></label>
         {(error ?? state.error) && <Flash variant="danger"><span role="alert">{error ?? state.error}</span></Flash>}
         {hidePrivate && state.drafts.length > 0 ? <p>Turn off &quot;Hide private&quot; to see the drafts.</p> : <DraftList drafts={state.drafts} on={state.on} busy={busy} shown={shown} onReview={onReview} onAdd={onAdd} onRemove={(id) => run(api.removeAiDraft(id))} />}
+        {state.proposed.length > 0 && <><h3>Proposed decisions and risks</h3><ProposalList named list={state.proposed} masked={hidePrivate} busy={busy} onDiscard={(id) => { head.current?.focus(); run(api.discardProposal(id).then(api.aiDrafts)); }} /></>}
       </div>
     </Modal>
   );

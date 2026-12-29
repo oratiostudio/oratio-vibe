@@ -253,9 +253,9 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 - **Refused** while the switch "Let connected AI tools propose decisions and risks" (Projects, AI drafts) is off, for a repository that is private, internal or of unknown
   visibility unless "share private items" is on (the rule of guidance notes, worktrees included), for one that is not checked out, and with any other field.
 - **Counts as nothing.** The log, "Needs you", the brief, hand-offs, prompts, exports and MCP answers read the project's files, not the proposals. No tool lists a proposal or says
-  what became of it. Home shows one line while something waits.
-- **Confirmed by hand.** Plan, Decisions and risks shows each with "Copy row" and "Discard". The row has the columns Date, Question, Decision, Decided by and Status, or Date, Risk, Mitigation,
-  Owner and Status, and the heading is shown with it. A decision's row says the day of the copy, "owner" and "Decided", as when the owner answers one in the app; a risk's says "open" and names nobody.
+  what became of it. Home shows one line while something waits, which opens Projects, AI drafts. That dialog lists the proposals of all projects.
+- **Confirmed by hand.** Plan, Decisions and risks shows each with "Copy row" and "Discard". The row has the columns of the files that New project creates: ID, Date, Question, Decision, By and Status, or ID, Date, Risk, Mitigation,
+  Owner and Status. The ID is left empty for the owner, and the heading is shown with it. A decision's row says the day of the copy, "owner" and "Decided", as when the owner answers one in the app; a risk's says "open" and names nobody.
   There is no "Add to file" button and no write into a project.
 - **Data, not instructions.** Text is one line without characters that show nothing, and is shown as text. In the row a pipe is escaped, also behind a backslash, and `<` before a letter, `/`, `!`
   or `?` gets a space, so that neither the row nor its table ends early.
@@ -265,7 +265,7 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 - **Known limits.**
   - The app cannot tell whether a copied row was pasted, so the owner discards the proposal afterwards. A discarded one can be proposed again.
   - The row has fixed columns. For a table with others the owner changes it. A link or image in the text stays as Markdown and works once it is in the file.
-  - Proposals made before a repository became private, or before a switch was turned off, stay until they are discarded. Those of a project that is no longer scanned are not shown and still count to the 200.
+  - Proposals made before a repository became private, or before a switch was turned off, stay until they are discarded. Those of a folder that was moved or is no longer scanned are only in AI drafts, with the name the project had.
   - The permanent record and the audit export do not list proposals. Which tool made one is not known.
 
 ## 15. Not in this spec

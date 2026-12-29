@@ -1148,8 +1148,8 @@ struct AiDrafts {
     drafts: Vec<project_core::ai_drafts::Idea>,
     /// Whether they may propose decisions and risks: a switch of its own.
     propose: bool,
-    /// The project's name for each decision or risk that is proposed.
-    proposed: Vec<String>,
+    /// Every decision or risk that is proposed, also for a folder that was moved or is no longer scanned.
+    proposed: Vec<Proposal>,
     /// Why the drafts or the proposals could not be read.
     error: Option<String>,
 }
@@ -1160,7 +1160,7 @@ fn ai_drafts(data: &Path) -> AiDrafts {
         Err(e) => (vec![], Some(e)),
     };
     let (proposed, unread) = match proposals::all(data) {
-        Ok(all) => (all.into_iter().map(|p| p.name).collect(), None),
+        Ok(all) => (all, None),
         Err(e) => (vec![], Some(e)),
     };
     AiDrafts {

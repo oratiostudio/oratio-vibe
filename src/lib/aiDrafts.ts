@@ -1,5 +1,6 @@
 /** Projects that a connected AI tool drafted over MCP, for the owner to confirm (docs/specs/guided-start.md, section 7). */
 import { emptyAbout, type About } from "./newProject";
+import type { Proposal } from "./proposals";
 import { isChanged } from "./survey";
 
 export interface Suggested { choice: string | null; text: string | null; names: string[] }
@@ -11,7 +12,7 @@ export interface AiDraft {
 }
 export interface AiDrafts {
   on: boolean; drafts: AiDraft[];
-  /** Whether AI tools may propose decisions and risks. */ propose: boolean; /** The project's name for each one that waits. */ proposed: string[];
+  /** Whether AI tools may propose decisions and risks. */ propose: boolean; /** Those that wait, of every project. */ proposed: Proposal[];
   error: string | null;
 }
 

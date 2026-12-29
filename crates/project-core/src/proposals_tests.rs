@@ -189,14 +189,21 @@ fn a_link_in_place_of_a_file_is_refused() {
 /// The rows that `proposalRow` in src/lib/proposals.ts copies, as its test has them.
 #[test]
 fn a_copied_row_is_read_as_one_row_of_the_log() {
-    let table = "| Date | Question | Decision | Decided by | Status |\n|---|---|---|---|---|\n| 2026-12-28 | A \\| B \\ \\| C? | x < /table> \\| y | owner | Decided |\n";
-    let d = crate::decisions::parse("DECISIONS.md", table, LogKind::Decision);
+    // under the headings of the files that the app creates
+    let own = |kind: &str| {
+        let text = include_str!("project_draft.rs");
+        let at = text.find(&format!("| ID | Date | {kind} |")).unwrap();
+        text[at..].split_once("\\n").unwrap().0.to_string() + "\n|---|---|---|---|---|---|\n"
+    };
+    let table = own("Question")
+        + "|  | 2026-12-28 | A \\| B \\ \\| C? | x < /table> \\| y | owner | Decided |\n";
+    let d = crate::decisions::parse("DECISIONS.md", &table, LogKind::Decision);
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].text, "A | B \\ | C?");
     assert_eq!(d[0].state, crate::decisions::LogState::Closed);
     assert_eq!(d[0].by.as_deref(), Some("owner"));
-    let table = "| Date | Risk | Mitigation | Owner | Status |\n|---|---|---|---|---|\n| 2026-12-28 | The oven breaks |  |  | open |\n";
-    let r = crate::decisions::parse("RISKS.md", table, LogKind::Risk);
+    let table = own("Risk") + "|  | 2026-12-28 | The oven breaks |  |  | open |\n";
+    let r = crate::decisions::parse("RISKS.md", &table, LogKind::Risk);
     assert_eq!((r.len(), &r[0].answer), (1, &None));
     assert_eq!(r[0].state, crate::decisions::LogState::Open);
 }

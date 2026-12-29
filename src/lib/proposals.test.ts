@@ -14,18 +14,18 @@ const cells = (row: string) => row.match(/(?:\\.|[^|\\])+/g)!.map((c) => c.trim(
 describe("decisions and risks an AI tool proposed", () => {
   // crates/project-core/src/proposals_tests.rs reads the same rows back
   it("copies one row that fits its heading", () => {
-    expect(proposalRow(prop({ text: "A | B \\| C?", answer: "x </table> | y" }), day)).toBe("| 2026-12-28 | A \\| B \\ \\| C? | x < /table> \\| y | owner | Decided |");
-    expect(proposalRow(prop({ kind: "risk", text: "The oven breaks", answer: null }), day)).toBe("| 2026-12-28 | The oven breaks |  |  | open |");
-    expect(headingOf("risk")).toBe("| Date | Risk | Mitigation | Owner | Status |\n| --- | --- | --- | --- | --- |");
+    expect(proposalRow(prop({ text: "A | B \\| C?", answer: "x </table> | y" }), day)).toBe("|  | 2026-12-28 | A \\| B \\ \\| C? | x < /table> \\| y | owner | Decided |");
+    expect(proposalRow(prop({ kind: "risk", text: "The oven breaks", answer: null }), day)).toBe("|  | 2026-12-28 | The oven breaks |  |  | open |");
+    expect(headingOf("risk")).toBe("| ID | Date | Risk | Mitigation | Owner | Status |\n| --- | --- | --- | --- | --- | --- |");
   });
   it("cannot leave its cell or its line", () => {
     for (const bad of ["a|b", "a\\|b", "a\\\\|b", "a\\\\\\|b", "|", "\\", "a\n| x | y |", "a\r\n\n# Heading", "a\u2028| b", "<!-- a", "</td></table><b>x"]) {
       const row = proposalRow(prop({ text: bad, answer: bad }), day);
       expect(row).not.toMatch(/[\r\n\u2028\u2029]/);
-      expect(cells(row), row).toHaveLength(5);
-      expect(cells(row)[4]).toBe("Decided");
+      expect(cells(row), row).toHaveLength(6);
+      expect(cells(row)[5]).toBe("Decided");
       // as the app reads it
-      expect(row.replaceAll("\\|", "").match(/\|/g), row).toHaveLength(6);
+      expect(row.replaceAll("\\|", "").match(/\|/g), row).toHaveLength(7);
       expect(cell(bad)).not.toMatch(/<[a-z/!?]/i);
     }
   });
@@ -35,6 +35,11 @@ describe("decisions and risks an AI tool proposed", () => {
     expect(out).not.toContain("<img");
     for (const t of ["Proposed decision", "Copy row", "Discard", "The brown llama"]) expect(out).toContain(t);
   });
+  it("names the project where those of several are listed", () => {
+    const all = (masked: boolean) => renderToStaticMarkup(createElement(ProposalList, { list: [prop()], named: true, masked, busy: false, onDiscard: () => {} }));
+    expect(all(false)).toContain("llama-app: ");
+    expect(all(true)).not.toContain("llama");
+  });
   it("is masked under Hide private, without a way to copy", () => {
     const out = html([prop(), prop({ id: "b", kind: "risk" })], true);
     expect(out).not.toContain("llama");
@@ -42,11 +47,11 @@ describe("decisions and risks an AI tool proposed", () => {
     expect(out).toContain("Proposed risk");
   });
   it("is said on Home while one waits, without names under Hide private", () => {
-    expect(proposedText(["a", "a", "b"], false)).toContain("3 proposed decisions and risks wait for you in a, b.");
-    expect(proposedText(["llama-app"], true)).toContain("1 proposed decision or risk waits for you.");
-    const note = (proposed: string[]) => renderToStaticMarkup(createElement(AiDraftsNote, { state: { on: false, drafts: [], propose: true, proposed, error: null }, hidePrivate: true, onOpen: () => {} }));
+    expect(proposedText(["a", "a", "b"].map((name) => prop({ name })), false)).toContain("3 proposed decisions and risks wait for you in a, b");
+    expect(proposedText([prop()], true)).toContain("1 proposed decision or risk waits for you");
+    const note = (proposed: Proposal[]) => renderToStaticMarkup(createElement(AiDraftsNote, { state: { on: false, drafts: [], propose: true, proposed, error: null }, hidePrivate: true, onOpen: () => {} }));
     expect(note([])).toBe("");
-    expect(note(["llama-app"])).toContain("waits for you");
-    expect(note(["llama-app"])).not.toContain("llama");
+    expect(note([prop()])).toContain("waits for you");
+    expect(note([prop()])).not.toContain("llama");
   });
 });
