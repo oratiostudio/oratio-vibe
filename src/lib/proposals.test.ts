@@ -14,7 +14,7 @@ const cells = (row: string) => row.match(/(?:\\.|[^|\\])+/g)!.map((c) => c.trim(
 describe("decisions and risks an AI tool proposed", () => {
   // crates/project-core/src/proposals_tests.rs reads the same rows back
   it("copies one row that fits its heading", () => {
-    expect(proposalRow(prop({ text: "A | B \\| C?", answer: "x </table> | y" }), day)).toBe("|  | 2026-12-28 | A \\| B \\ \\| C? | x < /table> \\| y | owner | Decided |");
+    expect(proposalRow(prop({ text: "A | B \\| C?", answer: "x </table> | y" }), day)).toBe("|  | 2026-12-28 | A \\| B \\\\\\| C? | x < /table> \\| y | owner | Decided |");
     expect(proposalRow(prop({ kind: "risk", text: "The oven breaks", answer: null }), day)).toBe("|  | 2026-12-28 | The oven breaks |  |  | open |");
     expect(headingOf("risk")).toBe("| ID | Date | Risk | Mitigation | Owner | Status |\n| --- | --- | --- | --- | --- | --- |");
   });

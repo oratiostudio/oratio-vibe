@@ -13,9 +13,9 @@ export const PROPOSALS_CHANGED = "oratio:proposals-changed";
 const COLUMNS = { decision: ["ID", "Date", "Question", "Decision", "By", "Status"], risk: ["ID", "Date", "Risk", "Mitigation", "Owner", "Status"] };
 export const FILE_OF = { decision: "DECISIONS.md", risk: "RISKS.md" };
 
-/** A text that stays inside its cell: on one line, no pipe that ends the cell, also none behind a backslash, and nothing that begins HTML. */
+/** A text that stays inside its cell: on one line, every backslash and then every pipe escaped, so that no pipe ends the cell, and nothing that begins HTML. */
 export const cell = (s: string): string =>
-  s.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim().replace(/<(?=[a-z/!?])/gi, "< ").replace(/\\(?=\|)/g, "\\ ").replace(/\|/g, "\\|");
+  s.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim().replace(/<(?=[a-z/!?])/gi, "< ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
 const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
 /** The heading that a table for the row needs. */

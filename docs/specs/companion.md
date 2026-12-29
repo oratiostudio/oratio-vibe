@@ -257,7 +257,7 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 - **Confirmed by hand.** Plan, Decisions and risks shows each with "Copy row" and "Discard". The row has the columns of the files that New project creates: ID, Date, Question, Decision, By and Status, or ID, Date, Risk, Mitigation,
   Owner and Status. The ID is left empty for the owner, and the heading is shown with it. A decision's row says the day of the copy, "owner" and "Decided", as when the owner answers one in the app; a risk's says "open" and names nobody.
   There is no "Add to file" button and no write into a project.
-- **Data, not instructions.** Text is one line without characters that show nothing, and is shown as text. In the row a pipe is escaped, also behind a backslash, and `<` before a letter, `/`, `!`
+- **Data, not instructions.** Text is one line without characters that show nothing, and is shown as text. In the row every backslash and every pipe is escaped (the app's own log shows such a backslash doubled), and `<` before a letter, `/`, `!`
   or `?` gets a space, so that neither the row nor its table ends early.
 - **Kept** in `proposals.json`, with the switch in `proposals-allowed.json`. Written under a lock, links refused, a file that cannot be read never written over. At most 20 wait in a
   project and 200 in all; the same proposal twice is kept once. Worktrees of a repository share them.

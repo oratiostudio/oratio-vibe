@@ -196,10 +196,11 @@ fn a_copied_row_is_read_as_one_row_of_the_log() {
         text[at..].split_once("\\n").unwrap().0.to_string() + "\n|---|---|---|---|---|---|\n"
     };
     let table = own("Question")
-        + "|  | 2026-12-28 | A \\| B \\ \\| C? | x < /table> \\| y | owner | Decided |\n";
+        + "|  | 2026-12-28 | A \\| B \\\\\\| C? | x < /table> \\| y | owner | Decided |\n";
     let d = crate::decisions::parse("DECISIONS.md", &table, LogKind::Decision);
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].text, "A | B \\ | C?");
+    // GitHub shows a doubled backslash as one; the app's own log shows both
+    assert_eq!(d[0].text, "A | B \\\\| C?");
     assert_eq!(d[0].state, crate::decisions::LogState::Closed);
     assert_eq!(d[0].by.as_deref(), Some("owner"));
     let table = own("Risk") + "|  | 2026-12-28 | The oven breaks |  |  | open |\n";
