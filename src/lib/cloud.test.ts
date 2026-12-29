@@ -28,6 +28,9 @@ const list = (masked: boolean, o = {}) => renderToStaticMarkup(createElement(Dra
 describe("work in draft pull requests", () => {
   it("is every draft but dependency bumps, and says which have no branch here", () => {
     expect(draftPulls(p).map((x) => [x.number, isAway(p, x)])).toEqual([[1, true], [4, false], [5, true]]);
+    // a scan lists 60 branches, so a longer list may have left it out
+    const many = Array.from({ length: 60 }, (_, n) => ({ name: `b${n}` })) as Project["branches"];
+    expect(isAway({ branches: many }, pr(1))).toBe(false);
   });
   it("is tied to the items the graph tied it to", () => {
     expect([...tiedItems(p, graph)]).toEqual([[1, [item]]]);
@@ -76,7 +79,8 @@ describe("fetching", () => {
     expect(button).not.toContain("click()");
   });
   it("says what came", () => {
-    expect(fetchedText({ moved: 1, added: 2 })).toBe("Fetched: 1 branch moved, 2 branches new here. Your own branches and files are as they were.");
-    expect(fetchedText({ moved: 0, added: 0 })).toBe("Fetched: nothing new on GitHub.");
+    expect(fetchedText({ moved: 1, added: 2, gone: 0 })).toBe("Fetched: 1 branch moved, 2 branches new here. Your own branches and files are as they were.");
+    expect(fetchedText({ moved: 0, added: 0, gone: 1 })).toContain("1 runner branch gone.");
+    expect(fetchedText({ moved: 0, added: 0, gone: 0 })).toBe("Fetched: nothing new on GitHub.");
   });
 });

@@ -49,7 +49,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
 - **Fetch from GitHub** (Branches & PRs, desktop app only, `src-tauri/src/fetch.rs`) runs only on the owner's click, for a project that a new search of the saved folder finds. It writes objects and
   `refs/remotes/origin/` with their reflog, and no branch, tag, file, index or configuration. The address is always `https://github.com/<owner>/<name>.git`, made from `origin`, and git may use only https.
   The download runs in an empty temporary git folder that shares only the object store, so no setting of the repository or the machine applies to it: no hook, SSH command, credential helper, address rewrite, submodule or
-  maintenance. Then one `git update-ref`, with hooks off, saves the positions; a repository whose configuration defines hooks (`hook.*`) is refused, and so is one with links where it would write. Only `gh auth git-credential` can give a sign-in,
+  maintenance. Then one `git update-ref`, with hooks off, saves the positions; a repository whose configuration defines hooks (`hook.*`) is refused, and so is one with links where it would write or a git extension that could move its refs elsewhere. Only `gh auth git-credential` can give a sign-in (`~/.netrc` is not read),
   nothing prompts, the download ends after 120 seconds, and errors are fixed sentences that never hold what git printed. Unit tests cover these with real repositories.
 - **Guarded cleanup is the only other write into a repository** (Worktrees view, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The

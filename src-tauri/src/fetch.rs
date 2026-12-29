@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,7 @@ const LOCAL_TIME: Duration = Duration::from_secs(30);
 const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 const TRACKING: &str = "refs/remotes/origin/";
 const NEW: &str = "refs/new/";
+const EXTENSION: &str = "This repository uses a git extension that the app does not know, so it is not fetched. Use git fetch in a terminal.";
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +40,8 @@ pub struct Fetched {
     pub moved: usize,
     /// Branches of `origin` that were not known here.
     pub added: usize,
+    /// The lead runner's branches that are gone on `origin`, so that they no longer hold an item.
+    pub gone: usize,
 }
 
 /// Where to fetch from. The app only ever makes one with [`github`]; the tests use a folder.
@@ -98,7 +102,10 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
     let objects = common.join("objects");
     let there = |args: &[&str], input: String, limit| {
         let mut c = git(&temp.0, from.protocol).map_err(Failed::Said)?;
-        c.env("GIT_OBJECT_DIRECTORY", shown(&objects)).args(args);
+        // git's https reads a sign-in from ~/.netrc by itself: here it finds none
+        c.env("GIT_OBJECT_DIRECTORY", shown(&objects))
+            .env("HOME", shown(&temp.0))
+            .args(args);
         output(c, input, limit)
     };
     let failed = |_| "The fetch could not be prepared. Nothing was changed.".to_string();
@@ -153,7 +160,7 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
             "--stdin",
         ]);
         output(c, orders, LOCAL_TIME).map_err(|_| {
-            "The new positions could not be saved, so none was. Something else may be using the repository, or a branch that was deleted on GitHub is in the way: run git fetch --prune in a terminal."
+            "The new positions could not be saved, so none was. Something else may be using the repository, or a branch that was deleted on GitHub is in the way, or two names there differ only in upper and lower case: run git fetch --prune in a terminal."
         })?;
     }
     Ok(fetched)
@@ -178,6 +185,16 @@ fn orders(before: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> 
                 text.push_str(&format!("create {to} {sha}\n"));
                 fetched.added += 1;
             }
+        }
+    }
+    // the scan reads one of these as a claim on its item, and nothing else would ever end that
+    for (name, old) in before {
+        let gone = name
+            .strip_prefix(TRACKING)
+            .is_some_and(|b| b.starts_with("queue/") && !new.contains_key(&format!("{NEW}{b}")));
+        if gone {
+            text.push_str(&format!("delete {name} {old}\n"));
+            fetched.gone += 1;
         }
     }
     (text, fetched)
@@ -224,23 +241,45 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
         {
             return Err("This is a partial clone, which the app does not fetch. Use git fetch in a terminal.".into());
         }
+        // this one can also be the address of another repository, whose refs would be written then
+        if key == "extensions.refstorage" {
+            let set = query(dir, &["config", "--get-all", &key])?;
+            if set.lines().any(|v| !["files", "reftable"].contains(&v)) {
+                return Err(EXTENSION.into());
+            }
+        }
+        // an extension can change where git reads and writes, so only known ones pass
+        if key.strip_prefix("extensions.").is_some_and(|e| {
+            ![
+                "noop",
+                "noop-v1",
+                "objectformat",
+                "preciousobjects",
+                "refstorage",
+                "worktreeconfig",
+            ]
+            .contains(&e)
+        }) {
+            return Err(EXTENSION.into());
+        }
     }
-    let linked = [
+    let own = [
         "objects",
-        "objects/pack",
         "refs",
         "refs/remotes",
-        "refs/remotes/origin",
         "logs",
         "logs/refs",
         "logs/refs/remotes",
-        "logs/refs/remotes/origin",
-    ]
-    .iter()
-    .any(|p| common.join(p).is_symlink())
+        "reftable",
+    ];
+    let is_link = |p: &Path| p.is_symlink();
+    let linked = own.iter().any(|p| is_link(&common.join(p)))
+        // new objects go into the folders right below
+        || std::fs::read_dir(common.join("objects"))
+            .is_ok_and(|all| all.flatten().any(|e| is_link(&e.path())))
         || ["refs/remotes/origin", "logs/refs/remotes/origin"]
             .iter()
-            .any(|p| holds_link(&common.join(p)));
+            .any(|p| is_link(&common.join(p)) || holds_link(&common.join(p)));
     if linked {
         return Err("A folder inside the repository's git folder is a link, so the app does not write there.".into());
     }
@@ -314,8 +353,12 @@ fn git(dir: &Path, protocol: &str) -> Result<Command, String> {
     // gh's own sign-in, for github.com only. It is not asked for a public repository.
     if let Some(gh) = find_bin("gh").filter(|p| p.is_absolute()) {
         let gh = sh_quote(&gh.to_string_lossy());
+        // gh finds its sign-in from the real home, which the download is not given
+        let home = std::env::var_os("HOME").map_or(String::new(), |h| {
+            format!("HOME={} ", sh_quote(&h.to_string_lossy()))
+        });
         set(&format!(
-            "credential.https://github.com.helper=!{gh} auth git-credential"
+            "credential.https://github.com.helper=!{home}{gh} auth git-credential"
         ));
     }
     c.env("GIT_CONFIG_GLOBAL", NULL_DEVICE)
@@ -364,6 +407,8 @@ impl Failed {
             "GitHub did not let the app read this repository. Check with gh auth status that gh is signed in with an account that may."
         } else if has(&["Could not resolve", "Failed to connect", "Couldn't connect", "Connection", "timed out"]) {
             "GitHub could not be reached. Nothing was changed."
+        } else if text.contains("case-insensitive") {
+            "Two branches on GitHub differ only in upper and lower case, which this disk cannot hold. Nothing was changed."
         } else {
             "git could not fetch. Run git fetch in a terminal to see why."
         }
@@ -391,12 +436,14 @@ fn output(mut c: Command, input: String, limit: Duration) -> Result<String, Fail
     std::thread::spawn(move || {
         let _ = to.write_all(input.as_bytes());
     });
-    fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    fn drain(mut r: impl Read + Send + 'static) -> Receiver<String> {
+        let (to, from) = channel();
         std::thread::spawn(move || {
             let mut b = Vec::new();
             let _ = r.read_to_end(&mut b);
-            String::from_utf8_lossy(&b).into_owned()
-        })
+            let _ = to.send(String::from_utf8_lossy(&b).into_owned());
+        });
+        from
     }
     let out = drain(child.stdout.take().expect("piped"));
     let err = drain(child.stderr.take().expect("piped"));
@@ -413,10 +460,20 @@ fn output(mut c: Command, input: String, limit: Duration) -> Result<String, Fail
             }
         }
     };
-    let (out, err) = (
-        out.join().unwrap_or_default(),
-        err.join().unwrap_or_default(),
-    );
+    // a program that git left behind can hold these open
+    let rest = || {
+        limit
+            .saturating_sub(start.elapsed())
+            .max(Duration::from_secs(1))
+    };
+    let both = out
+        .recv_timeout(rest())
+        .and_then(|out| Ok((out, err.recv_timeout(rest())?)));
+    let Ok((out, err)) = both else {
+        tree.reaped();
+        tree.kill();
+        return Err(Failed::TimedOut);
+    };
     if status.success() {
         Ok(out)
     } else {

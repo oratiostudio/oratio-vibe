@@ -7,8 +7,11 @@ const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 /** The drafts that somebody works on. */
 export const draftPulls = (p: Pick<Project, "prs">): Pr[] => p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch));
 
-/** No branch here is its branch: it is worked on in the cloud, on another computer or in the lead runner's own clone. */
-export const isAway = (p: Pick<Project, "branches">, x: Pr): boolean => !!x.fork || !p.branches.some((b) => b.name === x.branch);
+/** The most branches a scan lists (`MAX_BRANCHES` in scan.rs). */
+const MOST_BRANCHES = 60;
+
+/** No branch here is its branch: it is worked on in the cloud, on another computer or in the lead runner's own clone. Not said of a list that may be cut. */
+export const isAway = (p: Pick<Project, "branches">, x: Pr): boolean => !!x.fork || (p.branches.length < MOST_BRANCHES && !p.branches.some((b) => b.name === x.branch));
 
 /** The items that the graph tied each pull request to. `p` is the scan the graph was made from. */
 export function tiedItems(p: Pick<Project, "items">, g: Graph): Map<number, Item[]> {
@@ -22,11 +25,11 @@ export function tiedItems(p: Pick<Project, "items">, g: Graph): Map<number, Item
   return out;
 }
 
-export interface Fetched { moved: number; added: number }
+export interface Fetched { moved: number; added: number; /** Runner branches that are gone on GitHub. */ gone: number }
 
 const branches = (n: number) => `${n} ${n === 1 ? "branch" : "branches"}`;
 
 export function fetchedText(f: Fetched): string {
-  const said = [f.moved > 0 && `${branches(f.moved)} moved`, f.added > 0 && `${branches(f.added)} new here`].filter(Boolean);
+  const said = [f.moved > 0 && `${branches(f.moved)} moved`, f.added > 0 && `${branches(f.added)} new here`, f.gone > 0 && `${f.gone} runner ${f.gone === 1 ? "branch" : "branches"} gone`].filter(Boolean);
   return said.length ? `Fetched: ${said.join(", ")}. Your own branches and files are as they were.` : "Fetched: nothing new on GitHub.";
 }

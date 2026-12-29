@@ -321,7 +321,8 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 | `core.sshCommand`, `ext::`, `remote.*.vcs`, `insteadOf` | The address is made from owner and name as `https://github.com/...`; `GIT_ALLOW_PROTOCOL` allows only https |
 | `remote.origin.fetch`, `tagOpt`, `prune` | Fixed refspec into a namespace of the temporary folder, `--no-tags`, `--no-prune` |
 | Submodules, maintenance, gc, `fsmonitor` | Switched off, and not configured where the download runs |
-| `credential.helper`, `askPass`, prompts | Only `gh auth git-credential`, for github.com alone; no terminal and no window |
+| `credential.helper`, `askPass`, prompts | Only `gh auth git-credential`, for github.com alone; no terminal, no window and no `~/.netrc` |
+| `extensions.*`, such as `refStorage` with the address of another repository | Only known ones pass, and `refStorage` only as `files` or `reftable` |
 | A tracking ref that points at a branch, or a link in the git folder | The ref is replaced and not followed; a link is refused |
 
 - **Time limit:** 120 seconds for the download, then git and the programs it started are ended.
@@ -333,5 +334,8 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
   - Only an `origin` on github.com. Shallow and partial clones and SHA-256 repositories are refused. A repository that only an SSH key can
     read needs `gh` signed in. A proxy or certificate set in git's own configuration is not used.
   - All branches are fetched, also in a clone of a single branch. Branches deleted on GitHub stay, and one that blocks a new name stops the fetch.
+    Only the lead runner's (`queue/`) are removed, because one that is gone would hold its item for ever.
+  - On a disk that takes upper and lower case as the same, as on most Macs and Windows, nothing is fetched while two branches on GitHub differ only in that.
+  - "Not here" is not said in a folder with 60 local branches or more, because the scan lists only 60. A fork's branch is always "not here".
   - A fetch that was stopped can leave unused objects, which git removes in time.
   - It does not update the folder: the items are read from the files as they are.

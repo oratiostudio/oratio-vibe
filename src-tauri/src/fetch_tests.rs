@@ -1,6 +1,8 @@
 use super::*;
 use std::net::TcpListener;
 
+const ASKS: &[u8] = b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
 /// A project, the repository it was cloned from, and a data folder.
 struct Fix {
     dir: tempfile::TempDir,
@@ -141,7 +143,14 @@ fn names(dir: &Path) -> Vec<String> {
 fn only_tracking_refs_and_objects_change() {
     let f = Fix::new();
     let before = f.rest();
-    assert_eq!(f.fetch().unwrap(), Fetched { moved: 1, added: 2 });
+    assert_eq!(
+        f.fetch().unwrap(),
+        Fetched {
+            moved: 1,
+            added: 2,
+            gone: 0
+        }
+    );
     assert_eq!(f.rest(), before);
     for branch in ["main", "mine", "agent/work"] {
         assert_eq!(f.tracking(branch), f.tip(), "{branch}");
@@ -322,7 +331,12 @@ fn a_tracking_ref_that_points_at_a_branch_does_not_move_the_branch() {
 #[cfg(unix)]
 #[test]
 fn a_linked_folder_in_the_git_folder_is_refused() {
-    for at in ["refs/remotes/origin", "refs/remotes/origin/agent"] {
+    for at in [
+        "refs/remotes/origin",
+        "refs/remotes/origin/agent",
+        "objects/zz",
+        "reftable",
+    ] {
         let f = Fix::new();
         let git = f.project().join(".git");
         let at = git.join(at);
@@ -344,6 +358,8 @@ fn orders_leave_out_head_and_expect_the_old_position() {
     let before = map(&[
         ("refs/remotes/origin/a", "1"),
         ("refs/remotes/origin/b", "1"),
+        ("refs/remotes/origin/old", "1"),
+        ("refs/remotes/origin/queue/old-j1a1", "1"),
     ]);
     let new = map(&[
         ("refs/new/HEAD", "2"),
@@ -354,9 +370,16 @@ fn orders_leave_out_head_and_expect_the_old_position() {
     let (text, fetched) = orders(&before, &new);
     assert_eq!(
         text,
-        "update refs/remotes/origin/a 2 1\ncreate refs/remotes/origin/c 3\n"
+        "update refs/remotes/origin/a 2 1\ncreate refs/remotes/origin/c 3\ndelete refs/remotes/origin/queue/old-j1a1 1\n"
     );
-    assert_eq!(fetched, Fetched { moved: 1, added: 1 });
+    assert_eq!(
+        fetched,
+        Fetched {
+            moved: 1,
+            added: 1,
+            gone: 1
+        }
+    );
 }
 
 #[test]
@@ -432,7 +455,7 @@ fn a_server_that_does_not_answer_is_given_up_and_one_that_asks_for_a_sign_in_get
         for s in asks.incoming() {
             let mut s = s.unwrap();
             let _ = s.read(&mut [0; 4096]);
-            let _ = s.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let _ = s.write_all(ASKS);
         }
     });
     let e = f.from(&from, Duration::from_secs(30)).unwrap_err();
@@ -504,4 +527,119 @@ fn a_real_repository_on_github_is_fetched() {
     assert!(e.unwrap_err().contains("did not let"));
     let got = f.from(&from("octocat/Hello-World"), NETWORK_TIME).unwrap();
     assert!(got.added >= 1 && !f.tracking("master").is_empty());
+}
+
+/// Two repositories: the refs of the one that is fetched are said to be those of the other.
+#[test]
+fn refs_kept_in_another_repository_are_refused() {
+    let (f, other) = (Fix::new(), Fix::new());
+    let old = other.tracking("main");
+    let at = other.project().join(".git");
+    for value in [
+        format!("files://{}", at.display()),
+        "reftable:///x".to_string(),
+        "FILES://x".to_string(),
+    ] {
+        // written by hand: git may refuse to work here once it is set
+        let config = f.project().join(".git/config");
+        let was = std::fs::read_to_string(&config).unwrap();
+        let more = format!(
+            "[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = {value}\n"
+        );
+        std::fs::write(&config, format!("{was}{more}")).unwrap();
+        let e = f.fetch().unwrap_err();
+        // a git from before addresses does not read such a repository at all
+        assert!(e == EXTENSION || e.contains("could not be read"), "{e}");
+        std::fs::write(&config, was).unwrap();
+    }
+    assert_eq!(other.tracking("main"), old);
+    sh(
+        &f.project(),
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+    assert_eq!(f.fetch().unwrap().moved, 1);
+    // git ignores one it does not know in this format, and the app does not
+    sh(&f.project(), &["config", "extensions.llama", "true"]);
+    assert_eq!(f.fetch().unwrap_err(), EXTENSION);
+}
+
+/// A sign-in in `~/.netrc` is not used. The home folder is the whole program's, so the test runs itself again with another.
+#[test]
+fn a_sign_in_of_another_program_is_not_used() {
+    const SERVER: &str = "FETCH_TEST_SERVER";
+    if let Ok(at) = std::env::var(SERVER) {
+        let f = Fix::new();
+        let from = Source {
+            url: format!("http://{at}/o/r.git"),
+            protocol: "http",
+        };
+        let e = f.from(&from, NETWORK_TIME).unwrap_err();
+        assert!(e.contains("did not let"), "{e}");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let login = "machine 127.0.0.1 login someone password s3cret\n";
+    for name in [".netrc", "_netrc"] {
+        std::fs::write(home.path().join(name), login).unwrap();
+    }
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = server.local_addr().unwrap().to_string();
+    let (to, asked) = channel();
+    std::thread::spawn(move || {
+        for s in server.incoming() {
+            let mut s = s.unwrap();
+            let mut b = [0; 4096];
+            let n = s.read(&mut b).unwrap_or(0);
+            let _ = to.send(String::from_utf8_lossy(&b[..n]).to_lowercase());
+            let _ = s.write_all(ASKS);
+        }
+    });
+    let used = |all: Vec<String>| all.iter().any(|r| r.contains("authorization:"));
+    // git by itself does use it
+    let _ = Command::new("git")
+        .args(["-c", "credential.helper=", "ls-remote"])
+        .arg(format!("http://{at}/o/r.git"))
+        .env("HOME", home.path())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "")
+        .output();
+    assert!(used(asked.try_iter().collect()));
+
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "fetch::tests::a_sign_in_of_another_program_is_not_used",
+        ])
+        .env(SERVER, &at)
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    let all: Vec<String> = asked.try_iter().collect();
+    assert!(!all.is_empty() && !used(all));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_git_leaves_behind_does_not_hold_it_up() {
+    let start = Instant::now();
+    let mut c = Command::new("/bin/sh");
+    c.args(["-c", "sleep 60 & exit 0"]);
+    assert!(output(c, String::new(), Duration::from_secs(1)).is_err());
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_runner_branch_that_is_gone_no_longer_holds_its_item() {
+    let f = Fix::new();
+    sh(&f.remote(), &["branch", "queue/add-export-j1a1"]);
+    f.fetch().unwrap();
+    assert_eq!(f.tracking("queue/add-export-j1a1"), f.tip());
+    sh(&f.remote(), &["branch", "-D", "queue/add-export-j1a1"]);
+    let before = f.rest();
+    assert_eq!(f.fetch().unwrap().gone, 1);
+    assert_eq!(f.rest(), before);
+    let left = ["for-each-ref", "refs/remotes/origin/queue/"];
+    assert_eq!(sh(&f.project(), &left), "");
 }
