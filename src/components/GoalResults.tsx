@@ -95,10 +95,14 @@ export function GoalValues({ goal, masked, state }: { goal: Goal; masked: boolea
 
 function Record({ goal, busy, record }: { goal: string; busy: boolean; record: ResultState["record"] }) {
   const [text, setText] = useState("");
+  // counted in characters, as the app's own side does; a long paste is said, not cut
+  const long = [...text.trim()].length > MAX_VALUE;
+  const off = busy || long || !text.trim();
   return (
-    <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && text.trim()) void record(goal, text).then((ok) => { if (ok) setText((now) => (now === text ? "" : now)); }); }}>
-      <TextInput value={text} maxLength={MAX_VALUE} aria-label={`Measured value of ${goal}`} placeholder="Measured value" onChange={(e) => setText(e.target.value)} />
-      <Button type="submit" disabled={busy || !text.trim()} aria-label={`Record the value of ${goal}`}>Record value</Button>
+    <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!off) void record(goal, text).then((ok) => { if (ok) setText((now) => (now === text ? "" : now)); }); }}>
+      <TextInput value={text} aria-label={`Measured value of ${goal}`} placeholder="Measured value" onChange={(e) => setText(e.target.value)} />
+      <Button type="submit" disabled={off} aria-label={`Record the value of ${goal}`}>Record value</Button>
+      {long && <span className="small" role="alert">⚠ A value has at most {MAX_VALUE} characters.</span>}
     </form>
   );
 }

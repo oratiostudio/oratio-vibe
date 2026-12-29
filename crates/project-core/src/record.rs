@@ -9,7 +9,7 @@
 //! writing the same fact twice. A damaged line is left where it is, counted and reported.
 //!
 //! It holds titles, numbers, commit ids, states, item ids, agent names, the owner's spot check notes, survey answers and goal values. No bodies, diffs, file names or contents,
-//! money, or account names. It is one computer's copy and is not tamper-proof.
+//! and the app adds no money or account names: what the owner types is kept as typed. It is one computer's copy and is not tamper-proof.
 //!
 //! **Unknown never replaces known.** A fact that was unknown and is now known is a `changed` line. A fact that was known
 //! and cannot be read now (offline, rate limited, lookups off) is not recorded as a change.
