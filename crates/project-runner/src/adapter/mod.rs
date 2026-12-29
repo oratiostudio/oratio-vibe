@@ -12,7 +12,7 @@ pub mod claude;
 pub mod codex;
 mod common;
 pub mod fake;
-pub(crate) mod process;
+pub mod process;
 mod stream;
 
 use crate::state::TurnStep;

@@ -8,6 +8,7 @@ import { ProgramLead } from "./ProgramLead";
 import { RunningNow, type FlightRow } from "./HomePanels";
 import { pickKey, pickOf, scopeOf, type Pick } from "../lib/homeFilter";
 import { movedGap, stuck } from "../lib/briefing";
+import { draftPulls, isAway } from "../lib/cloud";
 import { leadFacts, startWith } from "../lib/homeLead";
 import { titleOf } from "../lib/format";
 import { homeNeeds, narrowed, needCount } from "../lib/needs";
@@ -16,8 +17,6 @@ import { isDesktop } from "../lib/api";
 import { useNow } from "../lib/useNow";
 import type { RemoteState } from "../lib/useRemote";
 import type { useProgrammes } from "../lib/useProgrammes";
-
-const BOT = /dependabot|renovate/i; // routine bump PRs are not "work in flight"
 
 export function Home({ slots, work = null, needSlots = slots, useGh = true, paused = false, notes = {}, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, drafts, onPick, onOpen }: { /** What AI tools drafted, when something waits. */ drafts?: ReactNode; /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; paused?: boolean; notes?: Record<string, Note>; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const all = Object.entries(slots);
@@ -40,7 +39,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
   const flight = useMemo(() => {
     const rows: FlightRow[] = atWork(work, here, !scope);
     for (const p of here) {
-      for (const pr of p.prs.filter((x) => x.isDraft && !BOT.test(x.author) && !BOT.test(x.branch))) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, kind: "pr" });
+      for (const pr of draftPulls(p)) rows.push({ p, text: `PR #${pr.number} ${pr.title}`, id: p.items.find((i) => i.refs.includes(pr.number))?.id, kind: "pr", away: isAway(p, pr) });
       for (const it of p.items.filter((i) => i.state === "partial")) rows.push({ p, text: titleOf(it), id: it.id, kind: "item" });
     }
     return rows;

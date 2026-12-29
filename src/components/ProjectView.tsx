@@ -13,6 +13,7 @@ import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
+import { DraftPulls, FetchButton } from "./CloudWork";
 import { ConnectMcp } from "./ConnectMcp";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
@@ -29,6 +30,7 @@ import { FolderNote } from "./FolderNote";
 import { WatchNote } from "./WatchNote";
 import { BranchChecks, Checks } from "./Checks";
 import { pullChecks, type GithubLook } from "../lib/checks";
+import { draftPulls } from "../lib/cloud";
 import { DecisionLog } from "./DecisionLog";
 import { AddItems, EditSwitch, useEditing } from "./EditItems";
 import { hasGoals } from "../lib/goals";
@@ -189,6 +191,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
           {tab === "guardrails" && <><GuardrailsView p={p} useGh={useGh} masked={masked} />{isDesktop && <SessionGuard key={p.path} path={p.path} />}</>}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
+          {tab === "git" && <FetchButton key={p.path} p={p} onDone={onRefresh} />}
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
           {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}
@@ -266,12 +269,15 @@ function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project
 
 export function Git({ p, look, sel, onSel, masked }: { p: Project; look?: GithubLook | null; sel: Sel | null; onSel: (s: Sel) => void; masked: boolean }) {
   const live = p.branches.filter((b) => !b.isDefault);
+  const drafts = new Set(draftPulls(p));
+  const others = p.prs.filter((x) => !drafts.has(x));
   return (
     <div>
       {p.gh !== "ok" && <p className="muted small">Pull requests: {{ off: "turned off", unread: "not read yet", "no-remote": "no GitHub remote", "no-gh": "the gh command was not found" }[p.gh] ?? errorText(p.gh, masked)}.</p>}
-      {p.prs.length > 0 && <h2 className="h2">⑂ Open pull requests</h2>}
+      <DraftPulls p={p} look={look} sel={sel} onSel={onSel} masked={masked} />
+      {others.length > 0 && <h2 className="h2">⑂ {drafts.size > 0 ? "Other open" : "Open"} pull requests</h2>}
       <div className="list">
-        {p.prs.map((x) => (
+        {others.map((x) => (
           <button key={x.number} className={`row${sel?.t === "pr" && sel.n === x.number ? " on" : ""}`} onClick={() => onSel({ t: "pr", n: x.number })}>
             <b>#{x.number}</b> <span className="grow">{masked ? HIDDEN_TEXT : x.title}</span>{x.isDraft && <Label>draft</Label>}<Checks state={pullChecks(look, x.number)} />{!masked && <span className="muted">{x.branch}</span>}
           </button>

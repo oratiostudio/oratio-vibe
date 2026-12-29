@@ -32,6 +32,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 mod cleanup;
+mod fetch;
 mod guard;
 mod mcp_setup;
 mod other_tools;
@@ -351,6 +352,13 @@ async fn cleanup_run_cmd(
         Ok(outcomes)
     })
     .await?
+}
+
+/// Fetch the branches of a project's GitHub repository. Only the owner's click on the button calls this (see `fetch.rs`).
+#[tauri::command]
+async fn fetch_cmd(app: tauri::AppHandle, project: String) -> Result<fetch::Fetched, String> {
+    let data = data_dir(&app)?;
+    blocking(move || fetch::run(&data, &project)).await?
 }
 
 /// The folder of one of this project's own worktrees. Git must list it for this repository and the folder must exist.
@@ -2411,6 +2419,7 @@ pub fn run() {
             save_item_edit_cmd,
             cleanup_plan_cmd,
             cleanup_run_cmd,
+            fetch_cmd,
             worktrees_cmd,
             watch::watch_work_cmd,
             stay::needs_cmd,
@@ -2498,6 +2507,7 @@ mod tests {
         ];
         let mut sources: Vec<String> = [
             include_str!("cleanup.rs"),
+            include_str!("fetch.rs"),
             include_str!("project_files.rs"),
             include_str!("../../crates/project-core/src/edit_items.rs"),
             include_str!("../../crates/project-core/src/edit_words.rs"),

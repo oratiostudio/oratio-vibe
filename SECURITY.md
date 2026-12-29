@@ -46,6 +46,11 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   read as a tracker or goals file or whose section on what the product will not do is not the one the brief shows, a path outside the project, a symbolic link (on macOS and Linux also a hard link), a file that is not the one the preview was made from, and a change after which any other row, goal or section would
   read differently. It compares the whole file once more right before it writes, writes only from the first byte that differs, puts the old content back if the write fails, adds a line to the permanent record, and never commits or pushes. New items are refused while something
   required is missing or not checked, unless the owner set that aside; the default branch counts only once GitHub said that it is not protected. Unit tests cover these.
+- **Fetch from GitHub** (Branches & PRs, desktop app only, `src-tauri/src/fetch.rs`) runs only on the owner's click, for a project that a new search of the saved folder finds. It writes objects and
+  `refs/remotes/origin/` with their reflog, and no branch, tag, file, index or configuration. The address is always `https://github.com/<owner>/<name>.git`, made from `origin`, and git may use only https.
+  The download runs in an empty temporary git folder that shares only the object store, so no setting of the repository or the machine applies to it: no hook, SSH command, credential helper, address rewrite, submodule or
+  maintenance. Then one `git update-ref`, with hooks off, saves the positions; a repository whose configuration defines hooks (`hook.*`) is refused, and so is one with links where it would write. Only `gh auth git-credential` can give a sign-in,
+  nothing prompts, the download ends after 120 seconds, and errors are fixed sentences that never hold what git printed. Unit tests cover these with real repositories.
 - **Guarded cleanup is the only other write into a repository** (Worktrees view, desktop app only). It is off for every project until the
   owner turns it on for that project (a list in the app's data folder; a missing, unreadable or malformed file means off). The
   Tauri commands in `src-tauri/src/cleanup.rs` refuse a project that a new search of the saved folder does not find (`settings.json` in the app's data folder; without it nothing is removed), and refuse any request that is not

@@ -9,7 +9,7 @@ export function FolderNote({ p, masked }: { p: Project; masked: boolean }) {
   if (!n.outOfDate) return <p className="muted small">{n.where} {n.means}</p>;
   return (
     <Flash variant="warning" className="topflash">
-      <b>{n.where}</b> {n.means} <span className="muted small">As of the last fetch.{p.folder!.behind > 0 && " The app does not update the folder: do that with git, then press Refresh."}</span>
+      <b>{n.where}</b> {n.means} <span className="muted small">As of the last fetch.{p.folder!.behind > 0 && " The app does not update the folder: do that with git, then press Refresh. Advanced, Branches & PRs can fetch what is new on GitHub."}</span>
     </Flash>
   );
 }

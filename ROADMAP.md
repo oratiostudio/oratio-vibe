@@ -242,7 +242,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] CA10 Quality bar: security, privacy, accessibility and speed checks for each kind of app. Not tried yet in the desktop app. The app runs none of the checks, a project cannot change the lists, and they are not reviewed by a security or accessibility specialist (PR #209)
 - [x] CA11 Try it: a walkthrough per item and goal, where a fail becomes a new item, depends on CA2 Done when. Not tried yet in the desktop app. What to try is the one check that is written down, not steps; the new item is not linked to the mark, and the audit export does not list marks (PR #210)
 - [x] CA12 Release page: what a version holds, checks before release, release notes and how to roll back. Not tried yet in the desktop app. A version is a milestone or the first release above the cut line, and has no date, tag or released state; goals are not in the checks, and nothing is released, run or written (PR #212)
-- [ ] CA13 Cloud agents and fresh view: show cloud work through early draft pull requests, and fetch on a click, depends on Decide on CA13
+- [x] CA13 Cloud agents and fresh view: show cloud work through early draft pull requests, and fetch on a click, depends on Decide on CA13. Not tried yet in the desktop app, with a private repository or on Windows. A cloud agent shows only once it opens a draft pull request; only an `origin` on github.com is fetched, with the sign-in of `gh`, and branches deleted there stay
 
 ## Companion app, stage 3: learn from use
 
