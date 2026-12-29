@@ -80,5 +80,8 @@ describe("the new item", () => {
     expect(itemsProblem(full)).toBeNull();
     expect(checkedLines(["Sell (goal: G1) (value: high)"], "sold")).toEqual(["Sell (done when: sold) (goal: G1) (value: high)"]);
     expect(checkedLines(["Sell (goal: G1) today"], "sold")).toEqual(["Sell (goal: G1) today (done when: sold)"]);
+    // white space in a mark that is not at the end must not make the search backtrack without end
+    const long = `Sell${"\t(goal:\t)".repeat(5000)} x`;
+    expect(checkedLines([long], "sold")).toEqual([`${long} (done when: sold)`]);
   });
 });

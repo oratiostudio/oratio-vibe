@@ -56,7 +56,7 @@ export function checkText(check: string): string {
 }
 
 /** Goal, value and effort marks, which count only at the very end of a row (`marks.rs`). */
-const END_MARKS = /(?:\s+\((?:goal|value|effort):\s*[^()`]+\))+\s*$/i;
+const END_MARKS = /(?:\s+\((?:goal|value|effort):[^()`]+\))+\s*$/i;
 /** The line changed by `f`, with the marks at its end still at its end. */
 function beforeMarks(line: string, f: (own: string) => string): string {
   const at = line.search(END_MARKS);
