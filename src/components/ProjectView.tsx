@@ -179,7 +179,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "discovery" && <DiscoveryView key={p.path} p={p} masked={masked} />}
           {tab === "brief" && !p.remoteOnly && <GuidanceNotes key={`notes:${p.path}`} p={p} useGh={useGh} masked={masked} switchBelow />}
           {tab === "brief" && <BriefView key={p.path} p={p} useGh={useGh} masked={masked} edit={canChange && edit.on ? edit : undefined} />}
-          {tab === "goals" && <GoalsView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} edit={canChange && edit.on ? edit : undefined} />}
+          {tab === "goals" && <GoalsView key={p.path} p={p} masked={masked} onItem={(id) => select({ t: "item", id })} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "feedback" && <FeedbackView key={p.path} p={p} useGh={useGh} masked={masked} onAdd={canChange && edit.on ? setAdding : undefined} />}
           {tab === "priorities" && <PrioritiesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "design" && <DesignReviewView key={p.path} p={p} masked={masked} />}

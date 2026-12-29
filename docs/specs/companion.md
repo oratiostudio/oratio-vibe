@@ -371,3 +371,24 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
     the new item by them, as with any new item.
   - The scan reads issue titles as before, for the Board, and MCP gives those of a public or shared repository as it did. This page changes nothing there.
   - Only an `origin` on github.com. Comments, labels, authors and closed issues are not shown. The text of an issue is not kept with the item.
+
+## 19. CA15: goal results
+
+`crates/project-core/src/goal_results.rs`. Plan, Goals shows under each goal and its success check the latest value the owner recorded, with its date, and the earlier ones.
+Where there is no check or no value, the page says so.
+
+- **The owner measures.** The app collects nothing, sends nothing and asks no service. A value is one line of text the owner types, at most 200 characters, without
+  control or hidden characters. It does not say whether the goal is reached, and it finishes, starts and blocks nothing.
+- **A value is for the words of the check.** It holds the SHA-256 digest of the check as shown, as a mark of section 13 does. A value for other words stays and is
+  marked "for an earlier wording". Without a check, or with one that the app has cut off, nothing can be recorded.
+- **Kept in the permanent record**, in the app's data folder, and nowhere else: a `goalResult` line with the goal's id, the digest and the value; no words of the
+  goal or check. Nothing is written into the project. Worktrees of a repository share it.
+- **Take back** hides one value. It adds a line that names the value's line; the value stays in the record file, which is never rewritten.
+- **Not given to agents.** Values are in no hand-off, prompt, MCP answer or export. Under Hide private checks and values are masked, and nothing can be recorded or taken back.
+- **Known limits.**
+  - A value goes by the goal's id. A goal that gets the id of an old one shows its values, marked as for an earlier wording when the checks differ. The values of a
+    goal that is not in the files any more are not shown.
+  - Of a goal in a list, only the first line of the check is read, so a change in a further line is not noticed. A check that gets its old words back counts its old values again.
+  - The date is the day of recording; there is no field for the day of measuring.
+  - Characters that join emoji, such as a zero-width joiner, are refused.
+  - Without a readable GitHub address, values recorded for one are left out, and the page says so. A repository that is not checked out has none.

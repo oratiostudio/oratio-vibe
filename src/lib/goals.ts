@@ -22,3 +22,11 @@ export const withoutGoal = (p: Project): Item[] => (hasGoals(p) ? p.items.filter
 /** Rows done of the rows that name the goal: it counts rows, not outcomes. */
 export const progressText = (r: GoalRow): string =>
   r.items.length ? `${r.done} of ${r.items.length} ${r.items.length === 1 ? "item" : "items"} done` : "No item names it";
+
+/** A value the owner measured. `seq`: names it in the record. `changed`: it was for other words of the success check. */
+export interface Value { seq: number; value: string; /** When it was recorded. */ at: string; changed: boolean }
+/** `goals`: by goal id, newest first. `unsure`: values were left out, as it cannot be told whether they are for this repository. */
+export interface Results { goals: Record<string, Value[]>; unsure: boolean }
+
+/** As in `goal_results.rs`. */
+export const MAX_VALUE = 200;

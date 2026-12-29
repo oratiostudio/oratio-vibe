@@ -391,7 +391,7 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, the values you record for goals, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
   changed or added from the app (file, line, id and what was set, not the text):
   no prompts, descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
@@ -911,6 +911,10 @@ A list row works too: `- G1 Opens fast. Success check: under one second`. A goal
 - An item belongs to a goal when its text or a Goal column names the id, for example `- [ ] A7 Cache the scan (G1)`.
 - **Plan**, **Goals** then shows each goal with its success check, the items that name it and how many are done, and the unfinished items that name
   none. A goal id that is not in the list is reported. Without goals the view is not there.
+- **Goal results.** Measure a success check yourself and record the value under the goal: one line of at most 200 characters. The page shows the
+  latest value with its date and keeps the earlier ones; **Take back** hides one. A value is for the words of the check, so after the check changes
+  the old values say so. They are kept in the app's saved record, not in the project; the app measures nothing, sends nothing, and gives them to no
+  coding agent or export. Under Hide private they are masked.
 - The bar counts items. It does not say that the work serves the goal, or that the goal is reached.
 - Goals are not work: they stay out of progress, the queue and "Needs you". The hand-off of an approved run includes the goals its items name; where the [project brief](#project-brief) is withheld, only their ids and places.
 - Text is hidden like item text. For a repository read through GitHub without a clone, only a file that the manifest lists is read.

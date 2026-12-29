@@ -30,6 +30,7 @@ pub mod feedback;
 pub mod folder;
 pub mod git;
 pub mod github_watch;
+pub mod goal_results;
 pub mod goals;
 pub mod graph;
 pub mod guardrails;
