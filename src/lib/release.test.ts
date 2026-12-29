@@ -41,17 +41,28 @@ describe("the Release page", () => {
   });
   it("drafts notes from the done items, escaped and without who and when", () => {
     const [first] = versions(project());
-    expect(releaseNotes(first)).toBe("## First release\n\n- R1 llama \\<b\\> a\\\\b\n");
-    expect(releaseNotes({ ...first, items: [first.items[1]] })).toBeNull();
-    const many = releaseNotes({ ...first, items: Array.from({ length: NOTES_MAX + 2 }, (_, n) => item(`M${n}`, "done", n)) })!;
+    expect(releaseNotes(project(), first)).toBe("## First release\n\n- R1 llama \\<b\\> a\\\\b\n");
+    expect(releaseNotes(project(), { ...first, items: [first.items[1]] })).toBeNull();
+    const many = releaseNotes(project(), { ...first, items: Array.from({ length: NOTES_MAX + 2 }, (_, n) => item(`M${n}`, "done", n)) })!;
     expect(many).toContain("- and 2 more");
     expect(many).not.toContain(`M${NOTES_MAX} `);
   });
   it("takes a long title whole, so that no owner is left half in it", () => {
     const [first] = versions(project());
     const long = item("L", "done", 1, { text: "L short (owner: llama-…", fullText: "L **long** `code` (owner: llama-ann) end" });
-    expect(releaseNotes({ ...first, items: [long] })).toContain("- L long code end\n");
-    expect(releaseNotes({ ...first, items: [item("C", "done", 1, { text: "C cut (owner: llama-…" })] })).toContain("- C cut\n");
+    expect(releaseNotes(project(), { ...first, items: [long] })).toContain("- L long code end\n");
+    expect(releaseNotes(project(), { ...first, items: [item("C", "done", 1, { text: "C cut (owner: llama-…" })] })).toContain("- C cut\n");
+  });
+  it("leaves the cells of owner and milestone columns out of the notes", () => {
+    const p = project({ planned: { R1: { owner: "llama-ann", milestone: "llama-v1" } } });
+    const row = item("R1", "done", 1, { text: "Export — llama-ann — llama-v1" });
+    expect(releaseNotes(p, { key: "cut", name: null, items: [row] })).toContain("- Export\n");
+  });
+  it("says when a version holds nothing, and what is not read of a repository that is not checked out", () => {
+    expect(html(project({ cuts: { "ROADMAP.md": 1 }, planned: {} }))).toContain("This version holds no item");
+    const remote = html(project({ remoteOnly: true, cuts: {}, planned: {} } as Partial<Project>));
+    expect(remote).toContain("milestones are not read here");
+    expect(remote).not.toContain("Give rows a milestone");
   });
   it("says when nothing is done and when a repository is not checked out", () => {
     expect(html(project({ items: [item("R2", "todo", 2)] }))).toContain("No item of this version is done yet");

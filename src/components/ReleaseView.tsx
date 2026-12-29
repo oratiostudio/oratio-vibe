@@ -54,13 +54,14 @@ export function ReleaseBody({ p, masked, marks, quality, rollback, onItem }: { p
     <>
       {masked && <p className="pnote">🔒 {UNLOCK} to read the items, the notes and the rollback steps. This hides them on this screen only.</p>}
       {remote && <p className="pnote">This repository is not checked out here, so its files, your marks and its milestones were not read.</p>}
-      {!v && <p className="pnote" role="note">No version is written down. Give rows a milestone, in a “Milestone” table column or as <code>(milestone: v1)</code>, or mark the first release with <code>&lt;!-- cut line: first release --&gt;</code> on a line of its own.</p>}
+      {!v && remote && <p className="pnote" role="note">No cut line was found, and milestones are not read here.</p>}
+      {!v && !remote && <p className="pnote" role="note">No version is written down. Give rows a milestone, in a “Milestone” table column or as <code>(milestone: v1)</code>, or mark the first release with <code>&lt;!-- cut line: first release --&gt;</code> on a line of its own.</p>}
       {v && (
         <>
           <p className="pnote"><label>Version <Select value={String(all.indexOf(v))} onChange={(e) => setPicked(all[Number(e.target.value)].key)}>{all.map((x, n) => <Select.Option key={x.key} value={String(n)}>{label(x)}</Select.Option>)}</Select></label></p>
           <Holds p={p} v={v} masked={masked} onItem={onItem} />
           <Checks v={v} masked={masked} remote={remote} marks={marks} quality={quality} onItem={onItem} />
-          <Notes v={v} masked={masked} />
+          <Notes p={p} v={v} masked={masked} />
         </>
       )}
       <RollbackPart masked={masked} remote={remote} got={rollback} />
@@ -103,27 +104,31 @@ function Checks({ v, masked, remote, marks, quality, onItem }: { v: Version; mas
     <section aria-label="Checks before release">
       <h3>Checks before release</h3>
       <p className="pnote">The app runs none of them. It shows what is written down and what you marked.</p>
-      <h4>Open items</h4>
-      {v.items.length > 0 && !open.length && <p className="pnote">✓ Every item listed for this version is done.</p>}
-      {list("○ Not done", open)}
-      <h4>Try it</h4>
-      {remote && <p className="pnote">Not read.</p>}
-      {!remote && !marks && <p className="pnote" role="status">Reading…</p>}
-      {marks && "error" in marks && failedRead("Your marks", marks.error)}
-      {marks && "value" in marks && (() => {
-        const t = tried(v.items, marks.value);
-        return (
-          <>
-            {marks.value.unsure && <p className="pnote" role="note">⚠ Some of your marks are left out: the GitHub address of this project could not be read.</p>}
-            <p className="pnote">{t.passed.length} of {v.items.length} items are marked as passed.</p>
-            {list("✕ Failed", t.failed)}
-            {list("⚠ The check changed since you marked it", t.changed)}
-            {list("○ Not tried", t.untried)}
-            {list("⚠ The check is cut off, so it cannot be marked", t.unmarkable)}
-            {list("⚠ No “Done when” is written, so there is nothing to try", t.noCheck)}
-          </>
-        );
-      })()}
+      {!v.items.length ? <p className="pnote">This version holds no item, so there is no open item or mark to show.</p> : (
+        <>
+          <h4>Open items</h4>
+          {!open.length && <p className="pnote">✓ Every item listed for this version is done.</p>}
+          {list("○ Not done", open)}
+          <h4>Try it</h4>
+          {remote && <p className="pnote">Not read.</p>}
+          {!remote && !marks && <p className="pnote" role="status">Reading…</p>}
+          {marks && "error" in marks && failedRead("Your marks", marks.error)}
+          {marks && "value" in marks && (() => {
+            const t = tried(v.items, marks.value);
+            return (
+              <>
+                {marks.value.unsure && <p className="pnote" role="note">⚠ Some of your marks are left out: the GitHub address of this project could not be read.</p>}
+                <p className="pnote">{t.passed.length} of {v.items.length} items are marked as passed.</p>
+                {list("✕ Failed", t.failed)}
+                {list("⚠ The check changed since you marked it", t.changed)}
+                {list("○ Not tried", t.untried)}
+                {list("⚠ The check is cut off, so it cannot be marked", t.unmarkable)}
+                {list("⚠ No “Done when” is written, so there is nothing to try", t.noCheck)}
+              </>
+            );
+          })()}
+        </>
+      )}
       <h4>Quality bar</h4>
       {remote && <p className="pnote">Not read.</p>}
       {!remote && !quality && <p className="pnote" role="status">Reading…</p>}
@@ -149,9 +154,9 @@ function QualityTicks({ q }: { q: Quality }) {
 /** As the Quality bar page says it, without its pointer to the template that is only there. */
 const notes = (q: Quality): string[] => qualityNotes(q).map((n) => n.replace("Copy the template below into a new file of that name.", "The Quality bar page has a template."));
 
-function Notes({ v, masked }: { v: Version; masked: boolean }) {
+function Notes({ p, v, masked }: { p: Project; v: Version; masked: boolean }) {
   const c = useCopy();
-  const draft = releaseNotes(v);
+  const draft = releaseNotes(p, v);
   return (
     <section aria-label="Release notes">
       <h3>Release notes</h3>

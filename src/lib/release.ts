@@ -53,13 +53,18 @@ const PLANNING = /\s*\((?:owner|due|milestone):[^()]*(?:\)|…$)/gi;
 const escaped = (s: string): string => s.replace(/[\\`*_[\]<>]/g, "\\$&");
 
 /** The whole title of an item: a long row's short text is cut, which could cut a mark in two. */
-const wholeTitle = (i: Item): string => (i.fullText ?? titleOf(i)).replace(/\*\*|`/g, "").replace(PLANNING, "").trim();
+const wholeTitle = (p: Project, i: Item): string => {
+  // a table's title can hold the cell of an Owner, Due or Milestone column: "Export — Ann"
+  const { owner, due, badDue, milestone } = p.planned?.[i.id] ?? {};
+  const whole = (i.fullText ?? titleOf(i)).replace(/\*\*|`/g, "").replace(PLANNING, "");
+  return whole.split(" — ").filter((part, n) => n === 0 || ![owner, due, badDue, milestone].includes(part.trim())).join(" — ").trim();
+};
 
 /** A draft from the done items, as Markdown, to copy and rewrite. Null when none is done. */
-export function releaseNotes(v: Version): string | null {
+export function releaseNotes(p: Project, v: Version): string | null {
   const done = v.items.filter((i) => i.state === "done");
   if (!done.length) return null;
-  const lines = done.slice(0, NOTES_MAX).map((i) => `- ${escaped(wholeTitle(i))}`);
+  const lines = done.slice(0, NOTES_MAX).map((i) => `- ${escaped(wholeTitle(p, i))}`);
   if (done.length > NOTES_MAX) lines.push(`- and ${done.length - NOTES_MAX} more`);
   return `## ${v.name === null ? "First release" : escaped(v.name)}\n\n${lines.join("\n")}\n`;
 }

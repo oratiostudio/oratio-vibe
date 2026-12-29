@@ -287,7 +287,7 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 - **Checks before release**, from what is written down and marked: the open items; of all items of the version, the Try it marks that failed,
   are for other words, are missing or cannot be given, and the items with no "done when"; and the Quality bar ticks of the whole project.
   The app runs none of them, and gives no verdict on whether to release.
-- **Release notes:** a draft in Markdown from the titles of the done items, shown to copy. Owner, due and milestone marks in brackets are
+- **Release notes:** a draft in Markdown from the titles of the done items, shown to copy. Owner, due and milestone marks in brackets, and the cells of those table columns, are
   left out, and backslashes, `` ` ``, `*`, `_`, brackets and `<` `>` are escaped. At most 200 items are named.
 - **How to roll back:** `ROLLBACK.md` in the root, or else `docs/ROLLBACK.md`, shown as written, code blocks and comments included. No link is
   followed, at most 200 KB of UTF-8 text is read and at most 100 lines or 4000 characters are shown. When it is missing or empty the page says
