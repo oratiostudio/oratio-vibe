@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
 Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA8 are built too (sections 8
-to 11), CA10 (section 12), CA11 (section 13), CA12 (section 16), CA13 (section 17) and CA14 (section 18). This spec covers CA1 to CA14.
+to 11), CA10 (section 12), CA11 (section 13), CA12 (section 16), CA13 (section 17), CA14 (section 18), CA15 (section 19) and CA16 (section 20). This spec covers CA1 to CA16.
 
 ## 1. Goal
 
@@ -392,3 +392,25 @@ Where there is no check or no value, the page says so.
   - The date is the day of recording; there is no field for the day of measuring.
   - Characters that join emoji, such as a zero-width joiner, are refused.
   - Without a readable GitHub address, values recorded for one are left out, and the page says so. A repository that is not checked out has none.
+
+## 20. CA16: the Operate checklist
+
+`crates/project-core/src/operate.rs`, with the lines in `operate.json`. Plan, Operate shows nine fixed lines in three groups: monitoring, backup and incident.
+
+- **Only for a service.** The list is off for every project until the owner ticks "Runs a service" on the page. The app does not work this out from the survey or the files.
+  Turning it off hides the list and keeps the marks.
+- **A line is done only by the owner's mark**, with an optional note of one line, at most 200 characters, without control or hidden characters. Without a mark the line
+  says "Not done". The app checks no server, backup or file, uses no network and gives no verdict. A mark can be taken back.
+- **A mark is for the words of the line.** It holds their SHA-256 digest, as a mark of section 13 does, so a line that a later version of the app words otherwise is
+  not done again, and says that an earlier wording was marked.
+- **Kept in the permanent record**, in the app's data folder: `operate` lines with the switch, or the line's id, the digest, done or taken back, and the note. Nothing is
+  written into the project. Worktrees of a repository share them. A record file is never rewritten, so a note that was taken back stays in it.
+- **A work item from a line that is not done.** "Make an item" opens [Add items](managed-program.md#65-step-11-add-and-edit-items-in-the-app) with the app's fixed words for it: the
+  same preview, switch and guards, and no other write. While "Edit items" is off, the text is shown to copy.
+- **Not given to agents.** The page, marks and notes are in no hand-off, prompt, MCP answer or export. Under Hide private notes are masked, and nothing can be marked or switched.
+- **Known limits.**
+  - The list is the same for every service and cannot be changed by a project. No operations specialist has reviewed it.
+  - A mark says what the owner said then. It does not age: a backup marked as done last year still shows as done, with its date.
+  - The app does not remember which lines became items, so the same item can be added twice. An item that is finished does not mark its line.
+  - To change a note, take the mark back and mark it again.
+  - A repository that is not checked out has no list. Without a readable GitHub address, marks recorded for one are left out, and the page says so.

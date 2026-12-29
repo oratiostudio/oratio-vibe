@@ -127,6 +127,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
 | Plan | Try it | What to try for each goal and item, and your pass or fail. See [Try it](#try-it). |
 | Plan | Release | What a version holds, the checks before release, a draft of the release notes and how to roll back. See [Release page](#release-page). |
+| Plan | Operate | Monitoring, backup and incident lines for an app that runs a service, done when you mark them. See [Operate checklist](#operate-checklist). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -637,6 +638,15 @@ The page is not sent to a coding agent; an item you add is read by agents like a
 
 The page only reads: the app releases, tags, publishes and rolls back nothing. It is not sent to a coding agent, and under Hide private
 the project's text is hidden.
+
+## Operate checklist
+
+**Operate**, under Plan, is for a project whose app runs a service. Tick **Runs a service** to see nine lines on monitoring, backup and incidents;
+it is off until you do. A line says **Not done** until you mark it, with a short note if you like, and you can take the mark back.
+**The app checks none of them** and asks no service. **Make an item** turns a missing line into a work item through Add items, or shows the text
+to copy while “Edit items” is off.
+
+Marks are kept in the app's data folder, not in the project, and are not sent to a coding agent. Under Hide private your notes are hidden.
 
 ## Guidance notes
 

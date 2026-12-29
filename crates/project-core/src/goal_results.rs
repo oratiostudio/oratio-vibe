@@ -70,7 +70,7 @@ pub(crate) fn valid(data: &Value) -> bool {
 }
 
 /// One line of text with something to see in it, and no character that hides or reorders what is shown.
-fn allowed(value: &str) -> bool {
+pub(crate) fn allowed(value: &str) -> bool {
     // the two signs that pick how an emoji is drawn come with "✔️" and "⚠️", and are nothing to see alone
     let style = |c: char| matches!(c, '\u{fe0e}' | '\u{fe0f}');
     let odd = |c: char| {

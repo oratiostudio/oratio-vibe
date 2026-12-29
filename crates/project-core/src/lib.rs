@@ -45,6 +45,7 @@ pub mod manifest;
 pub mod marks;
 pub mod memo;
 pub mod model;
+pub mod operate;
 pub mod org;
 pub mod parse;
 pub mod planning;
