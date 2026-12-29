@@ -15,6 +15,7 @@ import type { Ask } from "./cache";
 import type { BriefPage } from "./brief";
 import type { Discovery } from "./discovery";
 import type { Quality } from "./quality";
+import type { Rollback } from "./release";
 import type { Review, Screens } from "./designReview";
 import type { Marks, On, Verdict } from "./tryIt";
 import type { NoteItem, NoteKind, NotesPage } from "./guidance";
@@ -95,6 +96,8 @@ export const api = {
   discovery: (project: string): Promise<Discovery> => (isDesktop ? invoke<Discovery>("discovery_cmd", { project }) : needsDesktop("The Discovery page")),
   /** The checks for the project's kind of app, and what its `QUALITY.md` says is done. */
   quality: (project: Project): Promise<Quality> => (isDesktop ? invoke<Quality>("quality_cmd", { project }) : needsDesktop("The Quality bar page")),
+  /** How to roll back, as the project's `ROLLBACK.md` says it. */
+  rollback: (project: string): Promise<Rollback> => (isDesktop ? invoke<Rollback>("rollback_cmd", { project }) : needsDesktop("The rollback file")),
   /** The user flows and which changes have screens, without the images. */
   designReview: (project: Project): Promise<Review> => (isDesktop ? invoke<Review>("design_review_cmd", { project }) : needsDesktop("The Design review page")),
   /** The screens of one change, with their images. */

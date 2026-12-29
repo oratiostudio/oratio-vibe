@@ -57,6 +57,7 @@ pub mod quality;
 pub mod queue;
 pub mod readiness;
 pub mod record;
+pub mod release;
 pub mod remote;
 pub mod runcost;
 pub mod runner_ledger;
