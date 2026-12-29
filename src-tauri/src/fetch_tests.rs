@@ -356,7 +356,7 @@ fn a_linked_folder_in_the_git_folder_is_refused() {
         let _ = std::fs::remove_file(&at);
         std::os::unix::fs::symlink(git.join("refs/heads"), &at).unwrap();
         let heads = sh(&f.project(), &["for-each-ref", "refs/heads"]);
-        assert!(f.fetch().unwrap_err().contains("is a link"));
+        assert!(f.fetch().unwrap_err().contains("is a link or"));
         assert_eq!(sh(&f.project(), &["for-each-ref", "refs/heads"]), heads);
     }
 }
@@ -371,7 +371,7 @@ fn a_linked_file_of_refs_is_refused() {
     );
     std::fs::rename(&at, &other).unwrap();
     std::os::unix::fs::symlink(&other, &at).unwrap();
-    assert!(f.fetch().unwrap_err().contains("is a link"));
+    assert!(f.fetch().unwrap_err().contains("is a link or"));
 }
 
 /// With HEAD on the ref that moves, git writes HEAD's log as well, with the name in the repository's configuration.
@@ -426,6 +426,70 @@ fn the_head_of_a_worktree_writes_to_no_other_file() {
     std::os::unix::fs::symlink(&rc, own.join("logs/HEAD")).unwrap();
     assert_eq!(f.at(&wt).unwrap().moved, 1);
     assert_eq!(std::fs::read_to_string(&rc).unwrap(), "mine\n");
+}
+
+/// `.git/commondir` names a folder that names one more. git follows both, and the refs it would write are in the last.
+#[test]
+fn a_git_folder_that_leads_on_to_another_is_refused() {
+    let (f, other) = (Fix::new(), Fix::new());
+    let old = other.tracking("main");
+    let git = f.project().join(".git");
+    let between = f.dir.path().join("between");
+    std::fs::create_dir(&between).unwrap();
+    for part in ["HEAD", "config"] {
+        std::fs::copy(git.join(part), between.join(part)).unwrap();
+    }
+    for part in ["objects", "refs"] {
+        std::fs::create_dir(between.join(part)).unwrap();
+    }
+    let to = |p: &Path| format!("{}\n", p.display());
+    std::fs::write(git.join("commondir"), to(&between)).unwrap();
+    std::fs::write(between.join("commondir"), to(&other.project().join(".git"))).unwrap();
+    assert!(f.fetch().unwrap_err().contains("points at another one"));
+    assert_eq!(other.tracking("main"), old);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_listed_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    for at in ["refs/remotes/origin", "logs/refs/remotes/origin", "objects"] {
+        let f = Fix::new();
+        let at = f.project().join(".git").join(at);
+        let mode = |m| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o311);
+        // root can list it all the same
+        let hidden = std::fs::read_dir(&at).is_err();
+        let got = f.fetch();
+        mode(0o755);
+        assert!(!hidden || got.unwrap_err().contains("is a link or"));
+    }
+}
+
+#[test]
+fn a_list_of_refs_that_names_files_elsewhere_is_refused() {
+    let f = Fix::new();
+    let folder = f.project().join(".git/reftable");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("tables.list"), "../../x/.git/reftable/a.ref\n").unwrap();
+    assert!(f.fetch().unwrap_err().contains("names files elsewhere"));
+}
+
+/// The other way to keep refs, where this git has it.
+#[test]
+fn a_repository_with_reftable_is_fetched() {
+    let f = Fix::new();
+    let moved = Command::new("git")
+        .arg("-C")
+        .arg(f.project())
+        .args(["refs", "migrate", "--ref-format=reftable"])
+        .output()
+        .unwrap();
+    if !moved.status.success() {
+        return;
+    }
+    assert_eq!(f.fetch().unwrap().moved, 1);
+    assert_eq!(f.tracking("main"), f.tip());
 }
 
 #[test]

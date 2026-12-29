@@ -19,7 +19,7 @@ use project_core::visibility::github_repo;
 use project_runner::adapter::process;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
@@ -219,6 +219,13 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     );
     let common = PathBuf::from(common.map_err(unread)?.trim_end_matches(['\r', '\n']));
+    // git would go on from here to another folder, and write there. A real common folder never has one.
+    if there(&common.join("commondir")) {
+        return Err(
+            "The repository's git folder points at another one, so the app does not write there."
+                .into(),
+        );
+    }
     let facts = ask(
         &common,
         &[
@@ -286,24 +293,40 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
         .into_iter()
         .any(is_link)
         // new objects go into the folders right below
-        || std::fs::read_dir(common.join("objects"))
-            .is_ok_and(|all| all.flatten().any(|e| e.path().is_symlink()))
+        || holds_link(&common.join("objects"), false)
         || ["refs", "logs", "reftable"]
             .iter()
-            .any(|p| holds_link(&common.join(p)));
+            .any(|p| holds_link(&common.join(p), true));
     if linked {
-        return Err("A folder inside the repository's git folder is a link, so the app does not write there.".into());
+        return Err("A folder inside the repository's git folder is a link or cannot be read, so the app does not write there.".into());
+    }
+    // git takes the names in this list as they are, and deletes tables that it has merged
+    let tables = common.join("reftable/tables.list");
+    if there(&tables) && !std::fs::read_to_string(&tables).is_ok_and(|t| !t.contains(['/', '\\'])) {
+        return Err(
+            "The repository's list of refs names files elsewhere, so the app does not write there."
+                .into(),
+        );
     }
     Ok(common)
 }
 
-fn holds_link(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|all| {
-        all.flatten().any(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => holds_link(&e.path()),
-            Ok(t) => t.is_symlink(),
-            Err(_) => true,
-        })
+/// Whether anything is at this path, a link to nowhere included. Yes when that cannot be told.
+fn there(p: &Path) -> bool {
+    !matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == ErrorKind::NotFound)
+}
+
+/// Whether there is a link in the folder. Yes when it cannot be listed: git can still follow what is in it.
+fn holds_link(dir: &Path, deep: bool) -> bool {
+    let all = match std::fs::read_dir(dir) {
+        Ok(all) => all,
+        Err(e) => return e.kind() != ErrorKind::NotFound,
+    };
+    all.into_iter().any(|e| {
+        let Ok((path, kind)) = e.and_then(|e| Ok((e.path(), e.file_type()?))) else {
+            return true;
+        };
+        kind.is_symlink() || (deep && kind.is_dir() && holds_link(&path, true))
     })
 }
 

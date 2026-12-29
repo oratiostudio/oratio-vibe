@@ -323,7 +323,8 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 | Submodules, maintenance, gc, `fsmonitor` | Switched off, and not configured where the download runs |
 | `credential.helper`, `askPass`, prompts | Only `gh auth git-credential`, for github.com alone; no terminal, no window and no `~/.netrc` |
 | `extensions.*`, such as `refStorage` with the address of another repository | Only known ones pass, and `refStorage` only as `files` or `reftable` |
-| A tracking ref that points at a branch, or a link in the git folder | The ref is replaced and not followed; a link where git would write is refused |
+| A tracking ref that points at a branch, or a link in the git folder | The ref is replaced and not followed; a link where git would write is refused, and so is a folder there that cannot be listed |
+| A git folder that leads on to another (`commondir`), or a `reftable` list that names files elsewhere | Refused |
 | `HEAD` on a tracking ref, so that git also writes the log of `HEAD` | Refused. The name in the reflog is always "Oratio Vibe", never the one in the configuration |
 
 - **Time limit:** 120 seconds for the download, then git and the programs it started are ended. Saving gets ten minutes, and git is asked to stop before it is ended, so that it takes its lock files away.
