@@ -124,6 +124,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). |
 | Plan | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
 | Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
+| Plan | Try it | What to try for each goal and item, and your pass or fail. See [Try it](#try-it). |
 | Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
@@ -388,7 +389,7 @@ your run approvals, and works offline. **Sessions** lists the coding sessions yo
 [Sessions started from the app](#sessions-started-from-the-app)).
 
 - One file per project, in the `record` folder of the app's data folder. Lines are only ever added. It holds titles, numbers,
-  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, your spot checks with their notes, and which items, goals and sections you
+  commit ids, checks, reviews, linked item ids, agent signs, the models that commits name, approvals, sessions started from the app, changes to the guardrails, your answers about the project, your spot checks with their notes, which checks you marked as passed or failed (id and a digest of the check, not its text), and which items, goals and sections you
   changed or added from the app (file, line, id and what was set, not the text):
   no prompts, descriptions, file contents, money or account names.
 - **It is not tamper-proof**: anyone who can use your computer account can edit it. It is one computer's copy and knows only what
@@ -593,6 +594,19 @@ is what your `QUALITY.md`, or else `docs/QUALITY.md`, says, in this form:
 
 The page offers a template to copy, names a missing file and every check that is not ticked, and only reads. It is not sent to a coding
 agent, and under Hide private the notes are hidden.
+
+## Try it
+
+**Try it**, under Plan, lists what to try for each goal and item: the goal's success check and the item's "Done when", as the project's files say
+them. Where none is written down, the page says so. Try it yourself, then press **Passed** or **Failed**; press it again to take it back.
+
+- **A mark is for the words of the check.** When the check changes, the page asks you to try it again. A check that the app shows cut off cannot be marked.
+- **A fail can become a new item.** With "Edit items" on, **Add an item to fix this** opens Add items with the text filled in, and you see
+  the change before it is saved. With it off, the page gives you the text to copy.
+- **Marks are kept in the app**, as lines in the project's saved record. Nothing is written into the project for a mark, and a mark
+  finishes, starts and blocks nothing. The audit export does not list marks.
+
+The marks are not sent to a coding agent, and under Hide private the texts are hidden and nothing can be marked.
 
 ## Guidance notes
 

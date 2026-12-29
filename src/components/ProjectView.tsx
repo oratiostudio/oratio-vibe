@@ -36,6 +36,7 @@ import { GoalsView } from "./GoalsView";
 import { BriefView } from "./BriefView";
 import { DiscoveryView } from "./DiscoveryView";
 import { QualityView } from "./QualityView";
+import { TryItView } from "./TryItView";
 import { DesignReviewView } from "./DesignReviewView";
 import { GuidanceNotes } from "./GuidanceNotes";
 import { PromptPreview } from "./PromptPreview";
@@ -178,6 +179,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "priorities" && <PrioritiesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "design" && <DesignReviewView key={p.path} p={p} masked={masked} />}
           {tab === "quality" && <QualityView key={p.path} p={p} masked={masked} onReadiness={() => jump("ready")} />}
+          {tab === "try" && <TryItView key={p.path} p={p} masked={masked} onItem={(id) => select({ t: "item", id })} onAdd={canChange && edit.on ? setAdding : undefined} />}
           {tab === "milestones" && <MilestonesView p={p} masked={masked} onItem={(id) => select({ t: "item", id })} />}
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}

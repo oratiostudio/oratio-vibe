@@ -20,6 +20,7 @@ use project_core::record;
 use project_core::saved::Store;
 use project_core::settings::{self, Saved};
 use project_core::starter::write_starter;
+use project_core::try_it;
 use project_core::{git::find_bin, program_lead, scan_project, Project, ScanOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -607,6 +608,28 @@ async fn withdraw_screens_cmd(
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || design_review::withdraw(&data, &project, &item, now_secs())).await?
+}
+
+/// What the owner said after trying the checks of this project. Window only, like the one below.
+#[tauri::command]
+async fn tried_cmd(app: tauri::AppHandle, project: Project) -> Result<try_it::Marks, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || try_it::read(&data, &project)).await?
+}
+
+/// Mark one check as passed or failed, or take that back. Adds a line to the record; nothing is written into the project.
+#[tauri::command]
+async fn mark_tried_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    on: try_it::On,
+    id: String,
+    result: Option<try_it::Verdict>,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || try_it::mark(&data, &project, on, &id, result, now_secs())).await?
 }
 
 #[derive(Serialize)]
@@ -2373,6 +2396,8 @@ pub fn run() {
             screens_cmd,
             approve_screens_cmd,
             withdraw_screens_cmd,
+            tried_cmd,
+            mark_tried_cmd,
             notes_cmd,
             add_note_cmd,
             done_note_cmd,
@@ -2437,6 +2462,7 @@ mod tests {
             include_str!("../../crates/project-core/src/discovery.rs"),
             include_str!("../../crates/project-core/src/quality.rs"),
             include_str!("../../crates/project-core/src/design_review.rs"),
+            include_str!("../../crates/project-core/src/try_it.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),
             include_str!("start.rs"),

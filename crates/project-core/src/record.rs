@@ -1,7 +1,7 @@
 //! The permanent record (managed program spec 5.1): one append-only JSON Lines file per project in `<app data>/record/`,
 //! holding what the Landed view saw, later corrections, run approvals, sessions started from the app
 //! ([`crate::launches`]), spot checks ([`crate::spot`]), the owner's answers about the project ([`crate::survey`]), approvals of screens
-//! ([`crate::design_review`]) and how far back the reads reached.
+//! ([`crate::design_review`]), what the owner said after trying a check ([`crate::try_it`]) and how far back the reads reached.
 //!
 //! Writes go to the app's own data folder only, never into a repository. The record file is opened in append mode and
 //! **no code path rewrites, truncates or deletes it**. A lock file beside it keeps two windows from interleaving or
@@ -27,6 +27,7 @@ use crate::project_draft;
 use crate::pull_view::shown;
 use crate::spot;
 use crate::survey;
+use crate::try_it;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -426,6 +427,7 @@ fn known_kind(kind: &str) -> bool {
             | project_draft::KIND
             | edit_items::KIND
             | design_review::KIND
+            | try_it::KIND
     )
 }
 
@@ -442,6 +444,7 @@ fn valid_data(kind: &str, data: &Value) -> bool {
         project_draft::KIND => project_draft::valid(data),
         edit_items::KIND => edit_items::valid(data),
         design_review::KIND => design_review::valid(data),
+        try_it::KIND => try_it::valid(data),
         _ => data.is_object(),
     }
 }

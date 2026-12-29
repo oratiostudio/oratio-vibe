@@ -1,7 +1,7 @@
 // The project page's tabs: which views each group holds, what each group last showed, and which views stay mounted.
 
 export const VIEW_LABELS = {
-  board: "Board", graph: "Graph", run: "Hand to agent", discovery: "Discovery", brief: "Brief", goals: "Goals", priorities: "Priorities", design: "Design review", quality: "Quality bar", milestones: "Milestones", log: "Decisions and risks",
+  board: "Board", graph: "Graph", run: "Hand to agent", discovery: "Discovery", brief: "Brief", goals: "Goals", priorities: "Priorities", design: "Design review", quality: "Quality bar", try: "Try it", milestones: "Milestones", log: "Decisions and risks",
   landed: "Landed", timeline: "Timeline",
   ready: "Readiness", spot: "Spot checks", guardrails: "Guardrails",
   cost: "Cost",
@@ -13,7 +13,7 @@ export interface Group { id: GroupId; label: string; views: readonly ViewId[] }
 
 /** In the order shown. A group with no views is not drawn. */
 export const GROUPS: readonly Group[] = [
-  { id: "plan", label: "Plan", views: ["board", "graph", "run", "discovery", "brief", "goals", "priorities", "design", "quality", "milestones", "log"] },
+  { id: "plan", label: "Plan", views: ["board", "graph", "run", "discovery", "brief", "goals", "priorities", "design", "quality", "try", "milestones", "log"] },
   { id: "activity", label: "Activity", views: ["landed", "timeline"] },
   { id: "safety", label: "Safety", views: ["ready", "spot", "guardrails"] },
   { id: "cost", label: "Cost", views: ["cost"] },

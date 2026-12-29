@@ -535,7 +535,7 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .declog-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .goals > li { display: flex; flex-direction: column; gap: 4px; padding: 12px 20px; overflow-wrap: anywhere; }
 .goals > li + li { border-top: 1px solid var(--borderColor-default); }
-.goals h3, .goals p { margin: 0; font-size: inherit; }
+.goals h3, .goals h4, .goals p { margin: 0; font-size: inherit; }
 .goals progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--fgColor-accent); }
 .goals summary { min-height: var(--target); line-height: var(--target); cursor: pointer; }
 .briefparts > section { padding: 12px 20px; border-top: 1px solid var(--borderColor-default); overflow-wrap: anywhere; }
