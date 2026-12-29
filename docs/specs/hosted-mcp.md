@@ -213,6 +213,8 @@ it. What oratio-cloud offers today was not checked for this spec.
 
 ## 12. Questions for the owner
 
+Asked on 2026-12-28 about CP7 and CP8, the owner answered: not yet. The questions stay open.
+
 | Before | Question | Recommendation |
 |---|---|---|
 | CP7 | Build it at all? | Not yet. First work with the setup guide, and build it when threads need an order across several repositories |

@@ -527,7 +527,9 @@ MP11 are steps 7 to 11, and MP12 is step 12.
 
 ## 11. Open questions
 
-- Pause runner work until steps 1 to 4 exist? Recommendation: yes, fixes only, and hide Live unless the runner is on.
+- Hide Live unless the runner is on? Recommendation: yes.
+
+Closed by the owner on 2026-12-28: pausing runner work until steps 1 to 4 exist is moot, since they are built.
 
 Settled: the AGENTS.md write exception for editing tracker items was approved on 2026-12-24; the wording is in
 [guided-start.md](guided-start.md), section 9.
