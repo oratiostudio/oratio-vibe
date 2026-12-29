@@ -689,7 +689,7 @@ async fn take_back_goal_result_cmd(
     blocking(move || goal_results::take_back(&data, &project, &id, seq, now_secs())).await?
 }
 
-/// The Operate checklist of this project and the owner's marks on it. Window only, like the two below.
+/// The Operate checklist of this project and the owner's marks on it. Window only, like the three below.
 #[tauri::command]
 async fn operate_cmd(app: tauri::AppHandle, project: Project) -> Result<operate::Page, String> {
     project_dir(&project.path)?;
@@ -705,18 +705,30 @@ async fn set_operate_cmd(app: tauri::AppHandle, project: Project, on: bool) -> R
     blocking(move || operate::set_on(&data, &project, on, now_secs())).await?
 }
 
-/// Mark one line of the checklist as done, or take that back. Also only a line in the record.
+/// Mark one line of the checklist as done. Also only a line in the record.
 #[tauri::command]
 async fn mark_operate_cmd(
     app: tauri::AppHandle,
     project: Project,
     id: String,
-    done: bool,
     note: String,
 ) -> Result<(), String> {
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
-    blocking(move || operate::mark(&data, &project, &id, done, &note, now_secs())).await?
+    blocking(move || operate::mark(&data, &project, &id, &note, now_secs())).await?
+}
+
+/// Take back the mark that was shown. Also only a line in the record.
+#[tauri::command]
+async fn take_back_operate_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    id: String,
+    seq: u64,
+) -> Result<(), String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || operate::take_back(&data, &project, &id, seq, now_secs())).await?
 }
 
 /// The feedback the owner pasted for this project, and the goals an item can be marked with. Read-only. Window only, like the three below.
@@ -2566,6 +2578,7 @@ pub fn run() {
             operate_cmd,
             set_operate_cmd,
             mark_operate_cmd,
+            take_back_operate_cmd,
             feedback_cmd,
             feedback_issues_cmd,
             add_feedback_cmd,

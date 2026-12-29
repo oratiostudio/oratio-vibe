@@ -13,7 +13,6 @@ use crate::try_it::digest_of;
 use crate::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -47,6 +46,8 @@ fn lines() -> &'static [Built] {
 /// The owner's mark that a line is done.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Done {
+    /// The record line that holds it, to take it back by.
+    pub seq: u64,
     /// When it was marked.
     pub at: String,
     pub note: Option<String>,
@@ -60,8 +61,8 @@ pub struct Line {
     pub item: String,
     /// `None`: not done.
     pub done: Option<Done>,
-    /// It was marked done for other words than it has now.
-    pub changed: bool,
+    /// The `seq` of a mark that was made for other words than the line has now, to take it back by.
+    pub earlier: Option<u64>,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -74,7 +75,8 @@ pub struct Page {
     pub unsure: bool,
 }
 
-/// One line of the record: the switch (`on` alone), or a mark.
+/// One line of the record: the switch (`on` alone), a mark (`check`, with a note or none), or `takes`, the `seq` of a mark that is taken
+/// back.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Entry {
     by: String,
@@ -84,22 +86,22 @@ struct Entry {
     id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     check: Option<String>,
-    /// `false` takes the mark back.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    done: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    takes: Option<u64>,
 }
 
 pub(crate) fn valid(data: &Value) -> bool {
-    Entry::deserialize(data).is_ok_and(|e| match (e.on, &e.id, &e.check, e.done) {
+    Entry::deserialize(data).is_ok_and(|e| match (e.on, &e.id, &e.check, e.takes) {
         (Some(_), None, None, None) => e.note.is_none(),
-        (None, Some(id), Some(check), Some(done)) => {
+        (None, Some(id), Some(check), None) => {
             !id.is_empty()
                 && check.len() == 64
                 && check.bytes().all(|b| b.is_ascii_hexdigit())
-                && e.note.as_deref().is_none_or(|n| done && allowed(n))
+                && e.note.as_deref().is_none_or(allowed)
         }
+        (None, Some(id), None, Some(_)) => !id.is_empty() && e.note.is_none(),
         _ => false,
     })
 }
@@ -112,30 +114,45 @@ fn switched(events: &[Event]) -> bool {
         .unwrap_or(false)
 }
 
-/// The last mark line of `id` for this repository, with its time.
-fn last<'a>(events: &'a [Event], id: &str, repo: Option<&str>) -> Option<(Entry, &'a str)> {
-    let mine = events
-        .iter()
-        .rev()
-        .filter(|e| e.kind == KIND && belongs(e, repo));
-    mine.filter_map(|e| Some((Entry::deserialize(&e.data).ok()?, e.at.as_str())))
-        .find(|(l, _)| l.id.as_deref() == Some(id))
+/// A mark that was not taken back.
+struct Mark<'a> {
+    id: String,
+    check: String,
+    note: Option<String>,
+    event: &'a Event,
 }
 
-/// Whether a mark that was made for a repository was not taken back.
-fn stands_elsewhere(events: &[Event]) -> bool {
-    let mut marks = BTreeMap::new();
+impl Mark<'_> {
+    fn repo(&self) -> Option<&str> {
+        self.event.data["repo"].as_str()
+    }
+}
+
+/// The marks that stand, oldest first. A mark takes the place of the earlier ones of its line for the same repository, or where either
+/// names none.
+fn standing(events: &[Event]) -> Vec<Mark<'_>> {
+    let mut out: Vec<Mark> = vec![];
     for e in events.iter().filter(|e| e.kind == KIND) {
-        if let Ok(Entry {
-            id: Some(id), done, ..
-        }) = Entry::deserialize(&e.data)
-        {
-            marks.insert((id, e.data["repo"].as_str()), done);
+        let Ok(l) = Entry::deserialize(&e.data) else {
+            continue;
+        };
+        match (l.id, l.check, l.takes) {
+            (Some(id), _, Some(seq)) => out.retain(|m| (m.event.seq, &m.id) != (seq, &id)),
+            (Some(id), Some(check), None) => {
+                let repo = e.data["repo"].as_str();
+                let other = |m: &Mark| matches!((m.repo(), repo), (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b));
+                out.retain(|m| m.id != id || other(m));
+                out.push(Mark {
+                    id,
+                    check,
+                    note: l.note,
+                    event: e,
+                });
+            }
+            _ => {}
         }
     }
-    marks
-        .iter()
-        .any(|((_, repo), done)| repo.is_some() && *done == Some(true))
+    out
 }
 
 /// The page of a project.
@@ -149,22 +166,31 @@ pub fn read(data_dir: &Path, project: &Project) -> Result<Page, String> {
         return Ok(out);
     }
     let slug = slug_of(project);
-    out.unsure = slug.is_none() && stands_elsewhere(&events);
+    let marks = standing(&events);
+    out.unsure = slug.is_none() && marks.iter().any(|m| m.repo().is_some());
     for b in lines() {
-        let mark = last(&events, &b.id, slug.as_deref()).filter(|(l, _)| l.done == Some(true));
+        let mine = marks
+            .iter()
+            .rfind(|m| m.id == b.id && belongs(m.event, slug.as_deref()));
         let now = digest_of(&b.text);
-        let changed = mark.as_ref().is_some_and(|(l, _)| l.check != now);
-        let done = mark.filter(|_| !changed).map(|(l, at)| Done {
-            at: at.to_string(),
-            note: l.note,
-        });
+        let (done, earlier) = match mine {
+            Some(m) if Some(&m.check) == now.as_ref() => {
+                let done = Done {
+                    seq: m.event.seq,
+                    at: m.event.at.clone(),
+                    note: m.note.clone(),
+                };
+                (Some(done), None)
+            }
+            other => (None, other.map(|m| m.event.seq)),
+        };
         out.lines.push(Line {
             id: b.id.clone(),
             group: b.group,
             text: b.text.clone(),
             item: b.item.clone(),
             done,
-            changed,
+            earlier,
         });
     }
     Ok(out)
@@ -199,12 +225,11 @@ pub fn set_on(data_dir: &Path, project: &Project, on: bool, now: i64) -> Result<
     })
 }
 
-/// Mark a line done, with a note or none, or take the mark back. Adds a line to the record. Only for the window, as [`set_on`].
+/// Mark a line done, with a note or none. Adds a line to the record. Only for the window, as [`set_on`].
 pub fn mark(
     data_dir: &Path,
     project: &Project,
     id: &str,
-    done: bool,
     note: &str,
     now: i64,
 ) -> Result<(), String> {
@@ -212,7 +237,7 @@ pub fn mark(
         .iter()
         .find(|b| b.id == id)
         .ok_or("the checklist has no such line")?;
-    let note = Some(note.trim()).filter(|n| done && !n.is_empty());
+    let note = Some(note.trim()).filter(|n| !n.is_empty());
     if note.is_some_and(|n| !allowed(n)) {
         return Err(format!(
             "a note is one line of at most {MAX_NOTE} characters, without hidden characters"
@@ -224,37 +249,49 @@ pub fn mark(
         if !switched(&log.events) {
             return Err("the checklist is off for this project".into());
         }
-        // the mark that the page showed; when git does not answer now, the last one of this line
-        let mut mine = log.events.iter().rev().filter(|e| {
-            e.kind == KIND && ((!done && slug.is_none()) || belongs(e, slug.as_deref()))
+        let there = standing(&log.events).iter().rev().any(|m| {
+            m.id == id
+                && belongs(m.event, slug.as_deref())
+                && Some(&m.check) == check.as_ref()
+                && m.note.as_deref() == note
         });
-        let before = mine.find_map(|e| {
-            let l = Entry::deserialize(&e.data).ok()?;
-            (l.id.as_deref() == Some(id)).then(|| (l, e.data["repo"].as_str()))
-        });
-        let same = match &before {
-            Some((l, _)) if l.done == Some(true) => {
-                done && l.check == check && l.note.as_deref() == note
-            }
-            _ => !done,
-        };
-        if same {
+        if there {
             return Ok(None);
         }
         let mut entry = json!(Entry {
             by: "owner".into(),
-            on: None,
             id: Some(id.into()),
             check: check.clone(),
-            done: Some(done),
             note: note.map(String::from),
+            ..Entry::default()
         });
-        // the folder can hold another repository later; a mark is taken back for the one it was made for
-        entry["repo"] = match before {
-            Some((_, of)) if !done => json!(of),
-            _ => json!(slug),
-        };
+        // the folder can hold another repository later
+        entry["repo"] = json!(slug);
         Ok(Some(entry))
+    })
+}
+
+/// Take back the mark that the page showed, named by its `seq`, so that git is not asked and no other mark is touched. Its line stays in
+/// the record. Only for the window, as [`set_on`].
+pub fn take_back(
+    data_dir: &Path,
+    project: &Project,
+    id: &str,
+    seq: u64,
+    now: i64,
+) -> Result<(), String> {
+    add(data_dir, project, now, |log| {
+        let there = standing(&log.events)
+            .iter()
+            .any(|m| m.event.seq == seq && m.id == id);
+        Ok(there.then(|| {
+            json!(Entry {
+                by: "owner".into(),
+                id: Some(id.into()),
+                takes: Some(seq),
+                ..Entry::default()
+            })
+        }))
     })
 }
 

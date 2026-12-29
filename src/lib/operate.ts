@@ -4,8 +4,8 @@ export type OperateGroup = "monitoring" | "backup" | "incident";
 export const OPERATE_GROUPS: readonly { id: OperateGroup; label: string }[] = [
   { id: "monitoring", label: "Monitoring" }, { id: "backup", label: "Backup" }, { id: "incident", label: "Incident" },
 ];
-/** `item`: the new work item that would do it. `done`: null is not done. `changed`: marked for other words than it has now. */
-export interface OperateLine { id: string; group: OperateGroup; text: string; item: string; done: { at: string; note: string | null } | null; changed: boolean }
+/** `item`: the new work item that would do it. `done`: null is not done. `earlier`: the mark that was made for other words than it has now. */
+export interface OperateLine { id: string; group: OperateGroup; text: string; item: string; done: { seq: number; at: string; note: string | null } | null; earlier: number | null }
 /** `lines` is empty while off. */
 export interface OperatePage { on: boolean; lines: OperateLine[]; unsure: boolean }
 

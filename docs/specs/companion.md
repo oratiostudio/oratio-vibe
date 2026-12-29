@@ -403,7 +403,7 @@ Where there is no check or no value, the page says so.
   says "Not done". The app checks no server, backup or file, uses no network and gives no verdict. A mark can be taken back.
 - **A mark is for the words of the line.** It holds their SHA-256 digest, as a mark of section 13 does, so a line that a later version of the app words otherwise is
   not done again, and says that an earlier wording was marked.
-- **Kept in the permanent record**, in the app's data folder: `operate` lines with the switch, or the line's id, the digest, done or taken back, and the note. Nothing is
+- **Kept in the permanent record**, in the app's data folder: `operate` lines with the switch, a mark (the line's id, the digest and the note), or the `seq` of a mark that is taken back. Take back names the mark that the page showed. Nothing is
   written into the project. Worktrees of a repository share them. A record file is never rewritten, so a note that was taken back stays in it.
 - **A work item from a line that is not done.** "Make an item" opens [Add items](managed-program.md#65-step-11-add-and-edit-items-in-the-app) with the app's fixed words for it: the
   same preview, switch and guards, and no other write. While "Edit items" is off, the text is shown to copy.

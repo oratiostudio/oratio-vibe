@@ -7,18 +7,18 @@ import { GROUPS } from "./projectTabs";
 
 // Every note here says "llama", so one match is one leak.
 const line = (id: string, group: OperateLine["group"], more: Partial<OperateLine> = {}): OperateLine =>
-  ({ id, group, text: `Line ${id}.`, item: `Item ${id}`, done: null, changed: false, ...more });
+  ({ id, group, text: `Line ${id}.`, item: `Item ${id}`, done: null, earlier: null, ...more });
 const page = (more: Partial<OperatePage> = {}): OperatePage => ({
   on: true, unsure: false,
   lines: [
-    line("MON1", "monitoring", { done: { at: "2026-12-28T12:00:00Z", note: "llama pings" } }),
-    line("BAK1", "backup", { changed: true }),
+    line("MON1", "monitoring", { done: { seq: 2, at: "2026-12-28T12:00:00Z", note: "llama pings" } }),
+    line("BAK1", "backup", { earlier: 3 }),
     line("INC1", "incident"),
   ],
   ...more,
 });
 const html = (p: OperatePage, more: { masked?: boolean; onAdd?: (items: string[]) => void } = {}) =>
-  renderToStaticMarkup(createElement(OperateBody, { page: p, name: "p", masked: false, busy: false, onSwitch: () => {}, onMark: async () => true, ...more }));
+  renderToStaticMarkup(createElement(OperateBody, { page: p, name: "p", masked: false, busy: false, onSwitch: () => {}, onMark: async () => true, onTakeBack: () => {}, ...more }));
 
 describe("the Operate page", () => {
   it("is a view of Plan", () => {
@@ -35,6 +35,9 @@ describe("the Operate page", () => {
     expect(out).toMatch(/Monitoring.*✓ Line MON1\..*marked by you.*llama pings.*Backup.*○ Line BAK1\..*Not done.*earlier wording.*Incident.*○ Line INC1\..*Not done/);
     expect(out).toContain('aria-label="Take back the mark of MON1"');
     expect(out).toContain('aria-label="Mark INC1 done"');
+    // a mark for an earlier wording can be taken back without marking the new one
+    expect(out).toContain('aria-label="Take back the mark of BAK1"');
+    expect(out).not.toContain('aria-label="Take back the mark of INC1"');
   });
   it("offers an item only for a missing line: added with Edit items, else to copy", () => {
     const off = html(page());

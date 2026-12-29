@@ -118,10 +118,11 @@ export const api = {
   /** `project`: as it was shown, so that the value is for the check on the page. */
   recordGoalResult: (project: Project, id: string, value: string): Promise<void> => (isDesktop ? invoke<void>("record_goal_result_cmd", { project, id, value }) : needsDesktop("Recording a value")),
   takeBackGoalResult: (project: Project, id: string, seq: number): Promise<void> => (isDesktop ? invoke<void>("take_back_goal_result_cmd", { project, id, seq }) : needsDesktop("Taking a value back")),
-  /** The Operate checklist. Window only, like the two below. */
+  /** The Operate checklist. Window only, like the three below. */
   operate: (project: Project): Promise<OperatePage> => (isDesktop ? invoke<OperatePage>("operate_cmd", { project }) : needsDesktop("The Operate page")),
   setOperate: (project: Project, on: boolean): Promise<void> => (isDesktop ? invoke<void>("set_operate_cmd", { project, on }) : needsDesktop("Turning the checklist on")),
-  markOperate: (project: Project, id: string, done: boolean, note: string): Promise<void> => (isDesktop ? invoke<void>("mark_operate_cmd", { project, id, done, note }) : needsDesktop("Marking a line")),
+  markOperate: (project: Project, id: string, note: string): Promise<void> => (isDesktop ? invoke<void>("mark_operate_cmd", { project, id, note }) : needsDesktop("Marking a line")),
+  takeBackOperate: (project: Project, id: string, seq: number): Promise<void> => (isDesktop ? invoke<void>("take_back_operate_cmd", { project, id, seq }) : needsDesktop("Taking a mark back")),
   /** The feedback the owner pasted, and the goals an item can be marked with. Window only, like the three below. */
   feedback: (project: string): Promise<FeedbackPage> => (isDesktop ? invoke<FeedbackPage>("feedback_cmd", { project }) : needsDesktop("The Feedback page")),
   /** The open GitHub issues, asked for now. Only for the Feedback page. */

@@ -28,8 +28,17 @@ impl Fix {
     fn on(&self, on: bool) {
         set_on(self.data.path(), &self.p, on, NOW).unwrap()
     }
-    fn say(&self, id: &str, done: bool, note: &str) -> Result<(), String> {
-        mark(self.data.path(), &self.p, id, done, note, NOW)
+    fn say(&self, id: &str, note: &str) -> Result<(), String> {
+        mark(self.data.path(), &self.p, id, note, NOW)
+    }
+    fn take(&self, id: &str, seq: u64) {
+        take_back(self.data.path(), &self.p, id, seq, NOW).unwrap()
+    }
+    /// Take back what the page shows.
+    fn undo(&self, id: &str) {
+        let line = self.of(id);
+        let seq = line.done.map(|d| d.seq).or(line.earlier).unwrap();
+        self.take(id, seq)
     }
     fn of(&self, id: &str) -> Line {
         self.page().lines.into_iter().find(|l| l.id == id).unwrap()
@@ -46,7 +55,7 @@ impl Fix {
 fn the_list_is_off_until_the_owner_turns_it_on() {
     let f = fix();
     assert_eq!(f.page(), Page::default());
-    assert!(f.say("MON1", true, "").unwrap_err().contains("off"));
+    assert!(f.say("MON1", "").unwrap_err().contains("off"));
     f.on(false);
     assert_eq!(f.text(), "", "reading and saying no again add nothing");
     f.on(true);
@@ -57,33 +66,38 @@ fn the_list_is_off_until_the_owner_turns_it_on() {
         ids,
         ["MON1", "MON2", "MON3", "BAK1", "BAK2", "BAK3", "INC1", "INC2", "INC3"]
     );
-    assert!(page.lines.iter().all(|l| l.done.is_none() && !l.changed));
+    assert!(page
+        .lines
+        .iter()
+        .all(|l| l.done.is_none() && l.earlier.is_none()));
 }
 
 #[test]
 fn a_mark_holds_with_its_note_and_is_taken_back() {
     let f = fix();
     f.on(true);
-    f.say("BAK1", true, "  every night  ").unwrap();
+    f.say("BAK1", "  every night  ").unwrap();
     let done = f.of("BAK1").done.unwrap();
     assert_eq!(done.note.as_deref(), Some("every night"));
     let before = f.text();
-    f.say("BAK1", true, "every night").unwrap();
+    f.say("BAK1", "every night").unwrap();
     assert_eq!(f.text(), before);
-    f.say("BAK1", true, "").unwrap();
+    f.say("BAK1", "").unwrap();
     assert_eq!(f.of("BAK1").done.unwrap().note, None);
     // off keeps the marks, on shows them again
     f.on(false);
     assert!(f.page().lines.is_empty());
     f.on(true);
     assert!(f.of("BAK1").done.is_some());
-    f.say("BAK1", false, "a note that is not kept").unwrap();
+    // a later mark takes the place of the earlier one, so one take back is enough
+    f.undo("BAK1");
     assert_eq!(f.of("BAK1").done, None);
     let before = f.text();
-    f.say("BAK1", false, "").unwrap();
-    f.say("INC1", false, "").unwrap();
+    f.take("BAK1", 2);
+    f.take("BAK1", 3);
+    f.take("INC1", 3);
+    f.take("BAK1", 99);
     assert_eq!(f.text(), before, "nothing to take back");
-    assert!(!before.contains("a note that is not kept"));
     assert!(
         !before.contains("copied on a schedule"),
         "no words of a line"
@@ -96,20 +110,21 @@ fn a_mark_holds_with_its_note_and_is_taken_back() {
 fn a_mark_is_for_the_words_of_its_line() {
     let f = fix();
     f.on(true);
-    f.say("MON2", true, "").unwrap();
+    f.say("MON2", "").unwrap();
     let digest = digest_of(&f.of("MON2").text).unwrap();
     std::fs::write(f.file(), f.text().replace(&digest, &"a".repeat(64))).unwrap();
     let line = f.of("MON2");
-    assert_eq!((line.done, line.changed), (None, true));
-    f.say("MON2", true, "").unwrap();
-    assert!(!f.of("MON2").changed);
+    assert_eq!((line.done, line.earlier), (None, Some(2)));
+    // it can be taken back without marking the new words first
+    f.undo("MON2");
+    assert_eq!(f.of("MON2").earlier, None);
 }
 
 #[test]
 fn a_mark_for_another_repository_is_left_out() {
     let f = fix();
     f.on(true);
-    f.say("INC2", true, "").unwrap();
+    f.say("INC2", "").unwrap();
     let text = f.text().replace("\"repo\":null", "\"repo\":\"other/repo\"");
     std::fs::write(f.file(), text).unwrap();
     let page = f.page();
@@ -141,30 +156,37 @@ fn taking_back_leaves_the_mark_of_another_repository() {
     let f = fix();
     set_origin(&f, "me/one");
     f.on(true);
-    f.say("BAK1", true, "one").unwrap();
+    f.say("BAK1", "one").unwrap();
     set_origin(&f, "me/two");
     assert_eq!(f.of("BAK1").done, None);
-    f.say("BAK1", true, "two").unwrap();
-    f.say("BAK1", false, "").unwrap();
-    assert_eq!(f.of("BAK1").done, None);
+    f.say("BAK1", "two").unwrap();
+    // the page showed me/one's mark, and origin moved before the click: that mark is the one taken back
     set_origin(&f, "me/one");
-    assert_eq!(f.of("BAK1").done.unwrap().note.as_deref(), Some("one"));
+    let shown = f.of("BAK1").done.unwrap().seq;
+    set_origin(&f, "me/two");
+    f.take("BAK1", shown);
+    assert_eq!(f.of("BAK1").done.unwrap().note.as_deref(), Some("two"));
+    set_origin(&f, "me/one");
+    assert_eq!(f.of("BAK1").done, None);
 }
 
-/// A mark that was taken back is not one that is left out.
+/// A mark that was made while git gave no address takes the place of the earlier one, so that taking it back leaves nothing.
 #[test]
 fn nothing_is_unsure_once_the_mark_is_taken_back() {
     let f = fix();
     set_origin(&f, "me/one");
     f.on(true);
-    f.say("MON1", true, "").unwrap();
+    f.say("MON1", "").unwrap();
     let origin = f._dir.path().join(".git/config");
     let config = std::fs::read_to_string(&origin).unwrap();
-    std::fs::write(&origin, config.replace("github.com", "example.com")).unwrap();
+    let gone = config.replace("github.com", "example.com");
+    std::fs::write(&origin, &gone).unwrap();
     assert!(f.page().unsure);
+    f.say("MON1", "").unwrap();
     std::fs::write(&origin, &config).unwrap();
-    f.say("MON1", false, "").unwrap();
-    std::fs::write(&origin, config.replace("github.com", "example.com")).unwrap();
+    f.undo("MON1");
+    assert_eq!(f.of("MON1").done, None);
+    std::fs::write(&origin, &gone).unwrap();
     assert!(!f.page().unsure);
 }
 
@@ -174,14 +196,14 @@ fn bad_notes_and_lines_are_refused() {
     f.on(true);
     let before = f.text();
     for note in ["two\nlines", "hid\u{202e}den", &"x".repeat(MAX_NOTE + 1)] {
-        assert!(f.say("MON1", true, note).is_err(), "{note:?}");
+        assert!(f.say("MON1", note).is_err(), "{note:?}");
     }
-    assert!(f.say("NOPE", true, "").is_err());
+    assert!(f.say("NOPE", "").is_err());
     assert_eq!(f.text(), before);
-    f.say("MON1", true, &"x".repeat(MAX_NOTE)).unwrap();
+    f.say("MON1", &"x".repeat(MAX_NOTE)).unwrap();
     assert!(!valid(&json!({ "by": "owner" })));
     assert!(!valid(
-        &json!({ "by": "owner", "id": "MON1", "check": "a".repeat(64), "done": false, "note": "n" })
+        &json!({ "by": "owner", "id": "MON1", "takes": 1, "note": "n" })
     ));
 }
 

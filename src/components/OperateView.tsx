@@ -18,7 +18,8 @@ interface Acts {
   busy: boolean;
   onSwitch: (on: boolean) => void;
   /** True once it is saved. */
-  onMark: (id: string, done: boolean, note: string) => Promise<boolean>;
+  onMark: (id: string, note: string) => Promise<boolean>;
+  onTakeBack: (id: string, seq: number) => void;
 }
 
 /** Plan, Operate: what an app that runs a service should have in place, as the owner marks it. */
@@ -48,7 +49,7 @@ export function OperateView({ p, masked, onAdd }: { p: Project; masked: boolean;
       {read?.error != null && <p className="pnote" role="alert">The page could not be read{!masked && `: ${errorText(read.error, masked)}`}</p>}
       {saveError !== null && <p className="pnote" role="alert">It was not saved{!masked && `: ${errorText(saveError, masked)}`}</p>}
       {!remote && !read && <p className="pnote" role="status">Reading…</p>}
-      {!remote && read?.page && <OperateBody page={read.page} name={p.name} masked={masked} onAdd={onAdd} busy={busy} onSwitch={(on) => void save(() => api.setOperate(p, on))} onMark={(id, done, note) => save(() => api.markOperate(p, id, done, note))} />}
+      {!remote && read?.page && <OperateBody page={read.page} name={p.name} masked={masked} onAdd={onAdd} busy={busy} onSwitch={(on) => void save(() => api.setOperate(p, on))} onMark={(id, note) => save(() => api.markOperate(p, id, note))} onTakeBack={(id, seq) => void save(() => api.takeBackOperate(p, id, seq))} />}
     </section>
   );
 }
@@ -75,21 +76,22 @@ export function OperateBody({ page, name, masked, onAdd, ...acts }: { page: Oper
   );
 }
 
-function Row({ l, masked, onAdd, busy, onMark }: { l: OperateLine; masked: boolean; onAdd?: OnAdd } & Omit<Acts, "onSwitch">) {
+function Row({ l, masked, onAdd, busy, onMark, onTakeBack }: { l: OperateLine; masked: boolean; onAdd?: OnAdd } & Omit<Acts, "onSwitch">) {
   const [note, setNote] = useState("");
   const c = useCopy();
   // counted in characters, as the app's own side does; a long paste is said, not cut
   const long = [...note.trim()].length > MAX_NOTE;
+  const marked = l.done?.seq ?? l.earlier;
   return (
     <li>
       <p>{l.done ? "✓ " : "○ "}{l.text}</p>
       <p className="muted small">{l.done ? `Done: marked by you on ${localDay(new Date(l.done.at))}` : "Not done"} · <code>{l.id}</code></p>
-      {l.changed && <p className="small">⚠ You marked an earlier wording of this line. Mark it again if it still holds.</p>}
+      {l.earlier !== null && <p className="small">⚠ You marked an earlier wording of this line. Mark it again if it still holds.</p>}
       {l.done?.note && <p className="dtext">{masked ? HIDDEN_TEXT : l.done.note}</p>}
-      {!masked && l.done && <div className="survey-acts"><Button disabled={busy} aria-label={`Take back the mark of ${l.id}`} onClick={() => void onMark(l.id, false, "")}>Take back</Button></div>}
+      {!masked && marked !== null && <div className="survey-acts"><Button disabled={busy} aria-label={`Take back the mark of ${l.id}`} onClick={() => onTakeBack(l.id, marked)}>Take back</Button></div>}
       {!masked && !l.done && (
         <>
-          <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && !long) void onMark(l.id, true, note).then((ok) => { if (ok) setNote(""); }); }}>
+          <form className="survey-acts" onSubmit={(e) => { e.preventDefault(); if (!busy && !long) void onMark(l.id, note).then((ok) => { if (ok) setNote(""); }); }}>
             <TextInput value={note} aria-label={`Note for ${l.id}`} placeholder="Note (optional)" onChange={(e) => setNote(e.target.value)} />
             <Button type="submit" disabled={busy || long} aria-label={`Mark ${l.id} done`}>Mark done</Button>
             {onAdd
