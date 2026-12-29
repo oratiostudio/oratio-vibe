@@ -312,9 +312,7 @@ fn ask(gh: &Path, repo: &str) -> Result<Issues, String> {
 fn item(words: &str, source: &str, name: &str) -> (String, Words) {
     match plain(words) {
         Some(own) if is_plain(&format!("{own}{source}")) => {
-            // brackets, quotes and marks of Markdown say nothing by themselves
-            let lost = |c: char| "#$&/<=>@\\^{|}~".contains(c);
-            let kept = match words.contains(lost) {
+            let kept = match loses_signs(words) {
                 true => Words::Signs,
                 false => Words::Kept,
             };
@@ -322,6 +320,32 @@ fn item(words: &str, source: &str, name: &str) -> (String, Words) {
         }
         _ => (name.to_string(), Words::Named),
     }
+}
+
+/// Whether [`plain`] takes a sign out of these words that can be part of what they say. Brackets, quotes and marks of Markdown around a word,
+/// and a colon after one, say nothing by themselves.
+fn loses_signs(words: &str) -> bool {
+    let chars: Vec<char> = words.trim().chars().collect();
+    let word = |at: Option<usize>| {
+        at.and_then(|n| chars.get(n))
+            .is_some_and(|c| c.is_alphanumeric())
+    };
+    let digit = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
+    let first = chars.iter().position(|c| c.is_alphanumeric());
+    chars.iter().enumerate().any(|(n, c)| {
+        let (before, after) = (word(n.checked_sub(1)), word(Some(n + 1)));
+        match c {
+            '#' | '$' | '&' | '/' | '<' | '=' | '>' | '@' | '\\' | '^' | '{' | '|' | '}' | '~' => {
+                true
+            }
+            '.' => after && !(n > 0 && digit(n - 1) && digit(n + 1)),
+            ':' | ';' => after,
+            '_' | '*' => before && after,
+            // at the start they are trimmed
+            '-' | '+' | '!' | '%' | '?' => after && first.is_some_and(|f| n < f),
+            _ => false,
+        }
+    })
 }
 
 /// The words of a title without anything that Markdown or a tracker row gives a meaning: no bracket, backtick, star, underscore, backslash,

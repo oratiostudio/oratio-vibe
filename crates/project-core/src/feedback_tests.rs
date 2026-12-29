@@ -150,6 +150,20 @@ fn a_plain_title_keeps_its_words() {
         "Größe wird 日本語 falsch (issue 7)",
     );
     same("Crash for G2", "Crash for g2 (issue 7)");
+    same("Support 100% and C++", "Support 100% and C++ (issue 7)");
+    same("**Bold** (fails)", "Bold fails (issue 7)");
+    for (lost, left) in [
+        ("Add C# bindings", "Add C bindings"),
+        ("Crash when x != y", "Crash when x ! y"),
+        (".NET build fails", "NET build fails"),
+        ("-5 degrees shown as 5", "5 degrees shown as 5"),
+        ("--force is ignored", "force is ignored"),
+        ("Node.js fails", "Node js fails"),
+        ("user_id is null", "user id is null"),
+        ("Late at 10:30", "Late at 10 30"),
+    ] {
+        assert_eq!(said(lost), (format!("{left} (issue 7)"), Words::Signs));
+    }
     for held in [
         "Login is blocked",
         "Crash, depends on A1",

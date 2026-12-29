@@ -619,6 +619,7 @@ press **Make an item**.
 - **Issues are read with `gh`** when you open the page or press **Read the issues again**, only while "GitHub PRs" is on: the 50 newest open ones.
   Nothing is written to GitHub.
 - **Pasted notes are kept in the app**, in `feedback.json` in its data folder, until you press **Remove**: at most 50 in a project, 2000 characters each.
+  They go by the project's folder, so after you move or rename it they are no longer shown, but stay in that file.
 - **Anyone can write an issue.** Its words are shown as plain text. In the item, brackets, links and other signs are taken out, so that a title cannot add
   a goal, a check or something to wait for. A title that would still mean more, such as one with "blocked", is left out and the item only names the issue.
 

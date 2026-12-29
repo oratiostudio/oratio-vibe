@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, FormControl, Select, Textarea } from "@primer/react";
 import { CopyIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
@@ -28,7 +28,12 @@ export function FeedbackView({ p, useGh, masked, onAdd }: { p: Project; useGh: b
   const over = tooLong(text);
   const { path } = p;
   const remote = !!p.remoteOnly;
-  const read = useCallback(() => api.feedback(path).then((v) => { setPage(v); setErr(v.unread); }, (e) => setErr(said(e))), [path]);
+  // only the newest read counts: one that began before a change can end after it
+  const reads = useRef(0);
+  const read = useCallback(() => {
+    const n = ++reads.current;
+    return api.feedback(path).then((v) => { if (n === reads.current) { setPage(v); setErr(v.unread); } }, (e) => { if (n === reads.current) setErr(said(e)); });
+  }, [path]);
   // with each update, because the goals are the project's
   useEffect(() => { if (!remote) void read(); }, [p, remote, read]);
   // not with an update: GitHub is asked when the page opens and on the button

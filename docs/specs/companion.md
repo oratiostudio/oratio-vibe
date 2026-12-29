@@ -365,6 +365,8 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
 - **Hide private** masks titles, texts and errors and takes away all buttons but the one that reads the issues; issue numbers and dates stay.
 - **Known limits.**
   - The app does not remember which feedback became an item. Remove the note, or close the issue on GitHub, yourself.
+  - Pasted notes go by the project's folder. After it is moved or renamed they are not shown, stay in `feedback.json` and count toward the 500. They are back when the
+    folder has its old place again; to be rid of them, delete the file, which holds the notes of all projects.
   - The words that are left can still mislead or read as an order, so the owner reads the item before saving it. A row that already says "depends on" some words can find
     the new item by them, as with any new item.
   - The scan reads issue titles as before, for the Board, and MCP gives those of a public or shared repository as it did. This page changes nothing there.
