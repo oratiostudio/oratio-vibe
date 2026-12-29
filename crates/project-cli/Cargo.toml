@@ -1,6 +1,6 @@
 [package]
 name = "project-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "CLI and MCP server for Oratio Vibe."
 license = "MIT"
 edition = "2021"
