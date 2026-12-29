@@ -48,7 +48,7 @@ pub fn read(root: &Path) -> Rollback {
 /// Code blocks and comments are shown too: the commands to run are often in one.
 fn show(page: &mut Rollback, md: &str) {
     let md = md.trim_start_matches('\u{feff}').trim_end();
-    let mut lines = md.lines();
+    let mut lines = md.lines().skip_while(|l| l.trim().is_empty());
     let first: Vec<String> = lines
         .by_ref()
         .take(MAX_LINES)

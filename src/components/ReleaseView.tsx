@@ -14,7 +14,8 @@ import { useCopy } from "./ui";
 /** What one read gave: null while it is on its way. */
 export type Got<T> = { value: T } | { error: string } | null;
 
-function useRead<T>(p: Project, read: () => Promise<T>): Got<T> {
+/** `keep`: what was read goes by no ids, so it stays on screen while the project is read again. */
+function useRead<T>(p: Project, read: () => Promise<T>, keep = false): Got<T> {
   const [got, setGot] = useState<{ p: Project; got: Got<T> } | null>(null);
   useEffect(() => {
     if (p.remoteOnly) return;
@@ -22,15 +23,15 @@ function useRead<T>(p: Project, read: () => Promise<T>): Got<T> {
     read().then((value) => { if (live) setGot({ p, got: { value } }); }, (e) => { if (live) setGot({ p, got: { error: String((e as Error)?.message ?? e) } }); });
     return () => { live = false; };
   }, [p]);
-  // what was read with an older scan goes by ids that may be others now
-  return got?.p === p ? got.got : null;
+  // what was read with an older scan can go by ids that are others now
+  return got && (keep || got.p === p) ? got.got : null;
 }
 
 /** Plan, Release: what a version holds, the checks before release, a draft of the notes and how to roll back. Read only. */
 export function ReleaseView({ p, masked, onItem }: { p: Project; masked: boolean; onItem: (id: string) => void }) {
   const marks = useRead(p, () => api.tried(p));
-  const quality = useRead(p, () => api.quality(p));
-  const rollback = useRead(p, () => api.rollback(p.path));
+  const quality = useRead(p, () => api.quality(p), true);
+  const rollback = useRead(p, () => api.rollback(p.path), true);
   return (
     <section className="panel" aria-label="Release">
       <div className="ph"><h2>Release</h2></div>
@@ -88,6 +89,7 @@ function Holds({ p, v, masked, onItem }: { p: Project; v: Version; masked: boole
       <h3>What it holds</h3>
       {!v.items.length && <p className="pnote">No item is above the cut line.</p>}
       {missing > 0 && <p className="pnote" role="note">⚠ {missing} open {missing === 1 ? "item is" : "items are"} {v.name === null ? "in a file without a cut line" : "without a milestone"}, so it is not known whether {missing === 1 ? "it belongs" : "they belong"} to a version.</p>}
+      {v.items.length > 0 && !done.length && <p className="pnote">No item of this version is done yet.</p>}
       <Items label="Done" items={done} masked={masked} onItem={onItem} />
     </section>
   );
@@ -105,6 +107,7 @@ function Checks({ v, masked, remote, marks, quality, onItem }: { v: Version; mas
       {v.items.length > 0 && !open.length && <p className="pnote">✓ Every item listed for this version is done.</p>}
       {list("○ Not done", open)}
       <h4>Try it</h4>
+      {remote && <p className="pnote">Not read.</p>}
       {!remote && !marks && <p className="pnote" role="status">Reading…</p>}
       {marks && "error" in marks && failedRead("Your marks", marks.error)}
       {marks && "value" in marks && (() => {
@@ -122,6 +125,7 @@ function Checks({ v, masked, remote, marks, quality, onItem }: { v: Version; mas
         );
       })()}
       <h4>Quality bar</h4>
+      {remote && <p className="pnote">Not read.</p>}
       {!remote && !quality && <p className="pnote" role="status">Reading…</p>}
       {quality && "error" in quality && failedRead("The Quality bar", quality.error)}
       {quality && "value" in quality && <QualityTicks q={quality.value} />}

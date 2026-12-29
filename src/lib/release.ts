@@ -48,15 +48,18 @@ export function tried(items: Item[], marks: Marks): Tried {
 }
 
 /** Owners, dates and milestones written in a row are for planning, not for the people who read release notes. */
-const PLANNING = /\s*\((?:owner|due|milestone):[^()]*\)/gi;
+const PLANNING = /\s*\((?:owner|due|milestone):[^()]*(?:\)|…$)/gi;
 /** A backslash and what Markdown or HTML would read in an item's words. */
 const escaped = (s: string): string => s.replace(/[\\`*_[\]<>]/g, "\\$&");
+
+/** The whole title of an item: a long row's short text is cut, which could cut a mark in two. */
+const wholeTitle = (i: Item): string => (i.fullText ?? titleOf(i)).replace(/\*\*|`/g, "").replace(PLANNING, "").trim();
 
 /** A draft from the done items, as Markdown, to copy and rewrite. Null when none is done. */
 export function releaseNotes(v: Version): string | null {
   const done = v.items.filter((i) => i.state === "done");
   if (!done.length) return null;
-  const lines = done.slice(0, NOTES_MAX).map((i) => `- ${escaped(titleOf(i).replace(PLANNING, "").trim())}`);
+  const lines = done.slice(0, NOTES_MAX).map((i) => `- ${escaped(wholeTitle(i))}`);
   if (done.length > NOTES_MAX) lines.push(`- and ${done.length - NOTES_MAX} more`);
   return `## ${v.name === null ? "First release" : escaped(v.name)}\n\n${lines.join("\n")}\n`;
 }

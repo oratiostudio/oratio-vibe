@@ -62,6 +62,13 @@ fn a_long_file_is_cut_and_says_so() {
     assert!(huge.template.is_empty());
 }
 
+#[test]
+fn leading_blank_lines_do_not_make_a_file_empty() {
+    let text = "\n".repeat(MAX_LINES + 1) + "Steps\n";
+    let got = read(&root("blank", &[("ROLLBACK.md", &text)]));
+    assert_eq!((got.text.as_deref(), got.cut), (Some("Steps"), false));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_is_not_followed() {

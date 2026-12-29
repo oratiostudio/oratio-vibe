@@ -47,6 +47,16 @@ describe("the Release page", () => {
     expect(many).toContain("- and 2 more");
     expect(many).not.toContain(`M${NOTES_MAX} `);
   });
+  it("takes a long title whole, so that no owner is left half in it", () => {
+    const [first] = versions(project());
+    const long = item("L", "done", 1, { text: "L short (owner: llama-…", fullText: "L **long** `code` (owner: llama-ann) end" });
+    expect(releaseNotes({ ...first, items: [long] })).toContain("- L long code end\n");
+    expect(releaseNotes({ ...first, items: [item("C", "done", 1, { text: "C cut (owner: llama-…" })] })).toContain("- C cut\n");
+  });
+  it("says when nothing is done and when a repository is not checked out", () => {
+    expect(html(project({ items: [item("R2", "todo", 2)] }))).toContain("No item of this version is done yet");
+    expect(html(project({ remoteOnly: true } as Partial<Project>))).toContain("Not read.");
+  });
   it("sorts the items by what was marked", () => {
     const items = [item("A", "done", 1, { doneWhen: "x" }), item("B", "done", 2, { doneWhen: "x…" }), item("C", "todo", 3), item("D", "todo", 4, { doneWhen: "x" })];
     const t = tried(items, { items: { A: { state: "changed" } }, goals: {}, unsure: false });
