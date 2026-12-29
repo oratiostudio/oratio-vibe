@@ -121,6 +121,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Plan | Discovery | The target user, problem, evidence, riskiest assumption and cheapest way to try it, from the project's `DISCOVERY.md`. See [Discovery page](#discovery-page). |
 | Plan | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
 | Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
+| Plan | Feedback | Open GitHub issues and notes you paste, to be turned into items tied to a goal. See [Feedback](#feedback). |
 | Plan | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). |
 | Plan | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
 | Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
@@ -608,6 +609,20 @@ them. Where none is written down, the page says so. Try it yourself, then press 
   finishes, starts and blocks nothing. The audit export does not list marks.
 
 The marks are not sent to a coding agent, and under Hide private the texts are hidden and nothing can be marked.
+
+## Feedback
+
+**Feedback**, under Plan, shows the project's open GitHub issues and what you paste: a message from a user, a note from a call. Choose a goal and
+press **Make an item**.
+
+- **The item goes through Add items.** With "Edit items" on, you see the change before it is saved. With it off, the page gives you the text to copy.
+- **Issues are read with `gh`** when you open the page or press **Read the issues again**, only while "GitHub PRs" is on: the 50 newest open ones.
+  Nothing is written to GitHub.
+- **Pasted notes are kept in the app**, in `feedback.json` in its data folder, until you press **Remove**: at most 50 in a project, 2000 characters each.
+- **Anyone can write an issue.** Its words are shown as plain text. In the item, brackets, links and other signs are taken out, so that a title cannot add
+  a goal, a check or something to wait for. A title that would still mean more, such as one with "blocked", is left out and the item only names the issue.
+
+The page is not sent to a coding agent; an item you add is read by agents like any other. Under Hide private the texts are hidden.
 
 ## Release page
 

@@ -6,6 +6,7 @@ use project_core::design_review;
 use project_core::discovery::{self, Discovery};
 use project_core::export::{self, Format};
 use project_core::exposure;
+use project_core::feedback;
 use project_core::guidance::{self, ItemRef, Kind, Note};
 use project_core::handoff::{
     handoff_prompt, iso_utc, render_handoff, ApprovedItem, CostFigure, HeldItem, Limits, RunRecord,
@@ -647,6 +648,44 @@ async fn mark_tried_cmd(
     project_dir(&project.path)?;
     let data = data_dir(&app)?;
     blocking(move || try_it::mark(&data, &project, on, &id, result, now_secs())).await?
+}
+
+/// The feedback the owner pasted for this project, and the goals an item can be marked with. Read-only. Window only, like the three below.
+#[tauri::command]
+async fn feedback_cmd(app: tauri::AppHandle, project: String) -> Result<feedback::Page, String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || feedback::page(&data, &dir)).await?
+}
+
+/// The open issues of this project, asked of GitHub now. Read-only. Only the Feedback page calls it, and nothing keeps the answer.
+#[tauri::command]
+async fn feedback_issues_cmd(project: String, use_gh: bool) -> Result<feedback::Issues, String> {
+    let dir = project_dir(&project)?;
+    blocking(move || feedback::issues(&dir, use_gh)).await?
+}
+
+/// Keep feedback that the owner pasted, in the app's data folder.
+#[tauri::command]
+async fn add_feedback_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    text: String,
+) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || feedback::add(&data, &dir, &text, now_secs())).await?
+}
+
+#[tauri::command]
+async fn remove_feedback_cmd(
+    app: tauri::AppHandle,
+    project: String,
+    id: String,
+) -> Result<(), String> {
+    let dir = project_dir(&project)?;
+    let data = data_dir(&app)?;
+    blocking(move || feedback::remove(&data, &dir, &id)).await?
 }
 
 #[derive(Serialize)]
@@ -2452,6 +2491,10 @@ pub fn run() {
             withdraw_screens_cmd,
             tried_cmd,
             mark_tried_cmd,
+            feedback_cmd,
+            feedback_issues_cmd,
+            add_feedback_cmd,
+            remove_feedback_cmd,
             notes_cmd,
             add_note_cmd,
             done_note_cmd,
@@ -2519,6 +2562,7 @@ mod tests {
             include_str!("../../crates/project-core/src/release.rs"),
             include_str!("../../crates/project-core/src/design_review.rs"),
             include_str!("../../crates/project-core/src/try_it.rs"),
+            include_str!("../../crates/project-core/src/feedback.rs"),
             include_str!("../../crates/project-core/src/handoff.rs"),
             include_str!("../../crates/project-core/src/guidance.rs"),
             include_str!("../../crates/project-core/src/proposals.rs"),

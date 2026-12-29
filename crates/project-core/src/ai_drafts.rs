@@ -181,11 +181,16 @@ fn sized(s: String, what: &str, most: usize) -> Result<String, String> {
     Ok(s)
 }
 
-/// Some lines of text from an AI.
-fn prose(s: &str, what: &str) -> Result<String, String> {
+/// Some lines without anything that shows nothing.
+pub(crate) fn lines(s: &str) -> String {
     let s = visible(s);
     let lines = s.lines().map(crate::pull_view::plain_text);
-    sized(lines.collect::<Vec<_>>().join("\n"), what, MAX_TEXT)
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Some lines of text from an AI.
+fn prose(s: &str, what: &str) -> Result<String, String> {
+    sized(lines(s), what, MAX_TEXT)
 }
 
 pub(crate) fn new_id(name: &str) -> String {

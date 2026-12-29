@@ -1,7 +1,7 @@
 # Spec: the agent works from the owner's product intent
 
 Status: CA1 to CA4 are built (PR #194 to #197). They were approved by the owner on 2026-12-27, as one queue. CA5 to CA8 are built too (sections 8
-to 11), CA10 (section 12), CA11 (section 13) and CA12 (section 16). This spec covers CA1 to CA12.
+to 11), CA10 (section 12), CA11 (section 13), CA12 (section 16), CA13 (section 17) and CA14 (section 18). This spec covers CA1 to CA14.
 
 ## 1. Goal
 
@@ -159,7 +159,7 @@ Which goal an item is for, its rough value and effort, and what is in the first 
   - A row that had such a mark or cell before this version gets another text and hash once. An approval of it has to be given again, and a branch or log that
     was named with the words of the mark may not be found.
   - A `—` or `-` in a Value, Effort or Goal cell is part of what an approval covers, as before. Writing a mark over it makes the approval out of date.
-  - In Add items, marks with a check or an item to wait for behind them are not at the end, so they are text. Add the marks afterwards.
+  - In Add items, a check or an item to wait for that is chosen in the form goes in front of the marks. One typed behind them makes them text.
   - A mark in a tracker of owner work, decisions or risks is left out of the text and not shown in Priorities, which lists roadmap items.
   - A `(goal: G12)` is no longer a name by which a row that says "depends on G12" finds the item.
   - A branch that an agent names with the words of a mark may not be found as the item's.
@@ -344,3 +344,28 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
   - A branch whose name is not UTF-8 is left out.
   - A fetch that was stopped can leave unused objects, which git removes in time.
   - It does not update the folder: the items are read from the files as they are.
+
+## 18. CA14: the Feedback inbox
+
+`crates/project-core/src/feedback.rs`. Plan, Feedback shows the open GitHub issues of the project and notes that the owner pastes, and turns one into an item.
+
+- **Issues** come from one `gh issue list` with fixed arguments: the 50 newest open ones, with number, title, date and the first 2000 characters of the text.
+  GitHub is asked when the page opens and on "Read the issues again", never by a scan or an update, and only while "GitHub PRs" is on. The limit is 20 seconds.
+  The answer is not kept. A failure is a fixed sentence, without what `gh` printed.
+- **Pasted notes** are kept in `feedback.json` in the app's data folder: at most 2000 characters each, 50 in a project and 500 in all, the same text once. Written under
+  a lock, links refused, a file that cannot be read never written over. Worktrees of a repository share them. "Remove" deletes one.
+- **An item from one.** The owner chooses a goal, or "No goal", and "Make an item" opens [Add items](managed-program.md#65-step-11-add-and-edit-items-in-the-app) with
+  the text filled in, such as `Export is slow (issue 12) (goal: G1)`: the same preview, switch and guards, and no other write. While "Edit items" is off, the text is shown to copy.
+  The goal is the mark of section 10, so only goals whose id can be a mark are offered. Of a note, the first line becomes the item.
+- **An outsider's words are data.** They are shown as text: no link, image or Markdown is drawn. In the item only letters, digits and `' ? ! % + - ,` stay, and a dot between
+  digits; an id such as `G2` is put in small letters; at most 120 characters. The result is then read back with the app's own readers. If it still says more than its
+  words (a state, an id, a priority, a goal, a pull request, a check, something it waits for, or a word that holds it, such as "blocked"), the item only names the feedback, as `GitHub issue 12`, and the page says why.
+- **Not given to agents.** Nothing of the page is in a hand-off, prompt, MCP answer or export. An item that the owner adds is one like any other, and agents read its text.
+- **Nothing is written to GitHub.** No issue is closed, labelled or answered.
+- **Hide private** masks titles, texts and errors and takes away all buttons but the one that reads the issues; issue numbers and dates stay.
+- **Known limits.**
+  - The app does not remember which feedback became an item. Remove the note, or close the issue on GitHub, yourself.
+  - The words that are left can still mislead or read as an order, so the owner reads the item before saving it. A row that already says "depends on" some words can find
+    the new item by them, as with any new item.
+  - The scan reads issue titles as before, for the Board, and MCP gives those of a public or shared repository as it did. This page changes nothing there.
+  - Only an `origin` on github.com. Comments, labels, authors and closed issues are not shown. The text of an issue is not kept with the item.

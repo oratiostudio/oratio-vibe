@@ -55,15 +55,23 @@ export function checkText(check: string): string {
   return chars.join("");
 }
 
+/** Goal, value and effort marks, which count only at the very end of a row (`marks.rs`). */
+const END_MARKS = /(?:\s+\((?:goal|value|effort):\s*[^()`]+\))+\s*$/i;
+/** The line changed by `f`, with the marks at its end still at its end. */
+function beforeMarks(line: string, f: (own: string) => string): string {
+  const at = line.search(END_MARKS);
+  return at < 0 ? f(line) : f(line.slice(0, at)) + line.slice(at);
+}
+
 /** The one new item with its acceptance check. With more than one item nothing says whose it is, so none gets it. */
 export const checkedLines = (items: string[], check: string): string[] => {
   const said = checkText(check);
-  return said && items.length === 1 ? [`${items[0]} (done when: ${said})`] : items;
+  return said && items.length === 1 ? [beforeMarks(items[0], (i) => `${i} (done when: ${said})`)] : items;
 };
 
 /** The same lines, each saying what it waits for, in words that `depends.rs` reads. */
 export const waitingLines = (items: string[], names: string[]): string[] =>
-  names.length ? items.map((i) => `${i.replace(/[\s.,;:]+$/, "")}, depends on ${names.join(", and after ")}`) : items;
+  names.length ? items.map((line) => beforeMarks(line, (i) => `${i.replace(/[\s.,;:]+$/, "")}, depends on ${names.join(", and after ")}`)) : items;
 
 /** A line without its code spans. As in `done_when.rs`, a span ends at the next run of as many backticks as it began with. */
 function withoutCode(line: string): string {
