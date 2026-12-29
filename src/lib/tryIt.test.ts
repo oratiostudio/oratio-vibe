@@ -50,7 +50,7 @@ describe("the Try it page", () => {
     expect(on).toContain("Add an item to fix this…");
     expect(on).not.toContain("Copy the item");
     const off = html(failed);
-    expect(off).toContain("Fix A2: it failed its check on 2026-12-28 (done when: the llama ate)");
+    expect(off).toContain('Fix A2 &quot;Feed the llama&quot;: it failed its check on 2026-12-28 (done when: the llama ate)');
     expect(off).toContain("Copy the item");
     expect(off).not.toContain("Add an item to fix this");
     expect(html(none, false, () => {})).not.toContain("Add an item");
@@ -77,9 +77,13 @@ describe("the new item for a fail", () => {
     const all = [row({}), row({ check: "y".repeat(299) }), row({ check: "opens :) (done when: twice)" }), row({ rowId: null, title: `Feed \`the ${"very ".repeat(50)}big\` one` })];
     for (const r of all) expect(itemsProblem([fixText(r, at)])).toBeNull();
     // words that would be read as another check, or not as the same one
-    expect(fixText(row({ rowId: null, title: "Read (done when: x) in rows" }), at)).toBe('Fix "Read [done when: x) in rows": it failed its check on 2026-12-28 (done when: it ate)');
-    for (const check of ["src/**/*.ts builds", "`a` runs", "__tests__ pass"]) expect(fixText(row({ check }), at)).toBe("Fix A2: it failed its check on 2026-12-28");
-    expect(fixText(all[1], at)).toBe("Fix A2: it failed its check on 2026-12-28");
+    expect(fixText(row({ rowId: null, title: "Read (done when: x) in rows" }), at)).toBe('Fix "Read": it failed its check on 2026-12-28 (done when: it ate)');
+    // what the first item waits for is not what the new one waits for
+    expect(fixText(row({ title: "A2: Sell bread, depends on A1" }), at)).toContain('Fix A2 "Sell bread": it');
+    expect(fixText(row({ title: "A2 Sell depends on A1" }), at)).toContain('Fix A2 "Sell": it');
+    expect(fixText(row({ title: "A2" }), at)).toContain("Fix A2: it");
+    for (const check of ["src/**/*.ts builds", "`a` runs", "__tests__ pass"]) expect(fixText(row({ check }), at)).toBe('Fix A2 "Feed": it failed its check on 2026-12-28');
+    expect(fixText(all[1], at)).toBe('Fix A2 "Feed": it failed its check on 2026-12-28');
     expect(fixText(all[3], at)).toMatch(/^Fix "Feed the very .*…": it failed its check on 2026-12-28 \(done when: it ate\)$/);
   });
 });

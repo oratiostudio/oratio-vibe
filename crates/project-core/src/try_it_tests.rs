@@ -188,7 +188,12 @@ fn rows_with_one_id_and_other_checks_have_their_own_marks() {
 /// The form that `fixText` in `src/lib/tryIt.ts` gives.
 #[test]
 fn the_new_item_for_a_fail_is_read_as_open_work_with_the_check() {
-    let new = items("- [ ] Fix A1: it failed its check on 2026-12-28 (done when: it rises)\n");
+    let new = items(
+        "- [ ] Fix A1 \"Bake\": it failed its check on 2026-12-28 (done when: it rises)\n- [ ] Fix A2 \"Sell\": it failed its check on 2026-12-28\n",
+    );
+    // so that a run of one does not claim the other
+    let slug = |n: usize| crate::queue::job_slug(new[n].title());
+    assert_ne!(slug(0), slug(1));
     assert_eq!(new[0].state, crate::State::Todo);
     assert_eq!(new[0].done_when.as_deref(), Some("it rises"));
     assert_eq!(new[0].row_id, None);

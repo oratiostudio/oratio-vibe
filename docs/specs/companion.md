@@ -226,15 +226,15 @@ speed checks for the kind of app, and which of them the project says are done. T
   app has cut off (it ends in "…") cannot be marked, so that no mark covers words that were not seen.
 - **Kept in the permanent record**, in the app's data folder, and nowhere else: a `tried` line with goal or item, its id (of an item without one,
   the hash of its text), the digest and pass, fail or taken back. No text. The last line for a check counts. Worktrees of a repository share it.
-- **A fail offers a new item**, such as `Fix CA2: it failed its check on 2026-12-28 (done when: …)`. It opens [Add items](managed-program.md#65-step-11-add-and-edit-items-in-the-app)
+- **A fail offers a new item**, such as `Fix CA2 "Done when": it failed its check on 2026-12-28 (done when: …)`. It opens [Add items](managed-program.md#65-step-11-add-and-edit-items-in-the-app)
   with the text filled in: the same preview, switch and guards, and no other write. While "Edit items" is off, the text is shown to copy.
 - **It decides nothing.** No item is finished, started or blocked by a mark.
 - **Not given to agents.** Marks are in no hand-off, prompt, MCP answer or export. Under Hide private titles and checks are masked and nothing can be marked; ids and states stay.
 - **Known limits.**
   - An item without an id whose text changes, a check in its row included, is shown as not tried.
   - Two items with one id share a mark when their checks are the same; when one of the two checks changes, the other one can say so too. A check that gets its old words back has its old mark back.
-  - Of a check below its row only the first line is shown and marked. White space and Markdown marks are not part of the words.
-  - The new item carries the check only when both fit in 300 characters and the check has no Markdown marks, such as `**` in a path, that would be read differently in the new row. Of an item without an id it quotes the title, in which words such as "depends on" are read as in any item. A second one for the same item on the same day is refused as a duplicate.
+  - Of a check below its row, and of a goal in a list, only the first line is read, shown and marked, so a change in a further line is not noticed. White space and Markdown marks are not part of the words.
+  - The new item carries the check only when both fit in 300 characters and the check has no Markdown marks, such as `**` in a path, that would be read differently in the new row. The title is quoted up to a comma, a bracket or words such as "depends on". A second one for the same item on the same day is refused as a duplicate.
   - The mark does not know the item that was added for it. The audit export does not list marks.
   - Without a readable GitHub address, marks made for one are left out, and the page says so. A repository that is not checked out has no marks.
 

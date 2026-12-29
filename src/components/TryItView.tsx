@@ -3,6 +3,7 @@ import { Button } from "@primer/react";
 import { CopyIcon } from "@primer/octicons-react";
 import { api } from "../lib/api";
 import { errorText, UNLOCK } from "../lib/board";
+import { followItem } from "../lib/follow";
 import { HIDDEN_TEXT } from "../lib/org";
 import { fixText, isCut, markOf, markText, STEP, tryGroups, type Marks, type Try, type TryGroup, type Verdict } from "../lib/tryIt";
 import type { Project } from "../lib/types";
@@ -46,7 +47,7 @@ export function TryItView({ p, masked, onItem, onAdd }: { p: Project; masked: bo
       {err !== null && <p className="pnote" role="alert">Your marks could not be read{!masked && `: ${errorText(err, masked)}`}</p>}
       {failed !== null && <p className="pnote" role="alert">The mark was not saved{!masked && `: ${errorText(failed, masked)}`}</p>}
       {!remote && !read && <p className="pnote" role="status">Reading…</p>}
-      {!remote && read && <TryItBody p={read.p} marks={read.marks} masked={masked} busy={busy} onMark={mark} onItem={onItem} onAdd={onAdd} />}
+      {!remote && read && <TryItBody p={read.p} marks={read.marks} masked={masked} busy={busy} onMark={mark} onItem={(id) => onItem(followItem(read.p, p, id))} onAdd={onAdd} />}
     </section>
   );
 }

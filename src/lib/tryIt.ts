@@ -44,8 +44,12 @@ const LOST = /`|\*\*|__|\]\(|<!--/;
 
 /** The new item for a check that failed, as one line for Add items. The check goes along where the line stays short enough and is read back with the same words. */
 export function fixText(r: Try, at: string): string {
-  const title = [...r.title.replace(/`/g, "").replace(/\(done when:/gi, "[done when:")];
-  const name = r.rowId ?? `"${title.length > 80 ? `${title.slice(0, 80).join("").trimEnd()}…` : title.join("")}"`;
+  const own = r.rowId && r.title.startsWith(r.rowId) ? r.title.slice(r.rowId.length).replace(/^[\s:.)\]–—-]+/, "") : r.title;
+  // up to where a row can go on with what it waits for or a note: that would count for the new item too
+  const words = [...own.replace(/[`"]/g, "").split(/[,;(]|\b(?:depend|block|wait)/i)[0].trim()];
+  const title = words.length > 60 ? `${words.slice(0, 60).join("").trimEnd()}…` : words.join("");
+  // the title is what tells the branches of two such items apart, as an id is too short for that
+  const name = [r.rowId, title && `"${title}"`].filter(Boolean).join(" ") || "an item";
   const bare = `Fix ${name}: it failed its check on ${localDay(new Date(at))}`;
   const [full] = checkedLines([bare], LOST.test(r.check ?? "") ? "" : r.check ?? "");
   return itemsProblem([full]) ? bare : full;
