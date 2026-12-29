@@ -554,9 +554,10 @@ release ships a launching runner without that text.
 
 ## 11. Open questions
 
-- Should a job stopped by a limit keep its branch and draft pull request for a second attempt, or start clean?
 - The dev-lead prompt keeps one ledger and ticks the tracker for a whole queue. In runner mode, does it need a one-item
   variant?
+
+Decided by the owner on 2026-12-28: a job stopped by a limit keeps its branch and draft pull request for a second attempt.
 
 Settled since by what was built: the runner pushes and opens the pull request, not the agent; job worktrees come from a clone the
 runner owns; `project-runner run` asks the owner to accept that jobs are not contained; without a keychain no job starts; and the

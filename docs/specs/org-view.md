@@ -252,7 +252,6 @@ Made by the owner on 2026-12-20.
 
 ## 14. Open questions
 
-- Whether an org-level manifest (one file listing all repositories and links) is also wanted for large orgs.
-- Whether `visibility = "unknown"` should be treated as private everywhere, as drafted, or prompt the person once.
+Decided by the owner on 2026-12-28: no org-level manifest, and `visibility = "unknown"` stays treated as private everywhere.
 
 Settled: the manifest is `.agentic/project.toml`, as built (PR #57).
