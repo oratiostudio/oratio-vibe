@@ -10,9 +10,9 @@ Run id: oratio-vibe-1798626053 (5 items). The earlier ledger is in git history.
 | Item | Status | PR | Note |
 | --- | --- | --- | --- |
 | GS10 Review the Plan tab names | parked | | waits for GS8 and GS9 (owner decided again on 2026-12-30) |
-| GS12 Agent-led readiness survey | in review | #232 | not tried in the desktop app |
-| UX1 Review the project page flow and Plan views | in review | #233 | owner decided on 2026-12-30; rows UX2 to UX4 added |
-| DA1 Audit the data the app collects | in review | #234 | gaps G1 to G11 in docs/DATA_AUDIT.md |
+| GS12 Agent-led readiness survey | merged | #232 | not tried in the desktop app |
+| UX1 Review the project page flow and Plan views | merged | #233 | owner decided on 2026-12-30; rows UX2 to UX4 added |
+| DA1 Audit the data the app collects | merged | #234 | gaps G1 to G11 in docs/DATA_AUDIT.md |
 | CH1 Chat window in the app | in review | #235 | Claude Code only; not run for real; merge after #232 |
 
 ## Decisions asked
