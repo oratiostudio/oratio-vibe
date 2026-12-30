@@ -82,7 +82,9 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
   const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
-  const questions = useQuestions(hidePrivate, onRefresh);
+  // answers saved from the flag can leave the count as it was, so the Readiness page is told separately
+  const [answered, setAnswered] = useState(0);
+  const questions = useQuestions(hidePrivate, () => { setAnswered((n) => n + 1); onRefresh(); });
   const tool = useTool(p.path);
   const edit = useEditing(p.path, useGh, onRefresh);
   // New items to start from; Hide private also closes what is open
@@ -199,7 +201,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "log" && <DecisionLog p={p} hidePrivate={hidePrivate} edit={canChange && edit.on ? edit : undefined} />}
           {tab === "timeline" && <TimelineView project={p} useGh={useGh} hidePrivate={hidePrivate} />}
           {mounted("cost") && <div hidden={tab !== "cost"}><CostView path={p.path} data={run} useGh={useGh} masked={masked} active={tab === "cost"} onHand={() => jump("run")} /></div>}
-          {tab === "ready" && <ReadinessView key={p.path} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
+          {tab === "ready" && <ReadinessView key={p.path} answered={answered} p={p} useGh={useGh} masked={masked} onGuardrails={() => jump("guardrails")} onChanged={onRefresh} onAdd={canChange ? setAdding : undefined} />}
           {tab === "guardrails" && <><GuardrailsView p={p} useGh={useGh} masked={masked} />{isDesktop && <SessionGuard key={p.path} path={p.path} />}</>}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {/* stays, so that what came of a fetch is still there on return */}

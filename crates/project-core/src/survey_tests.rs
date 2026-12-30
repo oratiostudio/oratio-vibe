@@ -522,3 +522,15 @@ fn open_questions_are_counted_for_a_checked_out_repository_only() {
     // a record that could not be read flags nothing
     assert_eq!(open_count(&f.p, None), 0);
 }
+
+#[test]
+fn a_scan_of_a_checkout_counts_its_open_questions() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["-C", &dir.path().to_string_lossy(), "init", "-q"])
+        .status();
+    assert!(git.unwrap().success());
+    let options = crate::scan::ScanOptions { use_gh: false };
+    let p = crate::scan::scan_project(&dir.path().to_string_lossy(), &options).unwrap();
+    assert!(p.unanswered > 0);
+}

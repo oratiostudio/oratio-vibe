@@ -1,5 +1,5 @@
 import { Button, Label } from "@primer/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { isPrivate } from "../lib/org";
 import { unansweredText, type Survey } from "../lib/survey";
@@ -8,17 +8,19 @@ import { SurveyDialog } from "./Survey";
 
 /** Opens the survey at the next open question, from wherever it is flagged. The caller renders `dialog` where it outlives the flag. */
 export function useQuestions(hidePrivate: boolean, onSaved: (path: string) => void) {
-  const [asking, setAsking] = useState<{ p: Project; survey: Survey; saved: boolean } | null>(null);
+  const [asking, setAsking] = useState<{ p: Project; survey: Survey } | null>(null);
+  // a ref: the dialog can close from a callback made before the save
+  const saved = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
   const masked = !!asking && hidePrivate && isPrivate(asking.p);
-  const shut = () => { setAsking(null); if (asking?.saved) onSaved(asking.p.path); };
+  const shut = () => { setAsking(null); if (asking && saved.current) { saved.current = false; onSaved(asking.p.path); } };
   // Hide private also closes what is open
   useEffect(() => { if (masked) shut(); }, [masked]); // eslint-disable-line react-hooks/exhaustive-deps
   const ask = (p: Project) => {
     setFailed(null);
-    api.survey(p).then((survey) => setAsking({ p, survey, saved: false }), () => setFailed(p.path));
+    api.survey(p).then((survey) => setAsking({ p, survey }), () => setFailed(p.path));
   };
-  const dialog = asking && !masked && <SurveyDialog p={asking.p} survey={asking.survey} onSaved={(survey) => setAsking((a) => a && { ...a, survey, saved: true })} onClose={shut} />;
+  const dialog = asking && !masked && <SurveyDialog p={asking.p} survey={asking.survey} onSaved={(survey) => { saved.current = true; setAsking((a) => a && { ...a, survey }); }} onClose={shut} />;
   return { ask, failed, dialog };
 }
 
