@@ -13,6 +13,7 @@ pub mod branch_rules;
 pub mod brief;
 pub mod briefing;
 pub mod changes;
+pub mod chat;
 pub mod cleanup;
 pub mod compare;
 pub mod decisions;

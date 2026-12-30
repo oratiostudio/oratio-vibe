@@ -2211,6 +2211,64 @@ async fn confirm_survey_suggestions_cmd(
         .await?
 }
 
+/// Whether the chat is turned on for a project. Read-only.
+#[tauri::command]
+fn chat_on_cmd(app: tauri::AppHandle, project: String) -> Result<bool, String> {
+    Ok(project_core::chat::allowed(&data_dir(&app)?, &project))
+}
+
+/// Turn the chat on or off for one project. Off until the owner turns it on here.
+#[tauri::command]
+fn allow_chat_cmd(app: tauri::AppHandle, project: String, on: bool) -> Result<(), String> {
+    project_dir(&project)?;
+    project_core::chat::allow(&data_dir(&app)?, &project, on)
+}
+
+/// What the chat sends about a project, to show the owner. Read-only.
+#[tauri::command]
+async fn chat_facts_cmd(app: tauri::AppHandle, project: Project) -> Result<String, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || project_core::chat::facts(&data, &project)).await?
+}
+
+/// Send one message of the owner to Claude Code, once (see `project_core::chat`). Nothing acts on the answer.
+#[tauri::command]
+async fn send_chat_cmd(
+    app: tauri::AppHandle,
+    desk: tauri::State<'_, Arc<project_core::chat::Desk>>,
+    project: Project,
+    turns: Vec<project_core::chat::Turn>,
+) -> Result<project_core::chat::Reply, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    let desk = desk.inner().clone();
+    blocking(move || desk.send(&data, &project, &turns)).await?
+}
+
+/// The folders the chat is turned on for. Read-only.
+#[tauri::command]
+fn chat_list_cmd(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    Ok(project_core::chat::turned(&data_dir(&app)?))
+}
+
+/// The chat on Home: one message about the turned-on projects among these (see `project_core::chat`).
+#[tauri::command]
+async fn send_home_chat_cmd(
+    app: tauri::AppHandle,
+    desk: tauri::State<'_, Arc<project_core::chat::Desk>>,
+    projects: Vec<Project>,
+    turns: Vec<project_core::chat::Turn>,
+) -> Result<project_core::chat::Reply, String> {
+    let data = data_dir(&app)?;
+    let desk = desk.inner().clone();
+    let projects: Vec<Project> = projects
+        .into_iter()
+        .filter(|p| project_dir(&p.path).is_ok())
+        .collect();
+    blocking(move || desk.send_home(&data, &projects, &turns)).await?
+}
+
 /// Set a recommended need aside with a reason, or take that back. Adds a line to the record.
 #[tauri::command]
 async fn set_need_aside_cmd(
@@ -2574,6 +2632,7 @@ pub fn run() {
         .setup(watch::setup)
         .on_window_event(stay::window_event)
         .manage(Arc::new(program_lead::Desk::default()))
+        .manage(Arc::new(project_core::chat::Desk::default()))
         .invoke_handler(tauri::generate_handler![
             agent_activity_cmd,
             timeline_cmd,
@@ -2583,6 +2642,12 @@ pub fn run() {
             survey_cmd,
             accept_survey_cmd,
             answer_survey_cmd,
+            chat_on_cmd,
+            allow_chat_cmd,
+            chat_facts_cmd,
+            send_chat_cmd,
+            chat_list_cmd,
+            send_home_chat_cmd,
             survey_suggestions_cmd,
             allow_survey_suggestions_cmd,
             confirm_survey_suggestions_cmd,

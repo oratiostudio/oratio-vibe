@@ -12,6 +12,10 @@ import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, hermesWarning, manifestNote } from "../lib/adopter";
+import { ProjectChat } from "./Chat";
+import { SurveyDialog } from "./Survey";
+import { NEW_TALK } from "../lib/chat";
+import type { Survey, WaitingAnswer } from "../lib/survey";
 import { Cleanup } from "./Cleanup";
 import { DraftPulls, FetchButton } from "./CloudWork";
 import { UpdateButton } from "./UpdateButton";
@@ -91,6 +95,11 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
   const [adding, setAdding] = useState<string[] | null>(initialAdd ?? null);
   useEffect(() => { if (masked) setAdding(null); }, [masked]);
   const canChange = !masked && !p.remoteOnly;
+  // the conversation lives as long as the project page
+  const talk = useState(NEW_TALK);
+  const [proposed, setProposed] = useState<{ survey: Survey; answers: WaitingAnswer[] } | null>(null);
+  useEffect(() => { if (masked) { setProposed(null); } }, [masked]);
+  const showAnswers = (answers: WaitingAnswer[]) => api.survey(p).then((survey) => { setProposed({ survey, answers }); }, (e) => setMsg(String(e?.message ?? e)));
   // One snapshot when a project is opened, in the background; the live-program check runs only for the Worktrees view.
   // For display only: Hand to agent and Cleanup read their own, always now.
   const wantLive = tab === "worktrees";
@@ -165,6 +174,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         {questions.dialog}
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
+        {isDesktop && <ProjectChat key={p.path} p={p} hidden={!canChange} talk={talk} onItems={edit.on ? (items) => setAdding(items) : undefined} onAnswers={showAnswers} />}
+
         <AdopterKit p={p} useGh={useGh} masked={masked} />
 
         <UnderlineNav aria-label="Project tabs" className="tabs">
@@ -212,6 +223,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         </div>
       </div>
       {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} useGh={useGh} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
+      {proposed && canChange && <SurveyDialog p={p} survey={proposed.survey} suggested={Object.fromEntries(proposed.answers.map((a) => [a.question, a]))} onSaved={(survey) => { setProposed((x) => x && { ...x, survey }); setAnswered((n) => n + 1); }} onClose={() => { setProposed(null); onRefresh(); }} />}
       {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>
   );

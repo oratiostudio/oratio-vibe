@@ -58,7 +58,6 @@ struct Choice {
 }
 
 impl Question {
-    #[cfg(test)]
     pub(crate) fn choice_ids(&self) -> impl Iterator<Item = &str> {
         self.choices.iter().map(|c| c.id.as_str())
     }

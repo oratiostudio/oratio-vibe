@@ -69,6 +69,9 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   Branch names, pull request titles and item text are untrusted text: they only add a reason to show a candidate and are
   shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write into a project. Tests cover the switch, the scan
   allow-list, refusal of non-candidates, and `worktree-core` refusing dirty work even when asked.
+- The chat (`crates/project-core/src/chat.rs`, `docs/specs/chat.md`) runs `claude -p` once per message about projects the owner turned it on
+  for (one project, or from Home all of them), with no tools, no MCP servers and no saved session. Item titles can be written by others and go into its input, so its answer is untrusted:
+  it is shown as text, and a proposal is saved only through the existing previews.
 - `suggest_answer` can also save a suggested survey answer for a listed project (`crates/project-core/src/survey_suggestions.rs`): one file in the
   app's data folder, under a switch of its own, refused for a repository whose text is withheld. It answers nothing: only the owner's click in the
   window does, and only for the suggestions as they were shown.

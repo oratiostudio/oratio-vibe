@@ -908,3 +908,9 @@ section[aria-label="Cost and usage"] > p.small, section[aria-label="Cost and usa
 .todobar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
 .pagetools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.chat-text { white-space: pre-wrap; }
+
+.chatpanel { margin-bottom: 16px; }
+.chatbody { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.chatlog { max-height: 420px; overflow: auto; }
+.chatpick { list-style: none; padding: 4px 0 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 160px; overflow: auto; }
