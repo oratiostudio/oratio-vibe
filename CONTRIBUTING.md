@@ -4,11 +4,11 @@ Thanks for helping! A few ground rules keep the project safe: this app reads you
 
 ## Setup
 
-See the README for prerequisites. Then:
+See the README for prerequisites. The repository uses [pnpm](https://pnpm.io/installation); `package.json` pins the version. Then:
 
 ```bash
-npm install
-npm run tauri dev          # run the desktop app
+pnpm install
+pnpm run tauri dev         # run the desktop app
 ```
 
 Before you finish a change, run the checks [AGENTS.md](AGENTS.md) lists (CI runs them too):
@@ -17,9 +17,9 @@ Before you finish a change, run the checks [AGENTS.md](AGENTS.md) lists (CI runs
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings   # read the whole output
 cargo test --workspace --locked
-npm ci                     # only when node_modules is missing
-npm run build              # tsc + vite
-npm run test:ui
+pnpm install --frozen-lockfile   # only when node_modules is missing
+pnpm run build                   # tsc + vite
+pnpm run test:ui
 ```
 
 Add or update a test for every behaviour you change.
@@ -85,7 +85,7 @@ A release is a tag. The `Release` workflow builds the installers and the CLI arc
    - the version mentioned in `docs/PROGRAMME_COST_DESIGN.md` and the README, if either names one
 
    Check with `grep -rn "0.1.2" --include=*.json --include=*.toml .` (using the old number) that nothing was missed.
-4. **Run the full local gate:** `npm run build`, `npm test`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`.
+4. **Run the full local gate:** `pnpm run build`, `pnpm test`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`.
 5. **Merge that commit through a pull request**, then tag the merge commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 6. **Wait for the `Release` workflow** (desktop builds for macOS, Linux and Windows, then the four CLI archives) and open the
    draft release. Confirm every platform's installer and every CLI archive and its `.sha256` file are attached.

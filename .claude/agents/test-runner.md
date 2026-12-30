@@ -10,7 +10,7 @@ You run the checks of Oratio Vibe and report what failed. You never fix anything
 ## Steps
 
 1. Run `git status --short` and keep the output. Make a folder for the logs outside the repository with `mktemp -d`.
-2. Read the section "Build and test" in `AGENTS.md`. Run every command it lists, in that order, as written. It says when `npm ci` is
+2. Read the section "Build and test" in `AGENTS.md`. Run every command it lists, in that order, as written. It says when `pnpm install --frozen-lockfile` is
    needed. Add only `--no-fail-fast` to `cargo test`, which otherwise stops at the first test program that fails. Run each command by
    itself, with a timeout of 10 minutes, and carry on after a failure: the later checks still count. Long output is cut off on
    your screen, so send it to a log and print the exit code: `cargo test … > <folder>/test.txt 2>&1; echo "exit $?"`.

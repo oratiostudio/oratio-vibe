@@ -36,18 +36,18 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return invoke<T>(cmd, args);
 }
 
-// Outside Tauri (plain `npm run dev`) read a JSON dump made by `npm run mock`, so the UI can be
+// Outside Tauri (plain `pnpm run dev`) read a JSON dump made by `pnpm run mock`, so the UI can be
 // developed and screenshotted in a browser without the desktop shell.
 let mockCache: Promise<Project[]> | null = null;
 const mock = () => (mockCache ??= fetch("/mock/projects.json").then((r) => {
-  if (!r.ok) throw new Error("no mock data: run `npm run mock`");
+  if (!r.ok) throw new Error("no mock data: run `pnpm run mock`");
   return r.json() as Promise<Project[]>;
 }));
 
 /** Every start is recorded, also one that failed: the list of sessions follows. */
 const started = <T,>(p: Promise<T>): Promise<T> => p.finally(() => window.dispatchEvent(new Event("pe-launched")));
 
-const needsDesktop = (what: string) => Promise.reject(new Error(`${what} needs the desktop app (npm run tauri dev)`));
+const needsDesktop = (what: string) => Promise.reject(new Error(`${what} needs the desktop app (pnpm run tauri dev)`));
 
 export interface ClearedCosts { records: number; priceVersions: number; programmeBudgets: number; exposureProjects: number; exports: number }
 
@@ -224,21 +224,21 @@ export const api = {
       ? invoke<RepoActivity & { readAt?: number }>("agent_activity_cmd", { project, useGh, ...ask })
       : fetch("/mock/agents.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, RepoActivity>>) : Promise.reject(new Error("no mock agent data"))))
-          .then((m) => m[project.path] ?? Promise.reject(new Error("Agent activity needs the desktop app (npm run tauri dev)"))),
+          .then((m) => m[project.path] ?? Promise.reject(new Error("Agent activity needs the desktop app (pnpm run tauri dev)"))),
   /** Progress over time with the agent and lead time per finished item. Read-only. A plain browser reads /mock/timeline.json, keyed by project path. */
   timeline: (project: Project, useGh: boolean, ask: Ask): Promise<Timeline & { readAt?: number }> =>
     isDesktop
       ? invoke<Timeline & { readAt?: number }>("timeline_cmd", { project, useGh, ...ask })
       : fetch("/mock/timeline.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, Timeline>>) : Promise.reject(new Error("no mock timeline data"))))
-          .then((m) => m[project.path] ?? Promise.reject(new Error("The timeline needs the desktop app (npm run tauri dev)"))),
+          .then((m) => m[project.path] ?? Promise.reject(new Error("The timeline needs the desktop app (pnpm run tauri dev)"))),
   /** Tools, asset folders, branches and pull requests of one project. Read-only. A plain browser reads /mock/toolchain.json, keyed by project path. */
   toolchain: (project: Project, useGh: boolean, ask: Ask): Promise<ToolchainReport & { readAt?: number }> =>
     isDesktop
       ? invoke<ToolchainReport & { readAt?: number }>("toolchain_cmd", { project, useGh, ...ask })
       : fetch("/mock/toolchain.json")
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, ToolchainReport>>) : Promise.reject(new Error("no mock toolchain data"))))
-          .then((m) => m[project.path] ?? Promise.reject(new Error("The toolchain needs the desktop app (npm run tauri dev)"))),
+          .then((m) => m[project.path] ?? Promise.reject(new Error("The toolchain needs the desktop app (pnpm run tauri dev)"))),
   /** What the project should have before new work starts, with GitHub's part. Read-only. A plain browser has only what the scan found. */
   readiness: (project: Project, useGh: boolean): Promise<{ needs: Need[]; github: Guardrails["github"] | null }> =>
     isDesktop ? invoke("readiness_cmd", { project, useGh }) : Promise.resolve({ needs: project.readiness ?? [], github: null }),
@@ -289,17 +289,17 @@ export const api = {
   /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */
   guardrails: (project: Project, useGh: boolean): Promise<Guardrails> =>
     isDesktop ? invoke<Guardrails>("guardrails_cmd", { project, useGh })
-      : fetch("/mock/guardrails.json").then((r) => (r.ok ? (r.json() as Promise<Guardrails>) : Promise.reject(new Error("The guardrails need the desktop app (npm run tauri dev)")))),
+      : fetch("/mock/guardrails.json").then((r) => (r.ok ? (r.json() as Promise<Guardrails>) : Promise.reject(new Error("The guardrails need the desktop app (pnpm run tauri dev)")))),
   /** The lead runner's jobs and what their agents reported. Read-only. A plain browser reads /mock/live.json. */
   runnerLive: (): Promise<RunnerLive> =>
     isDesktop
       ? invoke<RunnerLive>("runner_live_cmd")
-      : fetch("/mock/live.json").then((r) => (r.ok ? (r.json() as Promise<RunnerLive>) : Promise.reject(new Error("The Live tab needs the desktop app (npm run tauri dev)")))),
+      : fetch("/mock/live.json").then((r) => (r.ok ? (r.json() as Promise<RunnerLive>) : Promise.reject(new Error("The Live tab needs the desktop app (pnpm run tauri dev)")))),
   /** The newest entries of the lead runner's audit log. A plain browser reads /mock/audit.json. */
   runnerAudit: (): Promise<RunnerAudit> =>
     isDesktop
       ? invoke<RunnerAudit>("runner_audit_cmd")
-      : fetch("/mock/audit.json").then((r) => (r.ok ? (r.json() as Promise<RunnerAudit>) : Promise.reject(new Error("The history of changes needs the desktop app (npm run tauri dev)")))),
+      : fetch("/mock/audit.json").then((r) => (r.ok ? (r.json() as Promise<RunnerAudit>) : Promise.reject(new Error("The history of changes needs the desktop app (pnpm run tauri dev)")))),
   /** The unfinished items of a task list file on the default branch, for the owner to read before approving one. */
   runnerCandidates: (repository: string, file: string): Promise<RunnerCandidates> =>
     isDesktop ? invoke<RunnerCandidates>("runner_candidates_cmd", { repository, file }) : needsDesktop("Approving an item"),
@@ -319,8 +319,8 @@ export const api = {
     isDesktop
       ? invoke<Landed>("landed_cmd", { project, useGh, from, fresh })
       : fetch("/mock/landed.json")
-          .then((r) => (r.ok ? (r.json() as Promise<Record<string, Landed>>) : Promise.reject(new Error("no mock landed data: run `npm run mock`"))))
-          .then((m) => m[project.path] ?? Promise.reject(new Error("The Landed view needs the desktop app (npm run tauri dev)"))),
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, Landed>>) : Promise.reject(new Error("no mock landed data: run `pnpm run mock`"))))
+          .then((m) => m[project.path] ?? Promise.reject(new Error("The Landed view needs the desktop app (pnpm run tauri dev)"))),
   /** The risk flags of a row whose files are `notChecked`, for when it is opened. `number` is `how.number` only when `how.kind` is "pull". */
   landedFiles: (project: Project, useGh: boolean, sha: string, number: number | null): Promise<LandedRowFiles> =>
     isDesktop
@@ -357,13 +357,13 @@ export const api = {
     isDesktop
       ? invoke<LaunchPage>("launches_cmd", { project, offset })
       : fetch("/mock/launches.json")
-          .then((r) => (r.ok ? (r.json() as Promise<Record<string, LaunchPage>>) : Promise.reject(new Error("no mock sessions: run `npm run mock`"))))
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, LaunchPage>>) : Promise.reject(new Error("no mock sessions: run `pnpm run mock`"))))
           .then((all) => all[project.path] ?? Promise.reject(new Error("not in mock data"))),
   landedRecord: (project: Project, offset = 0): Promise<RecordPage> =>
     isDesktop
       ? invoke<RecordPage>("landed_record_cmd", { project, offset })
       : fetch("/mock/record.json")
-          .then((r) => (r.ok ? (r.json() as Promise<Record<string, RecordPage>>) : Promise.reject(new Error("no mock record: run `npm run mock`"))))
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, RecordPage>>) : Promise.reject(new Error("no mock record: run `pnpm run mock`"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("The saved record needs the desktop app"))),
   /** The changes to spot check and what was said about the others, from the permanent record. Works offline. A plain
    *  browser reads /mock/spot.json, keyed by project path. */
@@ -371,7 +371,7 @@ export const api = {
     isDesktop
       ? invoke<SpotReview>("spot_checks_cmd", { project })
       : fetch("/mock/spot.json")
-          .then((r) => (r.ok ? (r.json() as Promise<Record<string, SpotReview>>) : Promise.reject(new Error("no mock spot checks: run `npm run mock`"))))
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, SpotReview>>) : Promise.reject(new Error("no mock spot checks: run `pnpm run mock`"))))
           .then((m) => m[project.path] ?? Promise.reject(new Error("Spot checks need the desktop app"))),
   /** Switch spot checks on or off, or change the rate, from now on. `days` also asks for what landed in the days before. */
   setSpotChecks: (project: Project, on: boolean, rate: number, days: number | null = null): Promise<SpotReview> =>

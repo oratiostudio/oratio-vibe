@@ -16,7 +16,7 @@ Run these before you finish a change:
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` (read the whole output)
 - `cargo test --workspace --locked`
-- `npm ci` (when `node_modules` is missing), then `npm run build` (tsc and vite) and `npm run test:ui`
+- `pnpm install --frozen-lockfile` (when `node_modules` is missing), then `pnpm run build` (tsc and vite) and `pnpm run test:ui`
 
 Add or update tests for every behaviour you change.
 
