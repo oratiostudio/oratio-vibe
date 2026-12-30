@@ -47,8 +47,8 @@ function Box({ talk: [state, change], about, ask, placeholder, onItems, onAnswer
   );
 }
 
-/** A box in the page, or the panel docked beside it. The arrow folds it to its title. */
-function Frame({ title, dock, children }: { title: string; dock?: boolean; children: ReactNode }) {
+/** The panel docked beside the page. The arrow folds it to its title. */
+function Frame({ title, children }: { title: string; children: ReactNode }) {
   const [folded, setFolded] = useState(false);
   const inside = (
     <>
@@ -60,7 +60,7 @@ function Frame({ title, dock, children }: { title: string; dock?: boolean; child
       {!folded && <div className="chatbody">{children}</div>}
     </>
   );
-  return dock ? <aside className="chatdock" aria-label={title}>{inside}</aside> : <section className="panel chatpanel" aria-label={title}>{inside}</section>;
+  return <aside className={folded ? "chatdock folded" : "chatdock"} aria-label={title}>{inside}</aside>;
 }
 
 /** Ask about one project, in the panel beside its page. Off until turned on here. A proposal only opens the preview that would save it. */
@@ -88,7 +88,7 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers, onOff }: {
     </p>
   );
   return (
-    <Frame title={`Ask Claude Code about ${p.name}`} dock>
+    <Frame title={`Ask Claude Code about ${p.name}`}>
       {on ? (
         <Box talk={talk} about={[p.path]} ask={(t) => api.sendChat(p, t)} placeholder="Ask about this project, such as “What should I deal with first?”" onItems={onItems} onAnswers={onAnswers}>
           {toggle}
@@ -110,7 +110,7 @@ export function ChatPick({ projects, on, onChange }: { projects: Project[]; on: 
     <>
       <p className="small">
         {about.length ? <>Answering about <b>{about.slice(0, MAX_HOME_PROJECTS).map((p) => p.name).join(", ")}</b>.</> : "No project is turned on yet."}
-        {about.length > MAX_HOME_PROJECTS && ` ${about.length - MAX_HOME_PROJECTS} more are left out; choose a project or group under Show.`}
+        {about.length > MAX_HOME_PROJECTS && ` ${about.length - MAX_HOME_PROJECTS} more are left out; turn some off to reach them.`}
       </p>
       <details className="small" open={!about.length}>
         <summary>Choose projects ({about.length} of {checkouts.length} on)</summary>
@@ -124,8 +124,8 @@ export function ChatPick({ projects, on, onChange }: { projects: Project[]; on: 
   );
 }
 
-/** Ask about several projects, at the top of Home: only those the owner turned on, here or on their own page. */
-export function HomeChat({ projects, hidden, talk, dock, onOff }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk; /** Beside the page instead of at its top. */ dock?: boolean; onOff?: (path: string) => void }) {
+/** Ask about several projects, on every screen but a project's page: only those the owner turned on, here or on their own page. */
+export function HomeChat({ projects, hidden, talk, onOff }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk; onOff?: (path: string) => void }) {
   const [on, setOn] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.chatList().then(setOn, (e) => setError(message(e))); }, []);
@@ -141,7 +141,7 @@ export function HomeChat({ projects, hidden, talk, dock, onOff }: { projects: Pr
   useEffect(() => { if (on !== null) change((t) => forget(t, JSON.parse(covered) as string[])); }, [on, covered, change]);
   if (hidden) return null;
   return (
-    <Frame title="Ask Claude Code about your projects" dock={dock}>
+    <Frame title="Ask Claude Code about your projects">
       {on === null ? <p className="muted small">Reading…</p> : <ChatPick projects={projects} on={on} onChange={allow} />}
       {about.length > 0 && (
         <Box talk={talk} about={paths} ask={(t) => api.sendHomeChat(about, t)} placeholder="Ask about your projects, such as “Which one needs me first, and why?”">

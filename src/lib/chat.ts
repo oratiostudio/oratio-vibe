@@ -37,7 +37,6 @@ export const turnedOff = (talks: Talks, home: Talking, path: string): { talks: T
   return { talks: rest, home: home.about.includes(path) ? NEW_TALK : home };
 };
 
-/** Below this width the panel would cover the page, so it waits to be opened. */
-export const DOCK_WIDTH = 1100;
-/** What the owner last chose; until then the panel is open on a project's page where there is room. */
-export const dockOpen = (chosen: boolean | null, projectPage: boolean, width: number): boolean => chosen ?? (projectPage && width >= DOCK_WIDTH);
+/** Which chat the side panel holds. It is on every screen of the desktop app, but not under Hide private. */
+export const panelChat = (desktop: boolean, hidePrivate: boolean, projectPage: boolean): "project" | "all" | null =>
+  !desktop || hidePrivate ? null : projectPage ? "project" : "all";

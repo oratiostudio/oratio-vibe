@@ -16,8 +16,8 @@ brief, discovery, and starting a hand-off. Every change is shown first and made 
 
 ## 3. The panel
 
-- Docked on the right of a project's page and of Home, opened and closed by one button. It replaces the box at the top of the project page;
-  Home keeps its box at the top, as the owner asked (CH2).
+- Docked on the right of every screen and always there, as the owner decided later on 2026-12-30. It replaced the boxes at the top of the
+  project page and of Home, and the button that opened it.
 - Its conversation stays while the owner changes tabs or projects, one conversation for each project and one for Home, until the app closes.
   Turning a project's chat off drops its conversation and Home's.
 - A line above the box says what is included: the project, the tab, and the item that is open. The owner can take the tab and item out.

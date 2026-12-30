@@ -193,7 +193,7 @@ code { font-family: var(--fontStack-monospace, ui-monospace, Menlo, monospace); 
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .header { display: flex; align-items: center; gap: 12px 16px; padding: 12px 32px; border-bottom: 1px solid var(--borderColor-default); flex-wrap: wrap; }
 .header .spacer { flex: 1; }
-.rootbox { display: flex; gap: 6px; flex: 1; min-width: 200px; max-width: 640px; }
+.rootbox { display: flex; gap: 6px; flex: 1; min-width: min(440px, 100%); max-width: 640px; }
 /* Select boxes match the 36px buttons and fields beside them. */
 select { min-height: var(--control); }
 /* When the top bar needs two rows, the folder field and Scan take the first one alone. */
@@ -913,18 +913,20 @@ section[aria-label="Cost and usage"] > p.small, section[aria-label="Cost and usa
 .pagetools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .chat-text { white-space: pre-wrap; }
 
-.chatpanel { margin-bottom: 16px; }
+.chatdock .ph { padding: 12px 16px; border-bottom: 1px solid var(--borderColor-default); }
 .chatbody { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
 .chatlog { max-height: 420px; overflow: auto; }
 /* the panel beside the page; the page and its header make room for it */
 .content:has(.chatdock) { padding-right: 360px; }
 .chatdock { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; overflow: auto; z-index: 1; background: var(--surface); border-left: 1px solid var(--borderColor-default); }
 .chatdock .chatlog { max-height: 55vh; }
-/* narrow: along the bottom, so the header and its Chat button stay clear (1099px is DOCK_WIDTH - 1) */
+/* narrow: along the bottom, so the header stays clear */
 @media (max-width: 1099px) {
-  .content:has(.chatdock) { padding-right: 0; padding-bottom: 50vh; }
-  .chatdock { top: auto; left: 0; width: auto; height: 50vh; border-left: 0; border-top: 1px solid var(--borderColor-default); }
-  .chatdock .chatlog { max-height: 24vh; }
+  .content:has(.chatdock) { padding-right: 0; padding-bottom: 38vh; }
+  .content:has(.chatdock.folded) { padding-bottom: 72px; }
+  .chatdock { top: auto; left: 0; width: auto; height: 38vh; border-left: 0; border-top: 1px solid var(--borderColor-default); }
+  .chatdock.folded { height: auto; }
+  .chatdock .chatlog { max-height: 16vh; }
 }
 .chatpick { list-style: none; padding: 4px 0 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 160px; overflow: auto; }
 /* the one line that says what to do next on a project page */
