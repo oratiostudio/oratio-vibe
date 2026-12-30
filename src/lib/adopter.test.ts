@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import snippet from "../../crates/project-core/src/adopter_snippet.md?raw";
-import { appendedMessage, manifestNote } from "./adopter";
+import { appendedMessage, hermesWarning, manifestNote } from "./adopter";
 
 describe("adopter kit card", () => {
   it("shows the same snippet text the core module writes", () => {
@@ -17,6 +17,9 @@ describe("adopter kit card", () => {
     for (const m of [{ state: "absent" as const }, { state: "invalid" as const, value: "x" }, { state: "valid" as const, value: { schema: 1, visibility: "unknown" as const, trackers: [], links: [] } }]) {
       expect(manifestNote({ manifest: m })).toMatch(/yourself|does not change/);
     }
+  });
+  it("says which file Hermes reads instead of AGENTS.md", () => {
+    expect(hermesWarning("../HERMES.md")).toMatch(/has \.\.\/HERMES\.md.*instead of AGENTS\.md.*does not read/);
   });
   it("names the file and project after an append", () => {
     expect(appendedMessage("AGENTS.md", "demo")).toBe("Added the section to AGENTS.md in demo. Read it, then commit it.");

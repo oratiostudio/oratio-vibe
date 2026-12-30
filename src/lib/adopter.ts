@@ -12,3 +12,8 @@ export function manifestNote(p: Pick<Project, "manifest">, masked = false): stri
 export function appendedMessage(rel: string, name: string): string {
   return `Added the section to ${rel} in ${name}. Read it, then commit it.`;
 }
+
+/** Why the section in AGENTS.md is not read by Hermes Agent, from the Hermes file that was found. */
+export function hermesWarning(file: string): string {
+  return `This project has ${file}. Hermes Agent reads that file instead of AGENTS.md, so it does not read the app's section there. To have Hermes follow it, copy the section into ${file} yourself.`;
+}

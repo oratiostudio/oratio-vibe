@@ -209,6 +209,9 @@ separate, later phase, and needs a worktree-explorer release first.
   never over existing text, through the same guarded write as the starter lead prompt. It covers: the tracker format, the
   manifest, citing private items by id only, the in-flight rule, and how to ask the MCP server (`next_item`,
   `whats_needed_from_owner`) before starting work.
+- **A Hermes warning:** Hermes Agent reads `.hermes.md` or `HERMES.md` (the nearest, up to the git root) instead of
+  `AGENTS.md`. When Hermes gets text from such a file and the file does not hold the section, the card says that Hermes does not read the section there.
+  The app only reads to find it.
 - **A manifest starter:** the same card offers a draft `.agentic/project.toml` built from what the scan found, to read or copy.
   The app does not write it.
 

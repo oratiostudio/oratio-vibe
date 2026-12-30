@@ -182,6 +182,7 @@ export const api = {
   exportReport: (project: string, path: string, format: "csv" | "markdown", budget: number | null, includeCost: boolean, useGh: boolean): Promise<string> =>
     isDesktop ? invoke<string>("export_report_cmd", { project, path, format, budget, includeCost, useGh }) : needsDesktop("Exporting"),
   appendAdopterSnippet: (project: string): Promise<string> => (isDesktop ? invoke<string>("append_adopter_snippet", { project }) : needsDesktop("Adding to AGENTS.md")),
+  hermesFile: (project: string): Promise<string | null> => (isDesktop ? invoke<string | null>("hermes_file", { project }) : Promise.resolve(null)),
   manifestStarter: (project: string, useGh: boolean): Promise<string> => (isDesktop ? invoke<string>("manifest_starter_cmd", { project, useGh }) : needsDesktop("Drafting the project file")),
   createStarterLead: (project: string): Promise<string> => (isDesktop ? invoke<string>("create_starter_lead", { project }) : needsDesktop("Creating the starter prompt")),
   latestRun: (project: string): Promise<RunRecord | null> => (isDesktop ? invoke<RunRecord | null>("latest_run", { project }) : Promise.resolve(null)),
