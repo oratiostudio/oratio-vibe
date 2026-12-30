@@ -3,7 +3,7 @@
 Status: built for Claude Code. Asked for by the owner on 2026-12-30; they decided the same day what it does and approved its model call,
 now in `AGENTS.md`.
 
-- **Where.** A box at the top of a checked-out project's page and at the top of Home, desktop app only, hidden under Hide private. Off for each project until turned on on its page.
+- **Where.** A box at the top of a checked-out project's page and at the top of Home, desktop app only, hidden under Hide private. Off for each project until turned on, on its page or under "Choose projects" on Home, which also says which are covered.
 - **From Home.** One run about every turned-on project in view (at most 20, with 20 open items and 20 on hold each). It proposes nothing. The Home conversation starts again when a project it drew on is turned off or leaves the view. Added on 2026-12-30: the owner asked for the box and chose "turned-on projects".
 - **One run per message.** `claude -p` with the arguments in `chat.rs`: no tools, no MCP servers, no settings of the owner or the project, no saved
   session, an empty folder, 180 seconds, no spending limit, the owner's default model. One run at a time.

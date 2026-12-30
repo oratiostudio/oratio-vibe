@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ChatLog, HomeChat, ProjectChat } from "../components/Chat";
+import { ChatLog, ChatPick, HomeChat, ProjectChat } from "../components/Chat";
 import { answered, failed, forget, homeChatProjects, NEW_TALK, sending, sentTurns } from "./chat";
 import type { Project } from "./types";
 
@@ -50,5 +50,14 @@ describe("chat", () => {
   it("keeps a failed message to send again", () => {
     const asked = sending(NEW_TALK, "Which?", ["/a"]);
     expect(failed(asked, asked.turns, "no")).toMatchObject({ turns: [], text: "Which?", error: "no", busy: false });
+  });
+
+  it("says on Home which projects are covered, and lets each be turned on there", () => {
+    const projects = [{ path: "/a", name: "explorer" }, { path: "/b", name: "vibe" }, { path: "/c", name: "away", remoteOnly: true }] as Project[];
+    const drawn = renderToStaticMarkup(createElement(ChatPick, { projects, on: ["/a"], onChange: () => {} }));
+    expect(drawn).toContain("Answering about <b>explorer</b>");
+    expect(drawn).toContain("1 of 2 on");
+    expect(drawn).toContain("vibe");
+    expect(drawn).not.toContain("away");
   });
 });

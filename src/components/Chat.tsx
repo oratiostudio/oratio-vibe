@@ -92,13 +92,38 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers }: {
   );
 }
 
-/** Ask about several projects, at the top of Home: only those turned on on their own page. */
+/** Which projects Home's chat covers, said before the box, each with its own switch. */
+export function ChatPick({ projects, on, onChange }: { projects: Project[]; on: string[]; onChange: (path: string, v: boolean) => void }) {
+  const checkouts = projects.filter((p) => !p.remoteOnly).sort((a, b) => a.name.localeCompare(b.name));
+  const about = homeChatProjects(checkouts, on);
+  return (
+    <>
+      <p className="small">
+        {about.length ? <>Answering about <b>{about.slice(0, MAX_HOME_PROJECTS).map((p) => p.name).join(", ")}</b>.</> : "No project is turned on yet."}
+        {about.length > MAX_HOME_PROJECTS && ` ${about.length - MAX_HOME_PROJECTS} more are left out; choose a project or group under Show.`}
+      </p>
+      <details className="small" open={!about.length}>
+        <summary>Choose projects ({about.length} of {checkouts.length} on)</summary>
+        <ul className="chatpick">
+          {checkouts.map((p) => (
+            <li key={p.path}><label><input type="checkbox" checked={on.includes(p.path)} onChange={(e) => onChange(p.path, e.target.checked)} /> {p.name}</label></li>
+          ))}
+        </ul>
+      </details>
+    </>
+  );
+}
+
+/** Ask about several projects, at the top of Home: only those the owner turned on, here or on their own page. */
 export function HomeChat({ projects, hidden, talk }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk }) {
   const [on, setOn] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.chatList().then(setOn, (e) => setError(message(e))); }, []);
-  const all = homeChatProjects(projects, on ?? []);
-  const about = all.slice(0, MAX_HOME_PROJECTS);
+  const allow = (path: string, v: boolean) => {
+    setError(null);
+    api.allowChat(path, v).then(() => api.chatList()).then(setOn, (e) => setError(message(e)));
+  };
+  const about = homeChatProjects(projects, on ?? []).slice(0, MAX_HOME_PROJECTS);
   const paths = about.map((p) => p.path);
   const [, change] = talk;
   // a project turned off, or out of view, takes the conversation that drew on it with it
@@ -107,13 +132,14 @@ export function HomeChat({ projects, hidden, talk }: { projects: Project[]; /** 
   if (hidden) return null;
   return (
     <Frame title="Ask about your projects">
-      {about.length > 0 ? (
+      {on === null ? <p className="muted small">Reading…</p> : <ChatPick projects={projects} on={on} onChange={allow} />}
+      {about.length > 0 && (
         <Box talk={talk} about={paths} ask={(t) => api.sendHomeChat(about, t)} placeholder="Which project needs you, and why?">
           <p className="muted small">
-            Answers from {about.length} project{about.length === 1 ? "" : "s"} with chat on: {about.map((p) => p.name).join(", ")}.{all.length > about.length && ` ${all.length - about.length} more are left out; choose a project or group under Show.`} Turn others on from their own page. Each message runs Claude Code once, on your account, with no tools and no spending limit, and sends no code, file contents or costs.
+            Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets each project&apos;s name, progress, item titles, what is on hold and what is missing: no code, file contents or costs.
           </p>
         </Box>
-      ) : <p className="muted small">{on === null ? "Reading…" : "Open a project and turn on its chat. You can then ask about it here, together with the others you turn on."}</p>}
+      )}
       {error && <p role="alert">⚠ {error}</p>}
     </Frame>
   );
