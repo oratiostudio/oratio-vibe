@@ -193,6 +193,7 @@ Asked for by the owner on 2026-12-23. All approved on 2026-12-24.
 
 Asked for by the owner on 2026-12-29: one place to capture the data the Plan tabs show, so that missing files get filled in. Added to the roadmap that day. A row here is not approval to build it.
 
+- [x] GS13 Write the spec for which pages are required, recommended or optional, where they are shown and how they are asked once (docs/specs/project-setup.md), approved by the owner on 2026-12-30. A spec only (#238)
 - [ ] GS7 Extend the survey to cover discovery, key user flows, the quality bar and known risks, with a preview before any file is written and no existing file overwritten. Discovery answers go to no coding agent, also not over MCP, depends on Decide on GS7
 - [ ] GS8 "Fill this in" on each tab whose file or part is missing, opening the matching questions, depends on GS7 Extend the survey
 - [ ] GS9 "Draft with agent": the owner starts a coding agent that reads the code and suggests answers, and the owner confirms each before anything is written. Discovery evidence and the riskiest assumption stay the owner's to write, and the agent is not given the discovery page, depends on GS7 Extend the survey
@@ -297,7 +298,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 - [x] UX1 Review the flow of a project's page from setup to hand-off, and propose which Plan views to keep, group, merge or drop, asked for by the owner on 2026-12-30. A review and a proposal only: no change to the app (#233)
   - Done when: a written proposal covers every view and the path from the survey to Hand to agent, and the owner has decided on it
-- [ ] UX2 Regroup the project page as docs/specs/project-page-flow.md section 3 says: Work, Define and Check in place of Plan, Graph inside Board, Milestones with Priorities, Readiness under Define, decided by the owner on 2026-12-30
+- [ ] UX2 Regroup the project page as docs/specs/project-page-flow.md section 3 says: Work, Define and Check in place of Plan, Graph inside Board, Milestones with Priorities, Readiness under Define, each page under Define and Check marked required, recommended or optional as docs/specs/project-setup.md section 3 says, decided by the owner on 2026-12-30
   - Done when: every view of today is reachable in the new groups, and the tab tests cover them
 - [ ] UX3 A "Next step" line on the project page: answer the questions, close the gaps, add items, hand to agent, each a button that goes there, decided by the owner on 2026-12-30
   - Done when: the line names the first step that is still open and its button opens that view
@@ -313,7 +314,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 
 ## On hold: decisions needed
 
-- [ ] Decide on GS7: whether the app may also create `DISCOVERY.md`, `docs/FLOWS.md` and `QUALITY.md`, which the AGENTS.md write exception does not cover today
+- [x] Decide on GS7: whether the app may also create `DISCOVERY.md`, `docs/FLOWS.md` and `QUALITY.md`, decided by the owner on 2026-12-30: yes, after a preview. Changing an existing `DISCOVERY.md` is not part of it
 - [x] Decide on CH1: decided by the owner on 2026-12-30: the chat answers and proposes and starts no agents; any of the owner's AI tools, Claude Code by default; project facts only; no spending limit. The rule change in `AGENTS.md` for this model call is not written or approved yet
 - [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public; the app keeps its own records only on each computer, though figures a session writes into a ledger sit in that project's repository
 - [x] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), decided by the owner on 2026-12-15: solo owner, with no shared store; figures are shared by the owner making an export
