@@ -79,4 +79,6 @@ The sixteen views under Plan are the problem, more than the number of views.
 - Change 1, the "Next step" line: yes. Change 2, explaining an empty queue while Hand to agent is off: not chosen.
 - The gate: hold approval in Hand to agent while a required need is missing, with a set-aside per project.
 
+Which pages of Define and Check are required, recommended or optional is in `project-setup.md`, approved later the same day.
+
 The roadmap rows UX2 to UX4 build these. GS10 (the tab names) follows UX2.
