@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChatTurn } from "./lib/chat";
+import { NEW_TALK } from "./lib/chat";
 import { BaseStyles, Button, Flash, IconButton, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
 import { DeviceDesktopIcon, FileDirectoryIcon, GearIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
@@ -58,7 +58,7 @@ export default function App() {
   const [view, setView] = useState<View>("home");
   const [pick, setPick] = useState<Pick | null>(null);
   // the chat on Home keeps its conversation while the app is open; nothing saves it
-  const [homeTurns, setHomeTurns] = useState<ChatTurn[]>([]);
+  const homeTalk = useState(NEW_TALK);
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -155,7 +155,7 @@ export default function App() {
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home chat={{ turns: homeTurns, onTurns: setHomeTurns }} onAnswered={(path) => { void r.refresh(path).then(() => pages.expire(path)); }} drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home chat={homeTalk} onAnswered={(path) => { void r.refresh(path).then(() => pages.expire(path)); }} drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
             </Paused.Provider>
             {/* the new files show after everything was read again; the page opens when that has the project */}

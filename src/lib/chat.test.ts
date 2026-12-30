@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChatLog, HomeChat, ProjectChat } from "../components/Chat";
-import { homeChatProjects, sentTurns } from "./chat";
+import { answered, failed, forget, homeChatProjects, NEW_TALK, sending, sentTurns } from "./chat";
 import type { Project } from "./types";
 
 describe("chat", () => {
@@ -25,8 +25,30 @@ describe("chat", () => {
   });
 
   it("offers no message box before the switch is read", () => {
-    const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, turns: [], onTurns: () => {}, onAnswers: () => {} });
-    const home = createElement(HomeChat, { projects: [], turns: [], onTurns: () => {} });
+    const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, talk: [NEW_TALK, () => {}], onAnswers: () => {} });
+    const home = createElement(HomeChat, { projects: [], talk: [NEW_TALK, () => {}] });
     for (const drawn of [project, home]) expect(renderToStaticMarkup(drawn)).not.toContain("textarea");
+  });
+
+  it("draws no box under Hide private", () => {
+    const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, hidden: true, talk: [NEW_TALK, () => {}], onAnswers: () => {} });
+    const home = createElement(HomeChat, { projects: [], hidden: true, talk: [NEW_TALK, () => {}] });
+    for (const drawn of [project, home]) expect(renderToStaticMarkup(drawn)).toBe("");
+  });
+
+  it("drops a conversation that drew on a project no longer covered, and a late answer to it", () => {
+    const asked = sending(NEW_TALK, "Which?", ["/a", "/b"]);
+    const reply = { text: "a", items: [], answers: [] };
+    expect(forget(asked, ["/a", "/b", "/c"])).toBe(asked);
+    const dropped = forget(asked, ["/b"]);
+    expect(dropped.turns).toEqual([]);
+    expect(answered(dropped, asked.turns, reply)).toMatchObject({ turns: [], busy: false });
+    expect(failed(dropped, asked.turns, "no")).toMatchObject({ turns: [], error: null, busy: false });
+    expect(answered(asked, asked.turns, reply).turns).toHaveLength(2);
+  });
+
+  it("keeps a failed message to send again", () => {
+    const asked = sending(NEW_TALK, "Which?", ["/a"]);
+    expect(failed(asked, asked.turns, "no")).toMatchObject({ turns: [], text: "Which?", error: "no", busy: false });
   });
 });

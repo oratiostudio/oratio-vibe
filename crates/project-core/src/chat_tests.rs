@@ -177,6 +177,38 @@ fn home_sends_only_turned_on_projects_and_proposes_nothing() {
         "{seen}"
     );
     assert!(!seen.contains("off-app") && !seen.contains("Questions without"));
-    assert_eq!(reply.text, "This one.");
+    assert_eq!(reply.text, "This one.\nITEM: Add tests");
     assert!(reply.items.is_empty() && reply.answers.is_empty());
+}
+
+#[test]
+fn an_answer_of_only_unusable_proposals_is_not_shown_empty() {
+    let r = read_reply("ANSWER: nope | x | why", &Survey::default());
+    assert!(r.answers.is_empty());
+    assert_eq!(r.text, "ANSWER: nope | x | why");
+}
+
+#[test]
+fn home_and_the_conversation_are_bounded() {
+    let data = tempfile::tempdir().unwrap();
+    let dirs: Vec<_> = (0..=MAX_HOME_PROJECTS)
+        .map(|_| tempfile::tempdir().unwrap())
+        .collect();
+    let all: Vec<Project> = dirs.iter().map(|d| project(d.path())).collect();
+    for p in &all {
+        allow(data.path(), &p.path, true).unwrap();
+    }
+    assert!(home_facts(data.path(), &all)
+        .unwrap()
+        .contains("Projects left out: 1"));
+    let many: Vec<Turn> = (0..MAX_TURNS + 5)
+        .map(|n| Turn {
+            me: true,
+            text: format!("message {n}."),
+        })
+        .collect();
+    let sent = prompt(TASK, "", &many).unwrap();
+    assert!(!sent.contains("message 4.") && sent.contains("message 5."));
+    let long = vec![ask(&"x".repeat(MAX_MESSAGE)).remove(0); MAX_TURNS];
+    assert!(prompt(TASK, "", &long).unwrap().len() < MAX_CONVERSATION + 2_000);
 }

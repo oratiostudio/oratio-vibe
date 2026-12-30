@@ -14,7 +14,7 @@ import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw
 import { appendedMessage, hermesWarning, manifestNote } from "../lib/adopter";
 import { ProjectChat } from "./Chat";
 import { SurveyDialog } from "./Survey";
-import type { ChatTurn } from "../lib/chat";
+import { NEW_TALK } from "../lib/chat";
 import type { Survey, WaitingAnswer } from "../lib/survey";
 import { Cleanup } from "./Cleanup";
 import { DraftPulls, FetchButton } from "./CloudWork";
@@ -96,7 +96,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
   useEffect(() => { if (masked) setAdding(null); }, [masked]);
   const canChange = !masked && !p.remoteOnly;
   // the conversation lives as long as the project page
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const talk = useState(NEW_TALK);
   const [proposed, setProposed] = useState<{ survey: Survey; answers: WaitingAnswer[] } | null>(null);
   useEffect(() => { if (masked) { setProposed(null); } }, [masked]);
   const showAnswers = (answers: WaitingAnswer[]) => api.survey(p).then((survey) => { setProposed({ survey, answers }); }, (e) => setMsg(String(e?.message ?? e)));
@@ -174,7 +174,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         {questions.dialog}
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
-        {isDesktop && canChange && <ProjectChat key={p.path} p={p} turns={turns} onTurns={setTurns} onItems={edit.on ? (items) => setAdding(items) : undefined} onAnswers={showAnswers} />}
+        {isDesktop && <ProjectChat key={p.path} p={p} hidden={!canChange} talk={talk} onItems={edit.on ? (items) => setAdding(items) : undefined} onAnswers={showAnswers} />}
 
         <AdopterKit p={p} useGh={useGh} masked={masked} />
 

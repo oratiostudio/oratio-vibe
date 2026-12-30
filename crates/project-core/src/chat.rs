@@ -3,7 +3,7 @@
 //!
 //! This is one of the documented exceptions in AGENTS.md: only for a project the owner turned on, one run for each message the owner
 //! sends, with fixed arguments, no tools, no MCP servers, no saved session, a time limit and an empty folder. The facts are put
-//! together here, never by the window, from what the scan and the app's record say about the project: no code, file contents, paths or
+//! together here, from the scanned project the window holds and the app's record: no code, file contents, paths or
 //! costs. The answer is shown as plain text. A proposal changes nothing: the window shows it in the same preview that adding items or
 //! answering the survey uses, and only the owner's click there saves it.
 
@@ -266,6 +266,15 @@ fn prompt(task: &str, facts: &str, turns: &[Turn]) -> Result<String, String> {
     ))
 }
 
+/// What the window shows of an answer: without Markdown bold, and not too long.
+fn shown(said: &str) -> String {
+    let text = said.replace("**", "").trim().to_string();
+    if text.chars().count() <= MAX_SHOWN {
+        return text;
+    }
+    text.chars().take(MAX_SHOWN - 1).chain(['…']).collect()
+}
+
 /// The proposals at the end of an answer, checked like anything an AI suggests; the rest is what is shown.
 fn read_reply(said: &str, survey: &Survey) -> Reply {
     let mut text = vec![];
@@ -305,9 +314,10 @@ fn read_reply(said: &str, survey: &Survey) -> Reply {
             text.push(l);
         }
     }
-    let mut text = text.join("\n").replace("**", "").trim().to_string();
-    if text.chars().count() > MAX_SHOWN {
-        text = text.chars().take(MAX_SHOWN - 1).chain(['…']).collect();
+    let mut text = shown(&text.join("\n"));
+    // an answer of nothing but unusable proposals is shown as it came, not as an empty one
+    if text.is_empty() && items.is_empty() && answers.is_empty() {
+        text = shown(said);
     }
     Reply {
         text,
@@ -404,11 +414,11 @@ impl Desk {
     ) -> Result<Reply, String> {
         let said =
             self.once(|| run(prompt(HOME_TASK, &home_facts(data_dir, projects)?, turns)?))?;
-        let reply = read_reply(&said, &Survey::default());
+        // nothing is read out of it: what looks like a proposal is shown as it came
         Ok(Reply {
+            text: shown(&said),
             items: vec![],
             answers: vec![],
-            ..reply
         })
     }
 
