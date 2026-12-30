@@ -27,7 +27,7 @@ Taken with made-up projects and made-up pull requests, in a browser. Session lis
 
 ![Projects](docs/screenshots/projects.png)
 
-**Board** (under Plan): one project as four lanes of compact cards, with a search box that filters them by id, title and section.
+**Board** (under Work): one project as four lanes of compact cards, with a search box that filters them by id, title and section.
 Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
 mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
 the column. With **Hide private** on, every view of a private, internal or unknown-visibility repository's page is masked, as are its cards
@@ -35,14 +35,14 @@ and details; cleanup can be reviewed and run only with it off, and Copy prompt a
 
 ![Board](docs/screenshots/board.png)
 
-**Graph** (under Plan): where each piece of work stands, from approval to merge, with its branch, session, checks and pull request.
+**Graph** (under Work): where each piece of work stands, from approval to merge, with its branch, session, checks and pull request.
 
 ![Graph, dark](docs/screenshots/graph-dark.png)
 
-**Hand to agent** (under Plan): turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
+**Hand to agent** (under Work): turn it on per project, approve a queue, and read the starter lead prompt before anything starts. Nothing is
 written to the project until you click the button.
 
-**Brief** (under Plan): what the project is for, who uses it, what it will not do, its goals, and the open decisions and risks, read from
+**Brief** (under Define): what the project is for, who uses it, what it will not do, its goals, and the open decisions and risks, read from
 the project's own files. Every session started from the app gets it, and any agent can ask for it over MCP. See [Project brief](#project-brief).
 The same view, and each item's page, take your [guidance notes](#guidance-notes): a correction or a change of priority for the agent.
 
@@ -103,7 +103,7 @@ The same view, and each item's page, take your [guidance notes](#guidance-notes)
 | Settings | The gear at the top right. **GitHub PRs**, **Hide amounts** and **Hide private**, with a line on what each does. |
 | Program | Program in the sidebar. Your project groups only: projects found, stuck work, open decisions, spend against a shared budget when cost tracking is on, and the decisions and blockers log. Each group has one line per project: how many pieces of work stand on each step of its [graph](#graph-where-the-work-stands), how many stand on no step, and which projects of the group it depends on, declared or worked out from its task list. A count that a source could not feed reads "not known". Create and edit groups here. Click a group to see its projects. |
 | Projects | Projects in the sidebar. One card per project: progress ring, Now / Next / Blocked / Done, branch, last commit, and status pills (not buttons) where they apply: Uses AI, Has a roadmap, and Loose ends with the reason (uncommitted changes, or an active branch with no pull request). Blocked items are in the counts, and the **Loose ends** choice below keeps them too. Sessions that work, wait for you, or finished and are still open have a pill too, and so do runner jobs. A **Show** menu beside **Sort** narrows the cards: All projects / Uses AI / Loose ends / Has a roadmap. Click a card to open its project page. |
-| Project page | One project, under five tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
+| Project page | One project, under seven tabs, each with its views on a second row. A tab opens on the view it showed last while the page is open. See [The project page](#the-project-page). |
 | Live | Live in the sidebar, shown while `runner.json` turns the runner on. The [lead runner](#lead-runner-project-runner)'s jobs, controls and audit log, while `project-runner run` or `serve` runs. |
 | Organization | Organization in the sidebar. The highest level: one org, its all-up numbers, and its repositories, then a map of how they link. See [Organization view and map](#organization-view-and-map). |
 | Timeline | Advanced, then Timeline, in the sidebar, then pick a project: summary figures and charts (percent done, items by status, items finished and pull requests merged per week, time to merge, finished items by agent) and a table of progress by day, from the git history of its tracker files on the checked-out branch, and each finished item with its agent (and confidence), lead time (first commit to merge of the pull requests it cites) and time on the list. Without pull request data the agent comes from the commit that ticked the row, and says so. Read-only and for reporting only; the newest 300 tracker changes are read, renamed or deleted tracker files are not followed, and git 2.31 or later is needed (2.45 or later for a partial clone, where nothing is downloaded and older versions that are not there are skipped). |
@@ -115,30 +115,32 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 
 | Tab | View | Shows |
 |---|---|---|
-| Plan (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. |
-| Plan | Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
-| Plan | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
-| Plan | Discovery | The target user, problem, evidence, riskiest assumption and cheapest way to try it, from the project's `DISCOVERY.md`. See [Discovery page](#discovery-page). |
-| Plan | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
-| Plan | Goals | Only for a project that has goals. See [Goals](#goals). |
-| Plan | Feedback | Open GitHub issues and notes you paste, to be turned into items tied to a goal. See [Feedback](#feedback). |
-| Plan | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). |
-| Plan | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
-| Plan | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
-| Plan | Try it | What to try for each goal and item, and your pass or fail. See [Try it](#try-it). |
-| Plan | Release | What a version holds, the checks before release, a draft of the release notes and how to roll back. See [Release page](#release-page). |
-| Plan | Operate | Monitoring, backup and incident lines for an app that runs a service, done when you mark them. See [Operate checklist](#operate-checklist). |
-| Plan | Look back | Lessons you write for a finished milestone, each as a rule to copy into `AGENTS.md`. See [Look back](#look-back). |
-| Plan | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
+| Work (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. **Graph** is a switch on this page. |
+| Work | Board, Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
+| Work | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
+| Work | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). **Milestones** is a switch on this page where the files name any. |
+| Define | Readiness | What the project should have before new work starts, and what is missing. See [Readiness](#readiness). |
+| Define | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
+| Define | Goals | Only for a project that has goals. See [Goals](#goals). |
+| Define | Discovery | The target user, problem, evidence, riskiest assumption and cheapest way to try it, from the project's `DISCOVERY.md`. See [Discovery page](#discovery-page). |
+| Define | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
+| Define | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |
+| Define | Design review | The key user flows, the screens of each change and your approval of them. See [Design review](#design-review). |
+| Check | Try it | What to try for each goal and item, and your pass or fail. See [Try it](#try-it). |
+| Check | Feedback | Open GitHub issues and notes you paste, to be turned into items tied to a goal. See [Feedback](#feedback). |
+| Check | Release | What a version holds, the checks before release, a draft of the release notes and how to roll back. See [Release page](#release-page). |
+| Check | Operate | Monitoring, backup and incident lines for an app that runs a service, done when you mark them. See [Operate checklist](#operate-checklist). |
+| Check | Look back | Lessons you write for a finished milestone, each as a rule to copy into `AGENTS.md`. See [Look back](#look-back). |
 | Activity | Landed | What reached the default branch, newest first, and how. See [Landed](#landed-what-reached-the-default-branch). |
 | Activity | Timeline | The sidebar's Timeline (under Advanced), for this project. |
-| Safety | Readiness | What the project should have before new work starts, and what is missing. See [Readiness](#readiness). |
 | Safety | Spot checks | The landed changes you should look at yourself, and what you said about them. See [Spot checks](#spot-checks). |
 | Safety | Guardrails | How the default branch is protected on GitHub, and which scans are on. See [Guardrails](#guardrails). |
 | Cost | | Tokens and minutes, the token budget and report exports; with cost tracking on, also dollar amounts, the money budget, spend, a forecast and the latest run's planned and actual cost. It has the cost switches and works whether or not Hand to agent is on. |
 | Advanced | Toolchain | Who worked, the tools, what they make and where it lands. See [Toolchain](#toolchain). |
 | Advanced | Branches & PRs, Code TODOs | Plain lists. |
 | Advanced | Worktrees | Each worktree's state, and guarded cleanup. See [Worktrees and guarded cleanup](#worktrees-and-guarded-cleanup). |
+
+Define and Check mark each page **Required**, **Recommended** or **Optional**, as [docs/specs/project-setup.md](docs/specs/project-setup.md) says.
 
 A view is read when it is shown, not before (see [What is kept, and for how long](#what-is-kept-and-for-how-long)); Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost or in a spot check note, or loaded under Landed
 stays while the project page is open; opening Settings closes the page. The board's search text stays too. The
@@ -314,7 +316,7 @@ lists every flagged change that lands ("Needs a look", below) and a fixed share 
 
 ### Readiness
 
-**Safety, Readiness** answers "Is this project ready?" with one list. Nine things are required: a design document, a success check for every goal, the
+**Define, Readiness** answers "Is this project ready?" with one list. Nine things are required: a design document, a success check for every goal, the
 kind of app, the tools it depends on, the data it keeps, where secrets are kept, rules for coding agents, tests on every pull request, and a protected
 default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans, a licence and a lead prompt are recommended.
 
@@ -348,7 +350,7 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 
 **Edit items**, on a project's board, is off until you turn it on for that project. With it on, in the desktop app:
 
-- **Change an item.** Open its card and pick another state or priority, or press **Change the text** or **Change the check** (its "Done when"). **Answer a decision** under Plan, Decisions and risks. **Add items** on the
+- **Change an item.** Open its card and pick another state or priority, or press **Change the text** or **Change the check** (its "Done when"). **Answer a decision** under Define, Decisions and risks. **Add items** on the
   board, from Fill the gaps, or from what an AI tool suggested: one on each line, in the file and section you pick.
 - **Change the direction.** Under Plan: a goal or its success check in **Goals**, and what the project will not do in **Brief**. Adding or taking out a goal, and what it is for
   and who uses it, are changed in the file.
@@ -464,7 +466,7 @@ bounded number of `gh api --method GET` calls; it fetches and writes nothing.
 
 ## Graph: where the work stands
 
-**Graph**, under Plan, shows five steps that stay where they are, and the project's work on them. It changes by itself when a
+**Graph**, under Work, shows five steps that stay where they are, and the project's work on them. It changes by itself when a
 branch, a pull request, its checks, a Claude Code session or a runner job does.
 
 | Step | What stands on it |
@@ -493,7 +495,7 @@ branch, a pull request, its checks, a Claude Code session or a runner job does.
 
 ## Hand to agent: give a queue to a coding session
 
-**Hand to agent**, under Plan, turns "what is left" into one decision. It is off for every project until you turn it on.
+**Hand to agent**, under Work, turns "what is left" into one decision. It is off for every project until you turn it on.
 
 1. **Queue.** Unfinished roadmap and backlog items, in file order with dependencies first (`depends on …`). Left out, and
    listed as **on hold** with the reason: blocked rows, rows that cite an open question, work that needs a person or an
@@ -544,7 +546,7 @@ read it at. So is a prompt copied for a repository that is not checked out. **Ad
 
 ## Project brief
 
-A session that starts with one task does not know what the product is for. **Brief**, under Plan, shows what the app tells it:
+A session that starts with one task does not know what the product is for. **Brief**, under Define, shows what the app tells it:
 
 | Part | Read from |
 |---|---|
@@ -569,7 +571,7 @@ its goals, decisions and risks are read; the rest is named as not checked.
 
 ## Discovery page
 
-**Discovery**, under Plan, shows what you know before you build: the **target user**, the **problem**, the **evidence**, the **riskiest
+**Discovery**, under Define, shows what you know before you build: the **target user**, the **problem**, the **evidence**, the **riskiest
 assumption** and the **cheapest way to try it**. It is read from `DISCOVERY.md`, or else `docs/DISCOVERY.md`: the text below a heading of
 that name, starting with `#` (a few other words work too, such as "Audience" or "Smallest test"). Code blocks and comments are not read. A part without a
 heading or without text is named as missing, and the page offers a [template](crates/project-core/src/discovery_template.md) to copy.
@@ -580,7 +582,7 @@ exports.
 
 ## Design review
 
-**Design review**, under Plan, shows the project's **key user flows** and the **screens of each change**, which you can approve.
+**Design review**, under Define, shows the project's **key user flows** and the **screens of each change**, which you can approve.
 
 - **Flows** are read from `docs/FLOWS.md`: each `## ` heading is a flow, with a line `Who:`, a line `Goal:` and numbered steps below it. What is
   missing is named, other text is said to be there but not shown, and the page offers a [template](crates/project-core/src/flows_template.md) to copy.
@@ -594,7 +596,7 @@ An approval starts, blocks and merges nothing. The page is not sent to a coding 
 
 ## Quality bar
 
-**Quality bar**, under Plan, shows a short list of **security**, **privacy**, **accessibility** and **speed** checks for the kind of app you
+**Quality bar**, under Define, shows a short list of **security**, **privacy**, **accessibility** and **speed** checks for the kind of app you
 picked in Readiness (website, phone app, desktop app or game, service or library, or documents only). **The app runs none of them.** A tick
 is what your `QUALITY.md`, or else `docs/QUALITY.md`, says, in this form:
 
@@ -608,7 +610,7 @@ agent, and under Hide private the notes are hidden.
 
 ## Try it
 
-**Try it**, under Plan, lists what to try for each goal and item: the goal's success check and the item's "Done when", as the project's files say
+**Try it**, under Check, lists what to try for each goal and item: the goal's success check and the item's "Done when", as the project's files say
 them. Where none is written down, the page says so. Try it yourself, then press **Passed** or **Failed**; press it again to take it back.
 
 - **A mark is for the words of the check.** When the check changes, the page asks you to try it again. A check that the app shows cut off cannot be marked.
@@ -621,7 +623,7 @@ The marks are not sent to a coding agent, and under Hide private the texts are h
 
 ## Feedback
 
-**Feedback**, under Plan, shows the project's open GitHub issues and what you paste: a message from a user, a note from a call. Choose a goal and
+**Feedback**, under Check, shows the project's open GitHub issues and what you paste: a message from a user, a note from a call. Choose a goal and
 press **Make an item**.
 
 - **The item goes through Add items.** With "Edit items" on, you see the change before it is saved. With it off, the page gives you the text to copy.
@@ -636,7 +638,7 @@ The page is not sent to a coding agent; an item you add is read by agents like a
 
 ## Release page
 
-**Release**, under Plan, shows one version at a time: the **first release** (the rows above the cut line) or a **milestone**, as your files say it.
+**Release**, under Check, shows one version at a time: the **first release** (the rows above the cut line) or a **milestone**, as your files say it.
 
 - **What it holds and the checks before release:** the open and done items, your Try it marks on them, and the Quality bar ticks of the project.
   **The app runs none of the checks** and does not say whether to release.
@@ -649,7 +651,7 @@ the project's text is hidden.
 
 ## Operate checklist
 
-**Operate**, under Plan, is for a project whose app runs a service. Tick **Runs a service** to see nine lines on monitoring, backup and incidents;
+**Operate**, under Check, is for a project whose app runs a service. Tick **Runs a service** to see nine lines on monitoring, backup and incidents;
 it is off until you do. A line says **Not done** until you mark it, with a short note if you like, and you can take the mark back.
 **The app checks none of them** and asks no service. **Make an item** turns a missing line into a work item through Add items, or shows the text
 to copy while “Edit items” is off.
@@ -658,7 +660,7 @@ Marks are kept in the app's data folder, not in the project, and are not sent to
 
 ## Look back
 
-**Look back**, under Plan, lists the milestones your files name and which are finished: every item done. For a finished one you write lessons,
+**Look back**, under Check, lists the milestones your files name and which are finished: every item done. For a finished one you write lessons,
 one line of at most 200 characters each, up to 20 per milestone, and you can take one back.
 
 **You copy a rule by hand.** Each lesson is shown as a Markdown list line, to copy into the project's `AGENTS.md`. The app does not add it, and
@@ -669,7 +671,7 @@ of that file. Under Hide private the milestones and lessons are hidden.
 
 ## Guidance notes
 
-A note tells a coding agent how to work while it works: a **correction**, **do this next** or **stop this**. Write one under Plan, Brief
+A note tells a coding agent how to work while it works: a **correction**, **do this next** or **stop this**. Write one under Define, Brief
 (for the project) or on an item's page (for that item). A note has at most 1000 characters. It steers the work within what you approved: it
 approves no item, lifts no rule of the project and gives no permission, and the agent is told so.
 
@@ -1097,7 +1099,7 @@ this computer, and what the app does about each:
 | **The hand-off to an AI session** | The text of the items you approve, their ["Done when" checks](#done-when) (withheld for a private repository unless you share it), the [project brief](#project-brief), your open [guidance notes](#guidance-notes), your time limits, and dollar limits if you allow it | Dollar limits are left out unless you allow that path in the notice and tick the box. "Preview exactly what the session receives" shows the prompt and file before you approve. The brief's text is withheld for a private repository unless you share it (see below). The session's provider handles it under that tool's terms. |
 | **The prompt of an item, branch, worktree or Plan next** | The task, an item's "Done when" check, your open guidance notes, and a short form of the project brief | Only on your click. "Preview exactly what the agent receives" shows it first. The check and the text of the notes and of the brief are withheld for a private repository unless you share it. |
 | **The MCP server and command line** | Cost, token and minute figures from ledgers | Left out unless you allow that path and turn it on for the project. A missing or unreadable setting means off. Amounts written in notes and item names are hidden too, as a best effort. The calling program, and so its model provider, receives what is returned. |
-| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief and guidance notes, which also go into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Plan, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
+| **Item text of private repositories** (MCP, command line, exports) | Row text, headings, pull request titles, ledger item names, and the project brief and guidance notes, which also go into hand-offs and prompts | Withheld unless you turn on "Share this repository's item text with MCP, the command line and exports" for that repository (Work, then Hand to agent). Counts, row ids, hashes, priority and `file:line` still go out. See [Private repositories](#private-repositories-and-what-leaves-the-machine). |
 | **Exported reports (CSV, Markdown)** | The ledger's figures, and in the Markdown report the latest run record's totals with where each came from. Tokens and minutes come first; cost and the price table only if cost tracking is on | Only if you allow that path. The export says the file is unencrypted and shows where it is written (the app's data folder). Nothing is exported automatically. |
 | **Usage logs the app reads** | Nothing leaves. The app reads token counts from another tool's logs | Its own opt-in per project, showing the folder first. Read-only, only numbers and the names of the models. See [SECURITY.md](SECURITY.md). |
 | **Audit record export** (Landed) | Titles of public or shared repositories, branch names, item ids, commit ids, checks, reviews, approvals. No money | Only on your click. The export says the file is unencrypted and shows where it is written. |
@@ -1117,7 +1119,7 @@ stays unknown. When GitHub cannot confirm, the manifest alone decides. Privacy b
 The question is about `origin`, both where it fetches from and where it pushes to: each address must be confirmed public. Other remotes
 are not asked, so a private copy of a public repository needs `visibility = "private"` in its manifest.
 
-For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository under Plan, then Hand to agent, to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The items in a run hand-off you approve, and the task of a session you start, are not covered: that is your own action, for a session in that same project. The [project brief](#project-brief) in them is covered: without the switch, the session gets the names of the files to read, not their text.
+For a repository that is private, internal or of unknown visibility, the MCP server, the command line and the exported reports give counts, row ids, hashes, priority, `file:line` and age, not item text, headings, pull request titles or ledger item names. Turn on "Share this repository's item text with MCP, the command line and exports" for one repository under Work, then Hand to agent, to include them; it is off for every repository until you do, and a missing or unreadable setting means off. It is a separate switch from the cost switch. Search skips withheld rows. `get_dependencies` leaves out a link to a private repository from an answer about a public one unless the switch is on for that private repository. The items in a run hand-off you approve, and the task of a session you start, are not covered: that is your own action, for a session in that same project. The [project brief](#project-brief) in them is covered: without the switch, the session gets the names of the files to read, not their text.
 
 Nothing in the app's own screens is withheld: a private repository shows in full there, and **Hide private** in the org view only masks it for screen sharing. Remote reads, when you turn them on for an org, are the one case where the app asks GitHub for files of a repository that is not checked out; they are off until you switch them on, need "GitHub PRs" on, and use only fixed `gh` queries.
 
@@ -1284,7 +1286,7 @@ Private repositories give counts and ids, not text, unless you share them per re
 **Open in VS Code.** From any item (jumps to `file:line`), branch or project. Uses the `code` command, found on
 `PATH` or in the usual install folders; falls back to `open -b com.microsoft.VSCode` on macOS (no line number).
 
-**Open in Claude, or another tool.** Choose the tool under Plan, Hand to agent: one for every project, or another for this one. It is started from any item,
+**Open in Claude, or another tool.** Choose the tool under Work, Hand to agent: one for every project, or another for this one. It is started from any item,
 branch or project, and must be on your `PATH`:
 
 | Tool | What is run | Checked against |

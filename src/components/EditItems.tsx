@@ -147,7 +147,7 @@ const GOAL_WORDS: Record<WordPart, WordsKind> = {
   check: { button: "Change the check", label: "Success check", hint: "How you will know that it is reached. Leave it empty to take the check away.", max: MAX_WORDS, optional: true },
 };
 
-/** The words of one goal, under Plan, Goals. */
+/** The words of one goal, under Define, Goals. */
 export function GoalEdit({ p, goal, edit }: { p: Pick<Project, "path">; goal: { id: string; file: string; line: number }; edit: Editing }) {
   const at = { file: goal.file, line: goal.line, id: goal.id };
   return (
@@ -161,7 +161,7 @@ export function GoalEdit({ p, goal, edit }: { p: Pick<Project, "path">; goal: { 
   );
 }
 
-/** What the product will not do, under Plan, Brief. */
+/** What the product will not do, under Define, Brief. */
 export function NotForEdit({ p, edit }: { p: Pick<Project, "path">; edit: Editing }) {
   return (
     <ChangeWords project={p.path} edit={edit} button="Change this" label="What it will not do" of="What it will not do" rows={6} max={MAX_SECTION}

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DiscoveryBody, DiscoveryView } from "../components/DiscoveryView";
 import { discoveryCards, type Discovery } from "./discovery";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of repository text here says "llama", so one match is one leak.
@@ -51,8 +51,8 @@ describe("the Discovery page", () => {
     expect(out).toContain("Private item");
     expect(discoveryCards(page, true)[2].none).toBe("Not written down: there is nothing below its heading.");
   });
-  it("is in Plan, and reads nothing of a repository that is not checked out", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("discovery");
+  it("is under Define, and reads nothing of a repository that is not checked out", () => {
+    expect(groupOf("discovery").id).toBe("define");
     const p = { path: "remote:o/r", remoteOnly: true } as Project;
     expect(renderToStaticMarkup(createElement(DiscoveryView, { p, masked: false }))).toContain("not checked out here");
   });

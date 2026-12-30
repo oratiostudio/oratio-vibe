@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { QualityBody, QualityView } from "../components/QualityView";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import type { Quality } from "./quality";
 import type { Project } from "./types";
 
@@ -50,8 +50,8 @@ describe("the Quality bar page", () => {
     expect(html({ ...page, checks: page.checks.map((c) => ({ ...c, note: null })) }, true)).not.toContain("read the file");
     expect(html(page, true)).toContain("read the file");
   });
-  it("is in Plan, and reads nothing of a repository that is not checked out", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("quality");
+  it("is under Define, and reads nothing of a repository that is not checked out", () => {
+    expect(groupOf("quality").id).toBe("define");
     const p = { path: "remote:o/r", remoteOnly: true } as Project;
     expect(renderToStaticMarkup(createElement(QualityView, { p, masked: false, onReadiness: nothing }))).toContain("not checked out here");
   });

@@ -11,7 +11,7 @@ import { useCopy } from "./ui";
 
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
-/** Plan, Design review: the key user flows, the screens of each change and the owner's approval of them. */
+/** Define, Design review: the key user flows, the screens of each change and the owner's approval of them. */
 export function DesignReviewView({ p, masked }: { p: Project; masked: boolean }) {
   const [review, setReview] = useState<Review | null>(null);
   const [err, setErr] = useState<string | null>(null);

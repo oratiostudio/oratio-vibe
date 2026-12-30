@@ -6,7 +6,7 @@ import { Detail } from "../components/Detail";
 import { PromptText } from "../components/PromptPreview";
 import { ProjectView } from "../components/ProjectView";
 import { partViews, type Brief } from "./brief";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of repository text here says "llama", so one match is one leak.
@@ -36,8 +36,8 @@ describe("the project brief view", () => {
     expect(html(true)).not.toMatch(/llama|DECISIONS\.md/i);
     for (const t of ["Private item", "G1", "D1", "4 more are in the files", "Not written down.", "Withheld from agents"]) expect(html(true, false)).toContain(t);
   });
-  it("is in Plan for every project", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("brief");
+  it("is under Define for every project", () => {
+    expect(groupOf("brief").id).toBe("define");
   });
 });
 

@@ -11,7 +11,7 @@ export function CostView({ path, data, useGh, masked, active = true, onHand }: {
 }) {
   const { rec, setRec, ledger, runner, runnerErr, err, costOn, costChanged, combined, warn, load } = data;
   useEffect(() => { if (active) load(); }, [active, load]);
-  const hand = <button type="button" className="linkbtn" onClick={onHand}>Plan, then Hand to agent</button>;
+  const hand = <button type="button" className="linkbtn" onClick={onHand}>Work, then Hand to agent</button>;
   return (
     <section aria-label="Cost and usage">
       <h2 className="h2">Cost and usage</h2>

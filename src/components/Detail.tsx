@@ -187,7 +187,7 @@ function ItemDetail({ p, useGh, it, onSelect, masked, edit, opened }: Common & {
         {long && wasCut(long) && <p className="dnote">This text is shortened at 8,000 characters. Read the rest in the {it.kind === "issue" ? "issue" : "file"}.</p>}
         {check && <p className="dnote">Done when: {check}</p>}
         {!check && !masked && canEdit(it) && <p className="muted small">No acceptance check is written down.</p>}
-        {early && <p className="dnote" role="note">⚠ {early} Safety, Readiness says what.</p>}
+        {early && <p className="dnote" role="note">⚠ {early} Define, Readiness says what.</p>}
         {edit && !masked && canEdit(it) && <ItemEdit key={opened} p={p} it={it} edit={edit} />}
         {!p.remoteOnly && <GuidanceNotes p={p} useGh={useGh} masked={masked} item={it} />}
       </div>

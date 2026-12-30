@@ -9,7 +9,7 @@ import type { Project } from "../lib/types";
 import { NotForEdit, type Editing } from "./EditItems";
 import { SharePrivateSwitch } from "./SharePrivate";
 
-/** Plan, Brief: what a coding agent is told about the project, where it was read, and whether agents get it. */
+/** Define, Brief: what a coding agent is told about the project, where it was read, and whether agents get it. */
 export function BriefView({ p, useGh, masked, edit }: { p: Project; useGh: boolean; masked: boolean; /** While "Edit items" is on. */ edit?: Editing }) {
   const [page, setPage] = useState<BriefPage | null>(null);
   const [err, setErr] = useState<string | null>(null);

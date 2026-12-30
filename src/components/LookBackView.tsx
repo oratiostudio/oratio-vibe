@@ -20,7 +20,7 @@ interface Acts {
   onTakeBack: (seq: number) => void;
 }
 
-/** Plan, Look back: what the owner learned from a finished milestone, as rules to copy for the agents. */
+/** Check, Look back: what the owner learned from a finished milestone, as rules to copy for the agents. */
 export function LookBackView({ p, masked }: { p: Project; masked: boolean }) {
   const [read, setRead] = useState<{ page: LookBackPage | null; error: string | null; asked: number } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);

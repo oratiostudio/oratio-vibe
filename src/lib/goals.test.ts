@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GoalsView } from "../components/GoalsView";
 import { goalRows, hasGoals, progressText, withoutGoal } from "./goals";
-import { viewsOf, GROUPS } from "./projectTabs";
+import { viewsOf, groupOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of repository text here says "llama", so one match is one leak.
@@ -30,10 +30,10 @@ describe("goals", () => {
     for (const t of ["G1", "A1", "1 of 2 items done", "An item names G9"]) expect(html(true)).toContain(t);
   });
   it("adds nothing to a project without goals", () => {
-    const plan = GROUPS[0];
+    const define = groupOf("goals");
     for (const none of [{ items: p.items }, { items: p.items, goals: { list: [], cited: {}, unknown: [] } }] as unknown as Project[]) {
-      expect([hasGoals(none), withoutGoal(none).length, viewsOf(plan, hasGoals(none)).includes("goals")]).toEqual([false, 0, false]);
+      expect([hasGoals(none), withoutGoal(none).length, viewsOf(define, hasGoals(none)).includes("goals")]).toEqual([false, 0, false]);
     }
-    expect(viewsOf(plan, true)).toContain("goals");
+    expect(viewsOf(define, true)).toContain("goals");
   });
 });
