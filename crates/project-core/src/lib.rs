@@ -75,6 +75,7 @@ pub mod starter;
 pub mod status_report;
 pub mod staying;
 pub mod survey;
+pub mod survey_suggestions;
 pub mod timeline;
 pub mod toolchain;
 pub mod try_it;
