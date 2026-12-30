@@ -1,6 +1,7 @@
 use super::*;
 use std::net::TcpListener;
 
+const UNKNOWN_EXTENSION: &str = "This repository uses a git extension that the app does not know, so it is not fetched. Use git fetch in a terminal.";
 const ASKS: &[u8] = b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
 /// A project, the repository it was cloned from, and a data folder.
@@ -686,7 +687,10 @@ fn refs_kept_in_another_repository_are_refused() {
         std::fs::write(&config, format!("{was}{more}")).unwrap();
         let e = f.fetch().unwrap_err();
         // a git from before addresses does not read such a repository at all
-        assert!(e == EXTENSION || e.contains("could not be read"), "{e}");
+        assert!(
+            e == UNKNOWN_EXTENSION || e.contains("could not be read"),
+            "{e}"
+        );
         std::fs::write(&config, was).unwrap();
     }
     assert_eq!(other.tracking("main"), old);
@@ -697,7 +701,7 @@ fn refs_kept_in_another_repository_are_refused() {
     assert_eq!(f.fetch().unwrap().moved, 1);
     // git ignores one it does not know in this format, and the app does not
     sh(&f.project(), &["config", "extensions.llama", "true"]);
-    assert_eq!(f.fetch().unwrap_err(), EXTENSION);
+    assert_eq!(f.fetch().unwrap_err(), UNKNOWN_EXTENSION);
 }
 
 /// A sign-in in `~/.netrc` is not used. The home folder is the whole program's, so the test runs itself again with another.

@@ -69,7 +69,8 @@ describe("fetching", () => {
   it("is asked for in one place, in what a click runs", () => {
     const all = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const uses = Object.entries(all).filter(([f, text]) => !f.endsWith(".test.ts") && /fetchProject|fetch_cmd/.test(text)).map(([f]) => f.split("/").pop());
-    expect(uses.sort()).toEqual(["CloudWork.tsx", "api.ts"]);
+    // UpdateButton fetches first, also only on a click (update.test.ts)
+    expect(uses.sort()).toEqual(["CloudWork.tsx", "UpdateButton.tsx", "api.ts"]);
     const own = Object.entries(all).find(([f]) => f.endsWith("CloudWork.tsx"))![1];
     const button = own.slice(own.indexOf("export function FetchButton"));
     expect(own.split("fetchProject")).toHaveLength(2);

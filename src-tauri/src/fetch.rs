@@ -35,7 +35,19 @@ const GRACE: Duration = Duration::from_secs(5);
 const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 const TRACKING: &str = "refs/remotes/origin/";
 const NEW: &str = "refs/new/";
-const EXTENSION: &str = "This repository uses a git extension that the app does not know, so it is not fetched. Use git fetch in a terminal.";
+/// The words of what [`checked`] is asked for, for its refusals.
+pub(crate) struct Action {
+    verb: &'static str,
+    done: &'static str,
+}
+const FETCH: Action = Action {
+    verb: "fetch",
+    done: "fetched",
+};
+pub(crate) const PULL: Action = Action {
+    verb: "pull",
+    done: "pulled",
+};
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +94,7 @@ fn fetch(data: &Path, dir: &Path, from: &Source, limit: Duration) -> Result<Fetc
     let _one = ONE
         .try_lock()
         .map_err(|_| "Another fetch is still running. Try again when it is done.")?;
-    let common = checked(dir)?;
+    let common = checked(dir, &FETCH)?;
     let before = refs(ask(
         &common,
         &[
@@ -211,9 +223,21 @@ fn refs(text: String) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// git in a checkout with the same hardening and no network, for `update.rs`. What git says is not passed on: the error
+/// is only whether its time was over.
+pub(crate) fn in_checkout(dir: &Path, args: &[String]) -> Result<String, bool> {
+    let mut c = git(dir, "none").map_err(|_| false)?;
+    c.args(args);
+    output(c, String::new(), SAVE_TIME).map_err(|e| matches!(e, Failed::TimedOut))
+}
+
 /// The repository's git folder, when a fetch from outside can be written there safely.
-fn checked(dir: &Path) -> Result<PathBuf, String> {
-    let unread = |_| "The repository could not be read by git, so nothing is fetched.".to_string();
+pub(crate) fn checked(dir: &Path, action: &Action) -> Result<PathBuf, String> {
+    let Action { verb, done } = action;
+    let unread = |_| format!("The repository could not be read by git, so nothing is {done}.");
+    let extension = || {
+        format!("This repository uses a git extension that the app does not know, so it is not {done}. Use git {verb} in a terminal.")
+    };
     let common = query(
         dir,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -236,7 +260,7 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
     )
     .map_err(unread)?;
     if facts.split_whitespace().collect::<Vec<_>>() != ["false", "sha1"] {
-        return Err("This is a shallow clone or uses another object format, which the app does not fetch. Use git fetch in a terminal.".into());
+        return Err(format!("This is a shallow clone or uses another object format, which the app does not {verb}. Use git {verb} in a terminal."));
     }
     let mut c = within(&common)?;
     c.args(["config", "--name-only", "--list"]);
@@ -244,25 +268,25 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
     for key in keys.lines().map(str::to_ascii_lowercase) {
         // switching off core.hooksPath does not switch these off
         if key.starts_with("hook.") {
-            return Err("This repository's git configuration defines hooks, which could run programs, so the app does not fetch it. Use git fetch in a terminal.".into());
+            return Err(format!("This repository's git configuration defines hooks, which could run programs, so the app does not {verb} it. Use git {verb} in a terminal."));
         }
         if key == "extensions.partialclone"
             || (key.starts_with("remote.") && key.ends_with(".promisor"))
         {
-            return Err("This is a partial clone, which the app does not fetch. Use git fetch in a terminal.".into());
+            return Err(format!("This is a partial clone, which the app does not {verb}. Use git {verb} in a terminal."));
         }
         // the download would make files that the others who share it cannot change
         if key == "core.sharedrepository" {
-            let set = ask(&common, &["config", "--get", &key])?;
+            let set = ask(&common, &["config", "--get", &key]).map_err(unread)?;
             if !["false", "umask", "0"].contains(&set.trim()) {
-                return Err("Several users share this repository (core.sharedRepository), so the app does not fetch it. Use git fetch in a terminal.".into());
+                return Err(format!("Several users share this repository (core.sharedRepository), so the app does not {verb} it. Use git {verb} in a terminal."));
             }
         }
         // this one can also be the address of another repository, whose refs would be written then
         if key == "extensions.refstorage" {
-            let set = ask(&common, &["config", "--get-all", &key])?;
+            let set = ask(&common, &["config", "--get-all", &key]).map_err(unread)?;
             if set.lines().any(|v| !["files", "reftable"].contains(&v)) {
-                return Err(EXTENSION.into());
+                return Err(extension());
             }
         }
         // an extension can change where git reads and writes, so only known ones pass
@@ -277,7 +301,7 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
             ]
             .contains(&e)
         }) {
-            return Err(EXTENSION.into());
+            return Err(extension());
         }
     }
     // git also writes the log of HEAD when that is on the ref it moves
@@ -286,7 +310,7 @@ fn checked(dir: &Path) -> Result<PathBuf, String> {
         &["symbolic-ref", "--quiet", "--no-recurse", "HEAD"],
     );
     if head.is_ok_and(|h| !h.starts_with("refs/heads/")) {
-        return Err("What is checked out here is not a branch of your own, so the app does not fetch it. Use git fetch in a terminal.".into());
+        return Err(format!("What is checked out here is not a branch of your own, so the app does not {verb} it. Use git {verb} in a terminal."));
     }
     let is_link = |p: &str| common.join(p).is_symlink();
     let linked = ["objects", "refs", "logs", "reftable", "packed-refs"]
