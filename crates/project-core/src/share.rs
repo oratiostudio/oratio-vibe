@@ -129,6 +129,8 @@ pub fn redact(p: &Project) -> Project {
     }
     q.planned.clear();
     crate::readiness::hide_answers(&mut q.readiness);
+    // how many are open tells whether personal data is kept
+    q.unanswered = 0;
     q.worktree_detail.clear();
     if let manifest::ManifestState::Valid(m) = &mut q.manifest {
         m.links.iter_mut().for_each(|l| l.what = String::new());
@@ -434,6 +436,15 @@ mod tests {
         assert!(!ps[0].share_private_items, "malformed: off");
         apply(&mut ps, None);
         assert!(!ps[0].share_private_items && !ps[1].share_private_items);
+    }
+
+    #[test]
+    fn redaction_drops_how_many_questions_are_open() {
+        let p = Project {
+            unanswered: 7,
+            ..Default::default()
+        };
+        assert_eq!(redact(&p).unanswered, 0);
     }
 
     #[test]

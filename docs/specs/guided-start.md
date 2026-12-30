@@ -76,6 +76,11 @@ setting that hold aside, comes with the first step in which the app makes items.
 record, by `owner`; one saved as an AI tool had suggested it is marked `suggested` (GS6). In an audit export the owner's words are left out wherever titles are.
 A "yes" to other programs asks which ones, and the app looks for them (added on 2026-12-24, after the owner's first try: the GitHub CLI had no place to go).
 
+**As built (GS11).** A checked-out repository with a question that is asked and not answered, or a "yes" without saying which ones, is
+flagged on its card, its page and Home with how many there are, also when none was answered yet. "Answer the next one" opens the survey
+there. The count comes from the questions in `survey.json`, so questions added later are counted. Under Hide private a private project
+shows no number and no button, and the copy that leaves the app for a repository whose text is not shared holds no count.
+
 **Two changes of 2026-12-24**, after the owner had answered for two more projects. "Documents or decisions, no app" is a kind: it is not asked where it runs, and tests on
 every pull request are not required of it. That is the one exception to "all nine are required", approved by the owner. And a program can be marked
 "optional" after its name, so that it never holds a project back.

@@ -262,6 +262,10 @@ pub struct Project {
     /// What it should have before new work starts, as far as its files say (see `readiness`). Empty when it is not checked out.
     #[serde(default)]
     pub readiness: Vec<crate::readiness::Need>,
+    /// How many questions of the survey are asked and not answered (see `survey`). 0 when it is not a checked-out repository, or the
+    /// record could not be read.
+    #[serde(default)]
+    pub unanswered: u32,
     /// No roadmap tracker was found, so progress is unknown rather than 0%.
     #[serde(default)]
     pub no_tracker: bool,

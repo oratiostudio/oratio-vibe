@@ -32,10 +32,10 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
   useEffect(() => () => { open.current = false; }, []);
   useEffect(() => {
     let live = true;
-    setSurvey(null); setUnread(null);
+    setUnread(null);
     api.survey(p).then((s) => { if (live) setSurvey(s); }, (e) => { if (live) setUnread(String(e?.message ?? e)); });
     return () => { live = false; };
-  }, [p.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.path, p.unanswered]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = () => { refresh(); onChanged(); };
   /** What was saved or created meanwhile shows in the list, however the dialog was closed. */
   const shut = () => { setAsking(false); setFilling(false); if (saved.current) { saved.current = false; again(); } };

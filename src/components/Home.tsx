@@ -15,10 +15,12 @@ import { homeNeeds, narrowed, needCount } from "../lib/needs";
 import { atWork, workNotes, type Work } from "../lib/work";
 import { isDesktop } from "../lib/api";
 import { useNow } from "../lib/useNow";
+import { isPrivate } from "../lib/org";
+import { Unanswered, useQuestions } from "./Unanswered";
 import type { RemoteState } from "../lib/useRemote";
 import type { useProgrammes } from "../lib/useProgrammes";
 
-export function Home({ slots, work = null, needSlots = slots, useGh = true, paused = false, notes = {}, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, drafts, onPick, onOpen }: { /** What AI tools drafted, when something waits. */ drafts?: ReactNode; /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; paused?: boolean; notes?: Record<string, Note>; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, work = null, needSlots = slots, useGh = true, paused = false, notes = {}, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, drafts, onPick, onOpen, onAnswered = () => {} }: { /** Answers were saved for this project: read it again. */ onAnswered?: (path: string) => void; /** What AI tools drafted, when something waits. */ drafts?: ReactNode; /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; paused?: boolean; notes?: Record<string, Note>; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
   const needProjects = useMemo(() => Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : [])), [needSlots]);
@@ -45,6 +47,8 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
     return rows;
   }, [here, work, scope]);
   const now = useNow();
+  const questions = useQuestions(hidePrivate, onAnswered);
+  const unfinished = here.filter((p) => p.unanswered).sort((a, b) => a.name.localeCompare(b.name));
 
   const pending = unloaded.length;
   // sessions outside the folder are in the count beside Home, so they are shown also when it holds no project
@@ -86,6 +90,19 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
           <div className="dash">
             <div className="dash-col">
               <NeedsYou needs={needs} {...read} hidePrivate={hidePrivate} onOpen={onOpen} />
+              {unfinished.length > 0 && (
+                <section className="panel" aria-label="Unfinished questions">
+                  <div className="ph"><h2>Unfinished questions</h2></div>
+                  <ul className="hrows">
+                    {unfinished.map((p) => (
+                      <li key={p.path} className="hrow">
+                        <div className="hbody"><button type="button" className="linkbtn" onClick={() => onOpen(p.path)}>{p.name}</button></div>
+                        <Unanswered p={p} masked={hidePrivate && isPrivate(p)} failed={questions.failed} onAsk={questions.ask} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <WhatMoved {...shared} days={m.days} onDays={m.setDays} moved={m.moved} asked={m.asked} error={m.error} now={now} />
             </div>
             <div className="dash-col">
@@ -95,6 +112,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
           </div>
         </>
       )}
+      {questions.dialog}
     </div>
   );
 }

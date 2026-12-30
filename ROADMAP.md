@@ -197,7 +197,7 @@ Asked for by the owner on 2026-12-29: one place to capture the data the Plan tab
 - [ ] GS8 "Fill this in" on each tab whose file or part is missing, opening the matching questions, depends on GS7 Extend the survey
 - [ ] GS9 "Draft with agent": the owner starts a coding agent that reads the code and suggests answers, and the owner confirms each before anything is written. Discovery evidence and the riskiest assumption stay the owner's to write, and the agent is not given the discovery page, depends on GS7 Extend the survey
 - [ ] GS10 Review the Plan tab names, Discovery and Brief first, and rename and clarify them, after GS8 and GS9
-- [ ] GS11 Flag an unfinished survey: say on the project's card, its page and Home that questions are unanswered and how many, with a button that opens the next one. It counts the questions GS7 adds once they exist
+- [x] GS11 Flag an unfinished survey: say on the project's card, its page and Home that questions are unanswered and how many, with a button that opens the next one. It counts the questions GS7 adds once they exist
 
 ## Agent roles and review loops (docs/specs/agent-roles.md)
 

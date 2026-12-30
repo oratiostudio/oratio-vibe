@@ -51,6 +51,7 @@ import { OperateView } from "./OperateView";
 import { LookBackView } from "./LookBackView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
+import { Unanswered, useQuestions } from "./Unanswered";
 import { GuardrailsView } from "./GuardrailsView";
 import { SessionGuard } from "./SessionGuard";
 import { ToolchainView } from "./ToolchainView";
@@ -81,6 +82,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
   const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
+  const questions = useQuestions(hidePrivate, onRefresh);
   const tool = useTool(p.path);
   const edit = useEditing(p.path, useGh, onRefresh);
   // New items to start from; Hide private also closes what is open
@@ -157,6 +159,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
         <FolderNote key={p.path} p={p} masked={masked} onUpdated={onRefresh} />
+        {!!p.unanswered && <div className="statuses"><Unanswered p={p} masked={masked} failed={questions.failed} onAsk={questions.ask} /></div>}
+        {questions.dialog}
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
         <AdopterKit p={p} useGh={useGh} masked={masked} />
