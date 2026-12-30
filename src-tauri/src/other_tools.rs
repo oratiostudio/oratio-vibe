@@ -46,6 +46,15 @@ fn agents(found: Vec<Proc>) -> Vec<Running> {
         .collect()
 }
 
+/// Whether this process is a coding agent. `claude_too`: when Claude Code's own list of sessions cannot be asked.
+pub fn is_agent(p: &Proc, claude_too: bool) -> bool {
+    match (p.kind.as_str(), known_here(&p.command)) {
+        ("agent" | "other", Some(_)) => true,
+        ("agent", None) => claude_too || p.label != "Claude Code",
+        _ => false,
+    }
+}
+
 /// `folders`: the project's folder and its worktrees. An error means "could not look", never "nothing is running".
 pub fn running(folders: &[String]) -> Result<Vec<Running>, String> {
     worktree_core::proc::active(folders).map(agents)

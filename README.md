@@ -698,8 +698,8 @@ Under **Advanced, Branches & PRs**:
 - **Pull from GitHub** (also in the warning on a project page whose default branch is behind) fetches, lists the incoming commits, and on a
   second click fast-forwards the branch checked out there. It changes your files. It refuses, and says why, when you have uncommitted changes,
   your branch has its own commits, a coding agent is working in the folder, or the project uses git filters such as Git LFS. It never merges,
-  rebases, stashes or forces. Git hooks do not run. Agents other than Claude Code are not found on every computer, and not looked for
-  when the folder holds worktrees, so close them first.
+  rebases, stashes or forces. Git hooks do not run. Agents are not found on every computer (on Windows, only Claude Code is): the preview
+  then says so, and you close them first.
 
 ## Lead runner (`project-runner`)
 

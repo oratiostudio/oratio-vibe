@@ -373,7 +373,7 @@ async fn update_look_cmd(
     project: String,
 ) -> Result<update::Incoming, String> {
     let data = data_dir(&app)?;
-    blocking(move || update::look(&data, &project)).await?
+    blocking(move || update::look(&data, &project, &update::agents)).await?
 }
 
 /// Fast-forward the checked-out branch to what was shown. Only the owner's click on the button calls this.
@@ -381,40 +381,10 @@ async fn update_look_cmd(
 async fn update_apply_cmd(
     app: tauri::AppHandle,
     project: String,
-    head: String,
-    target: String,
+    shown: update::Shown,
 ) -> Result<usize, String> {
     let data = data_dir(&app)?;
-    blocking(move || update::apply(&data, &project, &head, &target, &no_agent_in)).await?
-}
-
-/// Refuses while a coding agent works in this checkout itself; agents in its other worktrees are not in the way.
-fn no_agent_in(dir: &Path) -> Result<(), String> {
-    const BUSY: &str = "A coding agent is working in this folder, so it is not updated. Try again when it is done. Nothing was changed.";
-    let repo = dir.to_string_lossy();
-    let places = project_core::sessions::places(&repo);
-    if places.is_empty() {
-        return Err("The app could not check who is working here, so nothing was changed.".into());
-    }
-    let dir = std::fs::canonicalize(dir).map_err(|_| "The project's folder was not found.")?;
-    let sessions = project_core::sessions::list()
-        .map_err(|_| {
-            "The app could not check whether Claude Code is working here, so nothing was changed."
-        })?
-        .unwrap_or_default();
-    let here =
-        |cwd: &str| project_core::sessions::place(cwd, &places).is_some_and(|p| p.folder() == dir);
-    if sessions.iter().any(|s| here(&s.cwd)) {
-        return Err(BUSY.into());
-    }
-    // other tools are found in the process list, which not every computer lets the app read: Claude Code above is enough then
-    let nested = places
-        .iter()
-        .any(|p| p.folder() != dir.as_path() && p.folder().starts_with(&dir));
-    if !nested && other_tools::running(&[repo.into_owned()]).is_ok_and(|r| !r.is_empty()) {
-        return Err(BUSY.into());
-    }
-    Ok(())
+    blocking(move || update::apply(&data, &project, &shown, &update::agents)).await?
 }
 
 /// The folder of one of this project's own worktrees. Git must list it for this repository and the folder must exist.
