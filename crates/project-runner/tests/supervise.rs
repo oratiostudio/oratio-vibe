@@ -507,13 +507,11 @@ fn a_panic_in_the_sink_stops_the_agent() {
 #[test]
 fn a_job_the_owner_parks_elsewhere_is_stopped_and_left_alone() {
     let (d, mut s, id) = setup("{}");
-    let dir = d.path().to_path_buf();
+    // Opened before the turn writes: opening takes the write lock too (see the test below).
+    let mut other = Store::open(d.path()).unwrap();
     let owner = std::thread::spawn(move || {
         sleep(Duration::from_millis(300));
-        Store::open(&dir)
-            .unwrap()
-            .apply(id, Event::Park, 9)
-            .unwrap();
+        other.apply(id, Event::Park, 9).unwrap();
     });
     let end = turn(&mut s, id, &agent(vec![started(), used(7)], Then::Hang)).unwrap();
     owner.join().unwrap();
@@ -526,9 +524,11 @@ fn a_job_the_owner_parks_elsewhere_is_stopped_and_left_alone() {
 fn counters_are_written_while_the_turn_runs_and_a_failed_start_costs_nothing() {
     let (d, mut s, id) = setup("{}");
     let dir = d.path().to_path_buf();
-    // Another process looks during the turn, as a restarted runner would after a crash.
+    // Another process looks during the turn, as a restarted runner would after a crash. It is opened
+    // before the turn starts: `Store::open` takes the write lock, and on a slow disk the turn's first
+    // writes can keep that lock taken for longer than SQLite waits for it.
+    let other = Store::open_read_only(&dir).unwrap().unwrap();
     let looker = std::thread::spawn(move || {
-        let other = Store::open(&dir).unwrap();
         let began = Instant::now();
         let seen = loop {
             let spent = other.spent(id).unwrap();
