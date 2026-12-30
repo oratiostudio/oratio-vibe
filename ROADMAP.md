@@ -193,7 +193,7 @@ Asked for by the owner on 2026-12-23. All approved on 2026-12-24.
 
 Asked for by the owner on 2026-12-29: one place to capture the data the Plan tabs show, so that missing files get filled in. Added to the roadmap that day. A row here is not approval to build it.
 
-- [x] GS13 Write the spec for which pages are required, recommended or optional, where they are shown and how they are asked once (docs/specs/project-setup.md), approved by the owner on 2026-12-30. A spec only
+- [x] GS13 Write the spec for which pages are required, recommended or optional, where they are shown and how they are asked once (docs/specs/project-setup.md), approved by the owner on 2026-12-30. A spec only (#238)
 - [ ] GS7 Extend the survey to cover discovery, key user flows, the quality bar and known risks, with a preview before any file is written and no existing file overwritten. Discovery answers go to no coding agent, also not over MCP, depends on Decide on GS7
 - [ ] GS8 "Fill this in" on each tab whose file or part is missing, opening the matching questions, depends on GS7 Extend the survey
 - [ ] GS9 "Draft with agent": the owner starts a coding agent that reads the code and suggests answers, and the owner confirms each before anything is written. Discovery evidence and the riskiest assumption stay the owner's to write, and the agent is not given the discovery page, depends on GS7 Extend the survey
