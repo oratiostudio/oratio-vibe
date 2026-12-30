@@ -1,6 +1,6 @@
 # Review: the project page, from setup to hand-off (UX1)
 
-Status: **proposal, waiting for the owner.** Nothing in the app changes until they decide (section 5).
+Status: **decided by the owner on 2026-12-30** (section 5). Nothing in the app has changed yet.
 
 Read from the code on 2026-12-30 (`src/lib/projectTabs.ts`, `ProjectView.tsx` and each view). It was not tried on screen, and no
 usage data exists: the app collects none. "Keep", "merge" and "drop" are judgements about overlap, not about how often a view is used.
@@ -73,10 +73,10 @@ The sixteen views under Plan are the problem, more than the number of views.
 2. When nothing is ready, say so in that line with the number on hold and a way to the reasons, also while Hand to agent is off.
 3. Decide the gate: hold approval in Hand to agent while a required need is missing (the owner can set that aside, as for new items), or correct the spec.
 
-## 5. What the owner decides
+## 5. What the owner decided, 2026-12-30
 
-- The groups of section 3: all, part, or none.
-- Changes 1 and 2 of section 4.
-- The gate (change 3): hold approval, or correct the spec. Recommended: hold it.
+- The groups of section 3 and both merges (Graph inside Board, Milestones with Priorities): all of it.
+- Change 1, the "Next step" line: yes. Change 2, explaining an empty queue while Hand to agent is off: not chosen.
+- The gate: hold approval in Hand to agent while a required need is missing, with a set-aside per project.
 
-Each accepted change becomes a roadmap row of its own. GS10 (the tab names) would follow the decision.
+The roadmap rows UX2 to UX4 build these. GS10 (the tab names) follows UX2.
