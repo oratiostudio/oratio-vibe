@@ -198,6 +198,8 @@ Asked for by the owner on 2026-12-29: one place to capture the data the Plan tab
 - [ ] GS9 "Draft with agent": the owner starts a coding agent that reads the code and suggests answers, and the owner confirms each before anything is written. Discovery evidence and the riskiest assumption stay the owner's to write, and the agent is not given the discovery page, depends on GS7 Extend the survey
 - [ ] GS10 Review the Plan tab names, Discovery and Brief first, and rename and clarify them, after GS8 and GS9
 - [x] GS11 Flag an unfinished survey: say on the project's card, its page and Home that questions are unanswered and how many, with a button that opens the next one. It counts the questions GS7 adds once they exist (PR #223)
+- [ ] GS12 Make the readiness survey agent-led for a project under way: an agent reads the project and fills in what it can find, such as the kind of app, and the owner is asked only for decisions, blockers, and what the agent cannot detect or does not know and needs to. Each filled answer says it is an AI's suggestion and why. Asked for by the owner on 2026-12-30; overlaps GS9, which drafts the parts GS7 adds. The owner decided on 2026-12-30 that they confirm the filled answers together in one click, so an AI alone still confirms nothing
+  - Done when: on a project under way, the survey shows the detected answers filled in with their source, lists separately what only the owner can answer, and nothing an AI filled in counts as answered until the owner confirms them in one click
 
 ## Agent roles and review loops (docs/specs/agent-roles.md)
 
@@ -293,10 +295,16 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] HA2 Detect Hermes projects (`.hermes.md`, `HERMES.md`) and warn that Hermes reads such a file instead of `AGENTS.md`, so the app's section there is not read, decided by the owner on 2026-12-30 (PR #227)
 - [ ] HA3 Check that Hermes Agent can read the brief, checks and notes from the app's MCP server, and record what works, decided by the owner on 2026-12-30, after owner work: installing Hermes Agent and giving it a model key
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
+- [ ] UX1 Review the flow of a project's page from setup to hand-off, and propose which Plan views to keep, group, merge or drop, asked for by the owner on 2026-12-30. A review and a proposal only: no change to the app
+  - Done when: a written proposal covers every view and the path from the survey to Hand to agent, and the owner has decided on it
+- [ ] DA1 Audit the data the app collects: what is stored, where, how it is collected, why, what leaves the computer and how it is deleted, checked against the code, asked for by the owner on 2026-12-30. A report only: no change to the app
+  - Done when: a written report covers every store and outgoing connection with the code that makes it, and lists the gaps against what the README says
+- [ ] CH1 A chat window in the app where the owner asks about the project and gets proposals, such as items or survey answers, each previewed and applied only on a click. It works with the owner's AI tool (Claude Code by default, also Codex, Gemini, Copilot, Grok and others), sends project facts and no code or file contents, and has no spending limit, depends on Decide on CH1
 
 ## On hold: decisions needed
 
 - [ ] Decide on GS7: whether the app may also create `DISCOVERY.md`, `docs/FLOWS.md` and `QUALITY.md`, which the AGENTS.md write exception does not cover today
+- [x] Decide on CH1: decided by the owner on 2026-12-30: the chat answers and proposes and starts no agents; any of the owner's AI tools, Claude Code by default; project facts only; no spending limit. The rule change in `AGENTS.md` for this model call is not written or approved yet
 - [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public; the app keeps its own records only on each computer, though figures a session writes into a ledger sit in that project's repository
 - [x] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), decided by the owner on 2026-12-15: solo owner, with no shared store; figures are shared by the owner making an export
 - [x] Decide dollars or tokens first in reports (design 9.3), decided by the owner on 2026-12-15: tokens and minutes first, dollars beside them as approximate
