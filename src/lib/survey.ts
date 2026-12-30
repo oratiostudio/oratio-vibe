@@ -53,4 +53,6 @@ export function startText(s: Survey): string {
   if (open === all) return `${all} questions about what the files cannot say.`;
   return open ? `${all - open} of ${all} questions answered.` : `All ${all} questions are answered.`;
 }
+/** The flag on a card, a project page and Home. No number under Hide private: it would tell whether personal data is kept. */
+export const unansweredText = (n: number, masked: boolean): string => (masked ? "Questions unanswered" : `${n} ${n === 1 ? "question" : "questions"} unanswered`);
 export const startLabel = (s: Survey): string => (openCount(s) === 0 ? "Change answers" : openCount(s) === asked(s).length ? "Answer the questions" : "Go on answering");

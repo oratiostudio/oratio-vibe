@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { QuestionForm } from "../components/Survey";
-import { answerText, asked, isAnswered, isChanged, namesOf, nextOpen, openCount, startLabel, startText, step, type Survey, type SurveyAnswer } from "./survey";
+import { answerText, asked, isAnswered, isChanged, namesOf, nextOpen, openCount, startLabel, startText, step, unansweredText, type Survey, type SurveyAnswer } from "./survey";
 
 const a = (choice: string | null, text: string | null = null): SurveyAnswer => ({ choice, text, at: "2026-12-24T00:00:00Z" });
 const s = (answers: Record<string, SurveyAnswer> = {}): Survey => ({ accepted: "2026-12-24T00:00:00Z", answers, aside: {} });
@@ -84,5 +84,13 @@ describe("survey", () => {
     expect(draw(s({ kind: a("web") }), go)).not.toMatch(/>Next<|>Back</);
     expect(draw(s(), go)).toContain("It is not complete");
     expect(draw(s({ kind: a(null, "x".repeat(501)) }), go)).toContain("It is too long");
+  });
+});
+
+describe("the flag on an unfinished survey", () => {
+  it("says how many, and no number under Hide private", () => {
+    expect(unansweredText(1, false)).toBe("1 question unanswered");
+    expect(unansweredText(5, false)).toBe("5 questions unanswered");
+    expect(unansweredText(5, true)).toBe("Questions unanswered");
   });
 });

@@ -506,3 +506,31 @@ fn the_record_says_what_an_ai_had_suggested() {
     // changed by the owner later: no longer the AI's
     assert!(!f.pick("runs", "hosted").answers["runs"].suggested);
 }
+
+#[test]
+fn open_questions_are_counted_for_a_checked_out_repository_only() {
+    let mut f = fix();
+    let s = read(f.data.path(), &f.p).unwrap();
+    assert_eq!(open_count(&f.p, Some(&s)), 0, "not a repository");
+    f.p.git = true;
+    f.accept();
+    let all = open_count(&f.p, Some(&s));
+    assert_eq!(all as usize, s.unanswered());
+    assert!(all > 0);
+    let one = f.pick("kind", "web");
+    assert_eq!(open_count(&f.p, Some(&one)), all - 1);
+    // a record that could not be read flags nothing
+    assert_eq!(open_count(&f.p, None), 0);
+}
+
+#[test]
+fn a_scan_of_a_checkout_counts_its_open_questions() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["-C", &dir.path().to_string_lossy(), "init", "-q"])
+        .status();
+    assert!(git.unwrap().success());
+    let options = crate::scan::ScanOptions { use_gh: false };
+    let p = crate::scan::scan_project(&dir.path().to_string_lossy(), &options).unwrap();
+    assert!(p.unanswered > 0);
+}

@@ -13,16 +13,18 @@ import { watchProblem } from "./WatchNote";
 import { githubTrouble } from "../lib/checks";
 import { isPrivate } from "../lib/org";
 import { hideAnswers, missingText } from "../lib/readiness";
+import { Unanswered, useQuestions } from "./Unanswered";
 import { workBadges, type Badge, type Work } from "../lib/work";
 
 /** Every project in the scan, one card each; or one group's, when opened from Program. */
-export function ProjectList({ hidePrivate, slots, notes = {}, work = null, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen, onNew, onDrafts }: { hidePrivate: boolean;
+export function ProjectList({ hidePrivate, slots, notes = {}, work = null, groups, group = null, scanning, links, initialFilter = "all", onShowAll, onOpen, onNew, onDrafts, onAnswered = () => {} }: { /** Answers were saved for this project: read it again. */ onAnswered?: (path: string) => void; hidePrivate: boolean;
   slots: Record<string, Slot>; /** How each project's last looks went. */ notes?: Record<string, Note>; work?: Work | null; groups: Programme[]; /** Name of the group to show, or null for every project. */ group?: string | null;
   scanning: boolean; links?: LinkReport; initialFilter?: Filter; onShowAll: () => void; onOpen: (path: string) => void; onNew?: () => void; /** Opens what AI tools drafted. */ onDrafts?: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [sort, setSort] = useState<"active" | "name" | "progress">("active");
   const now = useNow();
+  const questions = useQuestions(hidePrivate, onAnswered);
   const all = Object.entries(slots);
   // a group that was deleted or renamed shows every project
   const scope = useMemo(() => scopeOf(group === null ? null : { kind: "group", name: group }, groups, slots), [group, groups, slots]);
@@ -84,17 +86,18 @@ export function ProjectList({ hidePrivate, slots, notes = {}, work = null, group
       {scope && !scanning && missing > 0 && here.length > 0 && <p className="muted small">{missing} {missing === 1 ? "repository" : "repositories"} of {scope.name} {missing === 1 ? "is" : "are"} not checked out in this scan.</p>}
 
       <div className="grid projects">
-        {shown.map((p) => <Card key={p.path} p={p} masked={hidePrivate && isPrivate(p)} badges={workBadges(work, p.path, now)} trouble={githubTrouble(p, notes[p.path]?.github)} warnings={[watchProblem(notes[p.path], now) ?? [], links ? warningsFor(links, p).map((w) => w.message) : []].flat()} onOpen={() => onOpen(p.path)} />)}
+        {shown.map((p) => <Card key={p.path} p={p} masked={hidePrivate && isPrivate(p)} badges={workBadges(work, p.path, now)} trouble={githubTrouble(p, notes[p.path]?.github)} warnings={[watchProblem(notes[p.path], now) ?? [], links ? warningsFor(links, p).map((w) => w.message) : []].flat()} failed={questions.failed} onAsk={questions.ask} onOpen={() => onOpen(p.path)} />)}
         {unloaded.map(([path, s]) => (
           <div key={path} className={`card skeleton${s.error ? " err" : ""}`}>{s.error ? <>Could not read<br /><span className="muted">{path.split("/").pop()}: {s.error}</span></> : <span className="muted">{path.split("/").pop()}…</span>}</div>
         ))}
       </div>
+      {questions.dialog}
     </div>
   );
 }
 
 /** A project card. Clicking anywhere on it opens the project: the hit area of "Open" covers the card (see `.opens` in styles.css). */
-export function Card({ p, masked = false, badges = [], trouble = [], warnings, onOpen }: { p: Project; masked?: boolean; /** Sessions and runner jobs. */ badges?: Badge[]; /** Failed checks on GitHub, in words. */ trouble?: string[]; warnings: string[]; onOpen: () => void }) {
+export function Card({ p, masked = false, badges = [], trouble = [], warnings, failed = null, onAsk = () => {}, onOpen }: { /** The project whose answers could not be read. */ failed?: string | null; onAsk?: (p: Project) => void; p: Project; masked?: boolean; /** Sessions and runner jobs. */ badges?: Badge[]; /** Failed checks on GitHub, in words. */ trouble?: string[]; warnings: string[]; onOpen: () => void }) {
   const none = !hasRoadmap(p);
   const ends = looseEnds(p);
   // the counts below already say how many are blocked, so that is never repeated here
@@ -110,12 +113,13 @@ export function Card({ p, masked = false, badges = [], trouble = [], warnings, o
       </div>
       {/* Four parts in every card, empty or not: the grid lines each one up with its neighbours (see `.projects` in styles.css). */}
       <div className="card-status">
-        {(badges.length > 0 || trouble.length > 0 || loose.length > 0 || missing) && (
+        {(badges.length > 0 || trouble.length > 0 || loose.length > 0 || missing || !!p.unanswered) && (
           <ul className="statuses" aria-label={`To do in ${p.name}`}>
             {badges.map((b) => <li key={b.text}><Label variant={b.variant}><span aria-hidden="true">{b.glyph}&nbsp;</span>{b.text}</Label></li>)}
             {trouble.length > 0 && <li className="loose"><Label variant="danger"><span aria-hidden="true">✕&nbsp;</span>Checks failed</Label> <span className="muted small">{trouble.join(", ")}</span></li>}
             {loose.length > 0 && <li className="loose"><Label variant="attention"><span aria-hidden="true">⚑&nbsp;</span>Loose ends</Label> <span className="muted small">{loose.join(", ")}</span></li>}
             {missing && <li className="loose"><Label variant="secondary"><span aria-hidden="true">◔&nbsp;</span>Not ready</Label> <span className="muted small">{missing}</span></li>}
+            {!!p.unanswered && <li className="loose"><Unanswered p={p} masked={masked} failed={failed} onAsk={onAsk} /></li>}
           </ul>
         )}
       </div>

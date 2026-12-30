@@ -5,6 +5,7 @@ import css from "../styles.css?raw";
 import { Home } from "../components/Home";
 import { Programmes } from "../components/Programmes";
 import { Card, ProjectList } from "../components/ProjectList";
+import { Unanswered } from "../components/Unanswered";
 import { looseEnds, needsAttention } from "./format";
 import { focusFilter, pickKey, pickOf, scopeOf, type Filter, type Pick } from "./homeFilter";
 import { maskLog, type LogEntry } from "./programme";
@@ -270,5 +271,34 @@ describe("Show menu", () => {
     expect(shown("agentic")).toEqual(["agent"]);
     expect(shown("roadmap")).toEqual(["listed"]);
     expect(shown("attention")).toEqual(["stuck", "unraised", "unsaved"]);
+  });
+});
+
+describe("an unfinished survey", () => {
+  const open = proj("open", { unanswered: 3, remote: null });
+  const done = proj("done", { unanswered: 0 });
+  const slots = slotsOf(open, done);
+  it("is flagged on the card and on Home with a way to the next question, and only where one is open", () => {
+    for (const html of [list({ slots }), render(null, { slots, needSlots: slots })]) {
+      expect(html).toContain("3 questions unanswered");
+      expect(html.match(/Answer the next one/g)).toHaveLength(1);
+    }
+    expect(list({ slots: slotsOf(done) })).not.toContain("unanswered");
+    expect(render(null, { slots: slotsOf(done), needSlots: slotsOf(done) })).not.toContain("Unfinished questions");
+  });
+  it("shows on the project page, with the failed read said for that project only", () => {
+    const flag = (p: Project, masked = false, failed: string | null = null) => renderToStaticMarkup(createElement(Unanswered, { p, masked, failed, onAsk: () => {} }));
+    expect(flag(open)).toContain("3 questions unanswered");
+    expect(flag(open)).not.toContain("could not be read");
+    expect(flag(open, false, open.path)).toContain("could not be read");
+    expect(flag(open, true)).not.toContain("Answer the next one");
+    expect(flag(done)).toBe("");
+  });
+  it("keeps the number and the button back for a private project under Hide private", () => {
+    for (const html of [list({ slots, hidePrivate: true }), render(null, { slots, needSlots: slots, hidePrivate: true })]) {
+      expect(html).toContain("Questions unanswered");
+      expect(html).not.toContain("3 questions");
+      expect(html).not.toContain("Answer the next one");
+    }
   });
 });

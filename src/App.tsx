@@ -144,7 +144,7 @@ export default function App() {
             ) : view === "program" ? (
               <Programmes useGh={r.useGh} slots={r.slots} notes={r.notes} work={r.work} links={links} list={programmes.list} error={programmes.error} hidePrivate={hidePrivate.hidden} onSave={programmes.save} onShow={(name) => { setGroup(name); setView("projects"); }} onOpen={(path) => setOpen({ path })} />
             ) : view === "projects" ? (
-              <ProjectList hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onNew={() => setCreating(true)} onDrafts={showDrafts} onOpen={(path) => setOpen({ path })} />
+              <ProjectList onAnswered={(path) => { void r.refresh(path).then(() => pages.expire(path)); }} hidePrivate={hidePrivate.hidden} slots={r.slots} notes={r.notes} work={r.work} groups={programmes.list} group={group} scanning={r.scanning} links={links} onShowAll={() => setGroup(null)} onNew={() => setCreating(true)} onDrafts={showDrafts} onOpen={(path) => setOpen({ path })} />
             ) : view === "timeline" ? (
               <TimelineView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : view === "live" ? (
@@ -152,7 +152,7 @@ export default function App() {
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home onAnswered={(path) => { void r.refresh(path).then(() => pages.expire(path)); }} drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
             </Paused.Provider>
             {/* the new files show after everything was read again; the page opens when that has the project */}

@@ -284,6 +284,12 @@ pub(crate) fn belongs(e: &Event, repo: Option<&str>) -> bool {
     }
 }
 
+/// What the card, the page and Home flag. 0 where no questions can be asked (no repository) or the record could not be read.
+pub(crate) fn open_count(p: &Project, survey: Option<&Survey>) -> u32 {
+    let survey = survey.filter(|_| p.git);
+    survey.map_or(0, |s| s.unanswered() as u32)
+}
+
 /// Every question about a need.
 pub(crate) fn questions_about(need: &str) -> Vec<String> {
     let all = questions().iter().filter(|q| q.need == need);

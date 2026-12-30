@@ -618,6 +618,7 @@ pub(crate) mod tests {
             cuts: Default::default(),
             changed: Default::default(),
             readiness: vec![],
+            unanswered: 0,
             no_tracker: false,
             remote_only: false,
             remote_visibility: Default::default(),

@@ -14,7 +14,7 @@ import { SurveyDialog } from "./Survey";
 type Aside = (need: string, on: boolean, why: string) => Promise<void>;
 
 /** What the project should have before new work starts. The files' part is there at once; GitHub's part follows. Nothing in the project is changed. */
-export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd }: { p: Project; useGh: boolean; masked: boolean; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; /** Something was saved that the project's card shows too. */ onChanged: () => void }) {
+export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd, answered = 0 }: { /** Counts answers saved elsewhere on the page. */ answered?: number; p: Project; useGh: boolean; masked: boolean; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; /** Something was saved that the project's card shows too. */ onChanged: () => void }) {
   const { entry, refresh } = useCached<Need[]>(`readiness:${useGh}:${p.path}`, {
     scope: p.path,
     stamp: `${pageStamp(p)} ${JSON.stringify(p.readiness ?? [])}`,
@@ -32,10 +32,10 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
   useEffect(() => () => { open.current = false; }, []);
   useEffect(() => {
     let live = true;
-    setSurvey(null); setUnread(null);
+    setUnread(null);
     api.survey(p).then((s) => { if (live) setSurvey(s); }, (e) => { if (live) setUnread(String(e?.message ?? e)); });
     return () => { live = false; };
-  }, [p.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.path, p.unanswered, answered]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = () => { refresh(); onChanged(); };
   /** What was saved or created meanwhile shows in the list, however the dialog was closed. */
   const shut = () => { setAsking(false); setFilling(false); if (saved.current) { saved.current = false; again(); } };

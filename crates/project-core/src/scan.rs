@@ -118,6 +118,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         cuts: Default::default(),
         changed: Default::default(),
         readiness: vec![],
+        unanswered: 0,
         no_tracker: false,
         remote_only: false,
         remote_visibility: Default::default(),
@@ -195,6 +196,7 @@ pub fn scan_with(path: &str, github: Github) -> Result<Project, String> {
         None => Some(Default::default()),
     };
     p.readiness = crate::readiness::read(&p, None, survey.as_ref());
+    p.unanswered = crate::survey::open_count(&p, survey.as_ref());
     Ok(p)
 }
 
