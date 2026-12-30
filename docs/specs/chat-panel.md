@@ -1,6 +1,6 @@
 # Spec: a chat beside every tab, which proposes changes (CH3)
 
-Status: **proposed, not built**. Asked for by the owner on 2026-12-30. It builds on the chat of `docs/specs/chat.md` (CH1, CH2).
+Status: **decided in the main points (section 8), not built**. Asked for by the owner on 2026-12-30. It builds on the chat of `docs/specs/chat.md` (CH1, CH2).
 
 ## 1. Goal
 
@@ -74,8 +74,9 @@ Each is its own pull request.
 
 The "Next step" line (UX3) and the regrouping (UX2) are apart from this and already on the roadmap.
 
-## 8. What the owner decides
+## 8. What the owner decided, 2026-12-30
 
-1. May the chat read the three documents, per project (step 4)? Without it, steps 4 and 5 are dropped.
-2. Should the panel replace the project page's top box (proposed), or stay beside it?
-3. Is the order of section 7 right?
+- The chat may read the three documents, only for a project the owner turns that on for (step 4).
+- The panel replaces the box at the top of the project page. Home keeps its box.
+
+Still open: whether the order of section 7 is right. The `DISCOVERY.md` write of step 5 needs its own approval when it is built.
