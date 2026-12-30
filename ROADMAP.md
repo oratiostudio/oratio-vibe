@@ -299,10 +299,12 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
   - Done when: a written proposal covers every view and the path from the survey to Hand to agent, and the owner has decided on it
 - [ ] DA1 Audit the data the app collects: what is stored, where, how it is collected, why, what leaves the computer and how it is deleted, checked against the code, asked for by the owner on 2026-12-30. A report only: no change to the app
   - Done when: a written report covers every store and outgoing connection with the code that makes it, and lists the gaps against what the README says
+- [ ] CH1 A chat window in the app where the owner asks about the project, asked about by the owner on 2026-12-30, depends on Decide on CH1
 
 ## On hold: decisions needed
 
 - [ ] Decide on GS7: whether the app may also create `DISCOVERY.md`, `docs/FLOWS.md` and `QUALITY.md`, which the AGENTS.md write exception does not cover today
+- [ ] Decide on CH1: whether the app gets a chat window, which AI tool answers it, what it may read and send, what it may change, and its spending limit. The rules today allow only one model call from the app, the program lead: on a click, with no tools and no code, at most 5 a day
 - [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public; the app keeps its own records only on each computer, though figures a session writes into a ledger sit in that project's repository
 - [x] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), decided by the owner on 2026-12-15: solo owner, with no shared store; figures are shared by the owner making an export
 - [x] Decide dollars or tokens first in reports (design 9.3), decided by the owner on 2026-12-15: tokens and minutes first, dollars beside them as approximate
