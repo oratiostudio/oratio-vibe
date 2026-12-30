@@ -6,7 +6,7 @@ now in `AGENTS.md`.
 - **Where.** "Ask about it" on a checked-out project's page, desktop app only, hidden under Hide private. Off for each project until turned on in that dialog.
 - **One run per message.** `claude -p` with the arguments in `chat.rs`: no tools, no MCP servers, no settings of the owner or the project, no saved
   session, an empty folder, 180 seconds, no spending limit, the owner's default model. One run at a time.
-- **What is sent.** Put together by the app: the project's name, counts, open item titles, items on hold with the reason, readiness states, the
+- **What is sent.** Put together by the app: the project's name, counts, open item titles (without acceptance checks), items on hold with why in fixed words, readiness states, the
   open survey questions, and the conversation. No code (code comments are left out), file contents, paths or cost amounts. "Show what is
   sent" shows the project's part.
 - **Proposals.** Work items open "Add items", which shows the file change first and needs "Edit items" on. Survey answers open the

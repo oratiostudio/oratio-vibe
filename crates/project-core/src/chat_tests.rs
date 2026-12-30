@@ -106,3 +106,46 @@ fn every_run_has_no_tools_no_servers_and_no_saved_session() {
     let tools = args.iter().position(|a| a == "--tools").unwrap();
     assert_eq!(args[tools + 1], "");
 }
+
+#[test]
+fn checks_reasons_and_other_projects_are_not_sent() {
+    let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut p = project(dir.path());
+    p.items[0].text = "Fix login (done when: cargo test passes, see src/auth.rs)".into();
+    p.items[0].bare = Some("Fix login".into());
+    p.queue.on_hold = vec![crate::queue::OnHold {
+        id: "i1".into(),
+        reason: "depends on secretapp: Hidden title".into(),
+        stale: false,
+    }];
+    let sent = facts(data.path(), &p).unwrap();
+    assert!(sent.contains("Fix login: waits for other work"), "{sent}");
+    for no in ["auth.rs", "cargo test", "secretapp", "Hidden title"] {
+        assert!(!sent.contains(no), "{no}");
+    }
+}
+
+#[test]
+fn proposals_at_the_end_of_a_long_answer_are_kept_whole() {
+    let said = format!("{}\nITEM: Add tests", "word ".repeat(2000));
+    let r = read_reply(&said, &Survey::default());
+    assert_eq!(r.items, ["Add tests"]);
+    assert_eq!(r.text.chars().count(), MAX_SHOWN);
+}
+
+#[test]
+fn one_run_at_a_time() {
+    let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let p = project(dir.path());
+    allow(data.path(), &p.path, true).unwrap();
+    let desk = Desk::default();
+    desk.send_with(data.path(), &p, &ask("Hi"), |_| {
+        let second = desk.send_with(data.path(), &p, &ask("Hi"), |_| panic!("ran"));
+        assert!(second.unwrap_err().contains("already"));
+        Ok("Yes".into())
+    })
+    .unwrap();
+    assert!(desk
+        .send_with(data.path(), &p, &ask("Hi"), |_| Ok("Yes".into()))
+        .is_ok());
+}

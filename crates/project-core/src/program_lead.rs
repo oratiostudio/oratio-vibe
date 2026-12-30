@@ -699,7 +699,12 @@ fn ask(bin: &Path, data_dir: &Path, model: Model, text: String) -> Result<String
 }
 
 /// The note in the JSON answer of `claude -p --output-format json`.
-pub(crate) fn answer(out: Captured) -> Result<String, String> {
+fn answer(out: Captured) -> Result<String, String> {
+    answer_up_to(out, MAX_NOTE)
+}
+
+/// As [`answer`], keeping at most `most` characters. The chat reads its proposals from the end, so it cuts later.
+pub(crate) fn answer_up_to(out: Captured, most: usize) -> Result<String, String> {
     let v: serde_json::Value = serde_json::from_str(out.stdout.trim()).unwrap_or_default();
     let said = v.get("result").and_then(|r| r.as_str()).unwrap_or_default();
     let kind = v
@@ -730,10 +735,10 @@ pub(crate) fn answer(out: Captured) -> Result<String, String> {
     if text.is_empty() {
         return Err("the note is empty".into());
     }
-    if text.chars().count() <= MAX_NOTE {
+    if text.chars().count() <= most {
         return Ok(text.to_string());
     }
-    Ok(text.chars().take(MAX_NOTE - 1).chain(['…']).collect())
+    Ok(text.chars().take(most - 1).chain(['…']).collect())
 }
 
 #[cfg(test)]

@@ -7,4 +7,4 @@ export interface ChatReply { text: string; items: string[]; answers: WaitingAnsw
 
 /** What goes back with the next message: the proposals are said again as text, so the AI knows what it proposed. */
 export const sentTurns = (turns: ChatTurn[]): { me: boolean; text: string }[] =>
-  turns.map((t) => ({ me: t.me, text: [t.text, ...(t.items ?? []).map((i) => `(proposed item: ${i})`)].join("\n").trim() }));
+  turns.map((t) => ({ me: t.me, text: [t.text, ...(t.items ?? []).map((i) => `(proposed item: ${i})`), ...(t.answers ?? []).map((a) => `(proposed answer: ${a.question} = ${a.choice}, because ${a.why})`)].join("\n").trim() }));

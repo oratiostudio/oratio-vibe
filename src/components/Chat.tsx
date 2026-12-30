@@ -8,8 +8,8 @@ import { Modal } from "./Modal";
 import { GrowText } from "./ui";
 
 /** Ask about one project. Off until turned on here. A proposal only opens the preview that would save it. */
-export function ChatDialog({ p, turns, onTurns, onItems, onAnswers, onClose }: {
-  p: Project; turns: ChatTurn[]; onTurns: (t: ChatTurn[]) => void;
+export function ChatDialog({ open, p, turns, onTurns, onItems, onAnswers, onClose }: {
+  /** Closed, it stays, so that a message on its way and a failed one are not lost. */ open: boolean; p: Project; turns: ChatTurn[]; onTurns: (t: ChatTurn[]) => void;
   /** Opens "Add items" with these; absent while "Edit items" is off. */ onItems?: (items: string[]) => void;
   /** Opens the questions filled in with these. */ onAnswers: (a: WaitingAnswer[]) => void; onClose: () => void;
 }) {
@@ -31,6 +31,7 @@ export function ChatDialog({ p, turns, onTurns, onItems, onAnswers, onClose }: {
       (e) => { onTurns(turns); setText(said); fail(e); },
     ).finally(() => setBusy(false));
   };
+  if (!open) return null;
   return (
     <Modal label={`Ask about ${p.name}`} contentKey="chat" onClose={onClose} lead={<b>Ask about {p.name}</b>}>
       <div className="survey">
@@ -45,29 +46,7 @@ export function ChatDialog({ p, turns, onTurns, onItems, onAnswers, onClose }: {
           <>
             <div><button type="button" className="linkbtn small" onClick={() => { if (facts === null) api.chatFacts(p).then(setFacts, fail); else setFacts(null); }}>{facts === null ? "Show what is sent about the project" : "Hide what is sent"}</button></div>
             {facts !== null && <pre className="starterbox" tabIndex={0}>{facts}</pre>}
-            <ul className="survey-list" aria-live="polite">
-              {turns.map((t, i) => (
-                <li key={i}>
-                  <div className="hbody">
-                    <span className="htitle">{t.me ? "You" : "Claude Code"}</span>
-                    <span className="hsub chat-text">{t.text}</span>
-                    {!!t.items?.length && (
-                      <>
-                        <span className="hsub">Proposed items:</span>
-                        <ul>{t.items.map((x) => <li key={x}>{x}</li>)}</ul>
-                        {onItems ? <Button onClick={() => onItems(t.items!)}>Preview adding {t.items.length === 1 ? "it" : "them"}</Button> : <span className="hsub muted">To add them, turn on &quot;Edit items&quot; on the Board first.</span>}
-                      </>
-                    )}
-                    {!!t.answers?.length && (
-                      <>
-                        <span className="hsub">Proposed answers: {t.answers.map((a) => `${a.question} = ${a.choice}`).join(", ")}</span>
-                        <Button onClick={() => onAnswers(t.answers!)}>Look at them in the questions</Button>
-                      </>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <ChatLog turns={turns} onItems={onItems} onAnswers={onAnswers} />
             <form className="survey-own" onSubmit={(e) => { e.preventDefault(); send(); }}>
               <label className="survey-own">
                 <span>Your message. Never put a password or key here.</span>
@@ -81,5 +60,33 @@ export function ChatDialog({ p, turns, onTurns, onItems, onAnswers, onClose }: {
         {error && <p role="alert">⚠ {error}</p>}
       </div>
     </Modal>
+  );
+}
+
+export function ChatLog({ turns, onItems, onAnswers }: { turns: ChatTurn[]; onItems?: (items: string[]) => void; onAnswers: (a: WaitingAnswer[]) => void }) {
+  return (
+    <ul className="survey-list" aria-live="polite">
+      {turns.map((t, i) => (
+        <li key={i}>
+          <div className="hbody">
+            <span className="htitle">{t.me ? "You" : "Claude Code"}</span>
+            <span className="hsub chat-text">{t.text}</span>
+            {!!t.items?.length && (
+              <>
+                <span className="hsub">Proposed items:</span>
+                <ul>{t.items.map((x) => <li key={x}>{x}</li>)}</ul>
+                {onItems ? <Button onClick={() => onItems(t.items!)}>Preview adding {t.items.length === 1 ? "it" : "them"}</Button> : <span className="hsub muted">To add them, turn on &quot;Edit items&quot; on the Board first.</span>}
+              </>
+            )}
+            {!!t.answers?.length && (
+              <>
+                <span className="hsub">Proposed answers: {t.answers.map((a) => `${a.question} = ${a.choice}`).join(", ")}</span>
+                <Button onClick={() => onAnswers(t.answers!)}>Look at them in the questions</Button>
+              </>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

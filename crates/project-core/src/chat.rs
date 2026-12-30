@@ -9,7 +9,7 @@
 
 use crate::ai_drafts::{self, lines};
 use crate::git::{capture_with, find_bin};
-use crate::program_lead::{answer, line, PASSED};
+use crate::program_lead::{answer_up_to, line, PASSED};
 use crate::spot::clean_note;
 use crate::survey::{self, Survey};
 use crate::survey_suggestions::Waiting;
@@ -31,6 +31,8 @@ pub const MAX_MESSAGE: usize = 2_000;
 /// Characters of the whole conversation that are sent.
 const MAX_CONVERSATION: usize = 16_000;
 const MAX_ITEMS: usize = 20;
+/// Characters of an answer that are shown, its proposals apart.
+const MAX_SHOWN: usize = 4_000;
 const RUN_SECS: u64 = 180;
 const MAX_ANSWER_BYTES: u64 = 1_000_000;
 
@@ -138,6 +140,17 @@ fn state_word(s: State) -> &'static str {
     }
 }
 
+/// Why an item is on hold, in fixed words: the reason itself can quote another project's row or name a branch.
+fn held_for(reason: &str) -> &'static str {
+    match reason {
+        r if r.starts_with("depends on") => "waits for other work",
+        r if r.starts_with("claimed by") || r.starts_with("stale claim") => "someone is on it",
+        r if r.starts_with("marked blocked") => "marked blocked",
+        r if r.starts_with("needs a person") => "needs a person or an account",
+        _ => "on hold",
+    }
+}
+
 /// What is sent about the project.
 pub fn facts(data_dir: &Path, p: &Project) -> Result<String, String> {
     let survey = survey::read(data_dir, p)?;
@@ -150,13 +163,14 @@ pub fn facts(data_dir: &Path, p: &Project) -> Result<String, String> {
     }
     out += "\nOpen items:\n";
     for i in tracked().filter(|i| i.state != State::Done).take(MAX_ROWS) {
-        out += &format!("- [{}] {}\n", state_word(i.state), line(&i.text));
+        // the title: an acceptance check can hold commands and paths
+        out += &format!("- [{}] {}\n", state_word(i.state), line(i.title()));
     }
     out += "\nReady to hand to an agent: ";
     out += &format!("{}\nOn hold:\n", p.queue.ready.len());
     for h in p.queue.on_hold.iter().take(MAX_ROWS) {
         if let Some(i) = tracked().find(|i| i.id == h.id) {
-            out += &format!("- {}: {}\n", line(&i.text), line(&h.reason));
+            out += &format!("- {}: {}\n", line(i.title()), held_for(&h.reason));
         }
     }
     out += "\nReadiness:\n";
@@ -249,8 +263,12 @@ fn read_reply(said: &str, survey: &Survey) -> Reply {
             text.push(l);
         }
     }
+    let mut text = text.join("\n").trim().to_string();
+    if text.chars().count() > MAX_SHOWN {
+        text = text.chars().take(MAX_SHOWN - 1).chain(['…']).collect();
+    }
     Reply {
-        text: text.join("\n").trim().to_string(),
+        text,
         items,
         answers,
     }
@@ -285,7 +303,9 @@ fn run(bin: &Path, data_dir: &Path, text: String) -> Result<String, String> {
     let out = capture_with(command(bin, &dir), Some(text), RUN_SECS, MAX_ANSWER_BYTES);
     // only when it is still empty
     let _ = std::fs::remove_dir(&dir);
-    answer(out?)
+    // whole, so that no proposal is cut in half: the size of the output is capped above
+    answer_up_to(out?, usize::MAX)
+        .map_err(|e| e.replace("the note is empty", "the answer is empty"))
 }
 
 /// One run at a time.

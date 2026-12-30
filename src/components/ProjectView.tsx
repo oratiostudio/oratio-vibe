@@ -223,7 +223,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         </div>
       </div>
       {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} useGh={useGh} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
-      {chatting && canChange && <ChatDialog p={p} turns={turns} onTurns={setTurns} onItems={edit.on ? (items) => { setChatting(false); setAdding(items); } : undefined} onAnswers={showAnswers} onClose={() => setChatting(false)} />}
+      {canChange && <ChatDialog key={p.path} open={chatting} p={p} turns={turns} onTurns={setTurns} onItems={edit.on ? (items) => { setChatting(false); setAdding(items); } : undefined} onAnswers={showAnswers} onClose={() => setChatting(false)} />}
       {proposed && canChange && <SurveyDialog p={p} survey={proposed.survey} suggested={Object.fromEntries(proposed.answers.map((a) => [a.question, a]))} onSaved={(survey) => { setProposed((x) => x && { ...x, survey }); setAnswered((n) => n + 1); }} onClose={() => { setProposed(null); onRefresh(); }} />}
       {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>
