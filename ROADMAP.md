@@ -298,7 +298,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 - [x] UX1 Review the flow of a project's page from setup to hand-off, and propose which Plan views to keep, group, merge or drop, asked for by the owner on 2026-12-30. A review and a proposal only: no change to the app (#233)
   - Done when: a written proposal covers every view and the path from the survey to Hand to agent, and the owner has decided on it
-- [~] UX2 Regroup the project page as docs/specs/project-page-flow.md section 3 says: Work, Define and Check in place of Plan, Graph inside Board, Milestones with Priorities, Readiness under Define, each page under Define and Check marked required, recommended or optional as docs/specs/project-setup.md section 3 says, decided by the owner on 2026-12-30
+- [~] UX2 Regroup the project page as docs/specs/project-page-flow.md section 3 says: Work, Define and Check in place of Plan, Graph inside Board, Milestones with Priorities, Readiness under Define, each page under Define and Check marked required, recommended or optional as docs/specs/project-setup.md section 3 says, decided by the owner on 2026-12-30 (#239)
   - Done when: every view of today is reachable in the new groups, and the tab tests cover them
 - [ ] UX3 A "Next step" line on the project page: answer the questions, close the gaps, add items, hand to agent, each a button that goes there, decided by the owner on 2026-12-30
   - Done when: the line names the first step that is still open and its button opens that view
