@@ -308,6 +308,8 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [~] CH1 A chat window in the app where the owner asks about the project and gets proposals, such as items or survey answers, each previewed and applied only on a click. It works with the owner's AI tool (Claude Code by default, also Codex, Gemini, Copilot, Grok and others), sends project facts and no code or file contents, and has no spending limit, depends on Decide on CH1 (#235)
 - [x] CH2 Put the chat where it is seen: a box at the top of each project page and at the top of Home, where one message covers every project the chat is turned on for, asked for by the owner on 2026-12-30 (#235)
   - Done when: the box is at the top of both pages, and a message from Home sends no project that is not turned on, with a test
+- [x] CH3 Write the spec for a chat beside every tab that proposes changes and hand-offs (docs/specs/chat-panel.md), asked for by the owner on 2026-12-30. A spec only: no change to the app (#236)
+  - Done when: the spec says what the chat is told, what it can propose, which rules change and the steps, and lists what the owner decides
 
 ## On hold: decisions needed
 
