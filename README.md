@@ -144,8 +144,8 @@ Define and Check mark each page **Required**, **Recommended** or **Optional**, a
 
 A view is read when it is shown, not before (see [What is kept, and for how long](#what-is-kept-and-for-how-long)); Hand to agent and Cost read again each time you return to them. What you were composing under Hand to agent, typed under Cost or in a spot check note, or loaded under Landed
 stays while the project page is open; opening Settings closes the page. The board's search text stays too. The
-Worktrees cleanup ticks, the Toolchain selection and what was opened in Timeline are started afresh on return. Above the tabs, the header links to what is
-ready to hand over and to any worktree with conflicts the app has read.
+Worktrees cleanup ticks, the Toolchain selection and what was opened in Timeline are started afresh on return. Above the tabs, a **Next step** line names the first step still open (answer the questions, close the gaps, add items, hand to agent) with a button for it. What is ready to
+hand over stays in that line, and the header links to any worktree with conflicts the app has read.
 
 ## What is kept, and for how long
 

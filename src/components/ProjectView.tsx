@@ -54,7 +54,8 @@ import { OperateView } from "./OperateView";
 import { LookBackView } from "./LookBackView";
 import { hasPlanned } from "../lib/planning";
 import { ReadinessView } from "./ReadinessView";
-import { Unanswered, useQuestions } from "./Unanswered";
+import { useQuestions } from "./Unanswered";
+import { alsoReady, nextStep } from "../lib/nextStep";
 import { GuardrailsView } from "./GuardrailsView";
 import { SessionGuard } from "./SessionGuard";
 import { ToolchainView } from "./ToolchainView";
@@ -111,6 +112,7 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
   const wts = shownWorktrees(wantLive, wtRead, held(`worktrees:true:${p.path}`), held(`worktrees:false:${p.path}`));
   const wtErr = wts ? null : wtRead.error ?? null;
   const none = p.items.length === 0;
+  const step = nextStep(p, masked);
 
   const counts: Partial<Record<ViewId, number>> = {
     run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
@@ -148,10 +150,9 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
             </p>
             <WatchNote note={note} useGh={useGh} masked={masked} />
             {note?.github && <BranchChecks look={note.github} />}
-            {(p.queue.ready.length > 0 || conflicted > 0) && (
+            {conflicted > 0 && (
               <p className="small pv-waiting">
-                {p.queue.ready.length > 0 && <button type="button" className="linkbtn" onClick={() => open("run")}>{p.queue.ready.length} ready to hand to an agent</button>}
-                {conflicted > 0 && <button type="button" className="linkbtn" onClick={() => open("worktrees")}>✕ {conflicted} worktree{conflicted === 1 ? "" : "s"} with conflicts</button>}
+                <button type="button" className="linkbtn" onClick={() => open("worktrees")}>✕ {conflicted} worktree{conflicted === 1 ? "" : "s"} with conflicts</button>
               </p>
             )}
           </div>
@@ -168,7 +169,14 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
         <FolderNote key={p.path} p={p} masked={masked} onUpdated={onRefresh} />
-        {!!p.unanswered && <div className="statuses"><Unanswered p={p} masked={masked} failed={questions.failed} onAsk={questions.ask} /></div>}
+        {step && (
+          <div className="nextstep" role="group" aria-label="Next step">
+            <b>Next step</b><span>{step.text}</span>
+            {step.button && <Button className="act" onClick={() => (step.kind === "questions" ? questions.ask(p) : jump(step.kind === "gaps" ? "ready" : step.kind === "items" ? "board" : "run"))}>{step.button}</Button>}
+            {alsoReady(p, step) && <button type="button" className="linkbtn small" onClick={() => jump("run")}>{alsoReady(p, step)}</button>}
+            {questions.failed === p.path && <span className="muted small" role="alert">⚠ Your saved answers could not be read.</span>}
+          </div>
+        )}
         {questions.dialog}
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
