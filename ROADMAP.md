@@ -295,7 +295,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] HA2 Detect Hermes projects (`.hermes.md`, `HERMES.md`) and warn that Hermes reads such a file instead of `AGENTS.md`, so the app's section there is not read, decided by the owner on 2026-12-30 (PR #227)
 - [ ] HA3 Check that Hermes Agent can read the brief, checks and notes from the app's MCP server, and record what works, decided by the owner on 2026-12-30, after owner work: installing Hermes Agent and giving it a model key
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
-- [ ] UX1 Review the flow of a project's page from setup to hand-off, and propose which Plan views to keep, group, merge or drop, asked for by the owner on 2026-12-30. A review and a proposal only: no change to the app
+- [~] UX1 Review the flow of a project's page from setup to hand-off, and propose which Plan views to keep, group, merge or drop, asked for by the owner on 2026-12-30. A review and a proposal only: no change to the app
   - Done when: a written proposal covers every view and the path from the survey to Hand to agent, and the owner has decided on it
 - [ ] DA1 Audit the data the app collects: what is stored, where, how it is collected, why, what leaves the computer and how it is deleted, checked against the code, asked for by the owner on 2026-12-30. A report only: no change to the app
   - Done when: a written report covers every store and outgoing connection with the code that makes it, and lists the gaps against what the README says
