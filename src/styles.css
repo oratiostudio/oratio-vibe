@@ -450,9 +450,9 @@ button.chip:hover { border-color: var(--fgColor-accent); }
 .subnav { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin: -6px 0 16px; padding: 3px; background: var(--bgColor-muted); border-radius: var(--radius-control); }
 .subnav button { min-height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-control); background: none; font: inherit; font-size: var(--font-sub); color: var(--fgColor-muted); cursor: pointer; }
 .subnav button:hover { color: var(--fgColor-default); }
-.subnav-rows { display: flex; flex-direction: column; gap: 6px; margin: -6px 0 16px; }
+.subnav-rows { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 16px; }
 .subnav-rows .subnav { margin: 0; }
-.sublevel { align-self: center; padding: 0 8px; min-width: 112px; font-size: var(--font-sub); color: var(--fgColor-muted); }
+.sublevel { align-self: center; padding: 0 6px; font-size: 12px; color: var(--fgColor-muted); }
 .subnav button[aria-pressed="true"] { background: var(--surface); border-color: var(--borderColor-default); color: var(--fgColor-default); font-weight: 600; }
 .viewpanel:focus:not(:focus-visible) { outline: none; }
 .pv-github { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; }

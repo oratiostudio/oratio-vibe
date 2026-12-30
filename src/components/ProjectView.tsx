@@ -119,9 +119,9 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
     run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
     worktrees: wts?.list.length ?? p.worktrees, code: p.codeTodoTotal,
   };
-  const label = (v: ViewId) => (counts[v] === undefined ? VIEW_LABELS[v] : `${VIEW_LABELS[v]} (${counts[v]})`);
+  const label = (v: ViewId) => (v === "goals" && !hasGoals(p) ? `${VIEW_LABELS[v]}, blank` : counts[v] === undefined ? VIEW_LABELS[v] : `${VIEW_LABELS[v]} (${counts[v]})`);
   const group = groupOf(tab);
-  const offered = viewsOf(group, hasGoals(p), hasPlanned(p));
+  const offered = viewsOf(group, hasPlanned(p));
   const conflicted = wts?.list.filter((w) => w.status === "CONFLICTED").length ?? 0;
   const open = (v: ViewId) => setTabs((s) => showView(s, v));
   // From a button that the switch hides or removes: the keyboard's place moves to the view it opened.

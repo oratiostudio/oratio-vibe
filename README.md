@@ -121,7 +121,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 | Work | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). **Milestones** is a switch on this page where the files name any. |
 | Define | Readiness | What the project should have before new work starts, and what is missing. See [Readiness](#readiness). |
 | Define | Brief | What a coding agent is told about the project, where each part was read, what is not written down, and whether agents get it. See [Project brief](#project-brief). |
-| Define | Goals | Only for a project that has goals. See [Goals](#goals). |
+| Define | Goals | Each goal with its success check; says so while none is written down. See [Goals](#goals). |
 | Define | Discovery | The target user, problem, evidence, riskiest assumption and cheapest way to try it, from the project's `DISCOVERY.md`. See [Discovery page](#discovery-page). |
 | Define | Quality bar | Security, privacy, accessibility and speed checks for the kind of app, and which the project says are done. See [Quality bar](#quality-bar). |
 | Define | Decisions and risks | What the project wrote down. See [Decisions and risks](#decisions-and-risks). |

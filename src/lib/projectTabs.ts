@@ -54,8 +54,8 @@ export const rowsOf = (offered: readonly ViewId[]): { level?: Level; views: View
 };
 
 export const shownGroups = (groups: readonly Group[] = GROUPS): Group[] => groups.filter((g) => g.views.length > 0);
-/** The views to offer: goals and milestones only where a project has some. */
-export const viewsOf = (g: Group, goals: boolean, planned = false): ViewId[] => g.views.filter((v) => (v !== "goals" || goals) && (v !== "milestones" || planned));
+/** The views to offer: milestones only where a project has some. Goals is required, so it is there also while blank. */
+export const viewsOf = (g: Group, planned = false): ViewId[] => g.views.filter((v) => v !== "milestones" || planned);
 export const groupOf = (view: ViewId): Group => GROUPS.find((g) => g.views.includes(view))!;
 
 /** The view on screen, and the one each group showed last. Lives as long as the project page. */
