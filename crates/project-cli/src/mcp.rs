@@ -2124,9 +2124,12 @@ mod tests {
             assert_eq!(v["openGuidance"], 2);
             assert_eq!(v["kinds"], json!(["stop", "next"]));
             assert!(v.get("notes").is_none(), "{v}");
-            let all = v.to_string();
+            assert!(v.to_string().contains("share private items"), "{v}");
+            // the folder's random temporary name can hold "Q7", so look at everything but it
+            let mut said = v.clone();
+            said.as_object_mut().unwrap().remove("path");
+            let all = said.to_string();
             assert!(!all.contains("NOTE") && !all.contains("Q7"), "{all}");
-            assert!(all.contains("share private items"), "{all}");
         }
         project_core::exposure::set_share(&f.data, f.unk.to_str().unwrap(), true).unwrap();
         let v = ask(&mut c, "get_guidance", json!({"name": "unkrepo"}));
