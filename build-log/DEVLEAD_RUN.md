@@ -10,7 +10,7 @@ Run id: oratio-vibe-1798600763 (3 items: GS10, GS11, the move to pnpm). The earl
 | Item | Status | PR | Note |
 | --- | --- | --- | --- |
 | GS10 Review the Plan tab names | parked | | waits for GS8 and GS9 (owner, 2026-12-29) |
-| GS11 Flag an unfinished survey | in review | | not tried in the desktop app |
+| GS11 Flag an unfinished survey | in review | #223 | not tried in the desktop app |
 | Move from npm to pnpm | queued | | |
 
 ## Decisions asked
