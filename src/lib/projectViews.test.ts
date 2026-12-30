@@ -82,7 +82,8 @@ describe("project page tabs", () => {
     expect(html).toContain('aria-pressed="true">Board</button>');
     expect(html).toContain('aria-pressed="false">Hand to agent (2)</button>');
   });
-  it("keeps what is ready to hand over visible above the tabs", () => {
+  it("says the next step above the tabs, here handing over what is ready", () => {
+    expect(html).toContain('aria-label="Next step"');
     expect(html).toContain("2 ready to hand to an agent");
   });
 });

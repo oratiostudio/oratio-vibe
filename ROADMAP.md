@@ -300,7 +300,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
   - Done when: a written proposal covers every view and the path from the survey to Hand to agent, and the owner has decided on it
 - [x] UX2 Regroup the project page as docs/specs/project-page-flow.md section 3 says: Work, Define and Check in place of Plan, Graph inside Board, Milestones with Priorities, Readiness under Define, each page under Define and Check marked required, recommended or optional as docs/specs/project-setup.md section 3 says, decided by the owner on 2026-12-30 (#239)
   - Done when: every view of today is reachable in the new groups, and the tab tests cover them
-- [ ] UX3 A "Next step" line on the project page: answer the questions, close the gaps, add items, hand to agent, each a button that goes there, decided by the owner on 2026-12-30
+- [~] UX3 A "Next step" line on the project page: answer the questions, close the gaps, add items, hand to agent, each a button that goes there, decided by the owner on 2026-12-30
   - Done when: the line names the first step that is still open and its button opens that view
 - [ ] UX4 Hand to agent holds approval while a required need is missing, which the owner can set aside per project, decided by the owner on 2026-12-30
   - Done when: a queue cannot be approved with a required need missing unless the owner set the hold aside, with a test

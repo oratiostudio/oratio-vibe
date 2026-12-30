@@ -927,3 +927,5 @@ section[aria-label="Cost and usage"] > p.small, section[aria-label="Cost and usa
   .chatdock .chatlog { max-height: 24vh; }
 }
 .chatpick { list-style: none; padding: 4px 0 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 160px; overflow: auto; }
+/* the one line that says what to do next on a project page */
+.nextstep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 16px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); }
