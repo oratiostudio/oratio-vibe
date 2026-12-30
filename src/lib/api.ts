@@ -26,6 +26,7 @@ import type { NoteItem, NoteKind, NotesPage } from "./guidance";
 import type { Given, Graph } from "./graph";
 import type { SavedSettings, Snapshot, WatchEvent } from "./watch";
 import type { Fetched } from "./cloud";
+import type { Incoming } from "./update";
 import type { ApprovedItem, Approved, CostFigure, OnHold, PriceTable, Programme, UsageFolders, UsageTotals, Found, HeldItem, Item, WorktreeEvidenceRow, Launched, Ledger, Limits, Project, LinkReport, RemoteRead, RunRecord, WorktreeList, CleanupView, CleanupRequest, CleanupOutcome, RepoActivity, Timeline, RunnerLive, RunnerAudit, RunnerCandidates, RunnerControl, RunnerControlReply, PullView, ToolchainReport, Landed, LandedRowFiles, RecordPage, AuditRange, AuditExport, StatusAsked, StatusReported, SpotReview, LaunchPage } from "./types";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -152,6 +153,8 @@ export const api = {
     isDesktop ? started(invoke<Launched>("open_worktree_in_claude", { project, worktree, prompt, check: check ?? null, item, tool, useGh })) : needsDesktop("Open in the AI tool"),
   /** Fetch the branches of a project's GitHub repository. For the button in Branches & PRs alone: nothing may call it by itself. */
   fetchProject: (project: string): Promise<Fetched> => (isDesktop ? invoke<Fetched>("fetch_cmd", { project }) : needsDesktop("Fetching")),
+  updateLook: (project: string): Promise<Incoming> => (isDesktop ? invoke<Incoming>("update_look_cmd", { project }) : needsDesktop("Updating")),
+  updateApply: (project: string, head: string, target: string): Promise<number> => (isDesktop ? invoke<number>("update_apply_cmd", { project, head, target }) : needsDesktop("Updating")),
   /** Cleanup candidates for an opened project, and whether the owner turned cleanup on for it. Read-only. */
   cleanupPlan: (project: string, useGh: boolean): Promise<CleanupView> =>
     isDesktop ? invoke<CleanupView>("cleanup_plan_cmd", { project, useGh }) : needsDesktop("Cleanup"),

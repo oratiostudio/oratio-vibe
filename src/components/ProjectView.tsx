@@ -14,6 +14,7 @@ import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw
 import { appendedMessage, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
 import { DraftPulls, FetchButton } from "./CloudWork";
+import { UpdateButton } from "./UpdateButton";
 import { ConnectMcp } from "./ConnectMcp";
 import { Detail } from "./Detail";
 import { LandedView } from "./LandedView";
@@ -155,7 +156,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
-        <FolderNote p={p} masked={masked} />
+        <FolderNote p={p} masked={masked} onUpdated={onRefresh} />
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
 
         <AdopterKit p={p} useGh={useGh} masked={masked} />
@@ -198,7 +199,7 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           {tab === "guardrails" && <><GuardrailsView p={p} useGh={useGh} masked={masked} />{isDesktop && <SessionGuard key={p.path} path={p.path} />}</>}
           {tab === "toolchain" && <ToolchainView p={p} useGh={useGh} masked={masked} />}
           {/* stays, so that what came of a fetch is still there on return */}
-          <div hidden={tab !== "git"}><FetchButton key={p.path} p={p} onDone={onRefresh} /></div>
+          <div hidden={tab !== "git"}><FetchButton key={p.path} p={p} onDone={onRefresh} /><UpdateButton key={`update:${p.path}`} p={p} masked={masked} onDone={onRefresh} /></div>
           {tab === "git" && <Git p={p} look={note?.github} sel={sel} onSel={select} masked={masked} />}
           {tab === "worktrees" && <><Freshness entry={wtRead} onRefresh={readWorktrees} /><Worktrees wts={wts} err={wtErr} sel={sel} onSel={select} masked={masked} /><Cleanup p={p} useGh={useGh} onChanged={onRefresh} masked={masked} /></>}
           {tab === "code" && <CodeTodos p={p} sel={sel} onSel={select} masked={masked} />}

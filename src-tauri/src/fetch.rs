@@ -211,8 +211,15 @@ fn refs(text: String) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// git in a checkout with the same hardening and no network, for `update.rs`. Errors are not git's own words.
+pub(crate) fn in_checkout(dir: &Path, args: &[String]) -> Result<String, String> {
+    let mut c = git(dir, "none")?;
+    c.args(args);
+    output(c, String::new(), SAVE_TIME).map_err(|_| "git could not do this.".into())
+}
+
 /// The repository's git folder, when a fetch from outside can be written there safely.
-fn checked(dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn checked(dir: &Path) -> Result<PathBuf, String> {
     let unread = |_| "The repository could not be read by git, so nothing is fetched.".to_string();
     let common = query(
         dir,

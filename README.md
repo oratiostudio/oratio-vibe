@@ -695,6 +695,11 @@ Under **Advanced, Branches & PRs**:
   of your branches, tags or files, only git's record of the branches on GitHub (`refs/remotes/origin/`). It then reads the project again.
 - It works for an `origin` on github.com, over https, with the sign-in of the `gh` command where one is needed. Branches that were deleted on
   GitHub stay, and one of the lead runner keeps its item on hold until you run `git fetch --prune`. Full rules and limits: [docs/specs/companion.md](docs/specs/companion.md), section 17.
+- **Pull from GitHub** (also in the warning on a project page whose default branch is behind) fetches, lists the incoming commits, and on a
+  second click fast-forwards the branch checked out there. It changes your files. It refuses, and says why, when you have uncommitted changes,
+  your branch has its own commits, a coding agent is working in the folder, or the project uses git filters such as Git LFS. It never merges,
+  rebases, stashes or forces. Git hooks do not run. Agents other than Claude Code are not found on every computer, and not looked for
+  when the folder holds worktrees, so close them first.
 
 ## Lead runner (`project-runner`)
 
@@ -1022,7 +1027,7 @@ app does not write the manifest.
 ## Safety model
 
 Reading is the only default. The scanner runs `git` query commands with `GIT_OPTIONAL_LOCKS=0` and `gh pr list`.
-Nothing writes to a repository except [Fetch from GitHub](#cloud-agents-and-fetching) on your click, the starter prompt, the adopter snippet and the files that New project and Fill the gaps create, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
+Nothing writes to a repository except [Fetch from GitHub and Pull from GitHub](#cloud-agents-and-fetching) on your click, the starter prompt, the adopter snippet and the files that New project and Fill the gaps create, each on your click, and [changes to items](#change-and-add-items) and guarded worktree cleanup, which are both off until you turn them on for a project. The only side effects are the launchers, each started by an explicit click: open an
 editor, open a terminal with `claude` (the same launcher starts an approved run), open a `https://github.com/` link.
 Approving a run writes two files to the app's own data folder and nowhere else.
 The [lead runner](#lead-runner-project-runner) is a separate program with its own, wider limits, off by default.
