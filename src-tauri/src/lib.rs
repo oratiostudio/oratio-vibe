@@ -1332,6 +1332,12 @@ fn append_adopter_snippet(project: String) -> Result<String, String> {
     project_core::adopter::append_adopter(&project_dir(&project)?)
 }
 
+/// The `HERMES.md` or `.hermes.md` that Hermes Agent reads in place of the project's `AGENTS.md`, if there is one.
+#[tauri::command]
+fn hermes_file(project: String) -> Result<Option<String>, String> {
+    Ok(project_core::adopter::hermes_file(&project_dir(&project)?))
+}
+
 /// What connected AI tools drafted, and whether the owner allows it.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2552,6 +2558,7 @@ pub fn run() {
             export_audit_cmd,
             export_status_cmd,
             append_adopter_snippet,
+            hermes_file,
             new_project_folder_cmd,
             ai_drafts_cmd,
             allow_ai_drafts_cmd,

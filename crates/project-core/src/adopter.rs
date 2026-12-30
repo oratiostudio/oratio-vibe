@@ -81,6 +81,34 @@ pub fn append_adopter(dir: &Path) -> Result<String, String> {
     Ok(ADOPTER_PATH.to_string())
 }
 
+/// The names Hermes Agent reads in place of `AGENTS.md`, in the order it looks for them.
+const HERMES_FILES: [&str; 2] = [".hermes.md", "HERMES.md"];
+
+/// The Hermes file that keeps Hermes Agent from reading `AGENTS.md` when it works in `dir`, as a path relative to `dir`.
+/// As Hermes does: the nearest folder from `dir` up to the one holding `.git` (only `dir` without one), the first of the
+/// two names that is a file there. Nothing is hidden when Hermes gets no text from that file (blank, unreadable, not
+/// UTF-8, or a link that leaves the git root), when it is `AGENTS.md` itself, or when it holds the section too. Reads only.
+pub fn hermes_file(dir: &Path) -> Option<String> {
+    let root = dir.ancestors().find(|d| d.join(".git").exists());
+    let depth = root.map_or(0, |r| dir.components().count() - r.components().count());
+    for (up, folder) in dir.ancestors().take(depth + 1).enumerate() {
+        let Some(name) = HERMES_FILES.iter().find(|n| folder.join(n).is_file()) else {
+            continue;
+        };
+        let path = std::fs::canonicalize(folder.join(name)).ok()?;
+        let top = std::fs::canonicalize(root.unwrap_or(dir)).ok()?;
+        if !path.starts_with(top)
+            || std::fs::canonicalize(dir.join(ADOPTER_PATH)).ok() == Some(path.clone())
+        {
+            return None;
+        }
+        let text = std::fs::read_to_string(&path).ok()?;
+        let hides = !text.trim().is_empty() && !text.contains(MARKER) && !text.contains(OLD_MARKER);
+        return hides.then(|| format!("{}{name}", "../".repeat(up)));
+    }
+    None
+}
+
 pub(crate) fn q(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
@@ -406,5 +434,56 @@ mod tests {
                 TrackerKind::Goals
             ]
         );
+    }
+
+    #[test]
+    fn a_hermes_file_that_hides_agents_md_is_found() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        let d = root.join("app");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("AGENTS.md"), "rules\n").unwrap();
+        assert_eq!(hermes_file(&d), None);
+
+        // without a git root, Hermes looks in the folder only
+        std::fs::write(root.join("HERMES.md"), "above\n").unwrap();
+        assert_eq!(hermes_file(&d), None);
+        std::fs::create_dir(root.join(".git")).unwrap();
+        assert_eq!(hermes_file(&d).as_deref(), Some("../HERMES.md"));
+
+        std::fs::write(d.join(".hermes.md"), "here\n").unwrap();
+        assert_eq!(hermes_file(&d).as_deref(), Some(".hermes.md"));
+        // a blank nearest file hides nothing, the one above included
+        std::fs::write(d.join(".hermes.md"), " \n").unwrap();
+        assert_eq!(hermes_file(&d), None);
+        // the first of the two names decides, also when it is blank
+        std::fs::write(d.join("HERMES.md"), "other\n").unwrap();
+        assert_eq!(hermes_file(&d), None);
+        std::fs::write(d.join(".hermes.md"), "here\n").unwrap();
+        assert_eq!(hermes_file(&d).as_deref(), Some(".hermes.md"));
+        std::fs::remove_file(d.join(".hermes.md")).unwrap();
+
+        // a file that holds the section, or that is not text, hides nothing
+        std::fs::write(d.join("HERMES.md"), ADOPTER_SNIPPET).unwrap();
+        assert_eq!(hermes_file(&d), None);
+        std::fs::write(d.join("HERMES.md"), [0xff, 0xfe]).unwrap();
+        assert_eq!(hermes_file(&d), None);
+        std::fs::remove_file(d.join("HERMES.md")).unwrap();
+
+        // the walk ends at the git root
+        std::fs::create_dir(d.join(".git")).unwrap();
+        assert_eq!(hermes_file(&d), None);
+        std::fs::remove_dir(d.join(".git")).unwrap();
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("AGENTS.md", d.join("HERMES.md")).unwrap();
+            assert_eq!(hermes_file(&d), None);
+            let away = tempfile::tempdir().unwrap();
+            std::fs::write(away.path().join("x.md"), "out\n").unwrap();
+            std::fs::remove_file(d.join("HERMES.md")).unwrap();
+            std::os::unix::fs::symlink(away.path().join("x.md"), d.join("HERMES.md")).unwrap();
+            assert_eq!(hermes_file(&d), None);
+        }
     }
 }

@@ -11,7 +11,7 @@ import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, w
 import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
-import { appendedMessage, manifestNote } from "../lib/adopter";
+import { appendedMessage, hermesWarning, manifestNote } from "../lib/adopter";
 import { Cleanup } from "./Cleanup";
 import { DraftPulls, FetchButton } from "./CloudWork";
 import { UpdateButton } from "./UpdateButton";
@@ -381,6 +381,13 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const c = useCopy();
+  const [hermes, setHermes] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    // asked again after a rescan and on opening, so that a file added or removed since is seen
+    api.hermesFile(p.path).then((f) => live && setHermes(f), () => {});
+    return () => { live = false; };
+  }, [open, p]);
   useEffect(() => {
     if (!open) return;
     let live = true;
@@ -399,6 +406,8 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
     }
   };
   return (
+    <>
+    {hermes && <Flash variant="warning" className="topflash">{hermesWarning(hermes)}</Flash>}
     <details className="starter" aria-label="Set up for AI sessions" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Set up for AI sessions: instructions, the MCP server and a draft project file</summary>
       <h3 className="h2">Section for AGENTS.md</h3>
@@ -426,6 +435,7 @@ function AdopterKit({ p, useGh, masked }: { p: Project; useGh: boolean; masked: 
         </>
       )}
     </details>
+    </>
   );
 }
 
