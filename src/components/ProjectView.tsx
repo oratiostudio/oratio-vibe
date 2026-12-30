@@ -12,7 +12,7 @@ import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
 import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, hermesWarning, manifestNote } from "../lib/adopter";
-import { ChatDialog } from "./Chat";
+import { ProjectChat } from "./Chat";
 import { SurveyDialog } from "./Survey";
 import type { ChatTurn } from "../lib/chat";
 import type { Survey, WaitingAnswer } from "../lib/survey";
@@ -97,10 +97,9 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
   const canChange = !masked && !p.remoteOnly;
   // the conversation lives as long as the project page
   const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [chatting, setChatting] = useState(false);
   const [proposed, setProposed] = useState<{ survey: Survey; answers: WaitingAnswer[] } | null>(null);
-  useEffect(() => { if (masked) { setChatting(false); setProposed(null); } }, [masked]);
-  const showAnswers = (answers: WaitingAnswer[]) => api.survey(p).then((survey) => { setChatting(false); setProposed({ survey, answers }); }, (e) => setMsg(String(e?.message ?? e)));
+  useEffect(() => { if (masked) { setProposed(null); } }, [masked]);
+  const showAnswers = (answers: WaitingAnswer[]) => api.survey(p).then((survey) => { setProposed({ survey, answers }); }, (e) => setMsg(String(e?.message ?? e)));
   // One snapshot when a project is opened, in the background; the live-program check runs only for the Worktrees view.
   // For display only: Hand to agent and Cleanup read their own, always now.
   const wantLive = tab === "worktrees";
@@ -161,7 +160,6 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
             <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); setToCopy(null); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short, setToCopy)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
-            {isDesktop && canChange && <Button onClick={() => setChatting(true)}>Ask about it</Button>}
             <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>
@@ -175,6 +173,8 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         {!!p.unanswered && <div className="statuses"><Unanswered p={p} masked={masked} failed={questions.failed} onAsk={questions.ask} /></div>}
         {questions.dialog}
         {none && <div className="empty">{p.noTracker ? <b>No task list. </b> : null}No roadmap, backlog or in-progress files found in this project. Looked for <code>ROADMAP.md</code>, <code>TODO.md</code>, <code>BACKLOG.md</code>, <code>PLAN.md</code>, <code>STATE.md</code>, <code>IN_FLIGHT.md</code> and similar.</div>}
+
+        {isDesktop && canChange && <ProjectChat key={p.path} p={p} turns={turns} onTurns={setTurns} onItems={edit.on ? (items) => setAdding(items) : undefined} onAnswers={showAnswers} />}
 
         <AdopterKit p={p} useGh={useGh} masked={masked} />
 
@@ -223,7 +223,6 @@ export function ProjectView({ p, note, work = null, warnings = [], initialItem, 
         </div>
       </div>
       {sel && <Detail p={p} wts={wts?.list ?? []} look={note?.github} useGh={useGh} sel={sel} opened={opened} onSelect={select} onClose={() => select(null)} masked={masked} column={column} returnTo={cardOf} edit={canChange && edit.on ? edit : undefined} />}
-      {canChange && <ChatDialog key={p.path} open={chatting} p={p} turns={turns} onTurns={setTurns} onItems={edit.on ? (items) => { setChatting(false); setAdding(items); } : undefined} onAnswers={showAnswers} onClose={() => setChatting(false)} />}
       {proposed && canChange && <SurveyDialog p={p} survey={proposed.survey} suggested={Object.fromEntries(proposed.answers.map((a) => [a.question, a]))} onSaved={(survey) => { setProposed((x) => x && { ...x, survey }); setAnswered((n) => n + 1); }} onClose={() => { setProposed(null); onRefresh(); }} />}
       {adding && canChange && <AddItems p={p} start={adding} edit={edit} returnTo={() => panel.current} onClose={() => setAdding(null)} />}
     </div>

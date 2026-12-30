@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ChatDialog, ChatLog } from "../components/Chat";
-import { sentTurns } from "./chat";
+import { ChatLog, HomeChat, ProjectChat } from "../components/Chat";
+import { homeChatProjects, sentTurns } from "./chat";
 import type { Project } from "./types";
 
 describe("chat", () => {
@@ -19,8 +19,14 @@ describe("chat", () => {
     expect(draw()).toContain("Edit items");
   });
 
-  it("draws nothing while closed", () => {
-    const props = { open: false, p: { path: "/a", name: "a" } as Project, turns: [], onTurns: () => {}, onAnswers: () => {}, onClose: () => {} };
-    expect(renderToStaticMarkup(createElement(ChatDialog, props))).toBe("");
+  it("asks from Home only about checked-out projects that are turned on", () => {
+    const projects = [{ path: "/a" }, { path: "/b" }, { path: "/c", remoteOnly: true }];
+    expect(homeChatProjects(projects, ["/a", "/c"]).map((p) => p.path)).toEqual(["/a"]);
+  });
+
+  it("offers no message box before the switch is read", () => {
+    const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, turns: [], onTurns: () => {}, onAnswers: () => {} });
+    const home = createElement(HomeChat, { projects: [], turns: [], onTurns: () => {} });
+    for (const drawn of [project, home]) expect(renderToStaticMarkup(drawn)).not.toContain("textarea");
   });
 });

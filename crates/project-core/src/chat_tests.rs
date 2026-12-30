@@ -149,3 +149,34 @@ fn one_run_at_a_time() {
         .send_with(data.path(), &p, &ask("Hi"), |_| Ok("Yes".into()))
         .is_ok());
 }
+
+#[test]
+fn home_sends_only_turned_on_projects_and_proposes_nothing() {
+    let data = tempfile::tempdir().unwrap();
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut one = project(a.path());
+    one.name = "on-app".into();
+    one.percent = 63;
+    let mut two = project(b.path());
+    two.name = "off-app".into();
+    let both = [one.clone(), two];
+    let desk = Desk::default();
+    let none = desk.send_home_with(data.path(), &both, &ask("Hi"), |_| panic!("must not run"));
+    assert!(none.unwrap_err().contains("not turned on"));
+    allow(data.path(), &one.path, true).unwrap();
+    assert_eq!(turned(data.path()), [one.path.clone()]);
+    let mut seen = String::new();
+    let reply = desk
+        .send_home_with(data.path(), &both, &ask("Which one?"), |t| {
+            seen = t;
+            Ok("**This one.**\nITEM: Add tests".into())
+        })
+        .unwrap();
+    assert!(
+        seen.contains("on-app") && seen.contains("63% done"),
+        "{seen}"
+    );
+    assert!(!seen.contains("off-app") && !seen.contains("Questions without"));
+    assert_eq!(reply.text, "This one.");
+    assert!(reply.items.is_empty() && reply.answers.is_empty());
+}

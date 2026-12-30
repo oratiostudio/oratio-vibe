@@ -1,3 +1,5 @@
+import { HomeChat } from "./Chat";
+import type { ChatTurn } from "../lib/chat";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { Select } from "@primer/react";
 import type { Slot } from "../lib/useProjects";
@@ -20,7 +22,7 @@ import { Unanswered, useQuestions } from "./Unanswered";
 import type { RemoteState } from "../lib/useRemote";
 import type { useProgrammes } from "../lib/useProgrammes";
 
-export function Home({ slots, work = null, needSlots = slots, useGh = true, paused = false, notes = {}, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, drafts, onPick, onOpen, onAnswered = () => {} }: { /** Answers were saved for this project: read it again. */ onAnswered?: (path: string) => void; /** What AI tools drafted, when something waits. */ drafts?: ReactNode; /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; paused?: boolean; notes?: Record<string, Note>; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
+export function Home({ slots, work = null, needSlots = slots, useGh = true, paused = false, notes = {}, remoteMissed = 0, remoteState, scanning, programmes: prog, hidePrivate = false, pick = null, drafts, onPick, onOpen, onAnswered = () => {}, chat }: { /** The conversation of the chat at the top, kept by the caller. */ chat?: { turns: ChatTurn[]; onTurns: (t: ChatTurn[]) => void }; /** Answers were saved for this project: read it again. */ onAnswered?: (path: string) => void; /** What AI tools drafted, when something waits. */ drafts?: ReactNode; /** The group or repository Home is filtered to; kept by the caller so it outlives a visit to a project page. */ pick?: Pick | null; onPick: (pick: Pick | null) => void; hidePrivate?: boolean; /** Sessions and runner jobs. */ work?: Work | null; slots: Record<string, Slot>; /** The slots plus repositories read but not checked out, for "Needs you". */ needSlots?: Record<string, Slot>; useGh?: boolean; paused?: boolean; notes?: Record<string, Note>; remoteMissed?: number; remoteState?: RemoteState; scanning: boolean; programmes: ReturnType<typeof useProgrammes>; onOpen: (path: string, itemId?: string) => void }) {
   const all = Object.entries(slots);
   const loaded = all.flatMap(([, s]) => (s.data ? [s.data] : []));
   const needProjects = useMemo(() => Object.values(needSlots).flatMap((s) => (s.data ? [s.data] : [])), [needSlots]);
@@ -84,6 +86,7 @@ export function Home({ slots, work = null, needSlots = slots, useGh = true, paus
       {!any && drafts}
       {any && (
         <>
+          {isDesktop && !hidePrivate && chat && <HomeChat projects={here} {...chat} />}
           <NeedsHeading needs={needs} {...read} />
           {drafts}
           <ProgramLead {...shared} all={loaded} days={m.days} landed={m.landed} facts={facts} start={startWith(needs, still, hidePrivate)} />

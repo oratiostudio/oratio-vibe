@@ -3,10 +3,11 @@
 Status: built for Claude Code. Asked for by the owner on 2026-12-30; they decided the same day what it does and approved its model call,
 now in `AGENTS.md`.
 
-- **Where.** "Ask about it" on a checked-out project's page, desktop app only, hidden under Hide private. Off for each project until turned on in that dialog.
+- **Where.** A box at the top of a checked-out project's page and at the top of Home, desktop app only, hidden under Hide private. Off for each project until turned on on its page.
+- **From Home.** One run about every turned-on project in view (at most 20, with 20 open items and 20 on hold each). It proposes nothing. Added on 2026-12-30: the owner asked for the box and chose "turned-on projects".
 - **One run per message.** `claude -p` with the arguments in `chat.rs`: no tools, no MCP servers, no settings of the owner or the project, no saved
   session, an empty folder, 180 seconds, no spending limit, the owner's default model. One run at a time.
-- **What is sent.** Put together by the app: the project's name, counts, open item titles (without acceptance checks), items on hold with why in fixed words, readiness states, the
+- **What is sent.** Put together by the app: the project's name, counts, progress, open item titles (without acceptance checks), items on hold with why in fixed words, readiness states, the
   open survey questions, and the conversation. No code (code comments are left out), file contents, paths or cost amounts. "Show what is
   sent" shows the project's part.
 - **Proposals.** Work items open "Add items", which shows the file change first and needs "Edit items" on. Survey answers open the

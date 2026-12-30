@@ -294,6 +294,8 @@ export const api = {
   chatOn: (project: string): Promise<boolean> => (isDesktop ? invoke<boolean>("chat_on_cmd", { project }) : Promise.resolve(false)),
   allowChat: (project: string, on: boolean): Promise<void> => (isDesktop ? invoke<void>("allow_chat_cmd", { project, on }) : needsDesktop("This switch")),
   chatFacts: (project: Project): Promise<string> => (isDesktop ? invoke<string>("chat_facts_cmd", { project }) : needsDesktop("The chat")),
+  chatList: (): Promise<string[]> => (isDesktop ? invoke<string[]>("chat_list_cmd") : Promise.resolve([])),
+  sendHomeChat: (projects: Project[], turns: { me: boolean; text: string }[]): Promise<ChatReply> => (isDesktop ? invoke<ChatReply>("send_home_chat_cmd", { projects, turns }) : needsDesktop("The chat")),
   sendChat: (project: Project, turns: { me: boolean; text: string }[]): Promise<ChatReply> => (isDesktop ? invoke<ChatReply>("send_chat_cmd", { project, turns }) : needsDesktop("The chat")),
   setNeedAside: (project: Project, need: string, on: boolean, why: string): Promise<Survey> =>
     isDesktop ? invoke<Survey>("set_need_aside_cmd", { project, need, on, why }) : needsDesktop("Setting something aside"),

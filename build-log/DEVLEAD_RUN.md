@@ -13,13 +13,14 @@ Run id: oratio-vibe-1798626053 (5 items). The earlier ledger is in git history.
 | GS12 Agent-led readiness survey | merged | #232 | not tried in the desktop app |
 | UX1 Review the project page flow and Plan views | merged | #233 | owner decided on 2026-12-30; rows UX2 to UX4 added |
 | DA1 Audit the data the app collects | merged | #234 | gaps G1 to G11 in docs/DATA_AUDIT.md |
-| CH1 Chat window in the app | in review | #235 | Claude Code only; not run for real; merge after #232 |
+| CH1 Chat window in the app | in review | #235 | Claude Code only; the owner tried it; boxes on Home and project pages added |
 
 ## Decisions asked
 
 - GS10: park again, or rename now. Decided: park.
 - GS12: widen the MCP write exception in `AGENTS.md` to suggested survey answers. Decided: approved.
 - UX1: groups and both merges; a Next step line; hold approval while a required need is missing.
+- CH1: what the Home chat sees. Decided: only turned-on projects.
 - CH1: build on the GS12 branch or wait. Decided: build on it.
 - CH1: the rule for its model call (one run per message, no tools, no MCP servers, no saved session, time limit, empty folder, project facts and chat only, applied only on a click, no spending limit). Decided: approved, Claude Code first; another tool only where it can be run here and its tools confirmed off.
 

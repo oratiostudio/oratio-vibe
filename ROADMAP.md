@@ -306,6 +306,8 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [ ] DA1 Audit the data the app collects: what is stored, where, how it is collected, why, what leaves the computer and how it is deleted, checked against the code, asked for by the owner on 2026-12-30. A report only: no change to the app
   - Done when: a written report covers every store and outgoing connection with the code that makes it, and lists the gaps against what the README says
 - [~] CH1 A chat window in the app where the owner asks about the project and gets proposals, such as items or survey answers, each previewed and applied only on a click. It works with the owner's AI tool (Claude Code by default, also Codex, Gemini, Copilot, Grok and others), sends project facts and no code or file contents, and has no spending limit, depends on Decide on CH1 (#235)
+- [x] CH2 Put the chat where it is seen: a box at the top of each project page and at the top of Home, where one message covers every project the chat is turned on for, asked for by the owner on 2026-12-30 (#235)
+  - Done when: the box is at the top of both pages, and a message from Home sends no project that is not turned on, with a test
 
 ## On hold: decisions needed
 
