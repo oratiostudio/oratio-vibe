@@ -46,16 +46,20 @@ function Box({ talk: [state, change], about, ask, placeholder, onItems, onAnswer
   );
 }
 
-const Frame = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="panel chatpanel" aria-label={title}>
-    <div className="ph"><h2>{title}</h2></div>
-    <div className="chatbody">{children}</div>
-  </section>
-);
+/** A box in the page, or the panel docked beside it. */
+function Frame({ title, dock, children }: { title: string; dock?: boolean; children: ReactNode }) {
+  const inside = (
+    <>
+      <div className="ph"><h2>{title}</h2></div>
+      <div className="chatbody">{children}</div>
+    </>
+  );
+  return dock ? <aside className="chatdock" aria-label={title}>{inside}</aside> : <section className="panel chatpanel" aria-label={title}>{inside}</section>;
+}
 
-/** Ask about one project, on its page. Off until turned on here. A proposal only opens the preview that would save it. */
-export function ProjectChat({ p, hidden, talk, onItems, onAnswers }: {
-  p: Project; /** Hide private, or not checked out. */ hidden?: boolean; talk: Talk;
+/** Ask about one project, in the panel beside its page. Off until turned on here. A proposal only opens the preview that would save it. */
+export function ProjectChat({ p, hidden, talk, onItems, onAnswers, onOff }: {
+  p: Project; /** Hide private, or not checked out. */ hidden?: boolean; talk: Talk; /** The owner turned this project's chat off. */ onOff?: (path: string) => void;
   /** Opens "Add items" with these; absent while "Edit items" is off. */ onItems?: (items: string[]) => void;
   /** Opens the questions filled in with these. */ onAnswers: (a: WaitingAnswer[]) => void;
 }) {
@@ -64,7 +68,7 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers }: {
   const [facts, setFacts] = useState<string | null>(null);
   const fail = (e: unknown) => setError(message(e));
   useEffect(() => { api.chatOn(p.path).then(setOn, fail); }, [p.path]);
-  const allow = (v: boolean) => { setError(null); api.allowChat(p.path, v).then(() => setOn(v), fail); };
+  const allow = (v: boolean) => { setError(null); api.allowChat(p.path, v).then(() => { setOn(v); if (!v) onOff?.(p.path); }, fail); };
   if (hidden) return null;
   const toggle = (
     <label className="small">
@@ -78,7 +82,8 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers }: {
     </p>
   );
   return (
-    <Frame title="Ask about this project">
+    <Frame title="Ask about this project" dock>
+      {on && <p className="small">Included: <b>{p.name}</b>.</p>}
       {on ? (
         <Box talk={talk} about={[p.path]} ask={(t) => api.sendChat(p, t)} placeholder="What do you want to know?" onItems={onItems} onAnswers={onAnswers}>
           {toggle}
@@ -115,13 +120,13 @@ export function ChatPick({ projects, on, onChange }: { projects: Project[]; on: 
 }
 
 /** Ask about several projects, at the top of Home: only those the owner turned on, here or on their own page. */
-export function HomeChat({ projects, hidden, talk }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk }) {
+export function HomeChat({ projects, hidden, talk, dock, onOff }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk; /** Beside the page instead of at its top. */ dock?: boolean; onOff?: (path: string) => void }) {
   const [on, setOn] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.chatList().then(setOn, (e) => setError(message(e))); }, []);
   const allow = (path: string, v: boolean) => {
     setError(null);
-    api.allowChat(path, v).then(() => api.chatList()).then(setOn, (e) => setError(message(e)));
+    api.allowChat(path, v).then(() => { if (!v) onOff?.(path); return api.chatList(); }).then(setOn, (e) => setError(message(e)));
   };
   const about = homeChatProjects(projects, on ?? []).slice(0, MAX_HOME_PROJECTS);
   const paths = about.map((p) => p.path);
@@ -131,7 +136,7 @@ export function HomeChat({ projects, hidden, talk }: { projects: Project[]; /** 
   useEffect(() => { if (on !== null) change((t) => forget(t, JSON.parse(covered) as string[])); }, [on, covered, change]);
   if (hidden) return null;
   return (
-    <Frame title="Ask about your projects">
+    <Frame title="Ask about your projects" dock={dock}>
       {on === null ? <p className="muted small">Reading…</p> : <ChatPick projects={projects} on={on} onChange={allow} />}
       {about.length > 0 && (
         <Box talk={talk} about={paths} ask={(t) => api.sendHomeChat(about, t)} placeholder="Which project needs you, and why?">

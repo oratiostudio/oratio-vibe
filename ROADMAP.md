@@ -311,6 +311,8 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
   - Done when: the box is at the top of both pages, and a message from Home sends no project that is not turned on, with a test
 - [x] CH3 Write the spec for a chat beside every tab that proposes changes and hand-offs (docs/specs/chat-panel.md), asked for by the owner on 2026-12-30. A spec only: no change to the app (#236)
   - Done when: the spec says what the chat is told, what it can propose, which rules change and the steps, and lists what the owner decides
+- [x] CH4 The chat in a panel docked beside the project page and Home, with one conversation for each project, step 1 of docs/specs/chat-panel.md, approved by the owner on 2026-12-30 (#237)
+  - Done when: a conversation is still there after changing tab and project, with a test
 
 ## On hold: decisions needed
 

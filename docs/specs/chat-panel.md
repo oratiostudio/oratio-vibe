@@ -1,6 +1,6 @@
 # Spec: a chat beside every tab, which proposes changes (CH3)
 
-Status: **decided in the main points (section 8), not built**. Asked for by the owner on 2026-12-30. It builds on the chat of `docs/specs/chat.md` (CH1, CH2).
+Status: **step 1 built (the panel), steps 2 to 5 not built**. Asked for by the owner on 2026-12-30. It builds on the chat of `docs/specs/chat.md` (CH1, CH2).
 
 ## 1. Goal
 
