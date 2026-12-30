@@ -51,6 +51,6 @@ export function nextSteps(created: string[], p: Pick<Project, "remote">, documen
     ...(p.remote ? [{ text: "Send them to GitHub.", command: "git push -u origin HEAD" }] : [{ text: "Create an empty repository on GitHub, then follow the steps it shows for an existing repository." }]),
     { text: "Protect the default branch. The project's Safety tab, under Guardrails, says how and checks it." },
     ...(documents ? [] : [{ text: "With the first code, add a check that runs the tests on every pull request." }]),
-    { text: listed ? "Open the project and look at Safety, Readiness. It shows what is still missing." : "To see the project here, enter a folder that holds it in \"Folder to scan\" and press Scan. Then its Safety tab, under Readiness, shows what is still missing." },
+    { text: listed ? "Open the project and look at Define, Readiness. It shows what is still missing." : "To see the project here, enter a folder that holds it in \"Folder to scan\" and press Scan. Then its Safety tab, under Readiness, shows what is still missing." },
   ];
 }

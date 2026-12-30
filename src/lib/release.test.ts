@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReleaseBody, ReleaseView } from "../components/ReleaseView";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import { NOTES_MAX, releaseNotes, tried, unplaced, versions, type Rollback } from "./release";
 import type { Item, Project } from "./types";
 
@@ -91,8 +91,8 @@ describe("the Release page", () => {
     expect(out).toContain("Copy template");
     expect(html(project(), false, { ...rollback, unread: "link", text: null, cut: false })).toContain("ROLLBACK.md was not read: it is a link");
   });
-  it("is a view under Plan", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("release");
+  it("is under Check", () => {
+    expect(groupOf("release").id).toBe("check");
     const out = renderToStaticMarkup(createElement(ReleaseView, { p: project(), masked: false, onItem: nothing }));
     expect(out).toContain("releases, tags, publishes and runs nothing");
   });

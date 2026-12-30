@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GoalsView } from "../components/GoalsView";
 import { goalRows, hasGoals, progressText, withoutGoal } from "./goals";
-import { viewsOf, GROUPS } from "./projectTabs";
+import { viewsOf, groupOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of repository text here says "llama", so one match is one leak.
@@ -29,11 +29,11 @@ describe("goals", () => {
     expect(html(true)).not.toContain("llama");
     for (const t of ["G1", "A1", "1 of 2 items done", "An item names G9"]) expect(html(true)).toContain(t);
   });
-  it("adds nothing to a project without goals", () => {
-    const plan = GROUPS[0];
+  it("keeps the page for a project without goals, which says it is blank", () => {
+    const define = groupOf("goals");
     for (const none of [{ items: p.items }, { items: p.items, goals: { list: [], cited: {}, unknown: [] } }] as unknown as Project[]) {
-      expect([hasGoals(none), withoutGoal(none).length, viewsOf(plan, hasGoals(none)).includes("goals")]).toEqual([false, 0, false]);
+      expect([hasGoals(none), withoutGoal(none).length, viewsOf(define).includes("goals")]).toEqual([false, 0, true]);
+      expect(renderToStaticMarkup(createElement(GoalsView, { p: { ...none, path: "/x" }, masked: false, onItem: () => {} }))).toContain("No goals are written down.");
     }
-    expect(viewsOf(plan, true)).toContain("goals");
   });
 });

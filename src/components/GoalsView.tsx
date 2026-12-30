@@ -27,7 +27,7 @@ export function GoalsView({ p, masked, onItem, edit }: { p: Project; masked: boo
       <div className="ph"><h2>Goals</h2></div>
       <p className="pnote">Read from the project's own files. An item belongs to a goal when its text names the goal's id. The bar counts items, not results: only the success check says whether a goal is reached. The values you record against a check are kept in the app, not in the project. The app measures nothing and does not send them to a coding agent.</p>
       <ResultNotes state={results} masked={masked} />
-      {!rows.length && <p className="pnote">No goals are written down any more.</p>}
+      {!rows.length && <p className="pnote">No goals are written down. Each goal goes in <code>GOALS.md</code> with an id such as G1 and a success check. Define, Readiness, “Fill the gaps” can write the file.</p>}
       {unknown.length > 0 && <p className="pnote" role="note">⚠ {unknown.map((u) => `${nameOf(u.item)} names ${u.goal}`).join("; ")}, which is not in the list of goals.</p>}
       <ul className="hrows goals">
         {rows.map((r) => (

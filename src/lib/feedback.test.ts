@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Entries, FeedbackView } from "../components/FeedbackView";
 import { checkedLines, itemLines, itemsProblem, waitingLines } from "./editItems";
 import { chosenGoal, goalItem, MAX_FEEDBACK, NO_GOAL, tooLong, type Choice, type Entry } from "./feedback";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of text here says "llama", so one match is one leak.
@@ -44,8 +44,8 @@ describe("the Feedback page", () => {
     expect(out).not.toMatch(/llama|<button|<select/i);
     expect(out).toContain("Issue 12: Private item");
   });
-  it("is in Plan, reads nothing without GitHub and has nothing for a repository that is not checked out", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("feedback");
+  it("is under Check, reads nothing without GitHub and has nothing for a repository that is not checked out", () => {
+    expect(groupOf("feedback").id).toBe("check");
     const view = (p: object, masked = false) => renderToStaticMarkup(createElement(FeedbackView, { p: { path: "/x", ...p } as unknown as Project, useGh: false, masked }));
     expect(view({})).toContain("the issues are not read");
     expect(view({}, true)).not.toContain("<textarea");

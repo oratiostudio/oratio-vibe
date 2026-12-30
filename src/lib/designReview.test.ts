@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DesignReviewBody, DesignReviewView, ScreensBody } from "../components/DesignReviewView";
 import { approvable, isOther, whenDecoded, type Review, type Screens } from "./designReview";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import type { Project } from "./types";
 
 // Every piece of repository text here says "llama", so one match is one leak.
@@ -64,8 +64,8 @@ describe("the Design review page", () => {
     expect(isOther(set, { ...set, digest: "e" })).toBe(true);
     expect(isOther(set, { ...set, digest: null })).toBe(true);
   });
-  it("is in Plan, and reads nothing of a repository that is not checked out", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("design");
+  it("is under Define, and reads nothing of a repository that is not checked out", () => {
+    expect(groupOf("design").id).toBe("define");
     const remote = { ...p, remoteOnly: true } as Project;
     expect(renderToStaticMarkup(createElement(DesignReviewView, { p: remote, masked: false }))).toContain("not checked out here");
   });

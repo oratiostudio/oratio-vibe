@@ -7,7 +7,7 @@ import { areas, kindLabel, notes, type Quality } from "../lib/quality";
 import type { Project } from "../lib/types";
 import { useCopy } from "./ui";
 
-/** Plan, Quality bar: what an app of this kind should meet, and what the project says it has done. Read only. */
+/** Define, Quality bar: what an app of this kind should meet, and what the project says it has done. Read only. */
 export function QualityView({ p, masked, onReadiness }: { p: Project; masked: boolean; onReadiness: () => void }) {
   const [page, setPage] = useState<Quality | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function QualityBody({ page, masked, onReadiness }: { page: Quality; mask
   if (page.kind === null) {
     return (
       <>
-        <p className="pnote" role="note">The kind of app is not known, so there are no checks to show. Pick one for “What kind of app is it?” under Safety, Readiness. An answer in your own words picks none.</p>
+        <p className="pnote" role="note">The kind of app is not known, so there are no checks to show. Pick one for “What kind of app is it?” under Define, Readiness. An answer in your own words picks none.</p>
         <div className="actions"><Button onClick={onReadiness}>Open Readiness</Button></div>
       </>
     );

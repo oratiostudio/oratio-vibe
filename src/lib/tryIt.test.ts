@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TryItBody, TryItView } from "../components/TryItView";
 import { itemsProblem } from "./editItems";
-import { GROUPS, viewsOf } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import { fixText, STEP, tryGroups, type Marks, type Try } from "./tryIt";
 import type { Project } from "./types";
 
@@ -66,8 +66,8 @@ describe("the Try it page", () => {
     expect(out.match(/<li>/g)).toHaveLength(STEP);
     expect(out).toContain("Show more (5 left)");
   });
-  it("is in Plan, and has nothing for a repository that is not checked out", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("try");
+  it("is under Check, and has nothing for a repository that is not checked out", () => {
+    expect(groupOf("try").id).toBe("check");
     expect(renderToStaticMarkup(createElement(TryItView, { p: { ...p, remoteOnly: true }, masked: false, onItem: () => {} }))).toContain("not checked out here");
   });
 });

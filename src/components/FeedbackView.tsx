@@ -14,7 +14,7 @@ const said = (e: unknown) => String((e as Error)?.message ?? e);
 /** Open Add items with this text. Only while "Edit items" is on. */
 type OnAdd = ((items: string[]) => void) | undefined;
 
-/** Plan, Feedback: open GitHub issues and pasted notes, and an item from each. */
+/** Check, Feedback: open GitHub issues and pasted notes, and an item from each. */
 export function FeedbackView({ p, useGh, masked, onAdd }: { p: Project; useGh: boolean; masked: boolean; onAdd?: OnAdd }) {
   const [page, setPage] = useState<FeedbackPage | null>(null);
   const [err, setErr] = useState<string | null>(null);

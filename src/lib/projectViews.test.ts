@@ -72,13 +72,13 @@ describe("state held while a view stays mounted", () => {
 
 describe("project page tabs", () => {
   const html = render(ProjectView, { p: project, onBack: () => {}, onRefresh: () => {}, loading: false, useGh: false });
-  it("has five labelled tabs, no counts on them, and the Plan views beneath with Board pressed", () => {
+  it("has seven labelled tabs, no counts on them, and the Work views beneath with Board pressed", () => {
     const nav = /<nav[^>]*aria-label="Project tabs".*?<\/nav>/s.exec(html)![0];
-    for (const t of ["Plan", "Activity", "Safety", "Cost", "Advanced"]) expect(nav).toContain(t);
+    for (const t of ["Work", "Define", "Check", "Activity", "Safety", "Cost", "Advanced"]) expect(nav).toContain(t);
     const shown = [...nav.matchAll(/>([^<]+)/g)].map((m) => m[1]).join(" ");
-    expect(shown).toContain("Plan");
+    expect(shown).toContain("Work");
     for (const t of ["Spot checks", "Board", "("]) expect(shown).not.toContain(t);
-    expect(html).toContain('role="group" aria-label="Plan views"');
+    expect(html).toContain('role="group" aria-label="Work views"');
     expect(html).toContain('aria-pressed="true">Board</button>');
     expect(html).toContain('aria-pressed="false">Hand to agent (2)</button>');
   });
