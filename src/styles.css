@@ -929,3 +929,13 @@ section[aria-label="Cost and usage"] > p.small, section[aria-label="Cost and usa
 .chatpick { list-style: none; padding: 4px 0 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 160px; overflow: auto; }
 /* the one line that says what to do next on a project page */
 .nextstep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 16px; background: var(--surface); border: 1px solid var(--borderColor-accent-emphasis); border-radius: var(--radius-control); }
+/* the chat: its title, then the message box with Send beside it */
+.chathead { display: flex; align-items: center; gap: 10px; }
+.chathead h2 { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--fgColor-default); }
+.chatform { display: flex; align-items: flex-start; gap: 10px; }
+.chatform textarea { flex: 1; min-width: 0; min-height: 120px; resize: vertical; padding: 10px 12px; font: inherit; color: var(--fgColor-default); background: var(--bgColor-default); border: 1px solid var(--borderColor-default); border-radius: var(--radius-control); }
+/* Send is green here, as the owner drew it; white on these keeps enough contrast */
+.chatsend { --button-primary-bgColor-rest: #1a7f37; --button-primary-bgColor-hover: #176f30; --button-primary-bgColor-active: #135f29; --button-primary-borderColor-rest: #1a7f37; --button-primary-fgColor-rest: #ffffff; --button-primary-bgColor-disabled: #1a7f37; --button-primary-fgColor-disabled: #ffffff; --button-primary-borderColor-disabled: #1a7f37; }
+.chatsend:disabled { opacity: .55; }
+.chatsent summary { cursor: pointer; color: var(--fgColor-muted); }
+.chatsent[open] summary { margin-bottom: 8px; }
