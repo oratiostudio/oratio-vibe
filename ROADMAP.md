@@ -289,6 +289,9 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 - [x] MP1 check: Landed against a real repository that has all three merge styles (managed program spec 4). Merge and squash matched GitHub on this repository and worktree-explorer (PR #179). A rebase merge of two commits matched on neovim/neovim (PR #190)
 - [x] Move from npm to pnpm before the next release, decided by the owner on 2026-12-29: the lockfile, the CI and release workflows (any new action pinned), the Tauri config, the dependency audit step, Dependabot and the docs that name npm commands (PR #224)
 - [x] Pull from GitHub: fast-forward the checked-out branch from GitHub on a click, after showing the incoming commits, asked for and approved by the owner on 2026-12-29. Not tried yet in the desktop app
+- [ ] HA1 Use Hermes Agent as the installed ACP agent for the C9 follow-up (`hermes acp`), decided by the owner on 2026-12-30, after owner work: installing Hermes Agent and giving it a model key
+- [ ] HA2 Detect Hermes projects (`.hermes.md`, `HERMES.md`) and warn that Hermes reads such a file instead of `AGENTS.md`, so the app's section there is not read, decided by the owner on 2026-12-30
+- [ ] HA3 Check that Hermes Agent can read the brief, checks and notes from the app's MCP server, and record what works, decided by the owner on 2026-12-30, after owner work: installing Hermes Agent and giving it a model key
 - [ ] Guided start check: someone who has not coded before tries it (guided start spec 8), after owner work: finding that person
 
 ## On hold: decisions needed
