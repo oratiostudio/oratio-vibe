@@ -191,6 +191,14 @@ Asked for by the owner on 2026-12-23. All approved on 2026-12-24.
 - [x] GS5 Onboarding a project under way: draft the missing files, list the GitHub steps, offer the rest as rows (spec 6), depends on GS4 New project (PR #150)
 - [x] GS6 An AI drafts a project over MCP and the owner confirms it in the app (spec 7), depends on GS4 New project (PR #152)
 
+Asked for by the owner on 2026-12-29: one place to capture the data the Plan tabs show, so that missing files get filled in. Added to the roadmap that day. A row here is not approval to build it.
+
+- [ ] GS7 Extend the survey to cover discovery, key user flows, the quality bar and known risks, with a preview before any file is written and no existing file overwritten. Discovery answers go to no coding agent, also not over MCP, depends on Decide on GS7
+- [ ] GS8 "Fill this in" on each tab whose file or part is missing, opening the matching questions, depends on GS7 Extend the survey
+- [ ] GS9 "Draft with agent": the owner starts a coding agent that reads the code and suggests answers, and the owner confirms each before anything is written. Discovery evidence and the riskiest assumption stay the owner's to write, and the agent is not given the discovery page, depends on GS7 Extend the survey
+- [ ] GS10 Review the Plan tab names, Discovery and Brief first, and rename and clarify them, after GS8 and GS9
+- [ ] GS11 Flag an unfinished survey: say on the project's card, its page and Home that questions are unanswered and how many, with a button that opens the next one. It counts the questions GS7 adds once they exist
+
 ## Agent roles and review loops (docs/specs/agent-roles.md)
 
 AR1 to AR4 approved by the owner on 2026-12-24. The rest waits for the owner.
@@ -284,6 +292,7 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
 
 ## On hold: decisions needed
 
+- [ ] Decide on GS7: whether the app may also create `DISCOVERY.md`, `docs/FLOWS.md` and `QUALITY.md`, which the AGENTS.md write exception does not cover today
 - [x] Decide repository visibility and where the cost code lives: public, a private extension, or a private repository (design 9.1), decided by the owner on 2026-12-15: everything stays public; the app keeps its own records only on each computer, though figures a session writes into a ledger sit in that project's repository
 - [x] Decide the audience: solo owner or programme lead, which sets whether a shared store is needed (design 9.2), decided by the owner on 2026-12-15: solo owner, with no shared store; figures are shared by the owner making an export
 - [x] Decide dollars or tokens first in reports (design 9.3), decided by the owner on 2026-12-15: tokens and minutes first, dollars beside them as approximate
