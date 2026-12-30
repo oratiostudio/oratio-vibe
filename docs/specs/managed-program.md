@@ -128,7 +128,7 @@ request numbers stay. The app window only: not in MCP or the command line. The o
 names and file paths from GitHub are stripped of control characters and length-capped.
 
 **Also.** Plain words for readers who are not engineers, usable by keyboard and screen reader, and in light, dark and
-narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `npm run mock` writes to the git-ignored
+narrow windows. Browser mode reads `/mock/landed.json`, made-up data that `pnpm run mock` writes to the git-ignored
 `public/mock` folder.
 
 **Cannot promise.**

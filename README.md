@@ -1154,14 +1154,14 @@ Open in VS Code needs the `code` command; Open in Claude (or the [tool you chose
 
 ## Build from source
 
-Prerequisites: Node 20+, a stable Rust toolchain and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/).
+Prerequisites: Node 20+, [pnpm](https://pnpm.io/installation), a stable Rust toolchain and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/).
 
 ```bash
-npm install
-npm run tauri dev             # desktop app
-npm run tauri:build           # installers
-npm run mock && npm run dev   # browser-only UI against a JSON dump (launchers are disabled there)
-npm test                      # vitest + cargo test --workspace
+pnpm install
+pnpm run tauri dev              # desktop app
+pnpm run tauri:build            # installers
+pnpm run mock && pnpm run dev   # browser-only UI against a JSON dump (launchers are disabled there)
+pnpm test                       # vitest + cargo test --workspace
 ```
 
 ## Project layout
@@ -1310,7 +1310,7 @@ CI builds and tests on all three. macOS has had the most hands-on use; the Windo
 ## Quality and security
 
 CI runs on every push and pull request: typecheck, build, Rust tests and Clippy on Ubuntu, macOS and Windows, a Rust format check,
-`npm audit` and `cargo audit`, **CodeQL** (JavaScript/TypeScript, Rust, GitHub Actions) and dependency review.
+`pnpm audit` and `cargo audit`, **CodeQL** (JavaScript/TypeScript, Rust, GitHub Actions) and dependency review.
 See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
 
 ## License

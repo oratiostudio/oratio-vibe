@@ -95,7 +95,7 @@ Each thread
   never edit build-log/DEVLEAD_RUN.md. Put status, and what the owner has to do, in this conversation and in the pull request.
 - Check first whether an open pull request or a branch already changes the item's row. If so, say so and wait.
 - Start from the default branch and name the branch queue/<short-item-name>.
-- Install the packages with npm ci, then run every command under "Build and test" in AGENTS.md. Name each one you could not run.
+- Install the packages with pnpm install --frozen-lockfile, then run every command under "Build and test" in AGENTS.md. Name each one you could not run.
 - Tick your own row in ROADMAP.md in the pull request that does the work, with its number, and change no other row.
 - Commit and push your branch before you wait for an answer, so that no work is lost.
 - The gh pr and gh issue commands are refused in the cloud. Use the built-in GitHub tools, or gh api repos/{owner}/{repo}/...

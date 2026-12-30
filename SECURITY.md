@@ -194,7 +194,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   is its task and stands outside them), and the server can write nothing but project drafts and proposed decisions and risks, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
-- CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `npm audit`, Clippy, and dependency
+- CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `pnpm audit`, Clippy, and dependency
   review on pull requests. Dependabot keeps npm, Cargo and GitHub Actions dependencies current.
 - All third-party GitHub Actions are pinned to full commit SHAs, and workflows request least-privilege tokens.
 - Release builds are not code-signed yet. Every installer and CLI archive carries a GitHub build-provenance attestation; see

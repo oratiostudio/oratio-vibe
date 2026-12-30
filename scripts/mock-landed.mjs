@@ -1,4 +1,4 @@
-// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`npm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json, compare.json and briefing.json, launches.json,
+// Made-up data for the Landed, Spot checks and Graph views in a plain browser (`pnpm run dev`): writes public/mock/landed.json, record.json, spot.json, graph.json, guardrails.json, compare.json and briefing.json, launches.json,
 // keyed by the path of each project in public/mock/projects.json. Nothing is read from a repository or from GitHub. The
 // output is git-ignored.
 import { readFileSync, writeFileSync } from "node:fs";

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "lint:types": "tsc --noEmit",
-    "test": "npm run test:ui && cargo test --workspace",
+    "test": "pnpm run test:ui && cargo test --workspace",
     "test:ui": "vitest run",
     "tauri:build": "tauri build",
     "mock": "mkdir -p public/mock && cargo run -q -p project-cli -- scan \"${ROOT:-$HOME/GitHub}\" --json > public/mock/projects.json && node scripts/mock-landed.mjs"
@@ -40,7 +40,5 @@
   "engines": {
     "node": ">=20"
   },
-  "overrides": {
-    "@github/mini-throttle": "2.1.1"
-  }
+  "packageManager": "pnpm@12.31.0"
 }

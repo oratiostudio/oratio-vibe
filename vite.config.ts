@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1421, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
-  // `npm run build && npx vite preview` serves the production bundle with the same CSP the desktop app
+  // `pnpm run build && pnpm exec vite preview` serves the production bundle with the same CSP the desktop app
   // enforces, so a policy violation shows up in a normal browser console.
   preview: { port: 4173, headers: { "Content-Security-Policy": tauriConf.app.security.csp } },
   build: { chunkSizeWarningLimit: 4000 },
