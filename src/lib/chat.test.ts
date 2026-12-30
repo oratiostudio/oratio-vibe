@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChatLog, ChatPick, HomeChat, ProjectChat } from "../components/Chat";
-import { answered, failed, forget, homeChatProjects, NEW_TALK, sending, sentTurns } from "./chat";
+import { answered, changeTalk, dockOpen, failed, forget, homeChatProjects, NEW_TALK, sending, sentTurns, talkFor, turnedOff, type Talks } from "./chat";
 import type { Project } from "./types";
 
 describe("chat", () => {
@@ -59,5 +59,41 @@ describe("chat", () => {
     expect(drawn).toContain("1 of 2 on");
     expect(drawn).toContain("vibe");
     expect(drawn).not.toContain("away");
+  });
+
+  it("keeps each project's conversation while others are asked, so it is there after moving away and back", () => {
+    let talks: Talks = changeTalk({}, "/a", (t) => sending(t, "About a?", ["/a"]));
+    const asked = talkFor(talks, "/a").turns;
+    talks = changeTalk(talks, "/b", (t) => sending(t, "About b?", ["/b"]));
+    // the answer arrives after the owner has moved on
+    talks = changeTalk(talks, "/a", (t) => answered(t, asked, { text: "Yes.", items: [], answers: [] }));
+    expect(talkFor(talks, "/a").turns.map((t) => t.text)).toEqual(["About a?", "Yes."]);
+    expect(talkFor(talks, "/b").turns.map((t) => t.text)).toEqual(["About b?"]);
+    expect(talkFor(talks, "/c")).toBe(NEW_TALK);
+  });
+
+  it("drops the project's conversation and Home's when its chat is turned off", () => {
+    const talks = { "/a": sending(NEW_TALK, "a?", ["/a"]), "/b": sending(NEW_TALK, "b?", ["/b"]) };
+    const drew = sending(NEW_TALK, "Which?", ["/a", "/b"]);
+    const off = turnedOff(talks, drew, "/a");
+    expect(Object.keys(off.talks)).toEqual(["/b"]);
+    expect(off.home).toBe(NEW_TALK);
+    const other = sending(NEW_TALK, "Which?", ["/b"]);
+    expect(turnedOff(talks, other, "/a").home).toBe(other);
+  });
+
+  it("opens the panel by itself only on a project page with room, then as the owner chose", () => {
+    expect(dockOpen(null, true, 1440)).toBe(true);
+    expect(dockOpen(null, true, 900)).toBe(false);
+    expect(dockOpen(null, false, 1440)).toBe(false);
+    expect(dockOpen(false, true, 1440)).toBe(false);
+    expect(dockOpen(true, false, 900)).toBe(true);
+  });
+
+  it("draws the panel beside the page", () => {
+    const home = createElement(HomeChat, { projects: [], dock: true, talk: [NEW_TALK, () => {}] });
+    expect(renderToStaticMarkup(home)).toContain('<aside class="chatdock"');
+    const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, talk: [NEW_TALK, () => {}], onAnswers: () => {} });
+    expect(renderToStaticMarkup(project)).toContain('<aside class="chatdock"');
   });
 });

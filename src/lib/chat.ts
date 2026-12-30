@@ -26,3 +26,18 @@ export const sending = (t: Talking, said: string, about: string[]): Talking => (
 export const answered = (t: Talking, sent: ChatTurn[], reply: ChatReply): Talking => ({ ...t, busy: false, turns: t.turns === sent ? [...sent, { me: false, ...reply }] : t.turns });
 export const failed = (t: Talking, sent: ChatTurn[], error: string): Talking =>
   t.turns === sent ? { ...t, busy: false, error, text: t.text || sent[sent.length - 1].text, turns: sent.slice(0, -1) } : { ...t, busy: false };
+
+/** The panel's conversations, one for each project, held by the app so they outlive a page. */
+export type Talks = Record<string, Talking>;
+export const talkFor = (talks: Talks, path: string): Talking => talks[path] ?? NEW_TALK;
+export const changeTalk = (talks: Talks, path: string, change: (t: Talking) => Talking): Talks => ({ ...talks, [path]: change(talkFor(talks, path)) });
+/** A project's chat turned off takes its conversation, and Home's where that drew on it. */
+export const turnedOff = (talks: Talks, home: Talking, path: string): { talks: Talks; home: Talking } => {
+  const { [path]: _, ...rest } = talks;
+  return { talks: rest, home: home.about.includes(path) ? NEW_TALK : home };
+};
+
+/** Below this width the panel would cover the page, so it waits to be opened. */
+export const DOCK_WIDTH = 1100;
+/** What the owner last chose; until then the panel is open on a project's page where there is room. */
+export const dockOpen = (chosen: boolean | null, projectPage: boolean, width: number): boolean => chosen ?? (projectPage && width >= DOCK_WIDTH);

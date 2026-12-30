@@ -184,8 +184,8 @@ Two panels say what happened while you were away. They are put together from fac
 
 ### Ask about a project
 
-The **Ask** box at the top of a project's page lets you ask Claude Code about that project. It is off until you turn it on for the project. The
-box at the top of Home asks about all the projects you turned on, at once, and lets you choose them there. Each message
+The **Chat** button opens a panel beside a project's page, where you ask Claude Code about that project; the conversation stays as you move between tabs and projects, until the app closes. It is off until you turn it on for the project. The
+box at the top of Home (or the same panel) asks about all the projects you turned on, at once, and lets you choose them there. Each message
 runs Claude Code once on your account, without tools or a spending limit, with the project's item titles, what is on hold and what is missing:
 no code, file contents or costs. A proposed item or answer is saved only when you confirm it. See [docs/specs/chat.md](docs/specs/chat.md).
 
