@@ -908,3 +908,4 @@ section[aria-label="Cost and usage"] > p.small, section[aria-label="Cost and usa
 .todobar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
 .pagetools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.chat-text { white-space: pre-wrap; }

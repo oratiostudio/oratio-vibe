@@ -1,0 +1,16 @@
+# Spec: chat about a project (CH1)
+
+Status: built for Claude Code. Asked for by the owner on 2026-12-30; they decided the same day what it does and approved its model call,
+now in `AGENTS.md`.
+
+- **Where.** "Ask about it" on a checked-out project's page, desktop app only, hidden under Hide private. Off for each project until turned on in that dialog.
+- **One run per message.** `claude -p` with the arguments in `chat.rs`: no tools, no MCP servers, no settings of the owner or the project, no saved
+  session, an empty folder, 180 seconds, no spending limit, the owner's default model. One run at a time.
+- **What is sent.** Put together by the app: the project's name, counts, open item titles, items on hold with the reason, readiness states, the
+  open survey questions, and the conversation. No code (code comments are left out), file contents, paths or cost amounts. "Show what is
+  sent" shows the project's part.
+- **Proposals.** Work items open "Add items", which shows the file change first and needs "Edit items" on. Survey answers open the
+  questions filled in; each is saved only by Save and recorded as suggested by an AI. A proposal that asks for names is left out.
+- **Not kept.** The conversation lives in the page and is gone when the project is closed.
+
+Not built: other AI tools. One is added only where it can be run here and shown to run without tools.

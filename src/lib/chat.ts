@@ -1,0 +1,10 @@
+// The chat about one project. What is sent is put together by `chat.rs`; the conversation is held here and saved nowhere.
+import type { WaitingAnswer } from "./survey";
+
+export const MAX_MESSAGE = 2000;
+export interface ChatTurn { me: boolean; text: string; /** Proposed work items. */ items?: string[]; /** Proposed answers. */ answers?: WaitingAnswer[] }
+export interface ChatReply { text: string; items: string[]; answers: WaitingAnswer[] }
+
+/** What goes back with the next message: the proposals are said again as text, so the AI knows what it proposed. */
+export const sentTurns = (turns: ChatTurn[]): { me: boolean; text: string }[] =>
+  turns.map((t) => ({ me: t.me, text: [t.text, ...(t.items ?? []).map((i) => `(proposed item: ${i})`)].join("\n").trim() }));

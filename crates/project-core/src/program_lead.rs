@@ -72,7 +72,7 @@ const ARGS: [&str; 18] = [
 ];
 /// What the program needs to start, to connect and to find the owner's sign-in. No key or token of a service is passed on; the
 /// address of a proxy can hold a password for that proxy.
-const PASSED: [&str; 34] = [
+pub(crate) const PASSED: [&str; 34] = [
     "PATH",
     "HOME",
     "USER",
@@ -437,7 +437,7 @@ fn missing(m: &Moved) -> impl Iterator<Item = String> {
 
 /// Text of a repository as one row: no line breaks, nothing that cannot be seen in the preview, no amounts written in a usual
 /// way, and nothing that could close the data block.
-fn line(s: &str) -> String {
+pub(crate) fn line(s: &str) -> String {
     let seen: String = s
         .chars()
         .filter(|c| !unseen(*c))
@@ -699,7 +699,7 @@ fn ask(bin: &Path, data_dir: &Path, model: Model, text: String) -> Result<String
 }
 
 /// The note in the JSON answer of `claude -p --output-format json`.
-fn answer(out: Captured) -> Result<String, String> {
+pub(crate) fn answer(out: Captured) -> Result<String, String> {
     let v: serde_json::Value = serde_json::from_str(out.stdout.trim()).unwrap_or_default();
     let said = v.get("result").and_then(|r| r.as_str()).unwrap_or_default();
     let kind = v

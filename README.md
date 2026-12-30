@@ -182,6 +182,12 @@ Two panels say what happened while you were away. They are put together from fac
   marked in progress in a project where no work was seen for 14 days, and runner jobs that stopped. Blocked items and jobs that wait for
   a decision are under **Needs you**, and are not repeated.
 
+### Ask about a project
+
+**Ask about it**, on a project's page, lets you ask Claude Code about that project. It is off until you turn it on for the project. Each message
+runs Claude Code once on your account, without tools or a spending limit, with the project's item titles, what is on hold and what is missing:
+no code, file contents or costs. A proposed item or answer is saved only when you confirm it. See [docs/specs/chat.md](docs/specs/chat.md).
+
 ### The program lead
 
 At the top of Home is the **Program lead**. It always shows two short lists, made by fixed rules and without AI:
@@ -1066,7 +1072,7 @@ branch has had no commit for 14 days and nothing is running; it stays on hold un
 
 Cost tracking is optional, off for every project, and about figures that are commercially sensitive: cost, budgets, dollar limits and the price table. Tokens and minutes are usage figures, not money: the app shows them without the cost notice (reading another tool's usage logs has its own opt-in), but they travel by the same paths below, so the MCP server and command line still leave them out unless you allow it. What the app does:
 
-- **It sends nothing anywhere, with one exception that is off until you turn it on:** the [program lead](#the-program-lead) gives Claude Code facts about the projects you ticked, each time you click for a note. The app has no server, account or telemetry and makes no network requests of its own. The only
+- **It sends nothing anywhere, with two exceptions that are off until you turn each on:** the [program lead](#the-program-lead) gives Claude Code facts about the projects you ticked, each time you click for a note, and [Ask about it](#ask-about-a-project) gives it facts about one project with each message you send. The app has no server, account or telemetry and makes no network requests of its own. The only
   other outbound actions are your clicks (opening a `https://github.com/` link, or [Fetch from GitHub](#cloud-agents-and-fetching), which runs `git`) and two programs it runs. If you leave
   "GitHub PRs" on, the `gh` command asks GitHub about each project's pull requests, issues, visibility, checks and default branch, again every 1 to 30 minutes while the app is running, also with its window closed if you let it stay on (see [What is kept](#what-is-kept-and-for-how-long)), and, for a ledger with cost columns, whether
   the repository is private. Opening [Landed](#landed-what-reached-the-default-branch) asks GitHub about what reached the default branch; the app also does this by itself when that branch has moved. Opening [Guardrails](#guardrails) asks about the branch rules and security settings. The manifest is read from disk, not fetched. While the app is running, `claude agents --json` is run about every 15 seconds to list live sessions
