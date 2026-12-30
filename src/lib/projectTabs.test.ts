@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupOf, GROUPS, keepViews, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId } from "./projectTabs";
+import { groupOf, GROUPS, keepViews, LEVELS, pageOf, rowsOf, switchOf, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId } from "./projectTabs";
 
 describe("project tabs", () => {
   it("reaches every view exactly once", () => {
@@ -8,10 +8,10 @@ describe("project tabs", () => {
     expect(new Set(listed).size).toBe(listed.length);
     for (const v of listed) expect(groupOf(v).views).toContain(v);
   });
-  it("shows Plan, Activity, Safety, Cost and Advanced, and never a tab without a view", () => {
-    expect(shownGroups().map((g) => g.label)).toEqual(["Plan", "Activity", "Safety", "Cost", "Advanced"]);
+  it("shows Work, Define, Check, Activity, Safety, Cost and Advanced, and never a tab without a view", () => {
+    expect(shownGroups().map((g) => g.label)).toEqual(["Work", "Define", "Check", "Activity", "Safety", "Cost", "Advanced"]);
     const empty = GROUPS.map((g) => (g.id === "safety" ? { ...g, views: [] } : g));
-    expect(shownGroups(empty).map((g) => g.label)).toEqual(["Plan", "Activity", "Cost", "Advanced"]);
+    expect(shownGroups(empty).map((g) => g.label)).toEqual(["Work", "Define", "Check", "Activity", "Cost", "Advanced"]);
   });
   it("starts on the board", () => {
     expect(START.view).toBe("board");
@@ -23,16 +23,32 @@ describe("project tabs", () => {
     s = showGroup(s, "activity");
     expect(s.view).toBe("landed");
     s = showView(s, "timeline");
-    s = showGroup(s, "plan");
+    s = showGroup(s, "work");
     expect(s.view).toBe("board");
     expect(showGroup(s, "advanced").view).toBe("worktrees");
     expect(showGroup(s, "activity").view).toBe("timeline");
   });
   it("remembers the view a jump left behind, and ignores the open group", () => {
     const s = showView(showView(START, "run"), "cost");
-    expect(showGroup(s, "plan").view).toBe("run");
+    expect(showGroup(s, "work").view).toBe("run");
     expect(showGroup(s, "cost")).toBe(s);
-    expect(showGroup(s, "safety").view).toBe("ready");
+    expect(showGroup(s, "safety").view).toBe("spot");
+  });
+  it("marks every page under Define and Check, the required ones first, and no other page", () => {
+    const rows = (id: string) => rowsOf(GROUPS.find((g) => g.id === id)!.views).map((r) => [r.level, r.views]);
+    expect(rows("define")).toEqual([["required", ["ready", "brief", "goals"]], ["recommended", ["discovery", "quality", "log"]], ["optional", ["design"]]]);
+    expect(rows("check")).toEqual([["optional", ["try", "feedback", "release", "operate", "lookback"]]]);
+    const marked = GROUPS.filter((g) => g.id === "define" || g.id === "check").flatMap((g) => g.views);
+    expect(Object.keys(LEVELS).sort()).toEqual([...marked].sort());
+  });
+  it("reaches Graph inside Board and Milestones inside Priorities", () => {
+    const work = GROUPS.find((g) => g.id === "work")!.views;
+    expect(rowsOf(work)).toEqual([{ level: undefined, views: ["board", "run", "priorities"] }]);
+    expect(switchOf("board", work).map((x) => x.label)).toEqual(["Columns", "Graph"]);
+    expect(switchOf("milestones", work).map((x) => x.view)).toEqual(["priorities", "milestones"]);
+    expect(switchOf("priorities", work.filter((v) => v !== "milestones"))).toEqual([]);
+    expect(switchOf("run", work)).toEqual([]);
+    expect([pageOf("graph"), pageOf("milestones"), pageOf("run")]).toEqual(["board", "priorities", "run"]);
   });
 });
 

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OperateBody } from "../components/OperateView";
 import type { OperateLine, OperatePage } from "./operate";
-import { GROUPS } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 
 // Every note here says "llama", so one match is one leak.
 const line = (id: string, group: OperateLine["group"], more: Partial<OperateLine> = {}): OperateLine =>
@@ -21,8 +21,8 @@ const html = (p: OperatePage, more: { masked?: boolean; onAdd?: (items: string[]
   renderToStaticMarkup(createElement(OperateBody, { page: p, name: "p", masked: false, busy: false, onSwitch: () => {}, onMark: async () => true, onTakeBack: () => {}, ...more }));
 
 describe("the Operate page", () => {
-  it("is a view of Plan", () => {
-    expect(GROUPS.find((g) => g.id === "plan")!.views).toContain("operate");
+  it("is under Check", () => {
+    expect(groupOf("operate").id).toBe("check");
   });
   it("shows only the switch while off", () => {
     const out = html(page({ on: false, lines: [] }));

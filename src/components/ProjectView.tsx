@@ -25,7 +25,7 @@ import { RunView } from "./RunView";
 import { SpotChecks } from "./SpotChecks";
 import { CostView } from "./CostView";
 import { TimelineView } from "./TimelineView";
-import { groupOf, keepViews, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId, viewsOf } from "../lib/projectTabs";
+import { groupOf, keepViews, LEVEL_LABELS, pageOf, rowsOf, switchOf, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId, viewsOf } from "../lib/projectTabs";
 import { useRunData } from "../lib/useRunData";
 import { followItem, rowKeys } from "../lib/follow";
 import type { Note } from "../lib/watch";
@@ -116,8 +116,9 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
     run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
     worktrees: wts?.list.length ?? p.worktrees, code: p.codeTodoTotal,
   };
-  const label = (v: ViewId) => (counts[v] === undefined ? VIEW_LABELS[v] : `${VIEW_LABELS[v]} (${counts[v]})`);
+  const label = (v: ViewId) => (v === "goals" && !hasGoals(p) ? `${VIEW_LABELS[v]}, blank` : counts[v] === undefined ? VIEW_LABELS[v] : `${VIEW_LABELS[v]} (${counts[v]})`);
   const group = groupOf(tab);
+  const offered = viewsOf(group, hasPlanned(p));
   const conflicted = wts?.list.filter((w) => w.status === "CONFLICTED").length ?? 0;
   const open = (v: ViewId) => setTabs((s) => showView(s, v));
   // From a button that the switch hides or removes: the keyboard's place moves to the view it opened.
@@ -179,8 +180,18 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
           {shownGroups().map((g) => <UnderlineNav.Item key={g.id} aria-current={group.id === g.id ? "page" : undefined} onSelect={(e) => { e.preventDefault(); setTabs((s) => showGroup(s, g.id)); }}>{g.label}</UnderlineNav.Item>)}
         </UnderlineNav>
         {group.views.length > 1 && (
-          <div className="subnav" role="group" aria-label={`${group.label} views`}>
-            {viewsOf(group, hasGoals(p), hasPlanned(p)).map((v) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => open(v)}>{label(v)}</button>)}
+          <div className="subnav-rows">
+            {rowsOf(offered).map((row) => (
+              <div key={row.views[0]} className="subnav" role="group" aria-label={row.level ? `${group.label}: ${LEVEL_LABELS[row.level].toLowerCase()} views` : `${group.label} views`}>
+                {row.level && <span className="sublevel">{LEVEL_LABELS[row.level]}</span>}
+                {row.views.map((v) => <button key={v} type="button" aria-pressed={pageOf(tab) === v} onClick={() => open(v)}>{label(v)}</button>)}
+              </div>
+            ))}
+          </div>
+        )}
+        {switchOf(tab, offered).length > 0 && (
+          <div className="subnav" role="group" aria-label={`${VIEW_LABELS[pageOf(tab)]} shown as`}>
+            {switchOf(tab, offered).map((x) => <button key={x.view} type="button" aria-pressed={tab === x.view} onClick={() => open(x.view)}>{x.label}</button>)}
           </div>
         )}
 

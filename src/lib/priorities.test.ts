@@ -46,7 +46,7 @@ describe("priorities", () => {
     expect(one("i5")).toBe("");
   });
   it("is always offered, and makes no milestones", () => {
-    expect(viewsOf(GROUPS[0], false)).toContain("priorities");
+    expect(viewsOf(GROUPS[0])).toContain("priorities");
     expect([hasPlanned(p), milestones(p)]).toEqual([false, []]);
   });
 });

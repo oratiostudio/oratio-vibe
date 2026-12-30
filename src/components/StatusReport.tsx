@@ -39,7 +39,7 @@ export function StatusReport({ projects, group = null, missing = 0, money = null
       <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close status report" : "Export status report…"}</button>
       {open && (
         <div className="box costbox">
-          <p>Progress, what landed, spot checks, work in progress, stuck work, decisions and risks, as Markdown. Each section says its period and what was not read. <b>The file is not encrypted.</b> It has the names of the projects. Other texts of a private, internal or unknown-visibility repository are left out unless "Share this repository's item text" is on for it (Plan, then Hand to agent).</p>
+          <p>Progress, what landed, spot checks, work in progress, stuck work, decisions and risks, as Markdown. Each section says its period and what was not read. <b>The file is not encrypted.</b> It has the names of the projects. Other texts of a private, internal or unknown-visibility repository are left out unless "Share this repository's item text" is on for it (Work, then Hand to agent).</p>
           <RangeFields days={days} onPick={(c) => { setChoice(c); clear(); }} />
           {money && <label><input type="checkbox" checked={withMoney} onChange={(e) => { setWithMoney(e.target.checked); clear(); }} /> Include spend and budget</label>}
           {backwards && <p role="alert">⚠ The first day is after the last.</p>}

@@ -27,7 +27,7 @@ function useRead<T>(p: Project, read: () => Promise<T>, keep = false): Got<T> {
   return got && (keep || got.p === p) ? got.got : null;
 }
 
-/** Plan, Release: what a version holds, the checks before release, a draft of the notes and how to roll back. Read only. */
+/** Check, Release: what a version holds, the checks before release, a draft of the notes and how to roll back. Read only. */
 export function ReleaseView({ p, masked, onItem }: { p: Project; masked: boolean; onItem: (id: string) => void }) {
   const marks = useRead(p, () => api.tried(p));
   const quality = useRead(p, () => api.quality(p), true);

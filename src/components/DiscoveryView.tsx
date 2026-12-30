@@ -8,7 +8,7 @@ import { discoveryCards, fileNote, type Discovery } from "../lib/discovery";
 import type { Project } from "../lib/types";
 import { useCopy } from "./ui";
 
-/** Plan, Discovery: who has which problem and how to try the riskiest assumption, as the project's `DISCOVERY.md` says it. Read only. */
+/** Define, Discovery: who has which problem and how to try the riskiest assumption, as the project's `DISCOVERY.md` says it. Read only. */
 export function DiscoveryView({ p, masked }: { p: Project; masked: boolean }) {
   const [page, setPage] = useState<Discovery | null>(null);
   const [err, setErr] = useState<string | null>(null);

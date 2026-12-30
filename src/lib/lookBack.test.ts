@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LookBackBody } from "../components/LookBackView";
 import { lookedAt, unlisted, type LookBackPage } from "./lookBack";
-import { GROUPS } from "./projectTabs";
+import { groupOf } from "./projectTabs";
 import type { Item, Project } from "./types";
 
 const item = (id: string, state: Item["state"]): Item => ({ id, text: id, state, kind: "checkbox", file: "ROADMAP.md", line: 1, section: "", refs: [], tag: null, hash: id } as Item);
@@ -21,8 +21,8 @@ const html = (p: LookBackPage | null, masked = false) =>
   renderToStaticMarkup(createElement(LookBackBody, { milestones: lookedAt(project), page: p, masked, busy: false, onAdd: async () => true, onTakeBack: () => {} }));
 
 describe("the Look back page", () => {
-  it("is a view of Plan", () => {
-    expect(GROUPS.find((g) => g.id === "plan")!.views).toContain("lookback");
+  it("is under Check", () => {
+    expect(groupOf("lookback").id).toBe("check");
   });
   it("says which milestones are finished", () => {
     expect(lookedAt(project)).toEqual([

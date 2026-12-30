@@ -22,7 +22,7 @@ interface Acts {
   onTakeBack: (id: string, seq: number) => void;
 }
 
-/** Plan, Operate: what an app that runs a service should have in place, as the owner marks it. */
+/** Check, Operate: what an app that runs a service should have in place, as the owner marks it. */
 export function OperateView({ p, masked, onAdd }: { p: Project; masked: boolean; onAdd?: OnAdd }) {
   const [read, setRead] = useState<{ page: OperatePage | null; error: string | null; asked: number } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);

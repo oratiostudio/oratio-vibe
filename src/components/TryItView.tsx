@@ -16,7 +16,7 @@ interface Acts {
   /** Open Add items with this text. Only while "Edit items" is on. */ onAdd?: (items: string[]) => void;
 }
 
-/** Plan, Try it: what to try for each goal and item, and the owner's pass or fail. */
+/** Check, Try it: what to try for each goal and item, and the owner's pass or fail. */
 export function TryItView({ p, masked, onItem, onAdd }: { p: Project; masked: boolean } & Acts) {
   // the marks go by the ids of the scan they were read with
   const [read, setRead] = useState<{ p: Project; marks: Marks | null; asked: number } | null>(null);

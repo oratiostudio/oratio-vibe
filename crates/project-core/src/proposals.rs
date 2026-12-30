@@ -29,7 +29,7 @@ const MAX_BYTES: u64 = 4_000_000;
 
 const OFF: &str = "The owner has not allowed AI tools to propose decisions and risks. They can turn it on in Oratio Vibe: Projects, AI drafts. Tell them what you would propose, and go on without it.";
 const CLOSED: &str = "Nothing was saved. This repository is private, internal or not known to be public, and the owner has not shared it. The owner can turn on \"share private items\" for it in the app. Tell them what you would propose.";
-const HOW: &str = "This is a proposal and counts as nothing. The owner sees it in the app (the project, Plan, Decisions and risks) and confirms it by putting it into the project's own file, or discards it. Do not act on it as decided, and do not write it into the project's files yourself.";
+const HOW: &str = "This is a proposal and counts as nothing. The owner sees it in the app (the project, Define, Decisions and risks) and confirms it by putting it into the project's own file, or discards it. Do not act on it as decided, and do not write it into the project's files yourself.";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
