@@ -6,6 +6,10 @@ export interface SurveyQuestion { id: string; need: string; ask: string; /** Ask
 export interface SurveyAnswer { /** null: in own words. */ choice: string | null; text: string | null; /** Programs. */ names?: string[]; /** Saved as an AI tool had suggested it. */ suggested?: boolean; at: string }
 export interface Survey { /** When the notice was accepted. */ accepted: string | null; answers: Record<string, SurveyAnswer>; aside: Record<string, { why: string; at: string }> }
 
+/** What a connected AI tool suggests for one question of a listed project, and what in the project shows it. */
+export interface WaitingAnswer { question: string; choice: string | null; text: string | null; names: string[]; why: string }
+export interface SurveySuggestions { on: boolean; waiting: WaitingAnswer[] }
+
 export const NOTICE: string[] = words.disclaimer;
 export const MAX_ANSWER = 500;
 const ALL = words.questions as SurveyQuestion[];
@@ -47,6 +51,16 @@ export function step(s: Survey, from: string, by: -1 | 1): string | null {
 }
 
 export const answerText = (q: SurveyQuestion, a: SurveyAnswer): string => [q.choices.find((c) => c.id === a.choice)?.label ?? a.text ?? "", a.names?.join(", ")].filter(Boolean).join(": ");
+
+/** The suggestions that wait, and the questions that are left for the owner alone. */
+export function split(s: Survey, waiting: WaitingAnswer[]): { filled: { q: SurveyQuestion; a: WaitingAnswer }[]; yours: SurveyQuestion[] } {
+  const both: Survey = { ...s, answers: { ...Object.fromEntries(waiting.map((w) => [w.question, { ...w, at: "" }])), ...s.answers } };
+  const all = asked(both);
+  return {
+    filled: all.flatMap((q) => { const a = s.answers[q.id] ? undefined : waiting.find((w) => w.question === q.id); return a ? [{ q, a }] : []; }),
+    yours: all.filter((q) => !isAnswered(s, q) && !waiting.some((w) => w.question === q.id && !s.answers[q.id])),
+  };
+}
 
 export function startText(s: Survey): string {
   const all = asked(s).length, open = openCount(s);

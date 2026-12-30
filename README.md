@@ -1196,7 +1196,7 @@ Root defaults to `$PROJECT_EXPLORER_ROOT`, then `~/GitHub`, then `$HOME`. For `o
 
 ## Use it from an AI app (MCP)
 
-The same snapshot as an MCP server, so an agent can ask what is in flight. It is read-only, but for [drafts of new projects](#let-an-ai-tool-draft-a-project) and [proposed decisions and risks](#let-an-ai-tool-propose-decisions-and-risks), which are off until you allow each:
+The same snapshot as an MCP server, so an agent can ask what is in flight. It is read-only, but for [drafts of new projects](#let-an-ai-tool-draft-a-project), suggested survey answers and [proposed decisions and risks](#let-an-ai-tool-propose-decisions-and-risks), which are off until you allow each:
 
 ```bash
 cargo build --release -p project-cli
@@ -1227,7 +1227,7 @@ Tools. All but the last four are read-only and carry `readOnlyHint`:
 | `next_item` | The first ready item of a project, or of each project in an org, with `file:line`, hash and why it is ready |
 | `get_item` | One row by its hash or row id (for example `Q54`) |
 | `get_cleanup_candidates` | Finished worktrees and branches with worktree-core's evidence and the exact worktree-explorer call to make (`remove_worktree` or `delete_branch`); it removes nothing itself, and worktree-explorer re-checks and may refuse |
-| `draft_project`, `suggest_answer`, `suggest_items` | Save a draft of a new project for you to confirm in the app; see [below](#let-an-ai-tool-draft-a-project). Refused until you allow it |
+| `draft_project`, `suggest_answer`, `suggest_items` | Save a draft of a new project for you to confirm in the app; see [below](#let-an-ai-tool-draft-a-project). Refused until you allow it. For a project under way, `suggest_answer` can also suggest survey answers from its files, under a switch of its own on the project's Readiness page; you confirm them there |
 | `propose_decision_or_risk` | Saves one proposed decision or risk of a project for you to confirm; see [below](#let-an-ai-tool-propose-decisions-and-risks). Refused until you allow it, and for a private repository that is not shared |
 
 How an answer behaves:
@@ -1237,7 +1237,7 @@ How an answer behaves:
 - **Freshness.** Every answer from a scan carries `scannedAt`. Scans are reused for 60 s; pass `refresh=true` to scan again.
 - **Stable references.** Rows carry `file:line`, a text hash and their row id when they have one; `get_item` takes a hash or a row id.
 - **Helpful errors.** An unknown project or org name returns the closest names.
-- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. Apart from project drafts and proposed decisions and risks, the server writes nothing.
+- Cost, token and minute figures are left out of `get_run_ledger`, `get_jobs`, `project-cli ledger --json` and `project-cli jobs` unless you turned them on for that project in the app (see [Privacy and cost data](#privacy-and-cost-data)). Add `--no-gh` to skip pull-request lookups. Apart from project drafts, suggested survey answers and proposed decisions and risks, the server writes nothing.
 
 Any MCP client that starts a stdio server works. In a client's JSON config (adjust the two paths):
 
