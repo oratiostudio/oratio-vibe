@@ -8,7 +8,7 @@ import type { FeedbackPage, Issues } from "./feedback";
 import type { Proposal } from "./proposals";
 import type { Need } from "./readiness";
 import type { About, Created, Draft, Folder } from "./newProject";
-import type { Survey } from "./survey";
+import type { Survey, SurveySuggestions, WaitingAnswer } from "./survey";
 import type { AddItemsInfo, Change, Edit, ItemRow, NotForWords, SavedEdit, Words } from "./editItems";
 import type { Moved } from "./briefing";
 import { LEAD_OFF, type Lead, type LeadAsked, type LeadChange, type LeadPreview, type LeadStatus, NO_STATUS } from "./programLead";
@@ -285,6 +285,11 @@ export const api = {
   /** Save that preview into the project's file. `shown` is its digest: when the file is another by now, nothing is written. */
   saveItemEdit: (project: string, edit: Edit, shown: string, useGh: boolean): Promise<SavedEdit> =>
     isDesktop ? invoke<SavedEdit>("save_item_edit_cmd", { project, edit, shown, useGh }) : needsDesktop("Editing items"),
+  surveySuggestions: (project: Project): Promise<SurveySuggestions> =>
+    isDesktop ? invoke<SurveySuggestions>("survey_suggestions_cmd", { project }) : Promise.resolve({ on: false, waiting: [] }),
+  allowSurveySuggestions: (on: boolean): Promise<void> => (isDesktop ? invoke<void>("allow_survey_suggestions_cmd", { on }) : needsDesktop("This switch")),
+  confirmSurveySuggestions: (project: Project, shown: WaitingAnswer[]): Promise<Survey> =>
+    isDesktop ? invoke<Survey>("confirm_survey_suggestions_cmd", { project, shown }) : needsDesktop("Confirming answers"),
   setNeedAside: (project: Project, need: string, on: boolean, why: string): Promise<Survey> =>
     isDesktop ? invoke<Survey>("set_need_aside_cmd", { project, need, on, why }) : needsDesktop("Setting something aside"),
   /** How the default branch is protected on GitHub. Read-only. A plain browser reads /mock/guardrails.json, one card for every project. */

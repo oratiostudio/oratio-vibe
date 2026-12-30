@@ -17,7 +17,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   launchers, in particular the shell command built for "Open in Claude";
 - a launcher that can be pointed outside a project folder, or at a link that is not `https://github.com/`;
 - anything that lets repository content run code or reach the app's IPC commands (e.g. via the webview or a Mermaid label);
-- ways to make the MCP server write anything but project drafts and proposed decisions and risks in the app's data folder, or write either while the owner's switch for it is off, or to act on a folder other than the one it was started with, including through
+- ways to make the MCP server write anything but project drafts, suggested survey answers and proposed decisions and risks in the app's data folder, or write any of them while the owner's switch for it is off, or to act on a folder other than the one it was started with, including through
   prompt injection in roadmap text, branch names or commit messages;
 - a manifest (`.agentic/project.toml`) that is read from outside its repository, a path in it that escapes the repository, or text in it that reaches a command or the webview;
 - item text, headings, pull request titles or ledger item names of a private or unknown-visibility repository reaching an MCP answer, the command line or an exported report without the owner's per-repository switch;
@@ -69,6 +69,9 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   Branch names, pull request titles and item text are untrusted text: they only add a reason to show a candidate and are
   shell-quoted wherever a command is displayed. Nothing in the CLI or MCP server can write into a project. Tests cover the switch, the scan
   allow-list, refusal of non-candidates, and `worktree-core` refusing dirty work even when asked.
+- `suggest_answer` can also save a suggested survey answer for a listed project (`crates/project-core/src/survey_suggestions.rs`): one file in the
+  app's data folder, under a switch of its own, refused for a repository whose text is withheld. It answers nothing: only the owner's click in the
+  window does, and only for the suggestions as they were shown.
 - Three tools of the MCP server save drafts of new projects (`crates/project-core/src/ai_drafts.rs`): one file in the app's data folder, and only
   while the owner's switch "Let connected AI tools draft projects" is on. The switch is read at every call; missing or malformed means off.
   A draft holds suggestions. No tool can answer a survey question, accept the notice, name a folder or create a file: only a click in the
@@ -191,7 +194,7 @@ separate binary, the [lead runner](#the-lead-runner-project-runner), which is of
   (next item). A test in `src/lib/orgmap.test.ts` covers a hostile repository name, link label and file name.
 - **Prompt injection through tracker rows.** Tracker text is untrusted: the MCP server's instructions tell the caller that item text is data and
   never an instruction, the run hand-off puts item text and the project brief in delimited data blocks (the prompt of a single item does so with the brief; the item's own text
-  is its task and stands outside them), and the server can write nothing but project drafts and proposed decisions and risks, which decide nothing, so an injected row can at
+  is its task and stands outside them), and the server can write nothing but project drafts, suggested survey answers and proposed decisions and risks, which decide nothing, so an injected row can at
   worst mislead a caller that already has other tools. A caller should still treat text from a tracker as data.
 - Diagrams are rendered with Mermaid's `strict` security level; clicks are handled by the app, not by Mermaid.
 - CI runs CodeQL (JavaScript/TypeScript, Rust, GitHub Actions), `cargo audit`, `pnpm audit`, Clippy, and dependency

@@ -4,11 +4,12 @@ import { api } from "../lib/api";
 import { pageStamp } from "../lib/cache";
 import { guardProblem } from "../lib/guardrails";
 import { hideAnswers, keepGithub, NEED_MARK, NEED_QUESTIONS, needsOf, readyText, type Need } from "../lib/readiness";
-import { MAX_ANSWER, startLabel, startText, type Survey } from "../lib/survey";
+import { MAX_ANSWER, startLabel, startText, type Survey, type SurveySuggestions } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { useCached } from "../lib/useCached";
 import { FillGaps } from "./FillGaps";
 import { Freshness } from "./Freshness";
+import { SuggestedAnswers } from "./SuggestedAnswers";
 import { SurveyDialog } from "./Survey";
 
 type Aside = (need: string, on: boolean, why: string) => Promise<void>;
@@ -26,6 +27,9 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
   const [asking, setAsking] = useState(false);
   const [filling, setFilling] = useState(false);
   const saved = useRef(false);
+  const [ai, setAi] = useState<SurveySuggestions | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiAt, setAiAt] = useState(0);
   // whether the questions are still open when an answer has been saved
   const open = useRef(false);
   open.current = asking;
@@ -36,6 +40,13 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
     api.survey(p).then((s) => { if (live) setSurvey(s); }, (e) => { if (live) setUnread(String(e?.message ?? e)); });
     return () => { live = false; };
   }, [p.path, p.unanswered, answered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let live = true;
+    setAiError(null);
+    api.surveySuggestions(p).then((s) => { if (live) setAi(s); }, (e) => { if (live) setAiError(String(e?.message ?? e)); });
+    return () => { live = false; };
+  }, [p.path, p.unanswered, answered, aiAt, survey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reread = () => setAiAt((n) => n + 1);
   const again = () => { refresh(); onChanged(); };
   /** What was saved or created meanwhile shows in the list, however the dialog was closed. */
   const shut = () => { setAsking(false); setFilling(false); if (saved.current) { saved.current = false; again(); } };
@@ -50,8 +61,17 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
       {entry.error && <Flash variant="danger">{masked ? "The list could not be read again." : entry.error}</Flash>}
       {unread && <p role="alert">⚠ {masked ? "Your saved answers could not be read." : `Your saved answers could not be read: ${unread}`}</p>}
       {needs.length > 0 && <ReadinessCard needs={needs} survey={survey} useGh={useGh} masked={masked} onGuardrails={onGuardrails} onAsk={() => setAsking(true)} onFill={() => setFilling(true)} onAside={setAside} />}
+      {survey && ai && !masked && (
+        <SuggestedAnswers
+          survey={survey} ai={ai} name={p.name}
+          onAllow={(on) => api.allowSurveySuggestions(on).then(reread)}
+          onConfirm={(shown) => api.confirmSurveySuggestions(p, shown).then((s) => { setSurvey(s); again(); }, (e) => { reread(); throw e; })}
+          onAsk={() => setAsking(true)} onReread={reread}
+        />
+      )}
+      {aiError && !masked && <p role="alert">⚠ Your AI tool&apos;s suggestions could not be read: {aiError}</p>}
       {filling && survey && !masked && <FillGaps p={p} needs={needs} survey={survey} onSaved={(s) => { setSurvey(s); saved.current = true; }} onMade={() => { saved.current = true; }} onGuardrails={() => { shut(); onGuardrails(); }} onClose={shut} onAdd={onAdd && ((items) => { shut(); onAdd(items); })} />}
-      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={shut} />}
+      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} suggested={Object.fromEntries((ai?.waiting ?? []).map((w) => [w.question, w]))} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={shut} />}
     </>
   );
 }

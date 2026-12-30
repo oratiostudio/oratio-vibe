@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { SuggestedAnswers } from "../components/SuggestedAnswers";
 import { QuestionForm } from "../components/Survey";
-import { answerText, asked, isAnswered, isChanged, namesOf, nextOpen, openCount, startLabel, startText, step, unansweredText, type Survey, type SurveyAnswer } from "./survey";
+import { answerText, asked, isAnswered, isChanged, namesOf, nextOpen, openCount, split, startLabel, startText, step, unansweredText, type Survey, type SurveyAnswer, type WaitingAnswer } from "./survey";
 
 const a = (choice: string | null, text: string | null = null): SurveyAnswer => ({ choice, text, at: "2026-12-24T00:00:00Z" });
 const s = (answers: Record<string, SurveyAnswer> = {}): Survey => ({ accepted: "2026-12-24T00:00:00Z", answers, aside: {} });
@@ -93,4 +94,16 @@ describe("the flag on an unfinished survey", () => {
     expect(unansweredText(5, false)).toBe("5 questions unanswered");
     expect(unansweredText(5, true)).toBe("Questions unanswered");
   });
+  it("keeps what an AI tool filled in apart from what only the owner can answer", () => {
+    const w = (question: string, choice: string): WaitingAnswer => ({ question, choice, text: null, names: [], why: "package.json lists react" });
+    const out = split(s({ tools: a("none") }), [w("kind", "web"), w("tools", "none"), w("data", "personal")]);
+    expect(out.filled.map((f) => f.q.id)).toEqual(["kind", "data"]);
+    expect(out.yours.map((q) => q.id)).toEqual(["runs", "dataCare", "dataAccess", "secrets"]);
+    const draw = (x: Survey) => renderToStaticMarkup(createElement(SuggestedAnswers, { survey: x, ai: { on: true, waiting: [w("kind", "web")] }, name: "app", onAllow: async () => {}, onConfirm: async () => {}, onAsk: () => {}, onReread: () => {} }));
+    expect(draw(s())).toContain("package.json lists react");
+    expect(draw(s())).toContain("Confirm this answer");
+    expect(draw(s())).toContain("Only you can answer");
+    expect(draw({ ...s(), accepted: null })).not.toContain("Confirm this answer");
+  });
+
 });

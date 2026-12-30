@@ -139,7 +139,7 @@ cannot. Changing the state or priority of an item is never held back. An item in
 
 ## 7. Over MCP
 
-The MCP server is read-only but for project drafts and proposed decisions and risks ([companion.md, section 14](companion.md#14-ca9-proposed-decisions-and-risks)), and stays unable to write into a repository.
+The MCP server is read-only but for project drafts, suggested survey answers and proposed decisions and risks ([companion.md, section 14](companion.md#14-ca9-proposed-decisions-and-risks)), and stays unable to write into a repository.
 
 | Tool | Does | Writes |
 |---|---|---|
@@ -158,7 +158,7 @@ The MCP server is read-only but for project drafts and proposed decisions and ri
 **As built (GS3).** `get_project_needs`, from `project_needs.rs` in `project-core`. With a project's name it gives the needs that apply with their state,
 and only the questions that are still open; without one, every need and question. It asks GitHub nothing, so branch protection and
 alerts are "not checked" there, and it says so. For a repository whose text is withheld, file and tool names, answers and set-asides
-are left out: the list is the one for a project where nothing was answered, and it says that the owner may have answered. No answer can be saved over MCP: the owner gives it in the app.
+are left out: the list is the one for a project where nothing was answered, and it says that the owner may have answered. Nothing is answered over MCP: the owner answers in the app, and since GS12 an AI can only suggest.
 
 **As built (GS6).** `ai_drafts.rs` in `project-core` keeps the drafts in `project-drafts.json` and the switch in `project-drafts-allowed.json`, both in the app's
 data folder. The switch and the drafts are under Projects, "AI drafts"; Home shows one line while something waits. "Review" is "New project" with the
@@ -172,6 +172,14 @@ suggestions filled in and marked as an AI's: the owner still picks the folder, a
 - Characters that show nothing are taken out of an AI's text, so the owner approves only what they can see.
 - Accepted items are copied by the owner, or added to the project made from the draft with "Add items", which shows the change first.
 - All 20 drafts count, also those that became a project, until the owner deletes them. The tools learn what is still open and whether the project was created, never which suggestions the owner took or changed.
+
+**A project that is under way (GS12, asked for by the owner on 2026-12-30).** `suggest_answer` with `project` and `why` instead of `draft` saves a
+suggested answer to one survey question of a listed project, in `survey-suggestions.json` in the app's data folder, under a switch of its own
+("Let connected AI tools suggest survey answers", on Safety, Readiness; off until the owner turns it on). The connected agent reads the project;
+the app runs no model and reads nothing new. The reason is required and shown with the answer. The tool is refused for a repository whose text
+is withheld, and for a question the owner has answered. Readiness shows the suggestions apart from the questions only the owner can answer;
+one click confirms those shown, after the notice was accepted, and each is recorded as suggested by an AI. A suggestion changed since it was
+shown is not confirmed. The owner approved the write exception on 2026-12-30.
 
 ## 8. Steps
 

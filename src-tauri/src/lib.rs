@@ -2167,6 +2167,50 @@ async fn answer_survey_cmd(
     .await?
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SurveySuggestions {
+    /// Whether connected AI tools may suggest answers, for every project.
+    on: bool,
+    waiting: Vec<project_core::survey_suggestions::Waiting>,
+}
+
+/// What a connected AI tool suggested for one project's survey. Read-only.
+#[tauri::command]
+async fn survey_suggestions_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+) -> Result<SurveySuggestions, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || {
+        Ok(SurveySuggestions {
+            on: project_core::survey_suggestions::allowed(&data),
+            waiting: project_core::survey_suggestions::waiting(&data, &project)?,
+        })
+    })
+    .await?
+}
+
+/// Let connected AI tools suggest survey answers over MCP, or stop that. Off until the owner turns it on here.
+#[tauri::command]
+fn allow_survey_suggestions_cmd(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    project_core::survey_suggestions::allow(&data_dir(&app)?, on)
+}
+
+/// Confirm, on one click, the suggestions that the window showed. Adds a line to the record for each.
+#[tauri::command]
+async fn confirm_survey_suggestions_cmd(
+    app: tauri::AppHandle,
+    project: Project,
+    shown: Vec<project_core::survey_suggestions::Waiting>,
+) -> Result<project_core::survey::Survey, String> {
+    project_dir(&project.path)?;
+    let data = data_dir(&app)?;
+    blocking(move || project_core::survey_suggestions::confirm(&data, &project, &shown, now_secs()))
+        .await?
+}
+
 /// Set a recommended need aside with a reason, or take that back. Adds a line to the record.
 #[tauri::command]
 async fn set_need_aside_cmd(
@@ -2539,6 +2583,9 @@ pub fn run() {
             survey_cmd,
             accept_survey_cmd,
             answer_survey_cmd,
+            survey_suggestions_cmd,
+            allow_survey_suggestions_cmd,
+            confirm_survey_suggestions_cmd,
             set_need_aside_cmd,
             landed_cmd,
             landed_files_cmd,
