@@ -85,7 +85,7 @@ The same view, and each item's page, take your [guidance notes](#guidance-notes)
   (merged, active ≤14 days, idle ≤60, stale), plus open pull requests through `gh` (read-only, 12 s timeout,
   can be switched off under Settings, the gear at the top right).
 - **A folder that is not up to date**: items are read from the folder as it is, on the branch that is checked out. The app never
-  pulls, and fetches only on your [click](#cloud-agents-and-fetching). A project page says how many commits the folder is behind the default branch, and warns when a file with
+  pulls by itself, and fetches only on your [click](#cloud-agents-and-fetching), including **Refresh** on a project's page. A project page says how many commits the folder is behind the default branch, and warns when a file with
   items is newer there (finished work can still show as to do) or was changed on this branch and is not merged yet. Hand to
   agent repeats the warning beside the approve buttons. It compares with what was last fetched, so newer merges are not seen until you fetch.
 - A roadmap item that cites an open PR ("PR 265", "#12") is promoted from Next to Now.
@@ -700,7 +700,7 @@ Under **Advanced, Branches & PRs**:
 - **Under way in draft pull requests** lists open drafts with the items they are for. A cloud agent does not work on this computer, so this is
   how its work shows before it is done. "Not here" means that the folder has no branch of that name. The hand-off tells an agent that it may
   open a draft early; the app opens none.
-- **Fetch from GitHub** downloads what is new, so that "behind the default branch" is up to date. It runs only when you click. It changes none
+- **Fetch from GitHub** downloads what is new, so that "behind the default branch" is up to date. It runs only when you click it, or **Refresh** on the project's page while GitHub lookups are on. It changes none
   of your branches, tags or files, only git's record of the branches on GitHub (`refs/remotes/origin/`). It then reads the project again.
 - It works for an `origin` on github.com, over https, with the sign-in of the `gh` command where one is needed. Branches that were deleted on
   GitHub stay, and one of the lead runner keeps its item on hold until you run `git fetch --prune`. Full rules and limits: [docs/specs/companion.md](docs/specs/companion.md), section 17.

@@ -70,7 +70,13 @@ describe("fetching", () => {
     const all = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const uses = Object.entries(all).filter(([f, text]) => !f.endsWith(".test.ts") && /fetchProject|fetch_cmd/.test(text)).map(([f]) => f.split("/").pop());
     // UpdateButton fetches first, also only on a click (update.test.ts)
-    expect(uses.sort()).toEqual(["CloudWork.tsx", "UpdateButton.tsx", "api.ts"]);
+    expect(uses.sort()).toEqual(["CloudWork.tsx", "ProjectView.tsx", "UpdateButton.tsx", "api.ts"]);
+    // the Refresh of a project's page, only in what its click runs (refresh.test.ts has when and in what order)
+    const page = Object.entries(all).find(([f]) => f.endsWith("ProjectView.tsx"))![1];
+    expect(page.split("fetchProject")).toHaveLength(2);
+    expect(page).toMatch(/const refresh = \(\) => \{[^}]*?api\.fetchProject/);
+    expect(page).toContain("onClick={refresh}");
+    expect(page).not.toContain("refresh()");
     const own = Object.entries(all).find(([f]) => f.endsWith("CloudWork.tsx"))![1];
     const button = own.slice(own.indexOf("export function FetchButton"));
     expect(own.split("fetchProject")).toHaveLength(2);

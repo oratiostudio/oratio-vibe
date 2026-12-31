@@ -308,8 +308,9 @@ owner decided on 2026-12-28: only under a switch of its own, off by default, onl
   (the row's number, the id in the title, or the branch name), its checks, author and age. "Not here" means that the folder has no branch of
   that name. Home's "Running now" says so too. Dependency bumps are left out. The app opens no pull request.
 - **The hand-off** says that an agent may open its pull request early, as a draft.
-- **Fetch from GitHub** is a button. Nothing else calls it: no page load, scan, timer, command line or MCP tool. It takes a project that
-  a new search of the saved folder finds.
+- **Fetch from GitHub** is a button. **Refresh** on a project's page does the same fetch before it reads the project, when GitHub lookups are
+  on and the origin is on github.com; if the fetch fails it still reads, and says so. Pull from GitHub fetches too. Nothing else calls it: no
+  page load, scan, timer, command line or MCP tool. It takes a project that a new search of the saved folder finds.
 - **What it writes:** objects, and `refs/remotes/origin/` with its reflog. It removes no ref. No local branch, tag, working file, index, `FETCH_HEAD`,
   configuration or `origin/HEAD`. All positions are saved, or none, and each only while the one read before still stands.
 - **How the repository's configuration is kept out:** the download runs in an empty temporary git folder in the app's data folder, with its own
