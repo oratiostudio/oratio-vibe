@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { addedSteps, gapsOf, hasGaps, needsAnswers, rowsText, type Gaps } from "../lib/gaps";
 import { emptyAbout, missing, newFiles, wrote, type About, type Created, type Draft } from "../lib/newProject";
 import type { Need } from "../lib/readiness";
-import { openCount, type Survey } from "../lib/survey";
+import { asked, isAnswered, openCount, type Survey } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { Modal } from "./Modal";
 import { AboutForm, Done, Files } from "./NewProject";
@@ -23,8 +23,8 @@ export const keptLeft = (a: About, left: string[]): string[] => left.filter((f) 
 export const keepEditing = (stage: Stage, picked: number, asks: boolean): Stage | null => (stage === "gaps" && picked > 0 ? (asks ? "questions" : "about") : null);
 
 /** What a project under way lacks, and what to do about it. Nothing is written into the project before the owner says yes, after a preview. */
-export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAdd, onClose }: {
-  p: Project; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; onClose: () => void;
+export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAsk, onAdd, onClose }: {
+  p: Project; /** Open the survey at this question. */ onAsk: (question: string) => void; needs: Need[]; survey: Survey; onSaved: (s: Survey) => void; /** Files were created. */ onMade: () => void; onGuardrails: () => void; /** Add these as work items. */ onAdd?: (items: string[]) => void; onClose: () => void;
 }) {
   const [stage, setStage] = useState<Stage>("gaps");
   const [lacking, setLacking] = useState<string[] | null>(null);
@@ -93,7 +93,7 @@ export function FillGaps({ p, needs, survey, onSaved, onMade, onGuardrails, onAd
             <div className="survey-acts"><Button variant="primary" onClick={stay}>Keep editing</Button><Button onClick={leaving}>Leave and lose it</Button></div>
           </div>
         )}
-        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} onAdd={onAdd && ((items) => leave(() => onAdd(items)))} /> : <p role="status">Looking at the files…</p>)
+        {stage === "gaps" ? (gaps ? <GapList gaps={gaps} left={left} asks={asks} head={head} survey={survey} onAsk={(q) => leave(() => onAsk(q))} onLeft={setLeft} onDraft={() => go(asks ? "questions" : "about")} onGuardrails={() => leave(onGuardrails)} onAdd={onAdd && ((items) => leave(() => onAdd(items)))} /> : <p role="status">Looking at the files…</p>)
           : stage === "about" ? <AboutForm about={about} only={only} head={head} onChange={(a) => { setAbout(a); setLeaving(null); }} />
           : stage === "preview" && draft ? <Files draft={draft} head={head} />
           : made ? <Done made={made} steps={addedSteps(made.created, p, !!draft?.envOpen)} head={head} /> : null}
@@ -128,14 +128,34 @@ export function WriteAsk({ files, pr, busy, onYes, onNo }: { files: number; pr: 
   );
 }
 
-export function GapList({ gaps, left, asks, head, onLeft, onDraft, onGuardrails, onAdd }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; onLeft: (left: string[]) => void; onDraft: () => void; onGuardrails: () => void; onAdd?: (items: string[]) => void }) {
+export function GapList({ gaps, left, asks, head, survey, onAsk, onLeft, onDraft, onGuardrails, onAdd }: { gaps: Gaps; /** Files not picked. */ left: string[]; /** The picked files need answers first. */ asks: boolean; head?: React.Ref<HTMLHeadingElement>; survey: Survey; onAsk: (question: string) => void; onLeft: (left: string[]) => void; onDraft: () => void; onGuardrails: () => void; onAdd?: (items: string[]) => void }) {
   const c = useCopy();
   const picked = gaps.files.filter((f) => !left.includes(f.path)).length;
-  if (!hasGaps(gaps)) return <><h3 ref={head} tabIndex={-1}>Nothing here can be filled in</h3><p>Nothing that the app can help with was seen to be missing. What is &quot;not checked&quot; in the list may still be open.</p></>;
+  // the question of a need that is still open, else its first one
+  const questionOf = (need: string) => { const all = asked(survey).filter((q) => q.need === need); return (all.find((q) => !isAnswered(survey, q)) ?? all[0])?.id; };
+  if (!hasGaps(gaps)) return <><h3 ref={head} tabIndex={-1}>Nothing here can be filled in</h3><p>Nothing that the app can help with was seen to be missing. A recommended one that is &quot;not checked&quot; may still be open.</p></>;
   return (
     <>
       <h3 ref={head} tabIndex={-1}>What is missing, and who can put it right</h3>
       <p>Work that is under way can go on. No file that exists is changed.</p>
+      {gaps.unsure.length > 0 && (
+        <section>
+          <h4>Could not be checked</h4>
+          <p className="hsub">These are required, so new items wait for them too.</p>
+          <ul className="survey-list">
+            {gaps.unsure.map((u) => {
+              const q = questionOf(u.id);
+              return (
+                <li key={u.id}>
+                  <div className="hbody"><span className="htitle">{u.ask}</span><span className="hsub">{u.detail}</span></div>
+                  {u.id === "protected" && <Button aria-label={`See Guardrails: ${u.ask}`} onClick={onGuardrails}>See Guardrails</Button>}
+                  {q && <Button aria-label={`Answer: ${u.ask}`} onClick={() => onAsk(q)}>{survey.answers[q] ? "Change the answer" : "Answer"}</Button>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {gaps.files.length > 0 && (
         <fieldset className="gap-files">
           <legend>Files the app can draft</legend>

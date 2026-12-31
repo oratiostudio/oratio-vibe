@@ -8,8 +8,8 @@ import { Modal } from "./Modal";
 import { GrowText } from "./ui";
 
 /** The questions, one at a time. Each answer is saved on its own, so it can be closed and gone on with later. Leaving a changed answer asks first. */
-export function SurveyDialog({ p, survey, suggested, onSaved, onClose }: { p: Project; survey: Survey; /** By question: what an AI tool suggests. Only Save makes it an answer. */ suggested?: Record<string, Suggested>; onSaved: (s: Survey) => void; onClose: () => void }) {
-  const [at, setAt] = useState<string | null>(() => nextOpen(survey, null) ?? asked(survey)[0].id);
+export function SurveyDialog({ p, survey, suggested, start, onSaved, onClose }: { p: Project; survey: Survey; /** The question to open at. */ start?: string; /** By question: what an AI tool suggests. Only Save makes it an answer. */ suggested?: Record<string, Suggested>; onSaved: (s: Survey) => void; onClose: () => void }) {
+  const [at, setAt] = useState<string | null>(() => start ?? nextOpen(survey, null) ?? asked(survey)[0].id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const head = useRef<HTMLHeadingElement>(null);

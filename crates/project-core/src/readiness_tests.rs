@@ -479,3 +479,20 @@ fn secrets_are_met_only_by_an_answer_and_a_gitignore() {
     assert_eq!(state(), Met);
     assert_eq!(f.need("secrets").state, NotChecked);
 }
+
+#[test]
+fn a_saved_sentence_is_said_to_be_one_and_an_empty_risk_file_is_named() {
+    let f = Fix::new();
+    let own: Survey = serde_json::from_str(
+        r#"{"accepted":null,"answers":{"tools":{"choice":"some","text":null,"names":["check the repo as it has the dependencies it needs"],"at":""}},"aside":{}}"#,
+    )
+    .unwrap();
+    let tools = one(&read(&f.project(), None, Some(&own)), "tools");
+    assert_eq!(tools.state, NotChecked);
+    assert!(tools.detail.contains("is a sentence"), "{}", tools.detail);
+    f.put("RISKS.md", "| Risk | Status |\n|---|---|\n");
+    let risks = f.need("risks");
+    assert_eq!(risks.state, Missing);
+    assert_eq!(risks.detail, "RISKS.md has nothing written in it yet");
+    assert_eq!(f.need("decisions").detail, "None were found");
+}

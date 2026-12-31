@@ -281,3 +281,12 @@ fn it_is_said_how_many_items_were_left_out() {
     let sent = facts(data.path(), &p).unwrap();
     assert!(sent.contains("Open items not listed here: 1"), "{sent}");
 }
+
+#[test]
+fn it_is_told_that_an_item_cannot_close_another() {
+    let sent = prompt(TASK, "", &ask("Tidy the list")).unwrap();
+    assert!(
+        sent.contains("never write an ITEM that asks for that"),
+        "{sent}"
+    );
+}

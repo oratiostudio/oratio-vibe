@@ -332,7 +332,7 @@ default branch when it is on GitHub. Risks, decisions, reviewers, GitHub's scans
 - **Optional programs.** Write "optional" after a name ("OBS Studio optional"): it is looked for as well, but never holds the project back.
 - **Documents.** For a project of notes, plans or decisions, choose "Documents or decisions, no app". It is not asked where it runs, and tests on pull
   requests are set aside. Everything else still applies. Choose another kind to have them back.
-- **Fill the gaps**, for a project under way, sorts what is missing by who can put it right. **Files the app can draft:** pick from the design document,
+- **Fill the gaps**, for a project under way, sorts what is missing by who can put it right. **Could not be checked:** required needs the app could not tell, with a button that opens the question behind each. **Files the app can draft:** pick from the design document,
   goals, risks, decisions, `AGENTS.md`, the lead prompt, `.gitignore` and, where no work items were found, a roadmap; answer only what those files need, read each one, then press **Write** and say yes: the app first says that it does not commit or push, and that a pull request is usually needed. The rules are
   those of [New project](#new-project): a file that is there is never changed, and nothing is committed or sent to GitHub. **Only you can do:** the settings on GitHub, with their steps,
   programs to install and a licence. **Work for an agent:** items such as a workflow that runs the tests, to copy into your roadmap or to [add from here](#change-and-add-items). What is "not checked" is not

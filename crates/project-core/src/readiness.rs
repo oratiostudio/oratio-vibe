@@ -392,6 +392,16 @@ fn kind(root: &Path, survey: Option<&Survey>) -> Said {
 fn tools(root: &Path, survey: Option<&Survey>) -> Said {
     let answer = survey.and_then(|s| s.answers.get("tools"));
     let named = answer.map_or(&[][..], |a| &a.names);
+    // saved before such an answer was refused
+    let prose: Vec<String> = named
+        .iter()
+        .filter(|n| toolchain::sentence(n))
+        .cloned()
+        .collect();
+    if !prose.is_empty() {
+        let detail = "A line of your answer is a sentence, not a program's name. Change it to one name or command on each line";
+        return (NotChecked, detail.into(), prose);
+    }
     let (programs, whole) = toolchain::declared_status(root, named);
     let (extra, listed): (Vec<_>, Vec<_>) = programs.into_iter().partition(|p| p.optional);
     // one that it can do without never changes the state
@@ -684,7 +694,12 @@ fn logged(root: &Path, p: &Project, kind: LogKind) -> Said {
     };
     match p.log.iter().filter(|e| e.kind == kind).count() {
         0 if unread() => said(NotChecked, "The file for them could not be read"),
-        0 => said(Missing, "None were found"),
+        0 => match decisions::NAMED.iter().find(|(f, k)| {
+            decisions::kind_of(*k) == Some(kind) && resolve_inside(root, f).is_some()
+        }) {
+            Some((f, _)) => said(Missing, &format!("{f} has nothing written in it yet")),
+            None => said(Missing, "None were found"),
+        },
         n => (Met, format!("{n} written down"), vec![]),
     }
 }

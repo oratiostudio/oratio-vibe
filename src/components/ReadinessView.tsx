@@ -24,7 +24,8 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
   });
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
+  /** The survey is open: at this question, or with `true` where it would start by itself. */
+  const [asking, setAsking] = useState<boolean | string>(false);
   const [filling, setFilling] = useState(false);
   const saved = useRef(false);
   const [ai, setAi] = useState<SurveySuggestions | null>(null);
@@ -32,7 +33,7 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
   const [aiAt, setAiAt] = useState(0);
   // whether the questions are still open when an answer has been saved
   const open = useRef(false);
-  open.current = asking;
+  open.current = !!asking;
   useEffect(() => () => { open.current = false; }, []);
   useEffect(() => {
     let live = true;
@@ -70,8 +71,8 @@ export function ReadinessView({ p, useGh, masked, onGuardrails, onChanged, onAdd
         />
       )}
       {aiError && !masked && <p role="alert">⚠ Your AI tool&apos;s suggestions could not be read: {aiError}</p>}
-      {filling && survey && !masked && <FillGaps p={p} needs={needs} survey={survey} onSaved={(s) => { setSurvey(s); saved.current = true; }} onMade={() => { saved.current = true; }} onGuardrails={() => { shut(); onGuardrails(); }} onClose={shut} onAdd={onAdd && ((items) => { shut(); onAdd(items); })} />}
-      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} suggested={Object.fromEntries((ai?.waiting ?? []).map((w) => [w.question, w]))} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={shut} />}
+      {filling && survey && !masked && <FillGaps p={p} needs={needs} survey={survey} onSaved={(s) => { setSurvey(s); saved.current = true; }} onMade={() => { saved.current = true; }} onGuardrails={() => { shut(); onGuardrails(); }} onAsk={(q) => { shut(); setAsking(q); }} onClose={shut} onAdd={onAdd && ((items) => { shut(); onAdd(items); })} />}
+      {asking && survey && !masked && <SurveyDialog p={p} survey={survey} start={typeof asking === "string" ? asking : undefined} suggested={Object.fromEntries((ai?.waiting ?? []).map((w) => [w.question, w]))} onSaved={(s) => { setSurvey(s); if (open.current) saved.current = true; else again(); }} onClose={shut} />}
     </>
   );
 }
@@ -89,7 +90,7 @@ export function ReadinessCard({ needs, survey, useGh, masked, onGuardrails, onAs
           {!masked && <Button variant={startLabel(survey) === "Change answers" ? "default" : "primary"} onClick={onAsk}>{startLabel(survey)}</Button>}
         </div>
       )}
-      {survey && !masked && needs.some((n) => n.state === "missing") && (
+      {survey && !masked && needs.some((n) => n.state === "missing" || (n.state === "notChecked" && NEED_QUESTIONS[n.id]?.required)) && (
         <div className="survey-start">
           <span>The app can draft the files that are missing, and lists the rest as steps and work items.</span>
           <Button onClick={onFill}>Fill the gaps</Button>

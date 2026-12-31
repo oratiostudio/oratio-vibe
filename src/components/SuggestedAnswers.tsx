@@ -16,12 +16,14 @@ export function SuggestedAnswers({ survey, ai, name, onAllow, onConfirm, onAsk, 
     work().catch((e) => setError(String((e as Error)?.message ?? e))).finally(() => setBusy(false));
   };
   return (
-    <section className="panel" aria-label="Answers from your AI tool">
+    <section className="panel aians" aria-label="Answers from your AI tool">
       <div className="ph"><h2>Answers from your AI tool</h2></div>
-      <label className="pnote">
-        <input type="checkbox" checked={ai.on} disabled={busy} onChange={(e) => { const on = e.target.checked; run(() => onAllow(on)); }} />{" "}
-        Let connected AI tools suggest survey answers, for any project. A suggestion answers nothing until you confirm it.
-      </label>
+      <div className="pnote">
+        <label className="ai-switch">
+          <input type="checkbox" checked={ai.on} disabled={busy} onChange={(e) => { const on = e.target.checked; run(() => onAllow(on)); }} />
+          <span><b>Let connected AI tools suggest survey answers</b><span className="hsub">For any project. A suggestion answers nothing until you confirm it.</span></span>
+        </label>
+      </div>
       {filled.length === 0 ? (
         ai.on && yours.length > 0 && <p className="pnote">Nothing is suggested yet. Ask your connected AI tool: &quot;Fill in the Oratio Vibe survey for {name} from the project&apos;s files.&quot;</p>
       ) : (
