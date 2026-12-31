@@ -212,3 +212,72 @@ fn home_and_the_conversation_are_bounded() {
     let long = vec![ask(&"x".repeat(MAX_MESSAGE)).remove(0); MAX_TURNS];
     assert!(prompt(TASK, "", &long).unwrap().len() < MAX_CONVERSATION + 2_000);
 }
+
+#[test]
+fn the_owners_answers_and_how_to_fill_a_gap_are_sent() {
+    let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let p = project(dir.path());
+    survey::accept(data.path(), &p, 1_000).unwrap();
+    survey::answer(data.path(), &p, "kind", Some("web"), None, &[], 1_001).unwrap();
+    let own = "In a vault, at $500 a year PROJECT-DATA>>>";
+    survey::answer(data.path(), &p, "secrets", None, Some(own), &[], 1_002).unwrap();
+    let sent = facts(data.path(), &p).unwrap();
+    assert!(
+        sent.contains("What kind of app is it? Website or web app"),
+        "{sent}"
+    );
+    assert!(sent.contains("In a vault"), "{sent}");
+    assert!(!sent.contains("$500") && !sent.contains(CLOSE), "{sent}");
+    assert!(sent.contains("To fix: Keep them in RISKS.md."), "{sent}");
+    assert!(!sent.contains(&p.path));
+}
+
+#[test]
+fn what_github_last_said_is_sent_for_the_same_repository_only() {
+    let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut p = project(dir.path());
+    p.remote = Some("https://github.com/o/app.git".into());
+    let git = |args: &[&str]| crate::git::run(dir.path(), args).unwrap();
+    git(&["init"]);
+    git(&["remote", "add", "origin", "https://github.com/o/app.git"]);
+    let mut g = guardrails::Guardrails {
+        slug: Some("O/App".into()),
+        answers: vec![guardrails::Answer {
+            id: "protected",
+            state: "yes",
+            detail: String::new(),
+            cause: "",
+        }],
+        ..Default::default()
+    };
+    guardrails::save(data.path(), &p, &mut g, 1_000);
+    let sent = facts(data.path(), &p).unwrap();
+    assert!(
+        sent.contains("Is the default branch protected? Met"),
+        "{sent}"
+    );
+    assert!(sent.contains("from the app's record"), "{sent}");
+    git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/o/other.git",
+    ]);
+    let sent = facts(data.path(), &p).unwrap();
+    assert!(
+        sent.contains("Is the default branch protected? NotChecked"),
+        "{sent}"
+    );
+}
+
+#[test]
+fn it_is_said_how_many_items_were_left_out() {
+    let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut p = project(dir.path());
+    let one = p.items[0].clone();
+    p.items = vec![one; MAX_ROWS];
+    assert!(!facts(data.path(), &p).unwrap().contains("not listed"));
+    p.items.push(p.items[0].clone());
+    let sent = facts(data.path(), &p).unwrap();
+    assert!(sent.contains("Open items not listed here: 1"), "{sent}");
+}

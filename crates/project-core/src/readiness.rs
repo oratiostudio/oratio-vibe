@@ -97,6 +97,7 @@ struct Asked {
     id: String,
     required: bool,
     ask: String,
+    fix: String,
 }
 
 fn asked(id: &str) -> Option<&'static Asked> {
@@ -109,6 +110,11 @@ fn asked(id: &str) -> Option<&'static Asked> {
 /// The question of a need.
 pub(crate) fn ask_of(id: &str) -> Option<&'static str> {
     asked(id).map(|q| q.ask.as_str())
+}
+
+/// What to do about a need, in the app's words.
+pub(crate) fn fix_of(id: &str) -> Option<&'static str> {
+    asked(id).map(|q| q.fix.as_str())
 }
 
 /// Required needs stay on.

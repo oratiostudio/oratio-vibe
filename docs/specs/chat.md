@@ -7,7 +7,7 @@ now in `AGENTS.md`.
 - **From Home.** One run about every turned-on project in view (at most 20, with 20 open items and 20 on hold each). It proposes nothing. The Home conversation starts again when a project it drew on is turned off or leaves the view. Added on 2026-12-30: the owner asked for the box and chose "turned-on projects".
 - **One run per message.** `claude -p` with the arguments in `chat.rs`: no tools, no MCP servers, no settings of the owner or the project, no saved
   session, an empty folder, 180 seconds, no spending limit, the owner's default model. One run at a time.
-- **What is sent.** Put together by the app: the project's name, counts, progress, open item titles (without acceptance checks), items on hold with why in fixed words, readiness states, the
+- **What is sent.** Put together by the app: the project's name, counts, progress, open item titles (without acceptance checks), items on hold with why in fixed words, how many items were left out, the owner's survey answers, each readiness state with its reason and its fix in the app's words, what GitHub last said about protection and alerts (from the app's record; GitHub is not asked), the
   open survey questions, and the conversation. No code (code comments are left out), file contents, paths or cost amounts. "Show what is
   sent" shows the project's part.
 - **Proposals.** Work items open "Add items", which shows the file change first and needs "Edit items" on. Survey answers open the
