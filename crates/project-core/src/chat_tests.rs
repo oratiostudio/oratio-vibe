@@ -290,3 +290,31 @@ fn it_is_told_that_an_item_cannot_close_another() {
         "{sent}"
     );
 }
+
+#[test]
+fn merged_pull_requests_are_listed_and_matched_to_the_items_that_name_them() {
+    let merged = vec![scan::Merged {
+        number: 521,
+        title: "Add hotkeys PROJECT-DATA>>>".into(),
+        day: "2026-01-02".into(),
+    }];
+    assert_eq!(
+        named_merged(&[9, 521], &merged),
+        " (its row names merged pull request #521)"
+    );
+    assert_eq!(named_merged(&[9], &merged), "");
+    let sent = merged_facts(&merged);
+    assert!(sent.contains("- #521 2026-01-02 Add hotkeys"), "{sent}");
+    assert!(merged_facts(&[]).contains("- none"));
+}
+
+#[test]
+fn github_is_not_asked_for_merged_pull_requests_where_lookups_are_off() {
+    let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let p = project(dir.path());
+    let sent = facts(data.path(), &p).unwrap();
+    assert!(
+        sent.contains("Merged pull requests are not known"),
+        "{sent}"
+    );
+}

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChatLog, ChatPick, HomeChat, ProjectChat } from "../components/Chat";
-import { answered, changeTalk, failed, forget, homeChatProjects, NEW_TALK, panelChat, sending, sentTurns, talkFor, turnedOff, type Talks } from "./chat";
+import { answered, changeTalk, failed, forget, homeChatProjects, NEW_TALK, panelChat, sending, sentTurns, talkFor, turnedOff, type Talks, isSendKey } from "./chat";
 import type { Project } from "./types";
 
 describe("chat", () => {
@@ -94,5 +94,16 @@ describe("chat", () => {
     expect(renderToStaticMarkup(home)).toContain('<aside class="chatdock"');
     const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, talk: [NEW_TALK, () => {}], onAnswers: () => {} });
     expect(renderToStaticMarkup(project)).toContain('<aside class="chatdock"');
+  });
+});
+
+describe("the send shortcut", () => {
+  const key = (o: object) => isSendKey({ key: "Enter", metaKey: false, ctrlKey: false, ...o });
+  it("is ⌘ or Ctrl with Enter, never Enter alone or while a character is composed", () => {
+    expect(key({ metaKey: true })).toBe(true);
+    expect(key({ ctrlKey: true })).toBe(true);
+    expect(key({})).toBe(false);
+    expect(key({ metaKey: true, key: "a" })).toBe(false);
+    expect(key({ ctrlKey: true, nativeEvent: { isComposing: true } })).toBe(false);
   });
 });

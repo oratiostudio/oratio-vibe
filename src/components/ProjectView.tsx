@@ -7,9 +7,9 @@ import { HIDDEN_TEXT, isPrivate } from "../lib/org";
 import { Button, Flash, Label, UnderlineNav } from "@primer/react";
 import { CodeIcon, CommentDiscussionIcon, CopyIcon, PlusIcon, SyncIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "../lib/api";
-import { ago, itemsIn, LANES, projectPrompt, STATE_META, verdictOf, WT_STATUS, wtName } from "../lib/format";
+import { ago, projectPrompt, verdictOf, WT_STATUS, wtName } from "../lib/format";
 import { afterLaunch, toolFor, useTool, type ToCopy } from "../lib/tool";
-import type { Item, LinkWarning, Project, Sel, State, WorktreeInfo, WorktreeList } from "../lib/types";
+import type { Item, LinkWarning, Project, Sel, WorktreeInfo, WorktreeList, LaunchedSession } from "../lib/types";
 import adopterSnippet from "../../crates/project-core/src/adopter_snippet.md?raw";
 import { appendedMessage, hermesWarning, manifestNote } from "../lib/adopter";
 import { ProjectChat, type Talk } from "./Chat";
@@ -28,6 +28,7 @@ import { TimelineView } from "./TimelineView";
 import { groupOf, keepViews, LEVEL_LABELS, pageOf, rowsOf, switchOf, showGroup, shownGroups, showView, START, VIEW_LABELS, type Kept, type ViewId, viewsOf } from "../lib/projectTabs";
 import { useRunData } from "../lib/useRunData";
 import { followItem, rowKeys } from "../lib/follow";
+import { handedItems, itemsInLane, LANE_ORDER, laneMeta, laneOf, leftToCheck, type Handed, type LaneId } from "../lib/lanes";
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
 import { FolderNote } from "./FolderNote";
@@ -112,7 +113,6 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
   const wts = shownWorktrees(wantLive, wtRead, held(`worktrees:true:${p.path}`), held(`worktrees:false:${p.path}`));
   const wtErr = wts ? null : wtRead.error ?? null;
   const none = p.items.length === 0;
-  const step = nextStep(p, masked);
 
   const counts: Partial<Record<ViewId, number>> = {
     run: p.queue.ready.length, git: p.prs.length || p.branches.filter((b) => !b.isDefault && b.status !== "merged").length,
@@ -132,7 +132,12 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
 
   // Previous and Next walk the board column the item sits in, as filtered by the search.
   const picked = tab === "board" && sel?.t === "item" ? p.items.find((i) => i.id === sel.id) : undefined;
-  const column = picked && itemsIn(p, picked.state).filter((i) => matchesQuery(i, query, masked)).map((i) => i.id);
+  // the launches are read again as the view or the open item changes: a hand-over from an item shows at once
+  const [launches, setLaunches] = useState<LaunchedSession[]>([]);
+  useEffect(() => { api.launches(p).then((l) => setLaunches(l.sessions), () => setLaunches([])); }, [p, tab, sel]);
+  const handed = useMemo(() => handedItems(p, launches, Date.now()), [p, launches]);
+  const column = picked && itemsInLane(p, laneOf(picked, handed), handed).filter((i) => matchesQuery(i, query, masked)).map((i) => i.id);
+  const step = nextStep(p, masked, handed);
   const cardOf = () => (sel?.t === "item" ? document.querySelector<HTMLElement>(`.icard[data-item="${CSS.escape(sel.id)}"]`) : null) ?? (tab === "graph" ? graphCard.current?.() ?? null : null);
 
   return (
@@ -173,7 +178,7 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
           <div className="nextstep" role="group" aria-label="Next step">
             <b>Next step</b><span>{step.text}</span>
             {step.button && <Button className="act" onClick={() => (step.kind === "questions" ? questions.ask(p) : jump(step.kind === "gaps" ? "ready" : step.kind === "items" ? "board" : "run"))}>{step.button}</Button>}
-            {alsoReady(p, step) && <button type="button" className="linkbtn small" onClick={() => jump("run")}>{alsoReady(p, step)}</button>}
+            {alsoReady(p, step, handed) && <button type="button" className="linkbtn small" onClick={() => jump("run")}>{alsoReady(p, step, handed)}</button>}
             {questions.failed === p.path && <span className="muted small" role="alert">⚠ Your saved answers could not be read.</span>}
           </div>
         )}
@@ -207,7 +212,7 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
           {tab === "board" && canChange && isDesktop && (
             <div className="iswitch"><div><EditSwitch name={p.name} edit={edit} /></div>{edit.on && <Button leadingVisual={PlusIcon} onClick={() => setAdding([])}>Add items</Button>}</div>
           )}
-          {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} />}
+          {tab === "board" && <Board p={p} sel={sel} onSel={select} wts={wts?.list ?? []} query={query} onQuery={setQuery} masked={masked} handed={handed} />}
           {tab === "graph" && <GraphView p={p} note={note} work={work} sel={sel} onSel={(s, card) => { graphCard.current = card; select(s); }} masked={masked} />}
           {mounted("run") && <div hidden={tab !== "run"}><RunView p={p} useGh={useGh} work={work} data={run} onRefresh={onRefresh} masked={masked} active={tab === "run"} onCost={() => jump("cost")} /></div>}
           {mounted("landed") && <div hidden={tab !== "landed"}><LandedView key={p.path} p={p} useGh={useGh} hidePrivate={hidePrivate} active={tab === "landed"} recordedAt={note?.recordedAt} onItem={(id) => select({ t: "item", id })} /></div>}
@@ -247,24 +252,28 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
 
 const PAGE = 8;
 
-export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
+export function Board({ p, sel, onSel, wts, query, onQuery, masked, handed: given }: {
   p: Project; sel: Sel | null; onSel: (s: Sel) => void; wts: WorktreeInfo[]; query: string; onQuery: (q: string) => void; masked: boolean;
+  /** Who is on which item (see `handedItems`); without it, the claims of the scan alone. */ handed?: Map<string, Handed>;
 }) {
-  const [more, setMore] = useState<Partial<Record<State, boolean>>>({});
+  const handed = useMemo(() => given ?? handedItems(p, [], Date.now()), [given, p]);
+  const [more, setMore] = useState<Partial<Record<LaneId, boolean>>>({});
   const [doneOpen, setDoneOpen] = useState(false);
   const searching = query.trim() !== "";
   // by row, not by id: a card keeps the keyboard's place when a row is added above it
   const keys = useMemo(() => rowKeys(p.items), [p.items]);
-  const lanes = LANES.map((s) => {
-    const total = itemsIn(p, s);
+  const lanes = LANE_ORDER.filter((s) => s !== "check" || itemsInLane(p, s, handed).length > 0).map((s) => {
+    const total = itemsInLane(p, s, handed);
     return { s, total: total.length, all: total.filter((i) => matchesQuery(i, query, masked)) };
   });
   const found = lanes.reduce((n, l) => n + l.all.length, 0);
   // a source line on every card is noise when the whole board comes from one file or section
   const sources = new Set(p.items.map((i) => itemView(i, masked).short ?? ""));
   const showSource = sources.size > 1;
-  // an empty lane shrinks to a narrow strip, so the others get the width (the phone layouts ignore this)
-  const cols = lanes.map((l) => (l.total === 0 && !searching ? "minmax(110px, .4fr)" : "minmax(0, 1fr)")).join(" ");
+  // an empty lane and the folded Done lane shrink to a narrow strip, so the others get the width (the phone layouts ignore this);
+  // a lane with cards is never narrower than they can be read in: the board scrolls sideways instead
+  const narrow = (l: (typeof lanes)[number]) => !searching && (l.total === 0 || (l.s === "done" && !doneOpen));
+  const cols = lanes.map((l) => (narrow(l) ? "minmax(132px, .42fr)" : "minmax(200px, 1fr)")).join(" ");
   return (
     <>
       <div className="boardsearch" role="search">
@@ -275,7 +284,7 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
       </div>
       <div className="board" style={{ "--cols": cols } as React.CSSProperties}>
         {lanes.map(({ s, total, all }) => {
-          const m = STATE_META[s];
+          const m = laneMeta(s);
           const collapsed = s === "done" && !doneOpen;
           const list = collapsed ? [] : more[s] ? all : all.slice(0, PAGE);
           return (
@@ -283,7 +292,7 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
               <h2><span aria-hidden>{m.glyph}</span> {m.label} {searching && <span className="count">{all.length} of {total}</span>}</h2>
               {all.length === 0 && <p className="muted small">{searching && total > 0 ? "No matches." : "Nothing here."}</p>}
               {collapsed && all.length > 0 && <button className="more" onClick={() => setDoneOpen(true)}>Show {all.length} finished</button>}
-              {list.map((i) => <Card key={keys.get(i.id)} i={i} p={p} masked={masked} showSource={showSource} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
+              {list.map((i) => <Card key={keys.get(i.id)} i={i} p={p} masked={masked} showSource={showSource} on={sel?.t === "item" && sel.id === i.id} onSel={onSel} note={s === "check" && !masked ? `Left: ${leftToCheck(i)}` : s === "partial" || s === "todo" ? handed.get(i.id)?.note : undefined} wt={s === "partial" ? wts.find((w) => w.items.includes(i.id)) : undefined} />)}
               {!collapsed && all.length > PAGE && !more[s] && <button className="more" onClick={() => setMore({ ...more, [s]: true })}>+ {all.length - PAGE} more</button>}
             </section>
           );
@@ -293,7 +302,7 @@ export function Board({ p, sel, onSel, wts, query, onQuery, masked }: {
   );
 }
 
-function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean; showSource: boolean }) {
+function Card({ i, p, on, onSel, wt, note, masked, showSource }: { note?: string; i: Item; p: Project; on: boolean; onSel: (s: Sel) => void; wt?: WorktreeInfo; masked: boolean; showSource: boolean }) {
   const open = i.refs.filter((r) => p.prs.some((x) => x.number === r));
   const check = masked ? undefined : i.doneWhen;
   const v = itemView(i, masked);
@@ -303,6 +312,7 @@ function Card({ i, p, on, onSel, wt, masked, showSource }: { i: Item; p: Project
       {((showSource && v.short) || open.length > 0) && (
         <span className="imeta isec"><span>{showSource ? v.short : ""}</span>{open.length > 0 && <b className="prtag">⑂ {open.map((n) => `#${n}`).join(" ")}</b>}</span>
       )}
+      {note && <span className="inote" title={note}>{note}</span>}
       {check && <span className="imeta" title={check}>Done when: {check}</span>}
       {wt && <span className="imeta wtline">{worktreeText(wt, masked)}</span>}
     </button>

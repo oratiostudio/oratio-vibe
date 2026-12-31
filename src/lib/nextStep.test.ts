@@ -29,3 +29,12 @@ describe("the next step of a project", () => {
     expect(nextStep(project({ unanswered: 2 }), true)).toEqual({ kind: "questions", text: "Questions unanswered", button: undefined });
   });
 });
+
+describe("ready items an agent already has", () => {
+  it("says how many of them were handed over before", () => {
+    const p = project();
+    const sent = new Map([[p.queue.ready[0].id, {}]]);
+    expect(nextStep(p, false, sent)?.text).toBe("1 ready to hand to an agent, 1 of them already in an earlier hand-over");
+    expect(nextStep(p, false, new Map())?.text).toBe("1 ready to hand to an agent");
+  });
+});

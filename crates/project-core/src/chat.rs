@@ -14,7 +14,7 @@ use crate::readiness::NeedState;
 use crate::spot::clean_note;
 use crate::survey::{self, Survey};
 use crate::survey_suggestions::Waiting;
-use crate::{guardrails, readiness, record, settings, Kind, Project, State};
+use crate::{guardrails, readiness, record, scan, settings, Kind, Project, State};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,6 +50,7 @@ ITEM: <one work item>\n\
 ANSWER: <question id> | <choice id> | <why>\n\
 An ITEM is new work to add. You cannot close, remove, merge or change an item that is already listed, so never write an ITEM that asks for that: \
 say in your text which ones the owner could change, and that they do it themselves.\n\
+To check the roadmap against the pull requests, compare the open items with the merged ones. An item that names a merged pull request, or clearly describes the same work as one, may be finished: list those with the number and say it is for the owner to check, because a merge does not prove the item is done.\n\
 A proposal changes nothing: the owner sees it and decides. Never propose an answer the facts and the conversation do not support.";
 
 const HOME_TASK: &str = "You help the owner of several software projects, who is not a professional programmer, to understand them and decide what to do next.\n\
@@ -185,11 +186,18 @@ fn facts_up_to(data_dir: &Path, p: &Project, rows: usize, asks: bool) -> Result<
     if tracked().next().is_some() {
         out += &format!("Progress shown in the app: {}% done\n", p.percent);
     }
+    // asked only for a project's own chat, and only where GitHub lookups are on and answered
+    let merged =
+        (asks && p.gh == "ok").then(|| scan::read_merged(Path::new(&p.path), p.remote.as_deref()));
     out += "\nOpen items:\n";
     let open = || tracked().filter(|i| i.state != State::Done);
     for i in open().take(rows) {
         // the title: an acceptance check can hold commands and paths
-        out += &format!("- [{}] {}\n", state_word(i.state), line(i.title()));
+        out += &format!("- [{}] {}", state_word(i.state), line(i.title()));
+        if let Some(Some(merged)) = &merged {
+            out += &named_merged(&i.refs, merged);
+        }
+        out.push('\n');
     }
     out += &left_out("Open items", open().count(), rows);
     out += "\nReady to hand to an agent: ";
@@ -207,10 +215,16 @@ fn facts_up_to(data_dir: &Path, p: &Project, rows: usize, asks: bool) -> Result<
             out += &format!("- {ask} {}\n", line(&words));
         }
     }
+    match &merged {
+        Some(Some(merged)) => out += &merged_facts(merged),
+        Some(None) => out += "\nMerged pull requests could not be read from GitHub just now.\n",
+        None if asks => out += "\nMerged pull requests are not known: GitHub was not asked.\n",
+        None => {}
+    }
     let github = guardrails::remembered(data_dir, p);
     out += "\nReadiness:\n";
     if let Some((_, at)) = &github {
-        out += &format!("(What GitHub said is from the app's record, last changed {at}; it was not asked again.)\n");
+        out += &format!("(The GitHub settings under Readiness are from the app's record, last changed {at}. That date says nothing about how current the items or pull requests are.)\n");
     }
     for n in readiness::read(p, github.as_ref().map(|(g, _)| g), Some(&survey)) {
         let Some(ask) = readiness::ask_of(&n.id) else {
@@ -232,6 +246,33 @@ fn facts_up_to(data_dir: &Path, p: &Project, rows: usize, asks: bool) -> Result<
         }
     }
     Ok(out.replace("PROJECT-DATA", "PROJECT_DATA"))
+}
+
+/// Said beside an open item whose row names pull requests that are merged.
+fn named_merged(refs: &[u32], merged: &[scan::Merged]) -> String {
+    let named: Vec<String> = refs
+        .iter()
+        .filter(|n| merged.iter().any(|m| m.number == **n))
+        .map(|n| format!("#{n}"))
+        .collect();
+    if named.is_empty() {
+        return String::new();
+    }
+    format!(" (its row names merged pull request {})", named.join(", "))
+}
+
+fn merged_facts(merged: &[scan::Merged]) -> String {
+    let mut out = format!(
+        "\nPull requests merged on GitHub, read just now, newest first, at most {} (day in UTC):\n",
+        scan::MAX_MERGED
+    );
+    for m in merged {
+        out += &format!("- #{} {} {}\n", m.number, m.day, line(&m.title));
+    }
+    if merged.is_empty() {
+        out += "- none\n";
+    }
+    out
 }
 
 /// Said where rows were cut, so that the list is not taken to be whole.

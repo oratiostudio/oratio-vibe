@@ -40,3 +40,7 @@ export const turnedOff = (talks: Talks, home: Talking, path: string): { talks: T
 /** Which chat the side panel holds. It is on every screen of the desktop app, but not under Hide private. */
 export const panelChat = (desktop: boolean, hidePrivate: boolean, projectPage: boolean): "project" | "all" | null =>
   !desktop || hidePrivate ? null : projectPage ? "project" : "all";
+
+/** ⌘ Enter, or Ctrl Enter on Windows and Linux, sends. Enter alone starts a new line, and a key that ends a composed character is left alone. */
+export const isSendKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; nativeEvent?: { isComposing?: boolean } }): boolean =>
+  e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent?.isComposing;

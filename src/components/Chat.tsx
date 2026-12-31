@@ -2,7 +2,7 @@ import { Button, IconButton } from "@primer/react";
 import { ChevronDownIcon, ChevronUpIcon, CommentDiscussionIcon } from "@primer/octicons-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { answered, failed, forget, homeChatProjects, MAX_HOME_PROJECTS, MAX_MESSAGE, sending, sentTurns, type ChatReply, type ChatTurn, type Talking } from "../lib/chat";
+import { answered, failed, forget, homeChatProjects, isSendKey, MAX_HOME_PROJECTS, MAX_MESSAGE, sending, sentTurns, type ChatReply, type ChatTurn, type Talking } from "../lib/chat";
 import type { WaitingAnswer } from "../lib/survey";
 import type { Project } from "../lib/types";
 import { GrowText } from "./ui";
@@ -34,8 +34,9 @@ function Box({ talk: [state, change], about, ask, placeholder, onItems, onAnswer
     <>
       {turns.length > 0 && <div ref={log} className="chatlog" tabIndex={0}><ChatLog turns={turns} onItems={onItems} onAnswers={onAnswers} /></div>}
       <form className="chatform" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <GrowText aria-label="Your message" placeholder={`${placeholder} Never put a password or key here.`} value={text} onText={(v) => change((t) => ({ ...t, text: v }))} />
-        <Button className="chatsend" type="submit" variant="primary" disabled={busy || !text.trim() || text.length > MAX_MESSAGE}>{busy ? "Waiting…" : "Send"}</Button>
+        <GrowText aria-label="Your message" placeholder={`${placeholder} Never put a password or key here.`} value={text} onText={(v) => change((t) => ({ ...t, text: v }))}
+          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); send(); } }} />
+        <Button className="chatsend" type="submit" title="Send with ⌘ Enter, or Ctrl Enter on Windows and Linux" variant="primary" disabled={busy || !text.trim() || text.length > MAX_MESSAGE}>{busy ? "Waiting…" : "Send"}</Button>
       </form>
       {text.length > MAX_MESSAGE && <p className="small" role="alert">⚠ At most {MAX_MESSAGE} characters.</p>}
       {error && <p role="alert">⚠ {error}</p>}
@@ -84,7 +85,7 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers, onOff }: {
   );
   const note = (
     <p className="muted small">
-      Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets the project&apos;s name, progress, item titles, what is on hold, your survey answers, what is missing and how to fix it, what GitHub last said about its protection, and this conversation: no code, no file contents, no costs. The conversation is not saved.
+      Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets the project&apos;s name, progress, item titles, what is on hold, your survey answers, what is missing and how to fix it, what GitHub last said about its protection, where GitHub lookups are on the last 30 merged pull requests (number, day and title, asked when you send), and this conversation: no code, no file contents, no costs. The conversation is not saved.
     </p>
   );
   return (

@@ -27,7 +27,7 @@ Taken with made-up projects and made-up pull requests, in a browser. Session lis
 
 ![Projects](docs/screenshots/projects.png)
 
-**Board** (under Work): one project as four lanes of compact cards, with a search box that filters them by id, title and section.
+**Board** (under Work): one project as four lanes of compact cards, with a search box that filters them by id, title and section. An item that was handed to an agent on its own from the app in the last 14 days, or that an open pull request or agent branch claims, stands under Now; one listed in an approved run waits under Next and says so. A fifth lane, ◆ Needs your check, appears for rows that say “Built … Left: …”, and each card there shows what is left.
 Clicking a card opens its details in a large dialog: the whole text of the row, its section, file and line, and the ids it
 mentions, with the Open in VS Code, Open in Claude and Copy prompt buttons, and Previous and Next (or the arrow keys) within
 the column. With **Hide private** on, every view of a private, internal or unknown-visibility repository's page is masked, as are its cards
@@ -115,7 +115,7 @@ Progress = (done + ½ × partly) ÷ all tracked items.
 
 | Tab | View | Shows |
 |---|---|---|
-| Work (opens first) | Board | Four lanes: ▶ Now, ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. **Graph** is a switch on this page. |
+| Work (opens first) | Board | Lanes: ▶ Now (also what was handed to an agent or claimed), ◆ Needs your check (only when a row says “Built … Left: …”), ○ Next, ■ Blocked, ✓ Done (collapsed), with search. Click a card for its details. **Graph** is a switch on this page. |
 | Work | Board, Graph | Five steps in a row (Approve, Build, Checks, Review, Merge) with the work in motion on them. See [Graph](#graph-where-the-work-stands). |
 | Work | Hand to agent | The work queue: unfinished items that are ready to start, in order, with the ones that cannot be started listed as on hold and why. Approve it once, then hand it to a coding session; afterwards it shows the session's run ledger. See [Hand to agent](#hand-to-agent-give-a-queue-to-a-coding-session). |
 | Work | Priorities | Each open item with its goal, rough value and effort, what is missing, and what is in the first release. See [Priorities and first version](#priorities-and-first-version). **Milestones** is a switch on this page where the files name any. |
@@ -189,7 +189,7 @@ Two panels say what happened while you were away. They are put together from fac
 A chat panel is on the right of every screen. On a project's page you ask Claude Code about that project; the conversation stays as you move between tabs and projects, until the app closes. It is off until you turn it on for the project. The
 panel on every other screen asks about all the projects you turned on, at once, and lets you choose them there. Each message
 runs Claude Code once on your account, without tools or a spending limit, with the project's item titles, what is on hold, your survey answers,
-what is missing and how to fix it, and what GitHub last said about protection: no code, file contents or costs. A proposed item or answer is saved only when you confirm it. See [docs/specs/chat.md](docs/specs/chat.md).
+what is missing and how to fix it, what GitHub last said about protection, and, in a project's own chat where GitHub lookups are on, its last 30 merged pull requests (number, day and title), so that you can ask it to check the roadmap against them: no code, file contents or costs. A proposed item or answer is saved only when you confirm it. See [docs/specs/chat.md](docs/specs/chat.md).
 
 ### The program lead
 
