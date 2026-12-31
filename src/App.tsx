@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { changeTalk, dockOpen, NEW_TALK, talkFor, turnedOff, type Talks, type Talking } from "./lib/chat";
+import { changeTalk, NEW_TALK, panelChat, talkFor, turnedOff, type Talks, type Talking } from "./lib/chat";
 import { BaseStyles, Button, Flash, IconButton, SegmentedControl, TextInput, ThemeProvider } from "@primer/react";
-import { DeviceDesktopIcon, FileDirectoryIcon, CommentDiscussionIcon, GearIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
+import { DeviceDesktopIcon, FileDirectoryIcon, GearIcon, MoonIcon, SearchIcon, SunIcon } from "@primer/octicons-react";
 import { api, isDesktop } from "./lib/api";
 import { pages } from "./lib/cache";
 import { useTheme, type ThemeChoice } from "./lib/theme";
@@ -11,6 +11,7 @@ import { applyHolds } from "./lib/programme";
 import { waitText } from "./lib/checks";
 import { useAmounts } from "./lib/amounts";
 import type { Project } from "./lib/types";
+import { HomeChat } from "./components/Chat";
 import { Home } from "./components/Home";
 import { Programmes } from "./components/Programmes";
 import { ProjectList } from "./components/ProjectList";
@@ -65,7 +66,6 @@ export default function App() {
     setTalks((m) => turnedOff(m, NEW_TALK, path).talks);
     homeTalk[1]((h) => turnedOff({}, h, path).home);
   };
-  const [dockChoice, setDockChoice] = useState<boolean | null>(null);
   // the group whose projects are shown, set from Program; the menu entry always shows every project
   const [group, setGroup] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -110,11 +110,9 @@ export default function App() {
   const shown = open?.path ?? null;
   useEffect(() => { api.watchScreen(shown).catch(() => {}); }, [shown]);
 
-  const onProject = !!(open && slot?.data);
-  // the panel is for a checked-out project's page and for Home with something to ask about
-  const dockable = isDesktop && !hidePrivate.hidden && !settings && !(r.unread && view !== "live")
-    && (onProject ? !slot!.data!.remoteOnly : !open && view === "home" && counts.projects > 0);
-  const docked = dockable && dockOpen(dockChoice, onProject, window.innerWidth);
+  // the page of a checked-out project has its own chat; every other screen asks about all the projects turned on
+  const chat = panelChat(isDesktop, hidePrivate.hidden, !settings && !(r.unread && view !== "live") && !!(open && slot?.data && !slot.data.remoteOnly));
+  const projects = useMemo(() => Object.values(r.slots).flatMap((x) => (x.data ? [x.data] : [])), [r.slots]);
 
   return (
     <ThemeProvider colorMode={choice === "system" ? "auto" : choice === "light" ? "day" : "night"}>
@@ -133,7 +131,6 @@ export default function App() {
             </div>
             <span className="spacer" />
             <div className="themebox">
-            {dockable && <Button leadingVisual={CommentDiscussionIcon} aria-pressed={docked} onClick={() => setDockChoice(!docked)}>Chat</Button>}
             <IconButton icon={GearIcon} aria-label="Settings" aria-current={settings ? "page" : undefined} variant={settings ? "default" : "invisible"} onClick={() => setSettings(true)} />
             <SegmentedControl aria-label="Color theme" onChange={(i) => setChoice(THEMES[i])}>
               <SegmentedControl.Button selected={choice === "system"} leadingVisual={DeviceDesktopIcon}>System</SegmentedControl.Button>
@@ -155,7 +152,7 @@ export default function App() {
             ) : r.unread && view !== "live" ? (
               <div className="empty">Nothing was read since the app was opened, because reading is paused. Scan reads everything once.</div>
             ) : open && slot?.data ? (
-              <ProjectView key={open.path} chat={docked ? [talkFor(talks, open.path), (change) => changeProjectTalk(open.path, change)] : undefined} onChatOff={chatOff} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} initialItem={open.item} initialAdd={open.add} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
+              <ProjectView key={open.path} chat={chat === "project" ? [talkFor(talks, open.path), (change) => changeProjectTalk(open.path, change)] : undefined} onChatOff={chatOff} warnings={warningsFor(links, slot.data)} p={held && held.p.path === slot.data.path ? held.p : slot.data} note={r.notes[open.path]} work={r.work} initialItem={open.item} initialAdd={open.add} loading={!!slot.loading} useGh={r.useGh} hidePrivate={hidePrivate.hidden} onBack={() => setOpen(null)} onRefresh={() => { void r.refresh(open.path).then(() => pages.expire(open.path)); }} />
             ) : view === "org" ? (
               <OrgView slots={orgSlots} groups={programmes.list} scanning={r.scanning} onShowGroup={(name) => { setGroup(name); setView("projects"); }} remote={remote} useGh={r.useGh} links={links} themeTick={tick} hidePrivate={hidePrivate.hidden} onOpen={(path) => setOpen({ path })} />
             ) : view === "program" ? (
@@ -169,13 +166,14 @@ export default function App() {
             ) : view === "agents" ? (
               <AgentsView slots={r.slots} useGh={r.useGh} hidePrivate={hidePrivate.hidden} />
             ) : (
-              <Home chat={homeTalk} chatDocked={docked} onChatOff={chatOff} onAnswered={(path) => { void r.refresh(path).then(() => pages.expire(path)); }} drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
+              <Home onAnswered={(path) => { void r.refresh(path).then(() => pages.expire(path)); }} drafts={<AiDraftsNote state={drafts.state} hidePrivate={hidePrivate.hidden} onOpen={showDrafts} />} paused={r.paused} notes={r.notes} work={r.work} pick={pick} onPick={setPick} needSlots={orgSlots} remoteMissed={remote.unreadable + remote.skipped} remoteState={remote.state} useGh={r.useGh} hidePrivate={hidePrivate.hidden} slots={r.slots} scanning={r.scanning} programmes={programmes} onOpen={(path, item) => setOpen({ path, item })} />
             )}
             </Paused.Provider>
             {/* the new files show after everything was read again; the page opens when that has the project */}
             {listing && drafts.state && <AiDraftsDialog shown={(path) => !!r.slots[path]?.data} state={drafts.state} hidePrivate={hidePrivate.hidden} onChange={drafts.set} onReview={(d) => { setListing(false); setIdea(d); setCreating(true); }} onAdd={(d) => { setListing(false); setOpen({ path: d.project!, add: d.items }); }} onClose={() => setListing(false)} />}
             {creating && <NewProject idea={idea} hidePrivate={hidePrivate.hidden} onClose={endNew} onOpen={(path) => { endNew(); if (r.root) void r.scan(r.root); setOpen({ path }); }} />}
           </main>
+          {chat === "all" && <HomeChat projects={projects} talk={homeTalk} onOff={chatOff} />}
           </div>
         </div>
       </BaseStyles>

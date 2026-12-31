@@ -1,4 +1,5 @@
-import { Button } from "@primer/react";
+import { Button, IconButton } from "@primer/react";
+import { ChevronDownIcon, ChevronUpIcon, CommentDiscussionIcon } from "@primer/octicons-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { answered, failed, forget, homeChatProjects, MAX_HOME_PROJECTS, MAX_MESSAGE, sending, sentTurns, type ChatReply, type ChatTurn, type Talking } from "../lib/chat";
@@ -32,29 +33,34 @@ function Box({ talk: [state, change], about, ask, placeholder, onItems, onAnswer
   return (
     <>
       {turns.length > 0 && <div ref={log} className="chatlog" tabIndex={0}><ChatLog turns={turns} onItems={onItems} onAnswers={onAnswers} /></div>}
-      <form className="survey-own" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <label className="survey-own">
-          <span>{placeholder} Never put a password or key here.</span>
-          <GrowText value={text} onText={(v) => change((t) => ({ ...t, text: v }))} />
-        </label>
-        {text.length > MAX_MESSAGE && <span role="alert">⚠ At most {MAX_MESSAGE} characters.</span>}
-        <div className="survey-acts"><Button type="submit" variant="primary" disabled={busy || !text.trim() || text.length > MAX_MESSAGE}>{busy ? "Waiting for Claude Code…" : "Send"}</Button></div>
+      <form className="chatform" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <GrowText aria-label="Your message" placeholder={`${placeholder} Never put a password or key here.`} value={text} onText={(v) => change((t) => ({ ...t, text: v }))} />
+        <Button className="chatsend" type="submit" variant="primary" disabled={busy || !text.trim() || text.length > MAX_MESSAGE}>{busy ? "Waiting…" : "Send"}</Button>
       </form>
+      {text.length > MAX_MESSAGE && <p className="small" role="alert">⚠ At most {MAX_MESSAGE} characters.</p>}
       {error && <p role="alert">⚠ {error}</p>}
-      {children}
+      <details className="chatsent">
+        <summary>What is sent</summary>
+        {children}
+      </details>
     </>
   );
 }
 
-/** A box in the page, or the panel docked beside it. */
-function Frame({ title, dock, children }: { title: string; dock?: boolean; children: ReactNode }) {
+/** The panel docked beside the page. The arrow folds it to its title. */
+function Frame({ title, children }: { title: string; children: ReactNode }) {
+  const [folded, setFolded] = useState(false);
   const inside = (
     <>
-      <div className="ph"><h2>{title}</h2></div>
-      <div className="chatbody">{children}</div>
+      <div className="ph chathead">
+        <CommentDiscussionIcon />
+        <h2>{title}</h2>
+        <IconButton icon={folded ? ChevronDownIcon : ChevronUpIcon} aria-label={folded ? "Show the chat" : "Hide the chat"} aria-expanded={!folded} variant="invisible" onClick={() => setFolded(!folded)} />
+      </div>
+      {!folded && <div className="chatbody">{children}</div>}
     </>
   );
-  return dock ? <aside className="chatdock" aria-label={title}>{inside}</aside> : <section className="panel chatpanel" aria-label={title}>{inside}</section>;
+  return <aside className={folded ? "chatdock folded" : "chatdock"} aria-label={title}>{inside}</aside>;
 }
 
 /** Ask about one project, in the panel beside its page. Off until turned on here. A proposal only opens the preview that would save it. */
@@ -82,10 +88,9 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers, onOff }: {
     </p>
   );
   return (
-    <Frame title="Ask about this project" dock>
-      {on && <p className="small">Included: <b>{p.name}</b>.</p>}
+    <Frame title={`Ask Claude Code about ${p.name}`}>
       {on ? (
-        <Box talk={talk} about={[p.path]} ask={(t) => api.sendChat(p, t)} placeholder="What do you want to know?" onItems={onItems} onAnswers={onAnswers}>
+        <Box talk={talk} about={[p.path]} ask={(t) => api.sendChat(p, t)} placeholder="Ask about this project, such as “What should I deal with first?”" onItems={onItems} onAnswers={onAnswers}>
           {toggle}
           {note}
           <div><button type="button" className="linkbtn small" onClick={() => { if (facts === null) api.chatFacts(p).then(setFacts, fail); else setFacts(null); }}>{facts === null ? "Show what is sent about the project" : "Hide what is sent"}</button></div>
@@ -105,7 +110,7 @@ export function ChatPick({ projects, on, onChange }: { projects: Project[]; on: 
     <>
       <p className="small">
         {about.length ? <>Answering about <b>{about.slice(0, MAX_HOME_PROJECTS).map((p) => p.name).join(", ")}</b>.</> : "No project is turned on yet."}
-        {about.length > MAX_HOME_PROJECTS && ` ${about.length - MAX_HOME_PROJECTS} more are left out; choose a project or group under Show.`}
+        {about.length > MAX_HOME_PROJECTS && ` ${about.length - MAX_HOME_PROJECTS} more are left out; turn some off to reach them.`}
       </p>
       <details className="small" open={!about.length}>
         <summary>Choose projects ({about.length} of {checkouts.length} on)</summary>
@@ -119,8 +124,8 @@ export function ChatPick({ projects, on, onChange }: { projects: Project[]; on: 
   );
 }
 
-/** Ask about several projects, at the top of Home: only those the owner turned on, here or on their own page. */
-export function HomeChat({ projects, hidden, talk, dock, onOff }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk; /** Beside the page instead of at its top. */ dock?: boolean; onOff?: (path: string) => void }) {
+/** Ask about several projects, on every screen but a project's page: only those the owner turned on, here or on their own page. */
+export function HomeChat({ projects, hidden, talk, onOff }: { projects: Project[]; /** Hide private. */ hidden?: boolean; talk: Talk; onOff?: (path: string) => void }) {
   const [on, setOn] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.chatList().then(setOn, (e) => setError(message(e))); }, []);
@@ -136,10 +141,10 @@ export function HomeChat({ projects, hidden, talk, dock, onOff }: { projects: Pr
   useEffect(() => { if (on !== null) change((t) => forget(t, JSON.parse(covered) as string[])); }, [on, covered, change]);
   if (hidden) return null;
   return (
-    <Frame title="Ask about your projects" dock={dock}>
+    <Frame title="Ask Claude Code about your projects">
       {on === null ? <p className="muted small">Reading…</p> : <ChatPick projects={projects} on={on} onChange={allow} />}
       {about.length > 0 && (
-        <Box talk={talk} about={paths} ask={(t) => api.sendHomeChat(about, t)} placeholder="Which project needs you, and why?">
+        <Box talk={talk} about={paths} ask={(t) => api.sendHomeChat(about, t)} placeholder="Ask about your projects, such as “Which one needs me first, and why?”">
           <p className="muted small">
             Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets each project&apos;s name, progress, item titles, what is on hold and what is missing: no code, file contents or costs.
           </p>

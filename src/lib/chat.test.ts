@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChatLog, ChatPick, HomeChat, ProjectChat } from "../components/Chat";
-import { answered, changeTalk, dockOpen, failed, forget, homeChatProjects, NEW_TALK, sending, sentTurns, talkFor, turnedOff, type Talks } from "./chat";
+import { answered, changeTalk, failed, forget, homeChatProjects, NEW_TALK, panelChat, sending, sentTurns, talkFor, turnedOff, type Talks } from "./chat";
 import type { Project } from "./types";
 
 describe("chat", () => {
@@ -82,16 +82,15 @@ describe("chat", () => {
     expect(turnedOff(talks, other, "/a").home).toBe(other);
   });
 
-  it("opens the panel by itself only on a project page with room, then as the owner chose", () => {
-    expect(dockOpen(null, true, 1440)).toBe(true);
-    expect(dockOpen(null, true, 900)).toBe(false);
-    expect(dockOpen(null, false, 1440)).toBe(false);
-    expect(dockOpen(false, true, 1440)).toBe(false);
-    expect(dockOpen(true, false, 900)).toBe(true);
+  it("has a chat on every screen of the desktop app, a project's own on its page, and none under Hide private", () => {
+    expect(panelChat(true, false, false)).toBe("all");
+    expect(panelChat(true, false, true)).toBe("project");
+    expect(panelChat(true, true, true)).toBeNull();
+    expect(panelChat(false, false, false)).toBeNull();
   });
 
   it("draws the panel beside the page", () => {
-    const home = createElement(HomeChat, { projects: [], dock: true, talk: [NEW_TALK, () => {}] });
+    const home = createElement(HomeChat, { projects: [], talk: [NEW_TALK, () => {}] });
     expect(renderToStaticMarkup(home)).toContain('<aside class="chatdock"');
     const project = createElement(ProjectChat, { p: { path: "/a", name: "a" } as Project, talk: [NEW_TALK, () => {}], onAnswers: () => {} });
     expect(renderToStaticMarkup(project)).toContain('<aside class="chatdock"');
