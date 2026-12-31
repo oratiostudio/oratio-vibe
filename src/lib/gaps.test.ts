@@ -16,6 +16,14 @@ describe("filling the gaps", () => {
     expect(g.rows).toHaveLength(2);
     expect(g.rows.join()).toMatch(/success check.*runs the tests/);
   });
+  it("lists a required need that could not be checked, with a way to its question", () => {
+    const g = gapsOf([need("tools", "notChecked"), need("alerts", "notChecked")], []);
+    expect(g.unsure.map((u) => u.id)).toEqual(["tools"]);
+    expect(hasGaps(g)).toBe(true);
+    const survey = { accepted: "x", answers: {}, aside: {} };
+    const shown = renderToStaticMarkup(createElement(GapList, { gaps: g, left: [], asks: false, survey, onAsk: () => {}, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {} }));
+    expect(shown).toMatch(/Could not be checked.*programs it needs.*>Answer</);
+  });
   it("takes \"Keep editing\" to where the text is", () => {
     expect(keepEditing("gaps", 5, false)).toBe("about");
     // files picked since may need answers first
@@ -38,7 +46,7 @@ describe("filling the gaps", () => {
   });
   it("offers a roadmap where there is none", () => {
     expect(gapsOf([], ["ROADMAP.md"]).files.map((f) => f.path)).toEqual(["ROADMAP.md"]);
-    expect(hasGaps(gapsOf([need("kind", "notChecked")], []))).toBe(false);
+    expect(hasGaps(gapsOf([need("risks", "notChecked")], []))).toBe(false);
   });
   it("asks for more than a .gitignore when Git keeps a file with secrets", () => {
     expect(gapsOf([need("secrets")], [".gitignore"]).rows).toEqual([]);
@@ -60,11 +68,11 @@ describe("filling the gaps", () => {
   });
   it("shows the three parts and copies the work as open lines", () => {
     const gaps = gapsOf([need("purpose"), need("tests"), need("alerts")], ["docs/DESIGN.md"]);
-    const html = renderToStaticMarkup(createElement(GapList, { gaps, left: ["docs/DESIGN.md"], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {} }));
+    const html = renderToStaticMarkup(createElement(GapList, { survey: { accepted: null, answers: {}, aside: {} }, onAsk: () => {}, gaps, left: ["docs/DESIGN.md"], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {} }));
     for (const has of ["Files the app can draft", "a few questions come first", "Only you can do", "Dependabot", "Work for an agent", "You see the change before it is saved"]) expect(html).toContain(has);
     expect(html).not.toContain("checked=");
     expect(html).not.toContain("Add to the roadmap");
-    expect(renderToStaticMarkup(createElement(GapList, { gaps, left: [], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {}, onAdd: () => {} }))).toContain("Add to the roadmap");
+    expect(renderToStaticMarkup(createElement(GapList, { survey: { accepted: null, answers: {}, aside: {} }, onAsk: () => {}, gaps, left: [], asks: true, onLeft: () => {}, onDraft: () => {}, onGuardrails: () => {}, onAdd: () => {} }))).toContain("Add to the roadmap");
     expect(rowsText(["A", "B"])).toBe("- [ ] A\n- [ ] B");
   });
 });

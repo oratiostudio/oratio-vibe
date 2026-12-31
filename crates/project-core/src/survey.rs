@@ -11,7 +11,7 @@ use crate::readiness;
 use crate::record::{self, Event, Log};
 use crate::share::WITHHELD;
 use crate::spot::clean_note;
-use crate::toolchain::{optional_name, program_name};
+use crate::toolchain::{optional_name, program_name, sentence};
 use crate::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -384,6 +384,12 @@ pub fn accept(data_dir: &Path, project: &Project, now: i64) -> Result<Survey, St
 fn names_of(names: &[String]) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = vec![];
     for n in names {
+        if sentence(&clean_note(n)) {
+            return Err(format!(
+                "\"{}\" reads as a sentence: write one program's name or command on each line",
+                clean_note(n)
+            ));
+        }
         let name = program_name(&clean_note(n)).ok_or_else(|| {
             format!(
                 "\"{}\" is not a program's name: write short text, not a path",

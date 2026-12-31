@@ -132,6 +132,7 @@ build commands open. A roadmap is offered only where no work items were found. `
 a draft of it that goes by what is there. *Only you*: GitHub's settings with their steps, programs to install, a licence. *Work for an agent*: fixed
 texts to copy into the roadmap or, since MP11, to add from the app. A file that exists but falls short, such as a design document without a heading, becomes work, not a draft. What is "not checked" is not
 offered.
+Changed 2026-12-30: a *required* need that is "not checked" is listed first, apart, with a button that opens its question, because it holds back new items too.
 
 **As built (the hold, with MP11).** "Add items" waits for every required need that is missing or not checked. An unprotected or unread default branch is judged as over MCP: only when
 GitHub said that it is not protected. A project that has work items can set the hold aside with a reason, kept in the record as `newItems` and taken back in the same place; one without items

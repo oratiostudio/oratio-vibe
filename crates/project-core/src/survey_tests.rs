@@ -534,3 +534,17 @@ fn a_scan_of_a_checkout_counts_its_open_questions() {
     let p = crate::scan::scan_project(&dir.path().to_string_lossy(), &options).unwrap();
     assert!(p.unanswered > 0);
 }
+
+#[test]
+fn a_sentence_is_not_taken_as_a_programs_name() {
+    let sent = |name: &str| checked("tools", Some("some"), None, &[name.into()]);
+    let refused = sent("check the repo as it has the dependencies it needs");
+    assert!(refused.unwrap_err().contains("reads as a sentence"));
+    for name in [
+        "gh",
+        "SQL Server Management Studio",
+        "Android Studio (optional)",
+    ] {
+        assert!(sent(name).is_ok(), "{name}");
+    }
+}

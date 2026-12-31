@@ -83,8 +83,13 @@ export function GrowText({ oneLine, onText, ...rest }: { value: string; oneLine?
       el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
     };
     fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    // a box in a dialog that is not shown yet has no height to measure: fit again once it has a width, and when the width changes
+    let width = box.current?.clientWidth;
+    const seen = new ResizeObserver(() => {
+      if (box.current && box.current.clientWidth !== width) { width = box.current.clientWidth; fit(); }
+    });
+    if (box.current) seen.observe(box.current);
+    return () => seen.disconnect();
   }, [rest.value]);
   return <textarea ref={box} rows={oneLine ? 1 : 3} {...rest} onChange={(e) => onText(oneLine ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value)} />;
 }

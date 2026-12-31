@@ -1101,6 +1101,13 @@ pub(crate) fn program_name(s: &str) -> Option<String> {
     label(s).filter(|n| !n.contains(['/', '\\', ':']) && !n.starts_with(['.', '~']))
 }
 
+/// Words no program's name has: an answer such as "check the repo" reads as one name, which nothing can ever find.
+const MAX_NAME_WORDS: usize = 5;
+
+pub(crate) fn sentence(s: &str) -> bool {
+    optional_name(s).0.split_whitespace().count() > MAX_NAME_WORDS
+}
+
 /// The name without a closing "optional" or "(optional)", and whether there was one.
 pub(crate) fn optional_name(s: &str) -> (&str, bool) {
     let s = s.trim();

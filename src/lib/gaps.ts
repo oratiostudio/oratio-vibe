@@ -9,6 +9,7 @@ export interface Gaps {
   /** Files the app can draft. */ files: GapFile[];
   /** What only the owner can do, with the steps. `github`: it is a setting there. */ owner: { id: string; ask: string; steps: string[]; github: boolean }[];
   /** Work for an agent. */ rows: string[];
+  /** Required, and the app could not tell: it holds back new items all the same. */ unsure: { id: string; ask: string; detail: string }[];
 }
 
 /** The files that say what the owner answered. As `FROM_ANSWERS` in `project_draft.rs`. */
@@ -18,7 +19,7 @@ export const needsAnswers = (files: string[]): boolean => files.some((f) => FROM
 const SETTINGS: Record<string, string[]> = { protected: ["protected"], alerts: ["secretScanning", "pushProtection", "dependencyAlerts"] };
 const OWNER = ["protected", "alerts", "tools", "licence"];
 
-/** `lacking`: the files that the app can draft and that are not there. Only what was seen to be missing is a gap: "not checked" is not. */
+/** `lacking`: the files that the app can draft and that are not there. Files, settings and rows are only for what was seen to be missing; a required need that is "not checked" is listed apart. */
 export function gapsOf(all: Need[], lacking: string[]): Gaps {
   const gone = [...needsOf(all, true), ...needsOf(all, false)].filter((n) => n.state === "missing").map((n) => ({ n, q: NEED_QUESTIONS[n.id] }));
   const drafted = (file?: string) => !!file && lacking.includes(file);
@@ -30,10 +31,11 @@ export function gapsOf(all: Need[], lacking: string[]): Gaps {
     owner: gone.filter(({ n }) => OWNER.includes(n.id)).map(({ n, q }) => ({ id: n.id, ask: q.ask, steps: SETTINGS[n.id]?.map((s) => QUESTIONS[s].steps) ?? [q.fix], github: n.id in SETTINGS })),
     // a file with secrets that Git keeps needs more than a .gitignore
     rows: gone.filter(({ n, q }) => q.row && (!drafted(q.file) || (n.id === "secrets" && n.found.length > 0))).map(({ q }) => q.row!),
+    unsure: needsOf(all, true).filter((n) => n.state === "notChecked").map((n) => ({ id: n.id, ask: NEED_QUESTIONS[n.id].ask, detail: n.detail })),
   };
 }
 
-export const hasGaps = (g: Gaps): boolean => g.files.length + g.owner.length + g.rows.length > 0;
+export const hasGaps = (g: Gaps): boolean => g.files.length + g.owner.length + g.rows.length + g.unsure.length > 0;
 
 /** As lines for a roadmap that is a checklist. */
 export const rowsText = (rows: string[]): string => rows.map((r) => `- [ ] ${r}`).join("\n");
