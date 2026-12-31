@@ -32,6 +32,7 @@ import { handedItems, itemsInLane, LANE_ORDER, laneMeta, laneOf, leftToCheck, ty
 import type { Note } from "../lib/watch";
 import type { Work } from "../lib/work";
 import { FolderNote } from "./FolderNote";
+import { fetchesOnRefresh, refreshProject } from "../lib/refresh";
 import { WatchNote } from "./WatchNote";
 import { BranchChecks, Checks } from "./Checks";
 import { pullChecks, type GithubLook } from "../lib/checks";
@@ -84,6 +85,12 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
   }
   const [msg, setMsg] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const refresh = () => {
+    setFetching(true);
+    setMsg(null);
+    void refreshProject(fetchesOnRefresh(p, useGh) ? () => api.fetchProject(p.path) : null, onRefresh).then(setMsg).finally(() => setFetching(false));
+  };
   const [toCopy, setToCopy] = useState<ToCopy | null>(null);
   const [query, setQuery] = useState("");
   const masked = hidePrivate && isPrivate(p);
@@ -164,7 +171,7 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
           <div className="pv-actions">
             <Button leadingVisual={CodeIcon} onClick={() => api.openInVscode(p.path).then(setMsg).catch((e) => setMsg(String(e?.message ?? e)))}>Open in VS Code</Button>
             <Button variant="primary" leadingVisual={CommentDiscussionIcon} disabled={starting} onClick={() => { setStarting(true); setToCopy(null); api.openInClaude(p.path, projectPrompt(p), toolFor(p.path), useGh).then((r) => afterLaunch(r, tool.info.short, setToCopy)).then(setMsg).catch((e) => setMsg(String(e?.message ?? e))).finally(() => setStarting(false)); }}>{starting ? "Starting…" : `Plan next with ${tool.info.short}`}</Button>
-            <Button leadingVisual={SyncIcon} onClick={onRefresh} disabled={loading}>{loading ? "Reading…" : "Refresh"}</Button>
+            <Button leadingVisual={SyncIcon} onClick={refresh} disabled={loading || fetching}>{fetching ? "Fetching…" : loading ? "Reading…" : "Refresh"}</Button>
           </div>
         </header>
         {!p.remoteOnly && <PromptPreview path={p.path} task={projectPrompt(p)} useGh={useGh} masked={masked} label="Plan next: preview exactly what the agent receives" />}
@@ -173,7 +180,7 @@ export function ProjectView({ chat, onChatOff, p, note, work = null, warnings = 
         {canChange && edit.lost && <Flash className="topflash" variant="danger"><span role="alert">The change was not saved. {edit.lost}</span> <Button onClick={() => { edit.setLost(null); panel.current?.focus(); }}>Dismiss</Button></Flash>}
         {p.manifest?.state === "invalid" && <div className="empty" role="alert">⚠ <code>.agentic/project.toml</code> was not used{!masked && <>: {p.manifest.value}</>}</div>}
         {warnings.map((w, i) => <div key={i} className="empty" role="alert">⚠ {w.message}</div>)}
-        <FolderNote key={p.path} p={p} masked={masked} onUpdated={onRefresh} />
+        <FolderNote key={`folder:${p.path}`} p={p} masked={masked} onUpdated={onRefresh} />
         {step && (
           <div className="nextstep" role="group" aria-label="Next step">
             <b>Next step</b><span>{step.text}</span>

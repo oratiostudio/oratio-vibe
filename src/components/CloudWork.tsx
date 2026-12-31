@@ -73,7 +73,7 @@ export function FetchButton({ p, onDone }: { p: Project; onDone: () => void }) {
   return (
     <div>
       <Button onClick={click} disabled={busy}>{busy ? "Fetching…" : "Fetch from GitHub"}</Button>
-      <p className="muted small">Git fetch: only looks. Downloads what is new on GitHub, so that the comparison with the default branch is up to date. It changes none of your branches, tags or files. The app fetches only when you click.</p>
+      <p className="muted small">Git fetch: only looks. Downloads what is new on GitHub, so that the comparison with the default branch is up to date. It changes none of your branches, tags or files. The app fetches only when you click this or Refresh on the project's page.</p>
       <div role="status">{msg && <Flash variant={msg.ok ? "success" : "danger"} className="actionflash">{msg.text}</Flash>}</div>
     </div>
   );
