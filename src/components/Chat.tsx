@@ -84,7 +84,7 @@ export function ProjectChat({ p, hidden, talk, onItems, onAnswers, onOff }: {
   );
   const note = (
     <p className="muted small">
-      Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets the project&apos;s name, progress, item titles, what is on hold, what is missing and this conversation: no code, no file contents, no costs. The conversation is not saved.
+      Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets the project&apos;s name, progress, item titles, what is on hold, your survey answers, what is missing and how to fix it, what GitHub last said about its protection, and this conversation: no code, no file contents, no costs. The conversation is not saved.
     </p>
   );
   return (
@@ -146,7 +146,7 @@ export function HomeChat({ projects, hidden, talk, onOff }: { projects: Project[
       {about.length > 0 && (
         <Box talk={talk} about={paths} ask={(t) => api.sendHomeChat(about, t)} placeholder="Ask about your projects, such as “Which one needs me first, and why?”">
           <p className="muted small">
-            Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets each project&apos;s name, progress, item titles, what is on hold and what is missing: no code, file contents or costs.
+            Each message runs Claude Code once, on your account, with no tools and no spending limit. It gets each project&apos;s name, progress, item titles, what is on hold, your survey answers, what is missing and how to fix it, and what GitHub last said about its protection: no code, file contents or costs.
           </p>
         </Box>
       )}

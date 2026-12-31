@@ -10,10 +10,11 @@
 use crate::ai_drafts::{self, lines};
 use crate::git::{capture_with, find_bin};
 use crate::program_lead::{answer_up_to, line, PASSED};
+use crate::readiness::NeedState;
 use crate::spot::clean_note;
 use crate::survey::{self, Survey};
 use crate::survey_suggestions::Waiting;
-use crate::{readiness, record, settings, Kind, Project, State};
+use crate::{guardrails, readiness, record, settings, Kind, Project, State};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -183,10 +184,12 @@ fn facts_up_to(data_dir: &Path, p: &Project, rows: usize, asks: bool) -> Result<
         out += &format!("Progress shown in the app: {}% done\n", p.percent);
     }
     out += "\nOpen items:\n";
-    for i in tracked().filter(|i| i.state != State::Done).take(rows) {
+    let open = || tracked().filter(|i| i.state != State::Done);
+    for i in open().take(rows) {
         // the title: an acceptance check can hold commands and paths
         out += &format!("- [{}] {}\n", state_word(i.state), line(i.title()));
     }
+    out += &left_out("Open items", open().count(), rows);
     out += "\nReady to hand to an agent: ";
     out += &format!("{}\nOn hold:\n", p.queue.ready.len());
     for h in p.queue.on_hold.iter().take(rows) {
@@ -194,11 +197,31 @@ fn facts_up_to(data_dir: &Path, p: &Project, rows: usize, asks: bool) -> Result<
             out += &format!("- {}: {}\n", line(i.title()), held_for(&h.reason));
         }
     }
-    out += "\nReadiness:\n";
-    for n in readiness::read(p, None, Some(&survey)) {
-        if let Some(ask) = readiness::ask_of(&n.id) {
-            out += &format!("- {ask} {:?}\n", n.state);
+    out += &left_out("Items on hold", p.queue.on_hold.len(), rows);
+    let decided = survey.decided();
+    if !decided.is_empty() {
+        out += "\nWhat the owner answered in the survey:\n";
+        for (ask, words, _) in decided {
+            out += &format!("- {ask} {}\n", line(&words));
         }
+    }
+    let github = guardrails::remembered(data_dir, p);
+    out += "\nReadiness:\n";
+    if let Some((_, at)) = &github {
+        out += &format!("(What GitHub said is from the app's record, last changed {at}; it was not asked again.)\n");
+    }
+    for n in readiness::read(p, github.as_ref().map(|(g, _)| g), Some(&survey)) {
+        let Some(ask) = readiness::ask_of(&n.id) else {
+            continue;
+        };
+        // fixed words only: what was found names files
+        out += &format!("- {ask} {:?}. {}", n.state, n.detail);
+        if matches!(n.state, NeedState::Missing | NeedState::NotChecked) {
+            if let Some(fix) = readiness::fix_of(&n.id) {
+                out += &format!(". To fix: {fix}");
+            }
+        }
+        out.push('\n');
     }
     if asks {
         out += "\nQuestions without an answer (id: question; choice ids):\n";
@@ -207,6 +230,14 @@ fn facts_up_to(data_dir: &Path, p: &Project, rows: usize, asks: bool) -> Result<
         }
     }
     Ok(out.replace("PROJECT-DATA", "PROJECT_DATA"))
+}
+
+/// Said where rows were cut, so that the list is not taken to be whole.
+fn left_out(what: &str, all: usize, rows: usize) -> String {
+    match all.saturating_sub(rows) {
+        0 => String::new(),
+        n => format!("{what} not listed here: {n}\n"),
+    }
 }
 
 fn open_questions(survey: &Survey) -> Vec<(&'static str, &'static str, Vec<&'static str>)> {

@@ -613,6 +613,34 @@ fn add(path: &Path, repo: &str, known: States, now: i64) -> Result<record::Log, 
     })
 }
 
+/// The yes and no answers in the record about the repository the project has now, and when the last of them was written. Nothing is
+/// asked of GitHub.
+pub(crate) fn remembered(data_dir: &Path, project: &Project) -> Option<(Guardrails, String)> {
+    let slug = slug_of(project)?;
+    let log = record::log_of(data_dir, project).ok()?;
+    let (mut known, mut at) = (Known::default(), String::new());
+    for e in log.events.iter().filter(|e| e.kind == KIND) {
+        known.turn(&e.data);
+        at.clone_from(&e.at);
+        for (id, state) in e.data["answers"].as_object().into_iter().flatten() {
+            let state = state.as_str().unwrap_or_default().to_string();
+            known.answers.insert(id.clone(), state);
+        }
+    }
+    if !known.repo.eq_ignore_ascii_case(&slug) {
+        return None;
+    }
+    let mut out = Guardrails::default();
+    for id in QUESTIONS {
+        match known.answers.get(id).map(String::as_str) {
+            Some("yes") => out.say(id, "yes", ""),
+            Some("no") => out.say(id, "no", ""),
+            _ => {}
+        }
+    }
+    (!out.answers.is_empty()).then_some((out, at))
+}
+
 #[cfg(test)]
 #[path = "guardrails_tests.rs"]
 mod tests;

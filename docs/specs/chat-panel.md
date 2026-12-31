@@ -25,7 +25,7 @@ brief, discovery, and starting a hand-off. Every change is shown first and made 
 
 ## 4. What it is told
 
-As today (names, progress, item titles, holds, readiness, open questions, the conversation), plus:
+As today (names, progress, item titles, holds, survey answers, readiness with its fixes, open questions, the conversation), plus:
 
 - the name of the tab and the title of the open item;
 - **only for a project with "Let it read the documents" on** (a second switch, off at first): the text of the documents a proposal would

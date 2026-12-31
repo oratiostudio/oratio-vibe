@@ -188,8 +188,8 @@ Two panels say what happened while you were away. They are put together from fac
 
 A chat panel is on the right of every screen. On a project's page you ask Claude Code about that project; the conversation stays as you move between tabs and projects, until the app closes. It is off until you turn it on for the project. The
 panel on every other screen asks about all the projects you turned on, at once, and lets you choose them there. Each message
-runs Claude Code once on your account, without tools or a spending limit, with the project's item titles, what is on hold and what is missing:
-no code, file contents or costs. A proposed item or answer is saved only when you confirm it. See [docs/specs/chat.md](docs/specs/chat.md).
+runs Claude Code once on your account, without tools or a spending limit, with the project's item titles, what is on hold, your survey answers,
+what is missing and how to fix it, and what GitHub last said about protection: no code, file contents or costs. A proposed item or answer is saved only when you confirm it. See [docs/specs/chat.md](docs/specs/chat.md).
 
 ### The program lead
 
