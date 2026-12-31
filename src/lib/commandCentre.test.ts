@@ -19,7 +19,7 @@ describe("sidebar", () => {
 
   it("lists the views that exist, with counts where there is data", () => {
     const html = nav();
-    expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Home", "Organization", "Program", "Projects", "Live", "Advanced"]);
+    expect([...html.matchAll(/<span class="navlabel">([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(["Oratio Vibe", "Home", "Organization", "Program", "Projects", "Live", "Advanced"]);
     expect(html).toContain('aria-label="Home, 1 thing needs you"');
     expect(html).toContain('aria-label="Organization, 3 organizations"');
     expect(html).toContain('aria-label="Program, 1 project group"');

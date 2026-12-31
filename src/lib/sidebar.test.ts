@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Sidebar, type View } from "../components/Sidebar";
@@ -23,5 +23,22 @@ describe("sidebar", () => {
     expect(await readRunnerOn(() => Promise.reject(new Error("no")))).toBe(false);
     expect(await readRunnerOn(() => { throw new Error("no"); })).toBe(false);
     expect(await readRunnerOn(() => Promise.resolve(true))).toBe(true);
+  });
+});
+
+describe("the side bar's icons and fold", () => {
+  it("gives every entry an icon and a button that folds it", () => {
+    const out = html("home");
+    expect(out).toContain("Fold the menu to icons");
+    expect(out.match(/<svg/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(out).not.toContain("side folded");
+  });
+  it("comes back folded when this window folded it, with the names as tooltips", () => {
+    vi.stubGlobal("localStorage", { getItem: () => "1", setItem: () => {} });
+    const out = html("home");
+    vi.unstubAllGlobals();
+    expect(out).toContain('class="side folded"');
+    expect(out).toContain('title="Projects"');
+    expect(out).toContain("Show the menu names");
   });
 });

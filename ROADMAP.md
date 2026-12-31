@@ -313,6 +313,8 @@ Asked for by the owner on 2026-12-27: the app as a visual companion to any codin
   - Done when: the spec says what the chat is told, what it can propose, which rules change and the steps, and lists what the owner decides
 - [x] CH4 The chat in a panel docked beside the project page and Home, with one conversation for each project, step 1 of docs/specs/chat-panel.md, approved by the owner on 2026-12-30 (#237)
   - Done when: a conversation is still there after changing tab and project, with a test
+- [ ] GP1 Plan reading GitHub Projects for work shared by several people: each matching item shows its status and assignee from the repository's project, and where the two disagree. Read only; the roadmap stays the source and nothing is written to GitHub. A plan only, to settle how a card matches a row, the read permission needed and whether a board can stand in for a missing roadmap; building waits until a second person works on a project. Asked for by the owner on 2026-12-31
+  - Done when: a written plan answers those three questions and the owner has decided on it
 
 ## On hold: decisions needed
 

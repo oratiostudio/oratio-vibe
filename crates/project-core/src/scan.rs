@@ -866,6 +866,57 @@ fn read_prs(root: &Path, remote: Option<&str>) -> (String, Vec<Pr>) {
     ("ok".into(), prs)
 }
 
+/// The most merged pull requests read for the chat.
+pub(crate) const MAX_MERGED: usize = 30;
+
+/// A pull request that has been merged, as the chat is told of it.
+pub(crate) struct Merged {
+    pub number: u32,
+    pub title: String,
+    /// The day, as GitHub gives it (UTC).
+    pub day: String,
+}
+
+/// The newest merged pull requests of a project, newest first. `None` when GitHub could not be asked.
+pub(crate) fn read_merged(root: &Path, remote: Option<&str>) -> Option<Vec<Merged>> {
+    if !remote.is_some_and(|r| r.contains("github.com")) {
+        return None;
+    }
+    let gh = find_bin("gh")?;
+    let limit = MAX_MERGED.to_string();
+    let args = [
+        "pr",
+        "list",
+        "--state",
+        "merged",
+        "--limit",
+        &limit,
+        "--json",
+        "number,title,mergedAt",
+    ];
+    merged_of(&git::run_timeout(&gh, root, &args, 12).ok()?)
+}
+
+fn merged_of(out: &str) -> Option<Vec<Merged>> {
+    let v: serde_json::Value = serde_json::from_str(out).ok()?;
+    let mut list: Vec<(String, Merged)> = v
+        .as_array()?
+        .iter()
+        .map(|x| {
+            let at = x["mergedAt"].as_str().unwrap_or("").to_string();
+            let merged = Merged {
+                number: x["number"].as_u64().unwrap_or(0) as u32,
+                title: x["title"].as_str().unwrap_or("").to_string(),
+                day: at.chars().take(10).collect(),
+            };
+            (at, merged)
+        })
+        .collect();
+    // gh lists by when they were opened
+    list.sort_by(|a, b| b.0.cmp(&a.0));
+    Some(list.into_iter().map(|(_, m)| m).collect())
+}
+
 /// GitHub issues as read-only items: open ones as to do (blocked or in progress by label, or in flight when an open pull request
 /// cites them), closed-as-completed ones as done. Closed as not planned are left out. `None` when they could not be read.
 fn read_issues(root: &Path, remote: Option<&str>, prs: &[Pr]) -> Option<Vec<Item>> {
@@ -993,6 +1044,17 @@ pub(crate) fn collect_trackers(root: &Path, dir: &Path, depth: usize, out: &mut 
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn merged_pull_requests_are_read_newest_merge_first() {
+        let list = merged_of(
+            r#"[{"number":2,"title":"b","mergedAt":"2026-01-01T09:00:00Z"},{"number":1,"title":"a","mergedAt":"2026-01-03T09:00:00Z"}]"#,
+        )
+        .unwrap();
+        assert_eq!((list[0].number, list[0].day.as_str()), (1, "2026-01-03"));
+        assert_eq!(list[1].number, 2);
+        assert!(merged_of("not json").is_none());
+    }
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
